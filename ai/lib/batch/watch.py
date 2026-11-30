@@ -81,17 +81,21 @@ def tick(
 ) -> TickResult:
     """Submit needs that are not already live.
 
-    If load_needs raises TickSkip, return skipped=kind and do not submit or ping.
-    Filter needs whose live_label is in live_labels before submit.
-    If submit.busy, do not ping (whole tick skip after whatever submit returned).
-    Otherwise page each new hold once; drop paged entries whose finding is gone.
+    If load_needs or live_labels raises TickSkip, return skipped=kind and do
+    not submit or ping. Filter needs whose live_label is in live_labels before
+    submit. If submit.busy, do not ping (whole tick skip after whatever submit
+    returned). Otherwise page each new hold once; drop paged entries whose
+    finding is gone.
     """
     try:
         needs = load_needs()
     except TickSkip as err:
         return TickResult(skipped=err.kind, submitted=(), notified=(), sessions=())
 
-    live = live_labels()
+    try:
+        live = live_labels()
+    except TickSkip as err:
+        return TickResult(skipped=err.kind, submitted=(), notified=(), sessions=())
     ready = tuple(need for need in needs if live_label(need.key, need.step) not in live)
     outcome = submit(ready)
     if outcome.busy:

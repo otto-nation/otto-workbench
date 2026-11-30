@@ -84,7 +84,7 @@ def _continue_locked(session, pr_bin: str) -> int:
     return 0 if code == 0 else 1
 
 
-def submit_jobs(run, pr_bin: str) -> int:
+def submit_jobs(run, pr_bin: str, *, submit=None) -> int:
     """Submit every ready job on *run* via otto-queue and return submit_ready's code."""
     import batch.orchestrate
     import batch.queue_entries
@@ -98,8 +98,9 @@ def submit_jobs(run, pr_bin: str) -> int:
     from batch.model import StepStatus
     from pathlib import Path
 
-    def submit(request):
-        return otto_queue.submit.submit(request, cli.otto_queue.machine_policy())
+    if submit is None:
+        def submit(request):
+            return otto_queue.submit.submit(request, cli.otto_queue.machine_policy())
 
     def ensure_worktree(item):
         res = batch.steps.ensure_worktree(item.repo_dir, item.branch)

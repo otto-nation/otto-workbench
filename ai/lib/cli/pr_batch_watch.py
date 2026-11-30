@@ -36,6 +36,7 @@ from batch.plan import Plan, PlanRow
 from batch.watch import Hold, Need, SubmitTick, TickSkip
 from core.trail import Trail
 from otto_queue.model import LIVE_STATES
+from otto_queue.submit import SubmitOutcome
 
 _WATCH_STEPS = (Step.REBASE, Step.CI, Step.COMMENTS)
 _AGENT_NAME_MAX = 32
@@ -111,23 +112,36 @@ class _OnceTick:
         qe = batch.queue_entries.QueueEntries()
         try:
             ledger = qe._open()
-        except otto_queue.ledger.LedgerBusy:
-            return frozenset()
-        if ledger is None:
-            return frozenset()
-        try:
+            if ledger is None:
+                self._skip_busy()
             return frozenset(
                 entry.label for entry in ledger.entries()
                 if entry.state in LIVE_STATES and entry.label
             )
         except otto_queue.ledger.LedgerError:
-            return frozenset()
+            self._skip_busy()
+
+    def _skip_busy(self) -> None:
+        self.trail.info("watch_skipped", self.checkout, data={"reason": "busy"})
+        raise TickSkip("busy")
 
     def submit(self, ready: tuple[Need, ...]) -> SubmitTick:
         if not ready or self.plan is None:
             return SubmitTick((), False)
+        import cli.otto_queue
         import cli.pr_batch
+        import otto_queue.submit
         ns = _run_namespace(self.checkout, ready)
+        busy = False
+
+        def submit(request):
+            nonlocal busy
+            result = otto_queue.submit.submit(
+                request, cli.otto_queue.machine_policy())
+            if result.outcome is SubmitOutcome.BUSY:
+                busy = True
+            return result
+
         with contextlib.ExitStack() as held:
             started = cli.pr_batch._start_run(
                 held, ns, self.plan,
@@ -135,12 +149,13 @@ class _OnceTick:
                 focus=())
             self.run_owns_refs = True
             try:
-                code = cli.pr_batch_common.submit_jobs(
-                    started.session.run, str(self.bin_dir / "pr"))
+                cli.pr_batch_common.submit_jobs(
+                    started.session.run, str(self.bin_dir / "pr"),
+                    submit=submit)
                 started.session.commit()
             finally:
                 started.trail.finish()
-        if code != 0:
+        if busy:
             self.trail.info("watch_skipped", self.checkout, data={"reason": "busy"})
             return SubmitTick(ready, True)
         return SubmitTick(ready, False)

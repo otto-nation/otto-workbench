@@ -380,6 +380,21 @@ def test_build_review_summary_workable_excludes_declined_skipped_and_held(tmp_pa
     assert "workable" not in report.to_json()
 
 
+def test_build_review_summary_workable_is_zero_once_the_fix_cap_refuses(tmp_path):
+    """`pr fix` reads workable to decide whether to spawn a pass; a refused one does nothing."""
+    from review.rounds import ROUND_CAP
+    from review.types import RoundState
+
+    rec = record(finding("M1", "real bug"))
+    below = store_record(tmp_path / "a" / "review.md", rec, ReviewMeta(
+        rounds=RoundState(number=2, streak=ROUND_CAP - 1)))
+    at_cap = store_record(tmp_path / "b" / "review.md", rec, ReviewMeta(
+        rounds=RoundState(number=3, streak=ROUND_CAP)))
+    assert build_review_summary("org/repo", "42", str(below)).workable == 1
+    report = build_review_summary("org/repo", "42", str(at_cap))
+    assert report.workable == 0 and report.findings["must_fix"] == 1
+
+
 def test_json_summary_null_metadata_without_meta_json(cr, tmp_path):
     review = tmp_path / "review.md"
     store_record(review, record(finding("S1", "path:1 — improvement", path="")))

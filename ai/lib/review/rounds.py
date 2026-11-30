@@ -46,32 +46,39 @@ def is_clean(
 ) -> bool:
     """Whether a round found nothing it was asked to act on.
 
-    Completed, no open must-fix or should-fix, and no coverage gap. A partial or
-    failed round is never clean: nothing ran to completion, so its empty tally
-    is not a verdict. `open_counts` is `ReviewRecord.open_counts`, the reading
-    the verdict takes, so a declined or skipped finding is open here as it is there.
+    Completed, no open must-fix or should-fix, and no coverage gap. Anything
+    that did not complete — partial, failed, or a status added later — is never
+    clean: nothing ran to completion, so its empty tally is not a verdict.
+    `open_counts` is `ReviewRecord.open_counts`, the reading the verdict takes,
+    so a declined or skipped finding is open here as it is there.
     """
-    if status in (ReviewStatus.PARTIAL, ReviewStatus.ERROR):
+    if status not in (None, ReviewStatus.COMPLETED):
         return False
     return not coverage_gaps and not any(open_counts.get(k, 0) for k in _BLOCKING)
 
 
-def next_round(prior: ReviewMeta | None, *, clean: bool) -> RoundState:
-    """The state of the round being published, from the round before it.
+def next_round(prior: ReviewMeta, *, clean: bool, same_head: bool) -> RoundState:
+    """The state of the round being published, from the sidecar the last round left.
 
     A clean round resets the streak. Otherwise it grows by one when the prior
     round landed a fix commit, which is what makes this a loop of fix passes;
     a prior round that fixed nothing — a review-only run, or work a person did
     by hand — leaves it where it was, never below 1.
+
+    *same_head* is a review of the commit the prior round already reviewed: a
+    re-run, a recovery, a sweep. It adds no round and grows no streak, because
+    nothing new was fixed or found. It can still turn clean, and does reset.
     """
-    before = prior.rounds if prior is not None else None
-    number = before.number + 1 if before is not None else 1
+    before = prior.rounds
+    if before is None:
+        return RoundState(number=1, clean=clean, streak=0 if clean else 1)
+    if same_head:
+        return RoundState(number=before.number, clean=clean,
+                          streak=0 if clean else max(before.streak, 1))
     if clean:
-        return RoundState(number=number, clean=True, streak=0)
-    if before is None or prior is None:
-        return RoundState(number=number, streak=1)
+        return RoundState(number=before.number + 1, clean=True, streak=0)
     streak = before.streak + 1 if prior.fix_commit_sha else max(before.streak, 1)
-    return RoundState(number=number, streak=streak)
+    return RoundState(number=before.number + 1, streak=streak)
 
 
 def fix_gate(state: RoundState | None) -> FixGate:

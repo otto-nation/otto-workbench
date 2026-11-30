@@ -205,9 +205,15 @@ settled, unchanged, synthesised — inherits it and none defines clean for itsel
   gap. It reads `ReviewRecord.open_counts`, the reading the verdict takes, so a
   declined or skipped finding is open here as it is there. A partial or failed
   round is never clean. Nits never decide it
+- The prior state is the `meta.json` already on disk, never `job.prior`: a run without
+  `--prior-review` has no prior and would otherwise start the count again
 - `streak` grows by one on a non-clean round only when the prior round's sidecar
   records a fix commit (`fix_commit_sha`); a prior round that fixed nothing leaves it
-  where it was, and a clean round resets it to 0
+  where it was, and a clean round resets it to 0. A review of the commit the prior
+  round already reviewed (a re-run, `--recover`, a sweep) adds no round and grows no
+  streak, though it can turn clean
+- `ReviewSummaryReport.workable` is 0 at the cap, so `pr fix` does not spawn a pass
+  that `run_fix_pass` would refuse
 - At `ROUND_CAP` (3) the fix pass logs `FixGate.reason` and returns without an agent
   call. The review itself still runs. There is no override flag: a hand-fix commit
   followed by a clean round resets the streak. `--force` is not one, because `pr batch`

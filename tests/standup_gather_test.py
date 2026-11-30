@@ -5,6 +5,14 @@ from datetime import datetime, timezone
 import gh.client
 from cli.standup import gather, main, resolve_org
 
+_NOW = datetime(2026, 11, 23, tzinfo=timezone.utc)
+
+
+def _json_fields(args: tuple) -> str:
+    if "--json" not in args:
+        return ""
+    return args[args.index("--json") + 1]
+
 
 def test_resolve_org_prefers_flag():
     assert resolve_org("/tmp", "acme") == "acme"
@@ -51,8 +59,9 @@ def test_gather_buckets_open_and_recent_merges(monkeypatch):
                 "reviewDecision": "REVIEW_REQUIRED",
                 "additions": 8,
                 "deletions": 1,
-                "statusCheckRollup": [{"name": "Unit", "conclusion": "SUCCESS"}],
             }]
+        if args[:2] == ("pr", "view"):
+            return {"statusCheckRollup": [{"name": "Unit", "conclusion": "SUCCESS"}]}
         return []
 
     monkeypatch.setattr(gh.client, "json_out", fake_json_out)
@@ -83,3 +92,125 @@ def test_main_uses_at_me_when_login_blank(monkeypatch):
     monkeypatch.setattr("cli.standup.json.dump", lambda *_a, **_k: None)
     assert main([]) == 0
     assert captured["author"] == "@me"
+
+
+def test_gather_pr_list_omits_status_check_rollup(monkeypatch):
+    seen: list[tuple] = []
+
+    def fake_json_out(*args, **_kw):
+        seen.append(args)
+        if args[:2] == ("search", "prs") and "--merged" in args:
+            return []
+        if args[:2] == ("search", "prs"):
+            return [{"number": 1, "repository": {"nameWithOwner": "acme/r"}}]
+        if args[:2] == ("pr", "list"):
+            return [{
+                "number": 1,
+                "title": "open one",
+                "url": "https://github.com/acme/r/pull/1",
+                "isDraft": False,
+                "mergeable": "MERGEABLE",
+                "reviewDecision": "REVIEW_REQUIRED",
+                "additions": 8,
+                "deletions": 1,
+            }]
+        if args[:2] == ("pr", "view"):
+            return {"statusCheckRollup": [{"name": "Unit", "conclusion": "SUCCESS"}]}
+        return []
+
+    monkeypatch.setattr(gh.client, "json_out", fake_json_out)
+    gather("acme", "ada", 7, now=_NOW)
+    list_calls = [a for a in seen if a[:2] == ("pr", "list")]
+    assert list_calls
+    for args in list_calls:
+        assert "statusCheckRollup" not in _json_fields(args).split(",")
+
+
+def test_gather_buckets_failing_ci_from_pr_view(monkeypatch):
+    def fake_json_out(*args, **_kw):
+        if args[:2] == ("search", "prs") and "--merged" in args:
+            return []
+        if args[:2] == ("search", "prs"):
+            return [{"number": 1, "repository": {"nameWithOwner": "acme/r"}}]
+        if args[:2] == ("pr", "list"):
+            return [{
+                "number": 1,
+                "title": "open one",
+                "url": "https://github.com/acme/r/pull/1",
+                "isDraft": False,
+                "mergeable": "MERGEABLE",
+                "reviewDecision": "REVIEW_REQUIRED",
+                "additions": 8,
+                "deletions": 1,
+            }]
+        if args[:2] == ("pr", "view"):
+            return {
+                "statusCheckRollup": [{"name": "Lint", "conclusion": "FAILURE"}],
+            }
+        return []
+
+    monkeypatch.setattr(gh.client, "json_out", fake_json_out)
+    payload = gather("acme", "ada", 7, now=_NOW)
+    blocked = payload["buckets"]["ci_or_conflicts"]
+    assert [r["number"] for r in blocked] == [1]
+    assert blocked[0]["fail"] == ["Lint"]
+
+
+def test_gather_treats_missing_rollup_as_pending(monkeypatch):
+    def fake_json_out(*args, **_kw):
+        if args[:2] == ("search", "prs") and "--merged" in args:
+            return []
+        if args[:2] == ("search", "prs"):
+            return [{"number": 1, "repository": {"nameWithOwner": "acme/r"}}]
+        if args[:2] == ("pr", "list"):
+            return [{
+                "number": 1,
+                "title": "open one",
+                "url": "https://github.com/acme/r/pull/1",
+                "isDraft": False,
+                "mergeable": "MERGEABLE",
+                "reviewDecision": "REVIEW_REQUIRED",
+                "additions": 8,
+                "deletions": 1,
+            }]
+        if args[:2] == ("pr", "view"):
+            return None
+        return []
+
+    monkeypatch.setattr(gh.client, "json_out", fake_json_out)
+    payload = gather("acme", "ada", 7, now=_NOW)
+    assert [r["number"] for r in payload["buckets"]["ci_or_conflicts"]] == [1]
+    assert payload["buckets"]["waiting_on_review"] == []
+
+
+def test_main_fails_when_pr_list_fails(monkeypatch, capsys):
+    def fake_json_out(*args, **_kw):
+        if args[:2] == ("search", "prs"):
+            return [{"number": 1, "repository": {"nameWithOwner": "acme/big"}}]
+        if args[:2] == ("pr", "list"):
+            return None
+        return []
+
+    monkeypatch.setattr("cli.standup.resolve_org", lambda *_a, **_k: "acme")
+    monkeypatch.setattr("cli.standup.resolve_author", lambda: "ada")
+    monkeypatch.setattr(gh.client, "json_out", fake_json_out)
+    assert main([]) == 2
+    assert "acme/big" in capsys.readouterr().err
+
+
+def test_gather_merged_search_omits_additions(monkeypatch):
+    seen: list[tuple] = []
+
+    def fake_json_out(*args, **_kw):
+        seen.append(args)
+        if args[:2] == ("search", "prs") and "--merged" in args:
+            return []
+        if args[:2] == ("search", "prs"):
+            return []
+        return []
+
+    monkeypatch.setattr(gh.client, "json_out", fake_json_out)
+    gather("acme", "ada", 7, now=_NOW)
+    merged = [a for a in seen if a[:2] == ("search", "prs") and "--merged" in a]
+    assert merged
+    assert "additions" not in _json_fields(merged[0]).split(",")

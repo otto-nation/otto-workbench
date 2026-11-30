@@ -23,11 +23,18 @@ BUCKETS = (LANDED, WAITING, APPROVED, BLOCKED, DRAFT)
 _FAIL = frozenset({"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED"})
 _PENDING = frozenset({"PENDING", "QUEUED", "IN_PROGRESS", "EXPECTED", "?"})
 _OPEN_JSON = (
-    "number,title,isDraft,mergeable,reviewDecision,url,additions,deletions,"
-    "statusCheckRollup"
+    "number,title,isDraft,mergeable,reviewDecision,url,additions,deletions"
 )
 _SEARCH_OPEN_JSON = "number,repository"
-_SEARCH_MERGED_JSON = "number,title,url,repository,additions,closedAt"
+# gh search prs has no additions field; asking for it fails the whole search.
+_SEARCH_MERGED_JSON = "number,title,url,repository,closedAt"
+_ROLLUP_JSON = "statusCheckRollup"
+_PENDING_ROLLUP = [{"name": "statusCheckRollup", "state": "PENDING"}]
+_BLOCKED_MERGEABLE = frozenset({"CONFLICTING", "UNKNOWN", "DIRTY"})
+
+
+class FetchError(Exception):
+    """GitHub did not answer; not the same as an empty result."""
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -81,7 +88,7 @@ def bucket_open(pr: dict[str, Any]) -> str:
     if pr.get("reviewDecision") == "APPROVED":
         return APPROVED
     mergeable = pr.get("mergeable") or ""
-    if mergeable in {"CONFLICTING", "UNKNOWN", "DIRTY"}:
+    if mergeable in _BLOCKED_MERGEABLE:
         return BLOCKED
     rollup = pr.get("statusCheckRollup")
     if ci_fail_names(rollup) or ci_pending(rollup):
@@ -147,7 +154,11 @@ def main(argv: list[str] | None = None) -> int:
     if not org:
         print("standup: could not resolve GitHub org from cwd; pass --org", file=sys.stderr)
         return 2
-    payload = gather(org, resolve_author(), args.days)
+    try:
+        payload = gather(org, resolve_author(), args.days)
+    except FetchError as exc:
+        print(f"standup: {exc}", file=sys.stderr)
+        return 2
     json.dump(payload, sys.stdout, indent=2)
     sys.stdout.write("\n")
     return 0
@@ -179,15 +190,50 @@ def _merged_repo(repository: object) -> str:
     return str(repository.get("nameWithOwner") or "")
 
 
+def _fetched(payload: object, what: str) -> list[Any]:
+    if not isinstance(payload, list):
+        raise FetchError(f"failed to {what}")
+    return payload
+
+
+def _needs_ci(pr: dict[str, Any]) -> bool:
+    if pr.get("isDraft"):
+        return False
+    if pr.get("reviewDecision") == "APPROVED":
+        return False
+    mergeable = pr.get("mergeable") or ""
+    return mergeable not in _BLOCKED_MERGEABLE
+
+
+def _with_rollup(pr: dict[str, Any], repo: str) -> dict[str, Any]:
+    if not _needs_ci(pr):
+        return pr
+    view = gh.client.json_out(
+        "pr", "view", str(pr.get("number")),
+        "--repo", repo,
+        "--json", _ROLLUP_JSON,
+        default=None,
+    )
+    out = dict(pr)
+    if not isinstance(view, dict) or "statusCheckRollup" not in view:
+        out["statusCheckRollup"] = _PENDING_ROLLUP
+        return out
+    out["statusCheckRollup"] = view.get("statusCheckRollup")
+    return out
+
+
 def _open_items(org: str, author: str) -> list[dict[str, Any]]:
-    hits = gh.client.json_out(
-        "search", "prs",
-        "--owner", org,
-        "--author", author,
-        "--state", "open",
-        "--limit", "100",
-        "--json", _SEARCH_OPEN_JSON,
-        default=[],
+    hits = _fetched(
+        gh.client.json_out(
+            "search", "prs",
+            "--owner", org,
+            "--author", author,
+            "--state", "open",
+            "--limit", "100",
+            "--json", _SEARCH_OPEN_JSON,
+            default=None,
+        ),
+        f"search open PRs in {org}",
     )
     rows: list[dict[str, Any]] = []
     for repo, numbers in sorted(_group_open_hits(hits).items()):
@@ -219,17 +265,18 @@ def _hit_repo_number(hit: object) -> tuple[str, int] | None:
 
 
 def _list_open_repo(repo: str, author: str, want: set[int]) -> list[dict[str, Any]]:
-    listed = gh.client.json_out(
-        "pr", "list",
-        "--repo", repo,
-        "--author", author,
-        "--state", "open",
-        "--limit", "100",
-        "--json", _OPEN_JSON,
-        default=[],
+    listed = _fetched(
+        gh.client.json_out(
+            "pr", "list",
+            "--repo", repo,
+            "--author", author,
+            "--state", "open",
+            "--limit", "100",
+            "--json", _OPEN_JSON,
+            default=None,
+        ),
+        f"list open PRs in {repo}",
     )
-    if not isinstance(listed, list):
-        return []
     rows: list[dict[str, Any]] = []
     for pr in listed:
         row = _open_row(pr, repo, want)
@@ -241,24 +288,25 @@ def _list_open_repo(repo: str, author: str, want: set[int]) -> list[dict[str, An
 def _open_row(pr: object, repo: str, want: set[int]) -> dict[str, Any] | None:
     if not isinstance(pr, dict) or pr.get("number") not in want:
         return None
-    row = item_from_open(pr, repo)
+    row = item_from_open(_with_rollup(pr, repo), repo)
     if row["bucket"] not in {WAITING, APPROVED, BLOCKED, DRAFT}:
         return None
     return row
 
 
 def _merged_items(org: str, author: str, since: datetime) -> list[dict[str, Any]]:
-    hits = gh.client.json_out(
-        "search", "prs",
-        "--owner", org,
-        "--author", author,
-        "--merged",
-        "--limit", "50",
-        "--json", _SEARCH_MERGED_JSON,
-        default=[],
+    hits = _fetched(
+        gh.client.json_out(
+            "search", "prs",
+            "--owner", org,
+            "--author", author,
+            "--merged",
+            "--limit", "50",
+            "--json", _SEARCH_MERGED_JSON,
+            default=None,
+        ),
+        f"search merged PRs in {org}",
     )
-    if not isinstance(hits, list):
-        return []
     rows: list[dict[str, Any]] = []
     for hit in hits:
         row = _merged_row(hit, since)

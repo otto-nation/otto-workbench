@@ -255,6 +255,22 @@ class FixInterruption:
     leftovers: dict[str, str] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class RoundState:
+    """Where a review loop stood when this round was published.
+
+    `number` counts rounds on this review directory, 1 for the first. `clean`
+    is `review.rounds.is_clean`'s answer for this round. `streak` is the run of
+    consecutive non-clean rounds that ends here, counting a round only when the
+    one before it landed a fix commit; a clean round resets it to 0. Written
+    only by `review.rounds.next_round`, read by `review.rounds.fix_gate`.
+    """
+
+    number: int = 0
+    clean: bool = False
+    streak: int = 0
+
+
 # ── Review metadata ──────────────────────────────────────────────────────────
 
 
@@ -432,6 +448,9 @@ class ReviewMeta:
     # and judged by the verdict. Empty is a sidecar written before the field,
     # a self-review, or a PR review whose triage and requested focus were complete.
     coverage_gaps: tuple[CoverageGap, ...] = ()
+    # Where the review loop stood at publish (`review.rounds`). None is a sidecar
+    # written before the field, and reads as "no loop recorded", never as clean.
+    rounds: RoundState | None = None
 
     @property
     def unpushed_fix_commit(self) -> str:

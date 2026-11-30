@@ -28,6 +28,7 @@ from review.paths import aggregate_session_usage, read_review_meta
 import review.fix_logs
 from review.convergence import fix_candidates
 from review.document import ReviewDocument
+from review.rounds import fix_gate
 from review.state import (
     build_failure_detail, build_recoverable, read_pipeline_status,
     read_pipeline_warnings,
@@ -40,9 +41,15 @@ def _empty_findings() -> dict[str, int]:
     return {**{s.json_key: 0 for s in SEVERITIES}, "total": 0}
 
 
-def _workable_count(doc: ReviewDocument, held: tuple[str, ...]) -> int:
-    """Open findings a fix pass would still take."""
-    return len(fix_candidates(doc.open_findings, held, quiet=True))
+def _workable_count(doc: ReviewDocument, meta: ReviewMeta) -> int:
+    """Open findings a fix pass would still take.
+
+    None once the loop is at its cap: `run_fix_pass` refuses there, and a count
+    that said otherwise would have `pr fix` spawn a pass that does nothing, every time.
+    """
+    if not fix_gate(meta.rounds).allowed:
+        return 0
+    return len(fix_candidates(doc.open_findings, meta.held_nits, quiet=True))
 
 
 @dataclass(frozen=True)
@@ -182,7 +189,7 @@ def build_review_summary(repo: str, pr_number: str, review_file: str) -> ReviewS
         duration_ms=usage.duration_ms,
         unpushed_fix_commit=meta.unpushed_fix_commit,
         reviewed_through=meta.reviewed_through,
-        workable=_workable_count(doc, meta.held_nits),
+        workable=_workable_count(doc, meta),
     )
 
 

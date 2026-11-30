@@ -37,6 +37,7 @@ from review.paths import read_review_meta
 from review.prompt_sections import _is_incremental
 from review.reconcile import record_prior_findings
 from review.record import ReviewRecord
+from review.rounds import is_clean, next_round
 from review.state import PipelineState, apply_failures, pipeline_status
 from review.worktree_delta import uncommitted_files
 from review.store import StoredReview, read_review, write_review
@@ -132,8 +133,14 @@ def _publish(job: ReviewJob, record: ReviewRecord, *, skipped_groups: int = 0,
     meta = _review_meta(job, skipped_groups=skipped_groups, total_groups=total_groups,
                         status=status)
     sticky = apply_sticky_skips(record, meta.sticky_skips, job.wt_path)
+    clean = is_clean(meta.status, sticky.record.open_counts, coverage)
+    # The sidecar on disk, not `job.prior`: a run without `--prior-review` has no
+    # prior, and the loop it belongs to would otherwise start counting again.
+    left = read_review_meta(Path(job.artifact_dir))
+    same_head = bool(left.head_sha) and left.head_sha == meta.head_sha
     write_review(Path(job.review_file), sticky.record, replace(
         meta, sticky_skips=sticky.marks,
+        rounds=next_round(left, clean=clean, same_head=same_head),
         held_nits=held_nits(job, incremental=_is_incremental(job)),
         head_moved_to=_head_moved_to(job),
         dirty_files=_dirty_files(job),

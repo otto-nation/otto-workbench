@@ -446,7 +446,11 @@ class TestWriteReviewSidecar:
     def test_the_sidecar_reads_back_as_what_was_written(self, ro, tmp_path):
         job = self._make_job(ro, tmp_path)
         ro._publish(job, self._blank())
-        assert ro.read_review_meta(tmp_path) == ro._review_meta(job)
+        # `rounds` is stamped at publish from the record, not built by `_review_meta`.
+        from review.types import RoundState
+        stamped = dataclasses.replace(
+            ro._review_meta(job), rounds=RoundState(number=1, clean=True, streak=0))
+        assert ro.read_review_meta(tmp_path) == stamped
 
     def test_the_job_host_reaches_the_sidecar(self, ro, tmp_path):
         """The stamp `review-post` depends on.

@@ -60,6 +60,21 @@ def test_dropped_batch_subcommands_fail_usage(argv, capsys):
     assert "invalid choice" in err or "unrecognized" in err or "invalid" in err
 
 
+def test_contract_lists_watch_flags():
+    flags = " ".join(f for g in cli.pr_batch.CONTRACT.groups for f in g.flags)
+    assert "watch --once" in flags
+    assert "watch --install" in flags
+    assert "watch --uninstall" in flags
+
+
+def test_watch_once_remote_effect_is_a_fast_forward():
+    effects = {e.trigger: e for e in cli.pr_batch.CONTRACT.remote_effects}
+    effect = effects["watch --once"]
+    text = " ".join((effect.writes, effect.how, effect.on_refusal))
+    assert "fast-forward" in text
+    assert "never a force push" in text.lower()
+
+
 def test_contract_does_not_list_session_note_release_or_resume():
     flags = " ".join(f for g in cli.pr_batch.CONTRACT.groups for f in g.flags)
     titles = " ".join(g.title for g in cli.pr_batch.CONTRACT.groups)

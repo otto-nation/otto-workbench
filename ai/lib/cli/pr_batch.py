@@ -2,6 +2,7 @@
 
     pr batch plan   --checkout DIR …           which PRs need which steps (JSON)
     pr batch run    --checkout DIR … [opts]    start a run; NDJSON events on stdout
+    pr batch watch  --once [--checkout DIR]    one poll; submit ready, page new holds
     pr batch cancel [RUN_ID] [--kill]          stop the run; a recorded cancel is final
     pr batch status [RUN_ID] [--full] [--offline]   the run report (JSON)
     pr batch report [RUN_ID] [--offline] [--format json|md]         per-PR session commands
@@ -67,6 +68,9 @@ CONTRACT = core.command_contract.CommandContract(
             "status/report", ("status run_id", "status --full", "status --list",
                                "status --offline", "report run_id",
                                "report --format", "report --offline")),
+        core.command_contract.FlagGroup(
+            "watch", ("watch --once", "watch --install", "watch --uninstall",
+                       "watch --checkout")),
     ),
     remote_effects=(
         core.command_contract.RemoteEffect(
@@ -77,6 +81,15 @@ CONTRACT = core.command_contract.CommandContract(
             "n/a"),
         core.command_contract.RemoteEffect(
             "run --auto-publish",
+            "a clean fast-forward of refs/heads/<branch> when an item closes "
+            "with no findings",
+            "origin",
+            "pr push --expect <remote_sha> "
+            "(docs/ai-automation.md#pr-push-contract). Never a force push, "
+            "never a closeout.",
+            "a refused push leaves the item unpushed; the run continues"),
+        core.command_contract.RemoteEffect(
+            "watch --once",
             "a clean fast-forward of refs/heads/<branch> when an item closes "
             "with no findings",
             "origin",
@@ -244,6 +257,17 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--format", choices=("json", "md"), default="",
                    help="Print JSON or markdown (default: one line per PR, then the report path)")
     cli.pr_batch_views.offline(p)
+
+    w = sub.add_parser("watch", help="Poll open PRs; submit ready steps and page new holds")
+    mode = w.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--once", action="store_true",
+                      help="One tick: submit ready needs, page new holds, then exit")
+    mode.add_argument("--install", action="store_true",
+                      help="Install the machine timer (launchd or systemd)")
+    mode.add_argument("--uninstall", action="store_true",
+                      help="Remove the machine timer")
+    w.add_argument("--checkout", default="", metavar="DIR",
+                   help="Checkout whose open PRs to watch; else batch.watch_checkout")
     return parser
 
 
@@ -418,6 +442,9 @@ def cmd_batch(argv: list[str], ctx, *, bin_dir: Path, schema_version: str | None
         if args.command == "run":
             _check_run_args(parser, args)
             return _cmd_run(args, bin_dir)
+        if args.command == "watch":
+            import cli.pr_batch_watch
+            return cli.pr_batch_watch.cmd_watch(args, bin_dir)
         if args.command == "cancel":
             return cli.pr_batch_requests.cmd_cancel(args, bin_dir)
         if args.command == "report":

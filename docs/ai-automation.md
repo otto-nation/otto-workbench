@@ -1466,6 +1466,7 @@ Rebase, CI, comments and (opt-in) self-review across my open PRs. A default run 
 |---|---|---|---|---|
 | `(bare invocation)` | nothing | nowhere | every step runs drafted — nothing is pushed or posted | n/a |
 | `run --auto-publish` | a clean fast-forward of refs/heads/<branch> when an item closes with no findings | origin | pr push --expect <remote_sha> (docs/ai-automation.md#pr-push-contract). Never a force push, never a closeout. | a refused push leaves the item unpushed; the run continues |
+| `watch --once` | a clean fast-forward of refs/heads/<branch> when an item closes with no findings | origin | pr push --expect <remote_sha> (docs/ai-automation.md#pr-push-contract). Never a force push, never a closeout. | a refused push leaves the item unpushed; the run continues |
 | `run --no-verify` | nothing extra: changes how those publish pushes run | origin | skips the pre-push hook on every publish push; persisted so --continue honours it | as for the push |
 
 **Exit codes**

@@ -140,24 +140,21 @@ class _OnceTick:
             raise TickSkip("github") from None
         needs: list[Need] = []
         for row in self.plan.rows:
-            for step in _WATCH_STEPS:
-                need = row.need_for(step)
-                if need is not None and need.needed:
-                    needs.append(Need(row.key, step.value))
+            needs.extend(_needed_from_row(row))
         return tuple(needs)
 
     def live_labels(self) -> frozenset[str]:
         qe = batch.queue_entries.QueueEntries()
         try:
             ledger = qe._open()
-            if ledger is None:
-                self._skip_busy()
-            return frozenset(
-                entry.label for entry in ledger.entries()
-                if entry.state in LIVE_STATES and entry.label
-            )
         except otto_queue.ledger.LedgerError:
             self._skip_busy()
+            return frozenset()
+        if ledger is None:
+            self._skip_busy()
+            return frozenset()
+        return _live_labels(ledger)
+
 
     def _skip_busy(self) -> None:
         self.trail.info("watch_skipped", self.checkout, data={"reason": "busy"})
@@ -204,13 +201,7 @@ class _OnceTick:
             return ()
         found: list[Hold] = []
         for row in self.plan.rows:
-            state = pr.state.load_state(pr.target.target_dir(row.repo_key, row.branch))
-            if state is None:
-                continue
-            worktree = _worktree_for(row)
-            for finding in batch.target_report.findings(state):
-                key = f"{finding.reason.value}:{finding.step}"
-                found.append(Hold(row.key, key, worktree))
+            found.extend(_holds_for_row(row))
         return tuple(found)
 
     def notify(self, hold: Hold) -> bool:
@@ -262,3 +253,31 @@ def _worktree_for(row: PlanRow) -> str:
     except (OSError, ValueError):
         return ""
     return str(found) if found else ""
+
+
+def _needed_from_row(row: PlanRow) -> list[Need]:
+    out: list[Need] = []
+    for step in _WATCH_STEPS:
+        need = row.need_for(step)
+        if need is None or not need.needed:
+            continue
+        out.append(Need(row.key, step.value))
+    return out
+
+
+def _live_labels(ledger) -> frozenset[str]:
+    return frozenset(
+        entry.label for entry in ledger.entries()
+        if entry.state in LIVE_STATES and entry.label
+    )
+
+
+def _holds_for_row(row: PlanRow) -> list[Hold]:
+    state = pr.state.load_state(pr.target.target_dir(row.repo_key, row.branch))
+    if state is None:
+        return []
+    worktree = _worktree_for(row)
+    return [
+        Hold(row.key, f"{finding.reason.value}:{finding.step}", worktree)
+        for finding in batch.target_report.findings(state)
+    ]

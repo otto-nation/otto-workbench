@@ -79,13 +79,23 @@ def write_file(path: Path, content: str) -> None:
         raise
 
 
-def load_units(platform: str) -> None:
+def load_units(platform: str) -> int:
     if platform == "darwin":
-        subprocess.run(["launchctl", "load", str(PLIST)], check=False)
-        return
-    subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)
-    subprocess.run(
-        ["systemctl", "--user", "enable", "--now", SYSTEMD_TIMER], check=False)
+        listed = subprocess.run(
+            ["launchctl", "list", LABEL], check=False, capture_output=True)
+        if listed.returncode == 0:
+            subprocess.run(
+                ["launchctl", "unload", str(PLIST)],
+                check=False, capture_output=True)
+        return subprocess.run(
+            ["launchctl", "load", str(PLIST)], check=False).returncode
+    reload = subprocess.run(
+        ["systemctl", "--user", "daemon-reload"], check=False)
+    if reload.returncode != 0:
+        return reload.returncode
+    return subprocess.run(
+        ["systemctl", "--user", "enable", "--now", SYSTEMD_TIMER],
+        check=False).returncode
 
 
 def unload_units(platform: str) -> None:
@@ -108,19 +118,22 @@ def install(
     *,
     platform: str,
     write: Callable[[Path, str], None],
-    load: Callable[[], None],
+    load: Callable[[], int],
     set_watch: Callable[[bool], None],
     workbench_dir: Path,
     interval: int,
     log_dir: Path,
-) -> None:
+) -> int:
     if platform == "darwin":
         write(PLIST, render_plist(workbench_dir, interval, log_dir))
     else:
         write(SYSTEMD_USER_DIR / SYSTEMD_SERVICE, render_service(workbench_dir))
         write(SYSTEMD_USER_DIR / SYSTEMD_TIMER, render_timer(interval))
-    load()
+    status = load()
+    if status:
+        return status
     set_watch(True)
+    return 0
 
 
 def uninstall(

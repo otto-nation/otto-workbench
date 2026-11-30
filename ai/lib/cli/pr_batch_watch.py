@@ -66,7 +66,7 @@ def _install(args, bin_dir: Path) -> int:
         config.workbench_config_write.set_value(
             "batch.watch_checkout", args.checkout)
     platform = batch.watch_install.current_platform()
-    batch.watch_install.install(
+    return batch.watch_install.install(
         platform=platform,
         write=batch.watch_install.write_file,
         load=lambda: batch.watch_install.load_units(platform),
@@ -75,7 +75,6 @@ def _install(args, bin_dir: Path) -> int:
         interval=cfg.watch_interval,
         log_dir=batch.watch_install.log_dir(platform),
     )
-    return 0
 
 
 def _uninstall() -> int:

@@ -1,5 +1,6 @@
 """`pr batch watch --install` / `--uninstall` timer units."""
 
+import subprocess
 import sys
 from pathlib import Path
 
@@ -12,11 +13,13 @@ if str(LIB_DIR) not in sys.path:
 import cli.pr  # noqa: E402
 import config.workbench_config  # noqa: E402
 from batch.watch_install import (  # noqa: E402
+    LABEL,
     PLIST,
     SYSTEMD_SERVICE,
     SYSTEMD_TIMER,
     SYSTEMD_USER_DIR,
     install,
+    load_units,
     render_plist,
     render_service,
     render_timer,
@@ -149,13 +152,104 @@ def test_cli_install_persists_checkout_and_is_quiet(monkeypatch, capsys):
     monkeypatch.setattr(
         "config.workbench_config_write.set_value",
         lambda key, value, *a, **k: writes.append((key, value)))
-    monkeypatch.setattr(
-        "batch.watch_install.install", lambda **k: installs.append(k))
+    def fake_install(**k):
+        installs.append(k)
+        return 0
+    monkeypatch.setattr("batch.watch_install.install", fake_install)
     assert _main(["batch", "watch", "--install", "--checkout", "/wt"]) == 0
     out = capsys.readouterr()
     assert out.out == ""
     assert ("batch.watch_checkout", "/wt") in writes
     assert installs
+
+
+def test_install_does_not_set_watch_when_load_fails():
+    watches = []
+    status = install(
+        platform="darwin",
+        write=lambda path, content: None,
+        load=lambda: 1,
+        set_watch=lambda v: watches.append(v),
+        workbench_dir=Path("/wb"),
+        interval=60,
+        log_dir=Path("/logs"),
+    )
+    assert True not in watches
+    assert status != 0
+
+
+def test_install_linux_does_not_set_watch_when_load_fails():
+    watches = []
+    status = install(
+        platform="linux",
+        write=lambda path, content: None,
+        load=lambda: 1,
+        set_watch=lambda v: watches.append(v),
+        workbench_dir=Path("/wb"),
+        interval=60,
+        log_dir=Path("/logs"),
+    )
+    assert True not in watches
+    assert status != 0
+
+
+def test_cli_install_nonzero_when_load_fails(monkeypatch):
+    writes = []
+    monkeypatch.setattr(
+        config.workbench_config, "load_config_or_default",
+        lambda *_a, **_k: config.workbench_config.WorkbenchConfig(
+            batch=config.workbench_config.BatchConfig(watch_checkout="/wt")))
+    monkeypatch.setattr(
+        "config.workbench_config_write.set_value",
+        lambda key, value, *a, **k: writes.append((key, value)))
+    monkeypatch.setattr("batch.watch_install.write_file", lambda *a, **k: None)
+    monkeypatch.setattr("batch.watch_install.load_units", lambda platform: 1)
+    assert _main(["batch", "watch", "--install"]) != 0
+    assert ("batch.watch", "true") not in writes
+
+
+def _run_recording(calls, rc_for):
+    def fake_run(cmd, *a, **k):
+        argv = list(cmd)
+        calls.append(argv)
+        return subprocess.CompletedProcess(argv, rc_for(argv))
+    return fake_run
+
+
+def test_load_units_darwin_unloads_if_loaded_then_loads(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        "batch.watch_install.subprocess.run",
+        _run_recording(calls, lambda argv: 0))
+    assert load_units("darwin") == 0
+    assert calls == [
+        ["launchctl", "list", LABEL],
+        ["launchctl", "unload", str(PLIST)],
+        ["launchctl", "load", str(PLIST)],
+    ]
+
+
+def test_load_units_darwin_skips_unload_when_not_loaded(monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        "batch.watch_install.subprocess.run",
+        _run_recording(calls, lambda argv: 1 if argv[1] == "list" else 0))
+    assert load_units("darwin") == 0
+    assert calls == [
+        ["launchctl", "list", LABEL],
+        ["launchctl", "load", str(PLIST)],
+    ]
+
+
+def test_load_units_returns_nonzero_load_status(monkeypatch):
+    monkeypatch.setattr(
+        "batch.watch_install.subprocess.run",
+        _run_recording([], lambda argv: 5 if argv[1] == "load" else 1))
+    assert load_units("darwin") == 5
+    monkeypatch.setattr(
+        "batch.watch_install.subprocess.run",
+        _run_recording([], lambda argv: 7 if "enable" in argv else 0))
+    assert load_units("linux") == 7
 
 
 def test_cli_uninstall_is_quiet_and_does_not_cancel(monkeypatch, capsys):

@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -23,9 +24,11 @@ import batch.queue_entries
 import batch.target_report
 import batch.target_session
 import batch.watch
+import batch.watch_install
 import batch.watch_state
 import cli.pr_batch_common
 import config.workbench_config
+import config.workbench_config_write
 import git.topology
 import otto_queue.ledger
 import pr.context
@@ -44,14 +47,59 @@ _AGENT_SLUG = re.compile(r"[^a-z0-9_-]+")
 
 
 def cmd_watch(args, bin_dir: Path) -> int:
-    """Dispatch `--once` / `--install` / `--uninstall`. Install is Task 5."""
+    """Dispatch `--once` / `--install` / `--uninstall`."""
     if args.install:
-        print("pr batch: watch --install is not implemented", file=sys.stderr)
-        return 2
+        return _install(args, bin_dir)
     if args.uninstall:
-        print("pr batch: watch --uninstall is not implemented", file=sys.stderr)
-        return 2
+        return _uninstall()
     return _once(args, bin_dir)
+
+
+def _install(args, bin_dir: Path) -> int:
+    cfg = config.workbench_config.load_config_or_default(None).batch
+    checkout = args.checkout or cfg.watch_checkout
+    if not checkout:
+        print("pr batch: watch --install needs --checkout or batch.watch_checkout",
+              file=sys.stderr)
+        return 2
+    if args.checkout:
+        config.workbench_config_write.set_value(
+            "batch.watch_checkout", args.checkout)
+    platform = batch.watch_install.current_platform()
+    batch.watch_install.install(
+        platform=platform,
+        write=batch.watch_install.write_file,
+        load=lambda: batch.watch_install.load_units(platform),
+        set_watch=_set_watch,
+        workbench_dir=_workbench_dir(bin_dir),
+        interval=cfg.watch_interval,
+        log_dir=batch.watch_install.log_dir(platform),
+    )
+    return 0
+
+
+def _uninstall() -> int:
+    platform = batch.watch_install.current_platform()
+    batch.watch_install.uninstall(
+        platform=platform,
+        unload=lambda: batch.watch_install.unload_units(platform),
+        remove=lambda: batch.watch_install.remove_units(platform),
+        set_watch=_set_watch,
+    )
+    return 0
+
+
+def _set_watch(value: bool) -> None:
+    config.workbench_config_write.set_value(
+        "batch.watch", "true" if value else "false")
+
+
+def _workbench_dir(bin_dir: Path) -> Path:
+    for key in ("WORKBENCH_STABLE_DIR", "WORKBENCH_DIR"):
+        value = os.environ.get(key)
+        if value:
+            return Path(value)
+    return bin_dir.parent.parent
 
 
 def _once(args, bin_dir: Path) -> int:

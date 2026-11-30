@@ -36,10 +36,12 @@ def _main(argv):
 
 def test_render_plist_runs_watch_once():
     xml = render_plist(Path("/wb"), 300, Path("/logs"))
-    assert "batch</string>" in xml or "batch" in xml
+    assert "batch" in xml
     assert "--once" in xml
     assert "<integer>300</integer>" in xml
     assert "AbandonProcessGroup" in xml
+    assert "zsh/env.sh" in xml
+    assert "workbench_env" in xml
 
 
 def test_uninstall_does_not_cancel_queue():
@@ -59,10 +61,10 @@ def test_uninstall_sets_watch_false_and_does_not_cancel():
 
 def test_render_plist_uses_program_arguments_not_a_sleep():
     xml = render_plist(Path("/wb"), 60, Path("/logs"))
-    assert "<string>/wb/ai/bin/pr</string>" in xml
-    assert "<string>batch</string>" in xml
-    assert "<string>watch</string>" in xml
-    assert "<string>--once</string>" in xml
+    assert "<string>/bin/sh</string>" in xml
+    assert "zsh/env.sh" in xml
+    assert "workbench_env" in xml
+    assert 'exec "/wb/ai/bin/pr" batch watch --once' in xml
     assert "sleep" not in xml
     assert "<key>RunAtLoad</key>" in xml
     assert "<true/>" in xml
@@ -72,7 +74,9 @@ def test_render_plist_uses_program_arguments_not_a_sleep():
 def test_render_service_is_oneshot_watch_once():
     text = render_service(Path("/wb"))
     assert "Type=oneshot" in text
-    assert "/wb/ai/bin/pr batch watch --once" in text
+    assert "zsh/env.sh" in text
+    assert "workbench_env" in text
+    assert 'exec "/wb/ai/bin/pr" batch watch --once' in text
     assert "KillMode=process" in text
 
 
@@ -88,7 +92,7 @@ def test_timer_template_has_startup_and_active():
     assert "OnUnitActiveSec=" in text
 
 
-def test_install_darwin_writes_loads_and_sets_watch():
+def test_install_darwin_writes_loads_and_sets_watch(tmp_path):
     written = []
     loaded = []
     watches = []
@@ -99,7 +103,7 @@ def test_install_darwin_writes_loads_and_sets_watch():
         set_watch=lambda v: watches.append(v),
         workbench_dir=Path("/wb"),
         interval=60,
-        log_dir=Path("/logs"),
+        log_dir=tmp_path / "logs",
     )
     assert loaded == ["load"]
     assert watches == [True]
@@ -109,7 +113,7 @@ def test_install_darwin_writes_loads_and_sets_watch():
     assert "<integer>60</integer>" in written[0][1]
 
 
-def test_install_linux_writes_service_and_timer():
+def test_install_linux_writes_service_and_timer(tmp_path):
     written = {}
     install(
         platform="linux",
@@ -118,7 +122,7 @@ def test_install_linux_writes_service_and_timer():
         set_watch=lambda v: None,
         workbench_dir=Path("/wb"),
         interval=120,
-        log_dir=Path("/logs"),
+        log_dir=tmp_path / "logs",
     )
     service = written[SYSTEMD_USER_DIR / SYSTEMD_SERVICE]
     timer = written[SYSTEMD_USER_DIR / SYSTEMD_TIMER]
@@ -126,6 +130,21 @@ def test_install_linux_writes_service_and_timer():
     assert "--once" in service
     assert "OnStartupSec=120" in timer
     assert "OnUnitActiveSec=120" in timer
+
+
+def test_install_creates_log_dir(tmp_path):
+    log = tmp_path / "logs"
+    assert not log.exists()
+    install(
+        platform="darwin",
+        write=lambda path, content: None,
+        load=lambda: 0,
+        set_watch=lambda v: None,
+        workbench_dir=Path("/wb"),
+        interval=60,
+        log_dir=log,
+    )
+    assert log.is_dir()
 
 
 def test_cli_install_without_checkout_is_usage(monkeypatch, capsys):
@@ -163,7 +182,7 @@ def test_cli_install_persists_checkout_and_is_quiet(monkeypatch, capsys):
     assert installs
 
 
-def test_install_does_not_set_watch_when_load_fails():
+def test_install_does_not_set_watch_when_load_fails(tmp_path):
     watches = []
     status = install(
         platform="darwin",
@@ -172,13 +191,13 @@ def test_install_does_not_set_watch_when_load_fails():
         set_watch=lambda v: watches.append(v),
         workbench_dir=Path("/wb"),
         interval=60,
-        log_dir=Path("/logs"),
+        log_dir=tmp_path / "logs",
     )
     assert True not in watches
     assert status != 0
 
 
-def test_install_linux_does_not_set_watch_when_load_fails():
+def test_install_linux_does_not_set_watch_when_load_fails(tmp_path):
     watches = []
     status = install(
         platform="linux",
@@ -187,7 +206,7 @@ def test_install_linux_does_not_set_watch_when_load_fails():
         set_watch=lambda v: watches.append(v),
         workbench_dir=Path("/wb"),
         interval=60,
-        log_dir=Path("/logs"),
+        log_dir=tmp_path / "logs",
     )
     assert True not in watches
     assert status != 0

@@ -1738,9 +1738,9 @@ is final.
 (`author:@me`), steps rebase/ci/comments with `--with-ai` and
 `--auto-publish ff`, then exit. A launchd/systemd timer calls it;
 default off (`pr batch watch --install` / `--uninstall`). Clean work
-does not notify. A hold pages once and records the existing per-PR
-target session; attach with `pr target session` if Herdr did not start
-one. Ticks are in `otto-log` (`script=pr-batch-watch`); jobs stay on
+does not notify. A hold pages once; the notification names the PR, the
+finding, and `pr target session` (`--repo-dir` when a worktree exists).
+Ticks are in `otto-log` (`script=pr-batch-watch`); jobs stay on
 the batch run's `events.jsonl`.
 
 `pr batch run` emits `run_started` and returns; it does not wait for jobs or print `run_summary`. Report keys: `run` (`id`,

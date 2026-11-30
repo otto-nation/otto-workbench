@@ -4,12 +4,13 @@
 <dict>
 	<key>Label</key>
 	<string>com.otto-workbench.batch-watch</string>
+	<!-- workbench_env gives the tick the PATH and ~/.env.local an
+	     interactive shell has (zsh/env.sh). -->
 	<key>ProgramArguments</key>
 	<array>
-		<string>__WORKBENCH_DIR__/ai/bin/pr</string>
-		<string>batch</string>
-		<string>watch</string>
-		<string>--once</string>
+		<string>/bin/sh</string>
+		<string>-c</string>
+		<string>. "__WORKBENCH_DIR__/zsh/env.sh" &amp;&amp; workbench_env &amp;&amp; exec "__WORKBENCH_DIR__/ai/bin/pr" batch watch --once</string>
 	</array>
 	<key>StartInterval</key>
 	<integer>__INTERVAL__</integer>

@@ -124,6 +124,7 @@ def install(
     interval: int,
     log_dir: Path,
 ) -> int:
+    log_dir.mkdir(parents=True, exist_ok=True)
     if platform == "darwin":
         write(PLIST, render_plist(workbench_dir, interval, log_dir))
     else:

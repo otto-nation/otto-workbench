@@ -1,5 +1,6 @@
 """`pr batch watch` CLI: --once/--install/--uninstall and usage."""
 
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -45,7 +46,7 @@ def test_contract_lists_watch_once():
 
 
 HOLD = Hold("o/r#1", "ci_failing:ci", "/wt")
-NEED = Need("o/r#1", "ci")
+NEED = Need("o/r#1", "comments")
 
 
 def _recording_trail():
@@ -70,6 +71,7 @@ def test_submit_jobs_one_still_pages_when_not_busy(monkeypatch):
     adapter = cli.pr_batch_watch._OnceTick("/wt", Path("/bin"), trail)
     adapter.plan = object()
     monkeypatch.setattr(cli.pr_batch, "_start_run", _fake_started)
+    monkeypatch.setattr(cli.pr_batch, "_emit_started", lambda run: None)
     monkeypatch.setattr(cli.pr_batch_common, "submit_jobs", lambda *a, **k: 1)
     notified = []
     result = tick(
@@ -77,14 +79,71 @@ def test_submit_jobs_one_still_pages_when_not_busy(monkeypatch):
         live_labels=lambda: frozenset(),
         submit=adapter.submit,
         holds=lambda: (HOLD,),
-        notify=lambda h: notified.append(h),
-        ensure_session=lambda h: None,
+        notify=lambda h: notified.append(h) or True,
         state=WatchState(paged=set()),
     )
     assert result.skipped is None
     assert result.submitted == (NEED,)
     assert notified == [HOLD]
     assert trail.events == []
+
+
+def test_submit_emits_run_started(monkeypatch):
+    trail = _recording_trail()
+    adapter = cli.pr_batch_watch._OnceTick("/wt", Path("/bin"), trail)
+    adapter.plan = object()
+    emitted = []
+    monkeypatch.setattr(cli.pr_batch, "_start_run", _fake_started)
+    monkeypatch.setattr(cli.pr_batch, "_emit_started", lambda run: emitted.append(run))
+    monkeypatch.setattr(cli.pr_batch_common, "submit_jobs", lambda *a, **k: 0)
+    adapter.submit((NEED,))
+    assert len(emitted) == 1
+
+
+def test_notify_returns_false_when_herdr_fails(monkeypatch):
+    trail = _recording_trail()
+    adapter = cli.pr_batch_watch._OnceTick("/wt", Path("/bin"), trail)
+
+    def fail_run(*_a, **_k):
+        return subprocess.CompletedProcess(["herdr"], 1)
+
+    monkeypatch.setattr(cli.pr_batch_watch.subprocess, "run", fail_run)
+    assert adapter.notify(HOLD) is False
+    assert trail.events == []
+
+
+def test_notify_logs_and_names_target_session_when_herdr_succeeds(monkeypatch):
+    trail = _recording_trail()
+    adapter = cli.pr_batch_watch._OnceTick("/wt", Path("/bin"), trail)
+    calls = []
+
+    def ok_run(cmd, *a, **k):
+        calls.append(list(cmd))
+        return subprocess.CompletedProcess(list(cmd), 0)
+
+    monkeypatch.setattr(cli.pr_batch_watch.subprocess, "run", ok_run)
+    assert adapter.notify(HOLD) is True
+    assert trail.events == [("watch_notified", HOLD.key, {"finding": HOLD.finding})]
+    body = calls[0][calls[0].index("--body") + 1]
+    assert HOLD.finding in body
+    assert "pr --repo-dir /wt target session" in body
+
+
+def test_notify_omits_session_command_without_worktree(monkeypatch):
+    trail = _recording_trail()
+    adapter = cli.pr_batch_watch._OnceTick("/wt", Path("/bin"), trail)
+    calls = []
+
+    def ok_run(cmd, *a, **k):
+        calls.append(list(cmd))
+        return subprocess.CompletedProcess(list(cmd), 0)
+
+    monkeypatch.setattr(cli.pr_batch_watch.subprocess, "run", ok_run)
+    hold = Hold("o/r#1", "ci_failing:ci", "")
+    assert adapter.notify(hold) is True
+    body = calls[0][calls[0].index("--body") + 1]
+    assert body == hold.finding
+    assert "target session" not in body
 
 
 def test_ledger_busy_in_live_labels_does_not_submit(monkeypatch):
@@ -102,8 +161,7 @@ def test_ledger_busy_in_live_labels_does_not_submit(monkeypatch):
         live_labels=adapter.live_labels,
         submit=lambda ready: submitted.append(ready) or SubmitTick(ready, False),
         holds=lambda: (HOLD,),
-        notify=lambda h: notified.append(h),
-        ensure_session=lambda h: None,
+        notify=lambda h: notified.append(h) or True,
         state=WatchState(paged=set()),
     )
     assert result.skipped == "busy"
@@ -123,8 +181,7 @@ def test_unreadable_ledger_in_live_labels_does_not_submit(monkeypatch):
         live_labels=adapter.live_labels,
         submit=lambda ready: submitted.append(ready) or SubmitTick(ready, False),
         holds=lambda: (),
-        notify=lambda h: None,
-        ensure_session=lambda h: None,
+        notify=lambda h: True,
         state=WatchState(paged=set()),
     )
     assert result.skipped == "busy"

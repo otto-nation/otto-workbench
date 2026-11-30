@@ -7,9 +7,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from batch.run_session import SessionRecipe
-from batch.target_session import TargetSessionError
-
 
 @dataclass(frozen=True)
 class Need:
@@ -43,7 +40,6 @@ class TickResult:
     skipped: str | None
     submitted: tuple[Need, ...]
     notified: tuple[Hold, ...]
-    sessions: tuple[str, ...]
 
 
 @dataclass
@@ -56,17 +52,17 @@ def live_label(key: str, step: str) -> str:
     return f"pr batch · {step} · {key}"
 
 
-def session_recipe_for_hold(
-    hold: Hold,
-    recipe: Callable[[Hold], SessionRecipe | None],
-) -> SessionRecipe | None:
-    """None when hold.worktree is empty or recipe raises TargetSessionError."""
-    if not hold.worktree:
-        return None
-    try:
-        return recipe(hold)
-    except TargetSessionError:
-        return None
+def _live_pr_keys(labels: frozenset[str]) -> frozenset[str]:
+    keys: set[str] = set()
+    for label in labels:
+        parts = label.split(" · ", 2)
+        if len(parts) == 3 and parts[0] == "pr batch":
+            keys.add(parts[2])
+    return frozenset(keys)
+
+
+def _held_steps(holds: tuple[Hold, ...]) -> frozenset[tuple[str, str]]:
+    return frozenset((h.key, h.finding.rsplit(":", 1)[-1]) for h in holds)
 
 
 def tick(
@@ -75,54 +71,54 @@ def tick(
     live_labels: Callable[[], frozenset[str]],
     submit: Callable[[tuple[Need, ...]], SubmitTick],
     holds: Callable[[], tuple[Hold, ...]],
-    notify: Callable[[Hold], None],
-    ensure_session: Callable[[Hold], str | None],
+    notify: Callable[[Hold], bool],
     state: WatchState,
 ) -> TickResult:
-    """Submit needs that are not already live.
+    """Submit needs that are not already live or held.
 
     If load_needs or live_labels raises TickSkip, return skipped=kind and do
-    not submit or ping. Filter needs whose live_label is in live_labels before
-    submit. If submit.busy, do not ping (whole tick skip after whatever submit
-    returned). Otherwise page each new hold once; drop paged entries whose
-    finding is gone.
+    not submit or ping. Skip every need whose PR already has a live label, and
+    every (PR, step) whose saved findings already include that step. If
+    submit.busy, do not ping. Otherwise page each new hold once when notify
+    returns True; drop paged entries whose finding is gone.
     """
     try:
         needs = load_needs()
     except TickSkip as err:
-        return TickResult(skipped=err.kind, submitted=(), notified=(), sessions=())
+        return TickResult(skipped=err.kind, submitted=(), notified=())
 
     try:
         live = live_labels()
     except TickSkip as err:
-        return TickResult(skipped=err.kind, submitted=(), notified=(), sessions=())
-    ready = tuple(need for need in needs if live_label(need.key, need.step) not in live)
+        return TickResult(skipped=err.kind, submitted=(), notified=())
+    current_holds = holds()
+    live_prs = _live_pr_keys(live)
+    held = _held_steps(current_holds)
+    ready = tuple(
+        need for need in needs
+        if need.key not in live_prs and (need.key, need.step) not in held
+    )
     outcome = submit(ready)
     if outcome.busy:
         return TickResult(
             skipped="busy",
             submitted=outcome.submitted,
             notified=(),
-            sessions=(),
         )
-    current = {(h.key, h.finding) for h in holds()}
+    current = {(h.key, h.finding) for h in current_holds}
     # Drop paged entries whose finding is gone so a later recurrence pings.
     state.paged &= current
     notified: list[Hold] = []
-    sessions: list[str] = []
-    for h in holds():
+    for h in current_holds:
         ident = (h.key, h.finding)
         if ident in state.paged:
             continue
-        notify(h)
-        sid = ensure_session(h)
+        if not notify(h):
+            continue
         state.paged.add(ident)
         notified.append(h)
-        if sid:
-            sessions.append(h.key)
     return TickResult(
         skipped=None,
         submitted=outcome.submitted,
         notified=tuple(notified),
-        sessions=tuple(sessions),
     )

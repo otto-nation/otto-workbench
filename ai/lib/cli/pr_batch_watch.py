@@ -11,9 +11,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import json
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -22,7 +20,6 @@ import batch.inbox
 import batch.plan
 import batch.queue_entries
 import batch.target_report
-import batch.target_session
 import batch.watch
 import batch.watch_install
 import batch.watch_state
@@ -31,7 +28,6 @@ import config.workbench_config
 import config.workbench_config_write
 import git.topology
 import otto_queue.ledger
-import pr.context
 import pr.state
 import pr.target
 from batch.model import Step
@@ -42,8 +38,6 @@ from otto_queue.model import LIVE_STATES
 from otto_queue.submit import SubmitOutcome
 
 _WATCH_STEPS = (Step.REBASE, Step.CI, Step.COMMENTS)
-_AGENT_NAME_MAX = 32
-_AGENT_SLUG = re.compile(r"[^a-z0-9_-]+")
 
 
 def cmd_watch(args, bin_dir: Path) -> int:
@@ -119,7 +113,6 @@ def _once(args, bin_dir: Path) -> int:
             submit=tick.submit,
             holds=tick.holds,
             notify=tick.notify,
-            ensure_session=tick.ensure_session,
             state=state,
         )
         batch.watch_state.save(state)
@@ -137,7 +130,6 @@ class _OnceTick:
         self.bin_dir = bin_dir
         self.trail = trail
         self.plan: Plan | None = None
-        self.rows: dict[str, PlanRow] = {}
         self.run_owns_refs = False
 
     def load_needs(self) -> tuple[Need, ...]:
@@ -146,7 +138,6 @@ class _OnceTick:
         except batch.plan.PlanError:
             self.trail.info("watch_skipped", self.checkout, data={"reason": "github"})
             raise TickSkip("github") from None
-        self.rows = {row.key: row for row in self.plan.rows}
         needs: list[Need] = []
         for row in self.plan.rows:
             for step in _WATCH_STEPS:
@@ -196,6 +187,7 @@ class _OnceTick:
                 focus=())
             self.run_owns_refs = True
             try:
+                cli.pr_batch._emit_started(started.session.run)
                 cli.pr_batch_common.submit_jobs(
                     started.session.run, str(self.bin_dir / "pr"),
                     submit=submit)
@@ -221,27 +213,22 @@ class _OnceTick:
                 found.append(Hold(row.key, key, worktree))
         return tuple(found)
 
-    def notify(self, hold: Hold) -> None:
-        subprocess.run(
-            ["herdr", "notification", "show", hold.key,
-             "--body", hold.finding, "--sound", "request"],
-            check=False, capture_output=True,
-        )
+    def notify(self, hold: Hold) -> bool:
+        body = hold.finding
+        if hold.worktree:
+            body = f"{hold.finding}\npr --repo-dir {hold.worktree} target session"
+        try:
+            proc = subprocess.run(
+                ["herdr", "notification", "show", hold.key,
+                 "--body", body, "--sound", "request"],
+                check=False, capture_output=True,
+            )
+        except OSError:
+            return False
+        if proc.returncode != 0:
+            return False
         self.trail.info("watch_notified", hold.key, data={"finding": hold.finding})
-
-    def ensure_session(self, hold: Hold) -> str | None:
-        row = self.rows.get(hold.key)
-        recipe = batch.watch.session_recipe_for_hold(
-            hold, lambda h: _recipe_for_hold(h, row))
-        if recipe is None:
-            return None
-        listed = _herdr_agent_names()
-        if listed is None:
-            return None
-        name = _agent_name(recipe.session_id)
-        if name in listed:
-            return name
-        return None
+        return True
 
     def drop_unowned_refs(self) -> None:
         if self.plan is None or self.run_owns_refs:
@@ -275,67 +262,3 @@ def _worktree_for(row: PlanRow) -> str:
     except (OSError, ValueError):
         return ""
     return str(found) if found else ""
-
-
-def _recipe_for_hold(hold: Hold, row: PlanRow | None):
-    if row is None:
-        raise batch.target_session.TargetSessionError(f"no plan row for {hold.key}")
-    wt = Path(hold.worktree) if hold.worktree else None
-    ctx = pr.context.ResolvedContext(
-        repo=row.repo,
-        branch=row.branch,
-        pr_number=row.pr,
-        worktree_root=wt,
-        head_sha=row.head_sha,
-        target_dir=pr.target.target_dir(row.repo_key, row.branch),
-    )
-    return batch.target_session.recipe(ctx)
-
-
-def _agent_name(session_id: str) -> str:
-    slug = _AGENT_SLUG.sub("-", session_id.lower()).strip("-")
-    if not slug or not slug[0].isalpha():
-        slug = f"t{slug}"
-    return slug[:_AGENT_NAME_MAX]
-
-
-def _herdr_agent_names() -> set[str] | None:
-    try:
-        proc = subprocess.run(
-            ["herdr", "agent", "list"],
-            capture_output=True, text=True, timeout=15,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    text = (proc.stdout or "").strip()
-    if proc.returncode != 0:
-        return None
-    if not text:
-        return set()
-    try:
-        data = json.loads(text)
-    except json.JSONDecodeError:
-        return {line.strip() for line in text.splitlines() if line.strip()}
-    if isinstance(data, dict) and data.get("error"):
-        return None
-    return _names_from_list_payload(data)
-
-
-def _names_from_list_payload(data: object) -> set[str]:
-    names: set[str] = set()
-    rows: object = data
-    if isinstance(data, dict):
-        rows = data.get("agents") or data.get("items") or data.get("data") or []
-    if isinstance(rows, dict):
-        rows = list(rows.values())
-    if not isinstance(rows, list):
-        return names
-    for row in rows:
-        if isinstance(row, str) and row:
-            names.add(row)
-        elif isinstance(row, dict):
-            for key in ("id", "name", "agent"):
-                val = row.get(key)
-                if isinstance(val, str) and val:
-                    names.add(val)
-    return names

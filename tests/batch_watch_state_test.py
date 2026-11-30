@@ -19,3 +19,15 @@ def test_save_roundtrip(tmp_path):
 
 def test_load_missing_returns_empty(tmp_path):
     assert load(tmp_path / "missing.json").paged == set()
+
+
+def test_load_corrupt_returns_empty(tmp_path):
+    p = tmp_path / "watch.json"
+    p.write_text("{not json")
+    assert load(p).paged == set()
+
+
+def test_load_unknown_schema_returns_empty(tmp_path):
+    p = tmp_path / "watch.json"
+    p.write_text('{"schema_version": 99, "paged": ["o/r#1\\tci_failing:ci"]}')
+    assert load(p).paged == set()

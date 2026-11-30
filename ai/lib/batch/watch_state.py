@@ -27,12 +27,17 @@ def load(p: Path | None = None) -> WatchState:
     target = path() if p is None else p
     if not target.is_file():
         return WatchState(paged=set())
-    data = json.loads(target.read_text())
-    paged: set[tuple[str, str]] = set()
-    for entry in data.get("paged", []):
-        key, finding = entry.split("\t", 1)
-        paged.add((key, finding))
-    return WatchState(paged=paged)
+    try:
+        data = json.loads(target.read_text())
+        if data.get("schema_version") != SCHEMA_VERSION:
+            return WatchState(paged=set())
+        paged: set[tuple[str, str]] = set()
+        for entry in data.get("paged", []):
+            key, finding = entry.split("\t", 1)
+            paged.add((key, finding))
+        return WatchState(paged=paged)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return WatchState(paged=set())
 
 
 def save(state: WatchState, p: Path | None = None) -> None:

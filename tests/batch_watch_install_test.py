@@ -44,6 +44,14 @@ def test_render_plist_runs_watch_once():
     assert "workbench_env" in xml
 
 
+def test_watch_interval_rejects_below_one():
+    import pytest
+    with pytest.raises(ValueError, match="watch_interval"):
+        config.workbench_config.BatchConfig(watch_interval=0)
+    with pytest.raises(ValueError, match="watch_interval"):
+        config.workbench_config.BatchConfig(watch_interval=-1)
+
+
 def test_uninstall_does_not_cancel_queue():
     calls = []
     uninstall(platform="darwin", unload=lambda: calls.append("unload"),
@@ -184,6 +192,7 @@ def test_cli_install_persists_checkout_and_is_quiet(monkeypatch, capsys):
 
 def test_install_does_not_set_watch_when_load_fails(tmp_path):
     watches = []
+    removed = []
     status = install(
         platform="darwin",
         write=lambda path, content: None,
@@ -192,9 +201,11 @@ def test_install_does_not_set_watch_when_load_fails(tmp_path):
         workbench_dir=Path("/wb"),
         interval=60,
         log_dir=tmp_path / "logs",
+        remove=lambda: removed.append("remove"),
     )
     assert True not in watches
     assert status != 0
+    assert removed == ["remove"]
 
 
 def test_install_linux_does_not_set_watch_when_load_fails(tmp_path):
@@ -223,8 +234,25 @@ def test_cli_install_nonzero_when_load_fails(monkeypatch):
         lambda key, value, *a, **k: writes.append((key, value)))
     monkeypatch.setattr("batch.watch_install.write_file", lambda *a, **k: None)
     monkeypatch.setattr("batch.watch_install.load_units", lambda platform: 1)
+    monkeypatch.setattr("batch.watch_install.remove_units", lambda platform: None)
     assert _main(["batch", "watch", "--install"]) != 0
     assert ("batch.watch", "true") not in writes
+
+
+def test_cli_install_does_not_persist_checkout_when_load_fails(monkeypatch):
+    writes = []
+    monkeypatch.setattr(
+        config.workbench_config, "load_config_or_default",
+        lambda *_a, **_k: config.workbench_config.WorkbenchConfig(
+            batch=config.workbench_config.BatchConfig(watch_interval=60)))
+    monkeypatch.setattr(
+        "config.workbench_config_write.set_value",
+        lambda key, value, *a, **k: writes.append((key, value)))
+    monkeypatch.setattr("batch.watch_install.write_file", lambda *a, **k: None)
+    monkeypatch.setattr("batch.watch_install.load_units", lambda platform: 1)
+    monkeypatch.setattr("batch.watch_install.remove_units", lambda platform: None)
+    assert _main(["batch", "watch", "--install", "--checkout", "/wt"]) != 0
+    assert ("batch.watch_checkout", "/wt") not in writes
 
 
 def _run_recording(calls, rc_for):
@@ -258,6 +286,21 @@ def test_load_units_darwin_skips_unload_when_not_loaded(monkeypatch):
         ["launchctl", "list", LABEL],
         ["launchctl", "load", str(PLIST)],
     ]
+
+
+def test_load_units_timeout_is_nonzero(monkeypatch):
+    def boom(*_a, **_k):
+        raise subprocess.TimeoutExpired("launchctl", 1)
+    monkeypatch.setattr("batch.watch_install.subprocess.run", boom)
+    assert load_units("darwin") == 1
+
+
+def test_unload_units_timeout_is_swallowed(monkeypatch):
+    def boom(*_a, **_k):
+        raise subprocess.TimeoutExpired("launchctl", 1)
+    monkeypatch.setattr("batch.watch_install.subprocess.run", boom)
+    from batch.watch_install import unload_units
+    unload_units("darwin")
 
 
 def test_load_units_returns_nonzero_load_status(monkeypatch):

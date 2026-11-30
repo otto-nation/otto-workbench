@@ -91,6 +91,29 @@ def test_github_skip_does_not_submit_or_ping():
     assert notified == []
 
 
+def test_live_labels_runs_before_load_needs_on_busy():
+    order = []
+    notified = []
+
+    def load():
+        order.append("load")
+        return (Need("o/r#1", "ci"),)
+
+    def live():
+        order.append("live")
+        raise TickSkip("busy")
+
+    result = tick(
+        load_needs=load, live_labels=live,
+        submit=lambda ready: SubmitTick(ready, False),
+        holds=lambda: (), notify=lambda h: notified.append(h) or True,
+        state=WatchState(paged=set()),
+    )
+    assert order == ["live"]
+    assert result.skipped == "busy"
+    assert notified == []
+
+
 def test_live_labels_tick_skip_does_not_submit_or_ping():
     submitted = []
     notified = []

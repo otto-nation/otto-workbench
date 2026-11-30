@@ -33,6 +33,7 @@ class TickSkip(Exception):
 class SubmitTick:
     submitted: tuple[Need, ...]
     busy: bool
+    failed: bool = False
 
 
 @dataclass(frozen=True)
@@ -40,6 +41,7 @@ class TickResult:
     skipped: str | None
     submitted: tuple[Need, ...]
     notified: tuple[Hold, ...]
+    failed: bool = False
 
 
 @dataclass
@@ -83,12 +85,12 @@ def tick(
     returns True; drop paged entries whose finding is gone.
     """
     try:
-        needs = load_needs()
+        live = live_labels()
     except TickSkip as err:
         return TickResult(skipped=err.kind, submitted=(), notified=())
 
     try:
-        live = live_labels()
+        needs = load_needs()
     except TickSkip as err:
         return TickResult(skipped=err.kind, submitted=(), notified=())
     current_holds = holds()
@@ -104,6 +106,7 @@ def tick(
             skipped="busy",
             submitted=outcome.submitted,
             notified=(),
+            failed=outcome.failed,
         )
     current = {(h.key, h.finding) for h in current_holds}
     # Drop paged entries whose finding is gone so a later recurrence pings.
@@ -121,4 +124,5 @@ def tick(
         skipped=None,
         submitted=outcome.submitted,
         notified=tuple(notified),
+        failed=outcome.failed,
     )

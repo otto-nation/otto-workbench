@@ -691,6 +691,11 @@ class BatchConfig:
     watch_interval: int = field(default=300, metadata={"scope": _BATCH_WATCH_MACHINE_ONLY})
     watch_checkout: str = field(default="", metadata={"scope": _BATCH_WATCH_MACHINE_ONLY})
 
+    def __post_init__(self):
+        if self.watch_interval < 1:
+            raise ValueError(
+                f"batch.watch_interval must be 1 or more, not {self.watch_interval}")
+
 
 @dataclass(frozen=True)
 class MaintenancePruneConfig:

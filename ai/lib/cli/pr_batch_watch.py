@@ -18,7 +18,7 @@ from pathlib import Path
 
 import batch.inbox
 import batch.plan
-import batch.queue_entries
+import batch.store
 import batch.target_report
 import batch.watch
 import batch.watch_install
@@ -30,10 +30,12 @@ import git.topology
 import otto_queue.ledger
 import pr.state
 import pr.target
-from batch.model import Step
+from batch.model import FINISHED_RUN, RunStatus, Step
 from batch.plan import Plan, PlanRow
 from batch.watch import Hold, Need, SubmitTick, TickSkip
+import core.flock_wait
 import core.timeouts
+import core.workbench_paths
 from core.trail import Trail
 from otto_queue.model import LIVE_STATES
 from otto_queue.submit import SubmitOutcome
@@ -57,11 +59,8 @@ def _install(args, bin_dir: Path) -> int:
         print("pr batch: watch --install needs --checkout or batch.watch_checkout",
               file=sys.stderr)
         return 2
-    if args.checkout:
-        config.workbench_config_write.set_value(
-            "batch.watch_checkout", args.checkout)
     platform = batch.watch_install.current_platform()
-    return batch.watch_install.install(
+    status = batch.watch_install.install(
         platform=platform,
         write=batch.watch_install.write_file,
         load=lambda: batch.watch_install.load_units(platform),
@@ -69,7 +68,12 @@ def _install(args, bin_dir: Path) -> int:
         workbench_dir=_workbench_dir(bin_dir),
         interval=cfg.watch_interval,
         log_dir=batch.watch_install.log_dir(platform),
+        remove=lambda: batch.watch_install.remove_units(platform),
     )
+    if status == 0 and args.checkout:
+        config.workbench_config_write.set_value(
+            "batch.watch_checkout", args.checkout)
+    return status
 
 
 def _uninstall() -> int:
@@ -106,21 +110,26 @@ def _once(args, bin_dir: Path) -> int:
     trail = Trail.start(script="pr-batch-watch", context={"checkout": checkout},
                         record=True)
     tick = _OnceTick(checkout, bin_dir, trail)
+    lock = core.workbench_paths.state_dir() / "batch" / "watch.lock"
     try:
-        state = batch.watch_state.load()
-        batch.watch.tick(
-            load_needs=tick.load_needs,
-            live_labels=tick.live_labels,
-            submit=tick.submit,
-            holds=tick.holds,
-            notify=tick.notify,
-            state=state,
-        )
-        batch.watch_state.save(state)
+        with core.flock_wait.held(lock, wait_s=0) as locked:
+            if not locked:
+                trail.info("watch_skipped", checkout, data={"reason": "busy"})
+                return 0
+            state = batch.watch_state.load()
+            result = batch.watch.tick(
+                load_needs=tick.load_needs,
+                live_labels=tick.live_labels,
+                submit=tick.submit,
+                holds=tick.holds,
+                notify=tick.notify,
+                state=state,
+            )
+            batch.watch_state.save(state)
+        return 1 if result.failed else 0
     finally:
         tick.drop_unowned_refs()
         trail.finish()
-    return 0
 
 
 class _OnceTick:
@@ -145,21 +154,19 @@ class _OnceTick:
         return tuple(needs)
 
     def live_labels(self) -> frozenset[str]:
-        qe = batch.queue_entries.QueueEntries()
         try:
-            ledger = qe._open()
-        except otto_queue.ledger.LedgerError:
-            self._skip_busy()
+            ledger = otto_queue.ledger.Ledger.open()
+        except otto_queue.ledger.LedgerBusy:
+            self._skip("busy")
             return frozenset()
-        if ledger is None:
-            self._skip_busy()
+        except otto_queue.ledger.LedgerError:
+            self._skip("ledger")
             return frozenset()
         return _live_labels(ledger)
 
-
-    def _skip_busy(self) -> None:
-        self.trail.info("watch_skipped", self.checkout, data={"reason": "busy"})
-        raise TickSkip("busy")
+    def _skip(self, reason: str) -> None:
+        self.trail.info("watch_skipped", self.checkout, data={"reason": reason})
+        raise TickSkip(reason)
 
     def submit(self, ready: tuple[Need, ...]) -> SubmitTick:
         if not ready or self.plan is None:
@@ -167,17 +174,54 @@ class _OnceTick:
         import cli.otto_queue
         import cli.pr_batch
         import otto_queue.submit
-        ns = _run_namespace(self.checkout, ready)
+        queued: list[Need] = []
         busy = False
+        failed = False
 
         def submit(request):
-            nonlocal busy
+            nonlocal busy, failed
             result = otto_queue.submit.submit(
                 request, cli.otto_queue.machine_policy())
             if result.outcome is SubmitOutcome.BUSY:
                 busy = True
+            elif result.outcome is SubmitOutcome.NO_WORKER or result.entry_id is None:
+                failed = True
+            else:
+                need = _need_from_request(request)
+                if need is not None:
+                    queued.append(need)
             return result
 
+        covering = _covering_unfinished(ready)
+        if covering is not None:
+            if self._continue_run(covering, submit):
+                busy = True
+        else:
+            self._mint_run(ready, submit, queued)
+        if busy and not queued:
+            self.trail.info("watch_skipped", self.checkout, data={"reason": "busy"})
+            return SubmitTick(tuple(queued), True, failed=failed)
+        return SubmitTick(tuple(queued), False, failed=failed)
+
+    def _continue_run(self, run_id: str, submit) -> bool:
+        import cli.pr_batch_common
+        try:
+            with batch.store.session(
+                run_id, batch.store.Role.DRIVER,
+                inbox=batch.inbox.Inbox(batch.inbox.ApplyContext()),
+                command=f"pr batch run --continue {run_id}",
+            ) as session:
+                cli.pr_batch_common.submit_jobs(
+                    session.run, str(self.bin_dir / "pr"), submit=submit)
+                session.commit()
+        except (batch.store.RunBusy, batch.store.RunNotFound,
+                batch.store.RunUnreachable):
+            return True
+        return False
+
+    def _mint_run(self, ready: tuple[Need, ...], submit, queued: list[Need]) -> None:
+        import cli.pr_batch
+        ns = _run_namespace(self.checkout, ready)
         with contextlib.ExitStack() as held:
             started = cli.pr_batch._start_run(
                 held, ns, self.plan,
@@ -189,13 +233,11 @@ class _OnceTick:
                 cli.pr_batch_common.submit_jobs(
                     started.session.run, str(self.bin_dir / "pr"),
                     submit=submit)
+                if not queued:
+                    started.session.run.status = RunStatus.CANCELLED
                 started.session.commit()
             finally:
                 started.trail.finish()
-        if busy:
-            self.trail.info("watch_skipped", self.checkout, data={"reason": "busy"})
-            return SubmitTick(ready, True)
-        return SubmitTick(ready, False)
 
     def holds(self) -> tuple[Hold, ...]:
         if self.plan is None:
@@ -227,6 +269,29 @@ class _OnceTick:
         if self.plan is None or self.run_owns_refs:
             return
         batch.plan.drop_refs(self.plan.ref_dirs, self.plan.ref_namespace)
+
+
+def _covering_unfinished(ready: tuple[Need, ...]) -> str | None:
+    keys = {need.key for need in ready}
+    found: str | None = None
+    for run_id in batch.store.run_ids():
+        try:
+            run = batch.store.load(run_id)
+        except (batch.store.RunNotFound, ValueError, TypeError):
+            continue
+        if run.status in FINISHED_RUN:
+            continue
+        if keys <= {item.key for item in run.items}:
+            found = run_id
+    return found
+
+
+def _need_from_request(request) -> Need | None:
+    label = getattr(request, "label", None) or ""
+    parts = label.split(" · ", 2)
+    if len(parts) != 3 or parts[0] != "pr batch":
+        return None
+    return Need(parts[2], parts[1])
 
 
 def _run_namespace(checkout: str, ready: tuple[Need, ...]) -> argparse.Namespace:

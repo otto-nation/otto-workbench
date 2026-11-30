@@ -81,35 +81,41 @@ def write_file(path: Path, content: str) -> None:
 
 
 def load_units(platform: str) -> int:
-    if platform == "darwin":
-        listed = subprocess.run(
-            ["launchctl", "list", LABEL], check=False, capture_output=True,
+    try:
+        if platform == "darwin":
+            listed = subprocess.run(
+                ["launchctl", "list", LABEL], check=False, capture_output=True,
+                timeout=core.timeouts.LOCAL)
+            if listed.returncode == 0:
+                subprocess.run(
+                    ["launchctl", "unload", str(PLIST)],
+                    check=False, capture_output=True, timeout=core.timeouts.LOCAL)
+            return subprocess.run(
+                ["launchctl", "load", str(PLIST)], check=False,
+                timeout=core.timeouts.LOCAL).returncode
+        reload = subprocess.run(
+            ["systemctl", "--user", "daemon-reload"], check=False,
             timeout=core.timeouts.LOCAL)
-        if listed.returncode == 0:
-            subprocess.run(
-                ["launchctl", "unload", str(PLIST)],
-                check=False, capture_output=True, timeout=core.timeouts.LOCAL)
+        if reload.returncode != 0:
+            return reload.returncode
         return subprocess.run(
-            ["launchctl", "load", str(PLIST)], check=False,
-            timeout=core.timeouts.LOCAL).returncode
-    reload = subprocess.run(
-        ["systemctl", "--user", "daemon-reload"], check=False,
-        timeout=core.timeouts.LOCAL)
-    if reload.returncode != 0:
-        return reload.returncode
-    return subprocess.run(
-        ["systemctl", "--user", "enable", "--now", SYSTEMD_TIMER],
-        check=False, timeout=core.timeouts.LOCAL).returncode
+            ["systemctl", "--user", "enable", "--now", SYSTEMD_TIMER],
+            check=False, timeout=core.timeouts.LOCAL).returncode
+    except (OSError, subprocess.TimeoutExpired):
+        return 1
 
 
 def unload_units(platform: str) -> None:
-    if platform == "darwin":
-        subprocess.run(["launchctl", "unload", str(PLIST)], check=False,
-                       timeout=core.timeouts.LOCAL)
+    try:
+        if platform == "darwin":
+            subprocess.run(["launchctl", "unload", str(PLIST)], check=False,
+                           timeout=core.timeouts.LOCAL)
+            return
+        subprocess.run(
+            ["systemctl", "--user", "disable", "--now", SYSTEMD_TIMER], check=False,
+            timeout=core.timeouts.LOCAL)
+    except (OSError, subprocess.TimeoutExpired):
         return
-    subprocess.run(
-        ["systemctl", "--user", "disable", "--now", SYSTEMD_TIMER], check=False,
-        timeout=core.timeouts.LOCAL)
 
 
 def remove_units(platform: str) -> None:
@@ -129,6 +135,7 @@ def install(
     workbench_dir: Path,
     interval: int,
     log_dir: Path,
+    remove: Callable[[], None] | None = None,
 ) -> int:
     log_dir.mkdir(parents=True, exist_ok=True)
     if platform == "darwin":
@@ -138,6 +145,8 @@ def install(
         write(SYSTEMD_USER_DIR / SYSTEMD_TIMER, render_timer(interval))
     status = load()
     if status:
+        if remove is not None:
+            remove()
         return status
     set_watch(True)
     return 0

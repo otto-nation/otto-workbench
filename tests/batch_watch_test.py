@@ -6,7 +6,7 @@ LIB_DIR = REPO_ROOT / "ai" / "lib"
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
-from batch.watch import Need, SubmitTick, TickSkip, WatchState, live_label, tick  # noqa: E402
+from batch.watch import Hold, Need, SubmitTick, TickSkip, WatchState, live_label, tick  # noqa: E402
 
 
 def _tick(*, needs, live=frozenset(), submit_result=None, busy=False, holds=(), state=None):
@@ -76,3 +76,49 @@ def test_busy_skip_does_not_ping():
     )
     assert result.skipped == "busy"
     assert notified == []
+
+
+HOLD = Hold("o/r#1", "ci_failing:ci", "/wt/branch")
+
+
+def test_clean_tick_does_not_notify():
+    notified = []
+    tick(
+        load_needs=lambda: (), live_labels=lambda: frozenset(),
+        submit=lambda ready: SubmitTick((), False),
+        holds=lambda: (), notify=lambda h: notified.append(h),
+        ensure_session=lambda h: None, state=WatchState(paged=set()),
+    )
+    assert notified == []
+
+
+def test_hold_notifies_once_then_not_again():
+    notified = []
+    state = WatchState(paged=set())
+    kwargs = dict(
+        load_needs=lambda: (), live_labels=lambda: frozenset(),
+        submit=lambda ready: SubmitTick((), False),
+        holds=lambda: (HOLD,), notify=lambda h: notified.append(h),
+        ensure_session=lambda h: None, state=state,
+    )
+    r1 = tick(**kwargs)
+    r2 = tick(**kwargs)
+    assert r1.notified == (HOLD,)
+    assert r2.notified == ()
+    assert notified == [HOLD]
+
+
+def test_cleared_finding_can_notify_again():
+    notified = []
+    state = WatchState(paged=set())
+    def run(holds):
+        return tick(
+            load_needs=lambda: (), live_labels=lambda: frozenset(),
+            submit=lambda ready: SubmitTick((), False),
+            holds=lambda: holds, notify=lambda h: notified.append(h),
+            ensure_session=lambda h: None, state=state,
+        )
+    run((HOLD,))
+    run(())          # finding gone → drop from paged
+    run((HOLD,))     # recurrence
+    assert notified == [HOLD, HOLD]

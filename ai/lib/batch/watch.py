@@ -68,7 +68,7 @@ def tick(
     If load_needs raises TickSkip, return skipped=kind and do not submit or ping.
     Filter needs whose live_label is in live_labels before submit.
     If submit.busy, do not ping (whole tick skip after whatever submit returned).
-    Otherwise process holds in a later task.
+    Otherwise page each new hold once; drop paged entries whose finding is gone.
     """
     try:
         needs = load_needs()
@@ -85,9 +85,24 @@ def tick(
             notified=(),
             sessions=(),
         )
+    current = {(h.key, h.finding) for h in holds()}
+    # Drop paged entries whose finding is gone so a later recurrence pings.
+    state.paged &= current
+    notified: list[Hold] = []
+    sessions: list[str] = []
+    for h in holds():
+        ident = (h.key, h.finding)
+        if ident in state.paged:
+            continue
+        notify(h)
+        sid = ensure_session(h)
+        state.paged.add(ident)
+        notified.append(h)
+        if sid is not None:
+            sessions.append(sid)
     return TickResult(
         skipped=None,
         submitted=outcome.submitted,
-        notified=(),
-        sessions=(),
+        notified=tuple(notified),
+        sessions=tuple(sessions),
     )

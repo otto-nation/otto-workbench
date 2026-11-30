@@ -62,8 +62,9 @@ Each row is one line:
 
 `url — title — +N/−M`
 
-Use the JSON `url`, `title`, `additions`, `deletions`. If `deletions` is null,
-write `+N` only. No indented body. No file counts. Full GitHub URLs.
+Use the JSON `url`, `title`, `additions`, `deletions`. If `additions` is null,
+omit the diff suffix. If `deletions` is null, write `+N` only. No indented
+body. No file counts. Full GitHub URLs.
 
 Do not list drafts under Waiting on review. Do not list approved PRs there
 either.

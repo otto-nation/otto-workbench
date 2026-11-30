@@ -7,6 +7,9 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from batch.run_session import SessionRecipe
+from batch.target_session import TargetSessionError
+
 
 @dataclass(frozen=True)
 class Need:
@@ -51,6 +54,19 @@ class WatchState:
 def live_label(key: str, step: str) -> str:
     """Same string submit_ready uses: f'pr batch · {step} · {key}'."""
     return f"pr batch · {step} · {key}"
+
+
+def session_recipe_for_hold(
+    hold: Hold,
+    recipe: Callable[[Hold], SessionRecipe | None],
+) -> SessionRecipe | None:
+    """None when hold.worktree is empty or recipe raises TargetSessionError."""
+    if not hold.worktree:
+        return None
+    try:
+        return recipe(hold)
+    except TargetSessionError:
+        return None
 
 
 def tick(
@@ -98,8 +114,8 @@ def tick(
         sid = ensure_session(h)
         state.paged.add(ident)
         notified.append(h)
-        if sid is not None:
-            sessions.append(sid)
+        if sid:
+            sessions.append(h.key)
     return TickResult(
         skipped=None,
         submitted=outcome.submitted,

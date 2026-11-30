@@ -6,7 +6,12 @@ LIB_DIR = REPO_ROOT / "ai" / "lib"
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
-from batch.watch import Hold, Need, SubmitTick, TickSkip, WatchState, live_label, tick  # noqa: E402
+from batch.run_session import SessionRecipe  # noqa: E402
+from batch.target_session import TargetSessionError  # noqa: E402
+from batch.watch import (  # noqa: E402
+    Hold, Need, SubmitTick, TickSkip, WatchState, live_label,
+    session_recipe_for_hold, tick,
+)
 
 
 def _tick(*, needs, live=frozenset(), submit_result=None, busy=False, holds=(), state=None):
@@ -122,3 +127,65 @@ def test_cleared_finding_can_notify_again():
     run(())          # finding gone → drop from paged
     run((HOLD,))     # recurrence
     assert notified == [HOLD, HOLD]
+
+
+def test_ensure_session_runs_only_on_new_hold():
+    HOLD = Hold("o/r#1", "threads_need_human:comments", "/wt")
+    started = []
+    state = WatchState(paged=set())
+    def ensure(h):
+        started.append(h.key)
+        return "target-abc"
+    kwargs = dict(
+        load_needs=lambda: (), live_labels=lambda: frozenset(),
+        submit=lambda ready: SubmitTick((), False),
+        holds=lambda: (HOLD,), notify=lambda h: None,
+        ensure_session=ensure, state=state,
+    )
+    r1 = tick(**kwargs)
+    r2 = tick(**kwargs)
+    assert r1.sessions == ("o/r#1",)
+    assert r2.sessions == ()
+    assert started == ["o/r#1"]
+
+
+def test_empty_worktree_still_notifies_without_session():
+    hold = Hold("o/r#1", "ci_failing:ci", "")
+    started = []
+    notified = []
+    tick(
+        load_needs=lambda: (), live_labels=lambda: frozenset(),
+        submit=lambda ready: SubmitTick((), False),
+        holds=lambda: (hold,), notify=lambda h: notified.append(h),
+        ensure_session=lambda h: started.append(h) or None,
+        state=WatchState(paged=set()),
+    )
+    assert notified == [hold]
+    # adapter in Task 4 must not call Herdr when worktree == ""
+
+
+def test_session_recipe_for_hold_skips_empty_worktree():
+    called = []
+    hold = Hold("o/r#1", "ci_failing:ci", "")
+
+    def recipe(h):
+        called.append(h)
+        return SessionRecipe("id", "n", "/wt", ("pi",), {})
+
+    assert session_recipe_for_hold(hold, recipe) is None
+    assert called == []
+
+
+def test_session_recipe_for_hold_swallows_target_session_error():
+    hold = Hold("o/r#1", "ci_failing:ci", "/wt")
+
+    def recipe(_h):
+        raise TargetSessionError("no worktree")
+
+    assert session_recipe_for_hold(hold, recipe) is None
+
+
+def test_session_recipe_for_hold_returns_recipe():
+    hold = Hold("o/r#1", "ci_failing:ci", "/wt")
+    rec = SessionRecipe("id", "n", "/wt", ("pi",), {})
+    assert session_recipe_for_hold(hold, lambda _h: rec) is rec

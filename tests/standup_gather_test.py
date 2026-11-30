@@ -34,7 +34,6 @@ def test_gather_buckets_open_and_recent_merges(monkeypatch):
                     "number": 10,
                     "title": "old",
                     "url": "https://github.com/acme/r/pull/10",
-                    "additions": 1,
                     "closedAt": "2026-01-01T00:00:00Z",
                     "repository": {"nameWithOwner": "acme/r"},
                 },
@@ -42,7 +41,6 @@ def test_gather_buckets_open_and_recent_merges(monkeypatch):
                     "number": 11,
                     "title": "fresh",
                     "url": "https://github.com/acme/r/pull/11",
-                    "additions": 3,
                     "closedAt": "2026-11-20T12:00:00Z",
                     "repository": {"nameWithOwner": "acme/r"},
                 },
@@ -70,7 +68,10 @@ def test_gather_buckets_open_and_recent_merges(monkeypatch):
         now=datetime(2026, 11, 23, tzinfo=timezone.utc),
     )
     assert [r["number"] for r in payload["buckets"]["waiting_on_review"]] == [1]
-    assert [r["number"] for r in payload["buckets"]["landed"]] == [11]
+    landed = payload["buckets"]["landed"]
+    assert [r["number"] for r in landed] == [11]
+    assert landed[0]["additions"] is None
+    assert landed[0]["deletions"] is None
 
 
 def test_main_fails_when_org_missing(monkeypatch, capsys):
@@ -214,3 +215,86 @@ def test_gather_merged_search_omits_additions(monkeypatch):
     merged = [a for a in seen if a[:2] == ("search", "prs") and "--merged" in a]
     assert merged
     assert "additions" not in _json_fields(merged[0]).split(",")
+
+
+def test_main_fails_when_open_search_fails(monkeypatch, capsys):
+    def fake_json_out(*args, **_kw):
+        if args[:2] == ("search", "prs"):
+            return None
+        return []
+
+    monkeypatch.setattr("cli.standup.resolve_org", lambda *_a, **_k: "acme")
+    monkeypatch.setattr("cli.standup.resolve_author", lambda: "ada")
+    monkeypatch.setattr(gh.client, "json_out", fake_json_out)
+    assert main([]) == 2
+    assert "search open PRs in acme" in capsys.readouterr().err
+
+
+def test_main_fails_when_merged_search_fails(monkeypatch, capsys):
+    def fake_json_out(*args, **_kw):
+        if args[:2] == ("search", "prs") and "--merged" in args:
+            return None
+        if args[:2] == ("search", "prs"):
+            return []
+        return []
+
+    monkeypatch.setattr("cli.standup.resolve_org", lambda *_a, **_k: "acme")
+    monkeypatch.setattr("cli.standup.resolve_author", lambda: "ada")
+    monkeypatch.setattr(gh.client, "json_out", fake_json_out)
+    assert main([]) == 2
+    assert "search merged PRs in acme" in capsys.readouterr().err
+
+
+def test_gather_skips_pr_view_when_ci_not_needed(monkeypatch):
+    seen: list[tuple] = []
+
+    def fake_json_out(*args, **_kw):
+        seen.append(args)
+        if args[:2] == ("search", "prs") and "--merged" in args:
+            return []
+        if args[:2] == ("search", "prs"):
+            return [
+                {"number": n, "repository": {"nameWithOwner": "acme/r"}}
+                for n in (1, 2, 3)
+            ]
+        if args[:2] == ("pr", "list"):
+            return [
+                {
+                    "number": 1,
+                    "title": "draft",
+                    "url": "https://github.com/acme/r/pull/1",
+                    "isDraft": True,
+                    "mergeable": "MERGEABLE",
+                    "reviewDecision": "",
+                    "additions": 1,
+                    "deletions": 0,
+                },
+                {
+                    "number": 2,
+                    "title": "approved",
+                    "url": "https://github.com/acme/r/pull/2",
+                    "isDraft": False,
+                    "mergeable": "MERGEABLE",
+                    "reviewDecision": "APPROVED",
+                    "additions": 1,
+                    "deletions": 0,
+                },
+                {
+                    "number": 3,
+                    "title": "conflict",
+                    "url": "https://github.com/acme/r/pull/3",
+                    "isDraft": False,
+                    "mergeable": "CONFLICTING",
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "additions": 1,
+                    "deletions": 0,
+                },
+            ]
+        raise AssertionError(f"unexpected call {args}")
+
+    monkeypatch.setattr(gh.client, "json_out", fake_json_out)
+    payload = gather("acme", "ada", 7, now=_NOW)
+    assert not any(a[:2] == ("pr", "view") for a in seen)
+    assert [r["number"] for r in payload["buckets"]["still_draft"]] == [1]
+    assert [r["number"] for r in payload["buckets"]["approved_not_merged"]] == [2]
+    assert [r["number"] for r in payload["buckets"]["ci_or_conflicts"]] == [3]

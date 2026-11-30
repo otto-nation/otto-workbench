@@ -124,7 +124,7 @@ def item_from_merged(pr: dict[str, Any]) -> dict[str, Any]:
         "title": pr.get("title") or "",
         "url": pr.get("url") or "",
         "repo": repo,
-        "additions": pr.get("additions") or 0,
+        "additions": pr.get("additions"),
         "deletions": pr.get("deletions"),
         "closedAt": pr.get("closedAt") or "",
         "bucket": LANDED,
@@ -208,12 +208,7 @@ def _needs_ci(pr: dict[str, Any]) -> bool:
 def _with_rollup(pr: dict[str, Any], repo: str) -> dict[str, Any]:
     if not _needs_ci(pr):
         return pr
-    view = gh.client.json_out(
-        "pr", "view", str(pr.get("number")),
-        "--repo", repo,
-        "--json", _ROLLUP_JSON,
-        default=None,
-    )
+    view = gh.client.pr_view(pr["number"], _ROLLUP_JSON, repo=repo)
     out = dict(pr)
     if not isinstance(view, dict) or "statusCheckRollup" not in view:
         out["statusCheckRollup"] = _PENDING_ROLLUP

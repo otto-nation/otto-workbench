@@ -4918,6 +4918,15 @@ target: nothing can hold one for it, and its steps fail to resolve on their own.
 
 One tick of `pr batch watch`: submit ready needs, skip live jobs and busy/github.
 
+### batch/watch_install.py
+
+Render and load/unload the `pr batch watch` timer units.
+
+`--install` writes a launchd plist or a systemd oneshot+timer that runs
+`pr batch watch --once`. `--uninstall` removes those units and does not
+cancel in-flight otto-queue jobs. Callers inject `write` / `load` /
+`unload` / `remove` so tests never invoke launchctl or systemctl.
+
 ### batch/watch_state.py
 
 Persist which watch holds have already been paged.

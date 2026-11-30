@@ -3,7 +3,7 @@
 ## Writing Tests
 
 - Write tests the same way as existing tests in the project
-- Tests are not complete until they run and all pass
+- Tests are not complete until they run and all pass. A job whose tests skip unless an env var is set, and whose CI does not set it, has not run
 - Never disable a test as a fix for a failing test
 - A test failing because it reached for a tool the CI platform lacks is a portability bug in the test, not a case for a platform guard; read the subject portably
 - When a foundational method's contract changes, audit every test that asserts the old behavior and update it
@@ -45,8 +45,10 @@ A test that cannot fail is worse than no test. A passing test proves nothing unt
 - Full procedure, fixture pitfalls and `check-new-tests`: `ai/skills/test-verification/SKILL.md` — read it when writing or verifying a test
 - Do not add tests that simply assert constant values
 - The assertion cannot be satisfied incidentally. An `or` arm that is always true (`assert x in content or " " in text`) makes the whole assertion a tautology, and it passes on any input. Two narrower forms recur: a bare `err != nil` (the test is named for one failure and passes on any other, including one thrown by a field it forgot to set before the branch was ever reached), and a membership check against the value's own enum or allow-list (which passes when two entries are swapped). Assert the sentinel, the error type, or the exact mapped value
+- A value other code depends on (an exit code, a permission action, a replica-vs-primary route, a DAG `depends`/`when`) is asserted as a literal, never through the production constant it guards, and on an input that can distinguish the two sides (a replica pool, two transfers, an inverted gate)
+- A callback passed to `require.EventuallyWithT` asserts on the collected `*assert.CollectT`, never `require.*` / `t.FailNow()` on the outer `*testing.T`. `assert.Never` takes `func() bool` — it neither provides `*assert.CollectT` nor accepts a returned `error`. `t.FailNow()` off the test goroutine calls `runtime.Goexit()`, violates `testing.T`'s contract, triggers `go vet`'s `testinggoroutine` check, and exits only the callback goroutine; an unrecovered panic in another goroutine crashes the whole test binary
 - The patch target is the name the code under test actually looks up. Patching `mod.subprocess.run` proves nothing once the function was migrated to call `gh_client.api` — the test keeps passing against code it no longer touches
-- The input reaches the branch under test rather than stopping at an early guard. A test named for a commit failure that supplies input rejected before the commit is attempted exercises the guard, not the failure
+- The input reaches the branch under test rather than stopping at an early guard. A test named for a commit failure that supplies input rejected before the commit is attempted exercises the guard, not the failure. The fixture also has to be one production can produce: raise the exception type the callee actually raises (`grpc.RpcError`, not `RuntimeError`), replay the real execution path and event history the change runs on, and build parsed input through the real parser. A test of a branch that cannot occur in production is not coverage of it.
 - Cover the path the change is actually on before the edge case beside it. A commit that reworks a common-path helper and adds a case only for non-ASCII input, an empty list, or a rare error has tested the thing it did not change; the common path it did change is still held by nothing
 - Assert the exit status alongside the output. A test matching only stdout passes for a command that emitted the expected line and then failed
 - Cover both unset and empty-string when testing a config or env-var fallback — real environments export `VAR=""`, and `get(k, default)` returns the empty string where `get(k) or default` returns the default
@@ -56,5 +58,6 @@ A test that cannot fail is worse than no test. A passing test proves nothing unt
 
 - Keep test files inside the test's own `tmp_path` — a static filename in `tmp_path.parent` or `/tmp` is a race between tests sharing that directory
 - A tracked file is never the scratch space either. A test that rewrites a real source file and restores it in `finally` leaves the working tree dirty on a hard kill, races any other test or worktree reading that file, and edits the thing under test rather than a copy of it. Copy it into `tmp_path` and point the tool at the copy
+- State a test changes outside itself (signal handlers, event listeners, module globals, shared stubs, env, remote temp files) is restored in teardown — `afterEach`, a fixture's `yield`, `try/finally`, `t.Cleanup` — never by a line at the end of the test body. Inside `t.Cleanup`, do not use `t.Context()`: Go cancels it before cleanup runs, so log dumps and container reads fail with `context canceled` on the exact path they exist for. Use `context.WithoutCancel(t.Context())` (with a timeout) or `context.Background()`
 - In bats, never `rm -rf "$TMPDIR"` in teardown (a setup that failed early leaves it the machine's real temp dir) and never `mktemp -d`; bats makes and removes its own scratch
 - A temp git repo in a fixture needs an identity (`-c user.name=... -c user.email=...` or `GIT_AUTHOR_*`), or its commits fail on any machine without a global git config

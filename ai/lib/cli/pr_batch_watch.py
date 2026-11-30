@@ -33,6 +33,7 @@ import pr.target
 from batch.model import Step
 from batch.plan import Plan, PlanRow
 from batch.watch import Hold, Need, SubmitTick, TickSkip
+import core.timeouts
 from core.trail import Trail
 from otto_queue.model import LIVE_STATES
 from otto_queue.submit import SubmitOutcome
@@ -213,8 +214,9 @@ class _OnceTick:
                 ["herdr", "notification", "show", hold.key,
                  "--body", body, "--sound", "request"],
                 check=False, capture_output=True,
+                timeout=core.timeouts.LOCAL,
             )
-        except OSError:
+        except (OSError, subprocess.TimeoutExpired):
             return False
         if proc.returncode != 0:
             return False

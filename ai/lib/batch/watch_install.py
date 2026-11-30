@@ -18,6 +18,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 import core.serde
+import core.timeouts
 
 LABEL = "com.otto-workbench.batch-watch"
 PLIST = Path.home() / "Library/LaunchAgents" / f"{LABEL}.plist"
@@ -82,28 +83,33 @@ def write_file(path: Path, content: str) -> None:
 def load_units(platform: str) -> int:
     if platform == "darwin":
         listed = subprocess.run(
-            ["launchctl", "list", LABEL], check=False, capture_output=True)
+            ["launchctl", "list", LABEL], check=False, capture_output=True,
+            timeout=core.timeouts.LOCAL)
         if listed.returncode == 0:
             subprocess.run(
                 ["launchctl", "unload", str(PLIST)],
-                check=False, capture_output=True)
+                check=False, capture_output=True, timeout=core.timeouts.LOCAL)
         return subprocess.run(
-            ["launchctl", "load", str(PLIST)], check=False).returncode
+            ["launchctl", "load", str(PLIST)], check=False,
+            timeout=core.timeouts.LOCAL).returncode
     reload = subprocess.run(
-        ["systemctl", "--user", "daemon-reload"], check=False)
+        ["systemctl", "--user", "daemon-reload"], check=False,
+        timeout=core.timeouts.LOCAL)
     if reload.returncode != 0:
         return reload.returncode
     return subprocess.run(
         ["systemctl", "--user", "enable", "--now", SYSTEMD_TIMER],
-        check=False).returncode
+        check=False, timeout=core.timeouts.LOCAL).returncode
 
 
 def unload_units(platform: str) -> None:
     if platform == "darwin":
-        subprocess.run(["launchctl", "unload", str(PLIST)], check=False)
+        subprocess.run(["launchctl", "unload", str(PLIST)], check=False,
+                       timeout=core.timeouts.LOCAL)
         return
     subprocess.run(
-        ["systemctl", "--user", "disable", "--now", SYSTEMD_TIMER], check=False)
+        ["systemctl", "--user", "disable", "--now", SYSTEMD_TIMER], check=False,
+        timeout=core.timeouts.LOCAL)
 
 
 def remove_units(platform: str) -> None:

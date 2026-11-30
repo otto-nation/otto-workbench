@@ -82,6 +82,7 @@ from review.static_analysis import (
 )
 from review.store import read_review, update_review
 from review.retry import _has_output
+from review.rounds import fix_gate
 from review.types import Finding, FindingOrigin, FixInterruption, ReviewJob, severity_by_key
 from core.trail import Trail
 
@@ -998,6 +999,11 @@ def run_fix_pass(job: ReviewJob, trail: Trail | None = None) -> int:
         return 0
 
     review_dir = Path(job.artifact_dir)
+    gate = fix_gate(read_review_meta(review_dir).rounds)
+    if not gate.allowed:
+        core.log.warn(gate.reason)
+        _report_unpushed(job)
+        return 0
     findings = fix_candidates(
         doc.open_findings, read_review_meta(review_dir).held_nits, quiet=False,
     )

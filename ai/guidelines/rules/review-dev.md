@@ -193,6 +193,29 @@ agent, the retry and the landing are the engine's. The agent answers on a
 generated tracking file rather than on `review.md`, so what the review document
 says is what the pass decided rather than what an agent happened to edit.
 
+## Round state and the fix cap
+
+`review/rounds.py` is the one owner of "was this round clean" and "how long has
+the loop gone without one". `_publish` stamps `ReviewMeta.rounds` (a `RoundState`:
+`number`, `clean`, `streak`) from the prior sidecar, so every writer path — clean,
+settled, unchanged, synthesised — inherits it and none defines clean for itself.
+`run_fix_pass` asks `fix_gate(meta.rounds)` before it reads any finding.
+
+- Clean is a completed round with no open must-fix or should-fix and no coverage
+  gap. It reads `ReviewRecord.open_counts`, the reading the verdict takes, so a
+  declined or skipped finding is open here as it is there. A partial or failed
+  round is never clean. Nits never decide it
+- `streak` grows by one on a non-clean round only when the prior round's sidecar
+  records a fix commit (`fix_commit_sha`); a prior round that fixed nothing leaves it
+  where it was, and a clean round resets it to 0
+- At `ROUND_CAP` (3) the fix pass logs `FixGate.reason` and returns without an agent
+  call. The review itself still runs. There is no override flag: a hand-fix commit
+  followed by a clean round resets the streak. `--force` is not one, because `pr batch`
+  passes it on every review
+- A sidecar written before the field has `rounds=None`, which `fix_gate` never
+  holds back and `next_round` counts from 1. No `SCHEMA_VERSION` bump: that guards
+  `review.json`, and every `ReviewMeta` field has a default
+
 ## Debugging review
 
 Review artifacts live in `~/.local/state/workbench/reviews/{repo}-{pr_or_branch}/`:

@@ -1850,6 +1850,19 @@ The hints, the retryability test and the retry driver are shared with the other
 `pr` scripts — see agent.retry. Aliased here so the review modules keep reading
 the way they always have.
 
+### review/rounds.py
+
+Where a review loop stands, and when it stops paying for another automatic fix.
+
+A review does not know it is one round of several: each `pr review --self --fix`
+publishes a sidecar and forgets the loop. This module owns the one answer to
+"was that round clean" and the one count of how long the loop has gone without
+one, so `_publish` stamps it, the fix pass reads it, and no writer path keeps
+its own definition.
+
+The count is a streak, not a round number. A branch that converges keeps
+resetting it, so only a loop that fixes and comes back with more is stopped.
+
 ### review/run.py
 
 The two review flows, and the tail they share.

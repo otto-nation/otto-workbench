@@ -205,6 +205,14 @@ has been done here it surfaced defects no round had reached. Feed the result bac
 single change rather than as round four — the loop's failure mode is incrementalism, and
 one more increment is not the fix for it.
 
+The fix pass enforces the count itself, as `review.rounds` (`review-dev.md` § Round state and the fix cap).
+It counts consecutive rounds that did not come back clean, each following a
+fix that landed, and at the cap it refuses the automatic pass. The review still runs, and
+a clean round re-arms the pass. The cap is the audit instruction above made mechanical, so
+there is no flag to bypass it: audit, fix by hand, re-review. The mechanism counts per
+branch, not per subsystem, so a loop that changes subsystems each round is still yours to
+recognise.
+
 ## The Review Covers One Commit
 
 A review is written against the SHA in its `<!-- head_sha: -->`, and says nothing about

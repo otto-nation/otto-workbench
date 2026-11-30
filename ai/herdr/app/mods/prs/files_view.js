@@ -54,7 +54,7 @@ function diffLine({ kind, number, text: line }) {
       .child(line);
   }
   return type(h_flex().w_full().h(ROW_H.diff).flex_none().gap(SP.md), "code")
-    .when(kind === "+", (e) => e.bg(`${t.ansi2}${FILL.add}`)).when(kind === "-", (e) => e.bg(`${t.ansi1}${FILL.del}`))
+    .when(kind === "+", (e) => e.bg(`${t[DIFF.add]}${FILL.add}`)).when(kind === "-", (e) => e.bg(`${t[DIFF.del]}${FILL.del}`))
     .child(type(div().w(MONO.gutter).flex_none().text_right().text_color(t.muted), "code")
       .child(number === undefined ? "" : String(number)))
     .child(type(div().flex_1().min_w(0).truncate(), "code").child(line));

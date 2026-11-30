@@ -82,7 +82,9 @@ restates none of their contents:
   the palette maps to ink or ink-muted in both, never one mapped to outline,
   which the brand defines as a non-text boundary. Prefer a named field to an
   `ansiN` slot when one carries the role in both schemes.
-- Status glyphs and colour fields: `_lib/status.js`
+- Status glyphs and colour fields: `_lib/status.js`. A view never names an `ansiN` slot:
+  it reads danger and warn through `dangerColor()` and `warnColor()` in `_ui/ui.js`, and
+  diff fills and counts through `DIFF` (`tests/herdr_app_mods_style.bats` holds this)
 - Size, spacing, radius and type: `_lib/tokens.js`, which reads the brand's
   values from `_lib/brand.generated.js` (rendered by
   `bin/local/generate-herdr-app-themes`). Text takes one of `TYPE`'s roles,

@@ -6,7 +6,7 @@ import { renderDetail, renderActionBar, renderOutput, detailOf } from "./detail.
 import { renderBatchTab } from "./workflows_view.js";
 import { renderFileList, renderDiff } from "./files_view.js";
 import { MONO, LAYOUT } from "./_lib/tokens.js";
-import { actionsFor } from "./_lib/actions.js";
+import { actionBarWarn, actionsFor } from "./_lib/actions.js";
 import { fixesFor } from "./_lib/pr_fixes.js";
 import { readReview, loadFilesIncremental, loadPatch } from "./_lib/board_data.js";
 import { patchRows, summarize } from "./_lib/diff.js";
@@ -409,6 +409,7 @@ export default class PrsBoard extends Board {
         confirm: this.confirm,
         starting: this.launching || (mine && this.launcher.starting),
         note: this.note ?? (mine ? this.launcher.note : null),
+        warn: actionBarWarn({ headMoved: this.detail.headMoved, run: (this.detail.runs ?? [])[0] ?? null }),
         fixes: fixesFor(pr, { starting: this.launcher.starting, busy: this.detail.batchBusy || this.launching, live: this.live }),
         onFix: (f) => this.launcher.fixOne(pr, f),
         onAction: (a) => this.onAction(a, cx),

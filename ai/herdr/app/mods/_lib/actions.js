@@ -102,6 +102,16 @@ function unknownReason(run, repoDir) {
   return null;
 }
 
+function headMovedReason(pending) {
+  return pending ? 'Head moved since the draft — re-run' : 'Head moved since the review — re-run';
+}
+
+// Caption when posts are hidden because HEAD moved; null otherwise. The bar still draws Re-run.
+export function actionBarWarn({ headMoved = false, run = null } = {}) {
+  if (!headMoved) return null;
+  return headMovedReason(run?.post?.event === 'pending');
+}
+
 /**
  * Why no `pr` action may start on a PR right now, or null. The one ordered rule every
  * `pr`-starting control reads (actionsFor, pr_fixes.js fixesFor, batch_launch.js batchReason):
@@ -135,12 +145,12 @@ function prReason(id, { run, repoDir, headMoved, batchBusy, live, lock, features
     if (post.mode === 'post') {
       if (pending) return 'Draft already on GitHub — publish it';
       if (posted) return 'Already posted';
-      if (headMoved) return 'Head moved since the review — re-run';
+      if (headMoved) return headMovedReason(false);
       if (failed) return 'Run incomplete — recover first';
       return null;
     }
     if (!pending) return 'No draft on GitHub';
-    if (headMoved) return 'Head moved since the draft — re-run';
+    if (headMoved) return headMovedReason(true);
     return null;
   }
   if (id === 'dismiss') {

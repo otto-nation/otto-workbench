@@ -52,9 +52,10 @@ Conventions for the mods under this directory (`prs`, `queue`, `hosts`, `session
 ## Posting
 
 - Post actions create a draft or publish: Post draft, Post comment, Approve, Request changes, Publish draft. Same-label pairs are never enabled together; the bar draws only enabled actions
+- When the PR head has moved since the review, post actions stay hidden and the bar warns `Head moved since the review — re-run` (draft: `Head moved since the draft — re-run`); Re-run stays
 - A pending draft shows "draft on GitHub — only you can see it" and offers Publish draft / Approve / Request changes
 - Posting needs `review-publish` in that machine's `pr board` `features`; otherwise the buttons say to update `pr` (`Update pr on this machine to post (otto-workbench sync)`)
-- Owners: `_lib/actions.js` `POSTS`, `_lib/history.js` `postOf`
+- Owners: `_lib/actions.js` `POSTS` `actionBarWarn`, `_lib/history.js` `postOf`
 
 ## Full screen
 

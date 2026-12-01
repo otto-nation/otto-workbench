@@ -180,3 +180,40 @@ LOCK_JS
   [ "$status" -eq 0 ]
   [ "$output" = '{"locked":false,"open":true}' ]
 }
+
+@test "detail: head moved since review warns on the action bar while rerun stays" {
+  _host "$LOCK_JS
+    const fs = await import('node:fs');
+    const doc = JSON.parse(fs.readFileSync(FIX, 'utf8'));
+    H.exec = fakePr(doc);
+    const { default: PrsBoard } = await import(M + '/main.js');
+    const b = new PrsBoard();
+    const host = fakeCx();
+    b.init({}, host.cx);
+    await host.settle();
+    b.models.render = () => null;
+    const pr = {
+      isMine: false, state: 'OPEN', repoSlug: 'a/b', number: 1, title: 't', author: 'them',
+      branch: 'feat', url: 'https://github.com/a/b/pull/1', cwd: '/w',
+      hasNewChangesSinceReview: true,
+      features: ['review-publish'],
+      reviewRuns: [{ run: { status: 'completed', head_sha: 'abc1234deadbeef', post: null } }],
+      presentation: {
+        ref: 'a/b#1', title: 't', author: 'them', branch: 'feat', base_branch: 'main',
+        stats: { additions: '+0', deletions: '-0', files: '0 files' },
+        tags: [], ci: null, decision: null, detail_issues: [], review: null, busy: null,
+        issues: [], badges: [], row_badges: [],
+      },
+    };
+    b.selectedPr = pr;
+    globalThis.__gpuiRecord = [];
+    b.detailView(pr, host.cx);
+    const rec = globalThis.__gpuiRecord;
+    const bar = ids(rec);
+    out({
+      buttons: bar.filter((e) => String(e.id).startsWith('act-')).map((e) => e.kids[0]),
+      warn: hasText(rec, 'Head moved since the review — re-run'),
+    });"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"buttons":["Re-run","Dismiss"],"warn":true}' ]
+}

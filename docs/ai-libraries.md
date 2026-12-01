@@ -6783,10 +6783,13 @@ The rediscovery this module exists to stop was never the automation's — it was
 the agent's, and the SessionStart line is what settles that.
 
 The text is also parsed into ``## `` sections. Prose before the first heading is
-preamble and never attaches to a section. A section is optional when an HTML
-comment in its body says to delete or remove the section; ``headers`` lists every
-heading and ``required_headers`` the ones a body must still carry. ``pr create``
-and ``pr describe --body`` refuse a body that omits a required header, and the
+preamble and never attaches to a section. ``## `` headings inside HTML comments
+are ignored: they are not GitHub section boundaries, so they neither start a
+section nor make the preceding live section optional via a deletability phrase
+in that same comment. A section is optional when an HTML comment in its body
+says to delete or remove the section; ``headers`` lists every heading and
+``required_headers`` the ones a body must still carry. ``pr create`` and
+``pr describe --body`` refuse a body that omits a required header, and the
 SessionStart line names optional sections after ``optional:``. A required header
 is present only when a line of the body is that heading (``line_is_heading``):
 trailing whitespace is ignored, and a heading may carry extra text after the

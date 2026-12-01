@@ -6100,6 +6100,35 @@ from the production template and output format, so the eval measures the prompt
 production sends. What it does not exercise is the review pipeline around the
 gate: prompt budgeting and the ingest retry.
 
+### eval/scoring_plan_review.py
+
+The plan-review eval task: read a plan against its repo, score the defects named.
+
+A case holds a small repo whose `plan.md` was written before the code it asks
+for, and a manifest of the defects planted in that plan. A reviewer is asked to
+check the plan against the repo and name what would stop an implementer: a cited
+API the repo does not have, a design choice left open, a missing file list, a
+phase that cannot be committed on its own, an out-of-scope item no issue tracks.
+A control case plants nothing, so a reviewer that cries wolf is told apart from
+one that reads.
+
+| Score field | Meaning here |
+|---|---|
+| `recall` | Share of the planted defects the reviewer named, by kind and by the text it quotes |
+| `precision` | Share of the reviewer's reports that name a planted defect |
+
+A report matches a planted defect when its `kind` is the defect's and the text
+it quotes holds the defect's `anchor`, a short phrase copied from `plan.md`.
+Each report matches at most one defect and each defect at most one report. A
+case with no defects scores recall 1.0, and a reviewer that reports nothing
+scores precision 1.0, since there was nothing to get wrong.
+
+This task is the measurement that decides whether a plan-review phase is built
+at all. It borrows the disprove phase's deep tier and its read-only agent
+because no `Phase.PLAN_REVIEW` exists, and the prompt below is the draft that
+phase would ship. The accept thresholds are fixed here, before any live run, so
+the result cannot move them.
+
 ### eval/scoring_review.py
 
 The review eval task: run review-orchestrate, score findings against a manifest.
@@ -6260,6 +6289,7 @@ tasks existed keeps working.
 | `disprove` | A repo and planted findings, each marked real or false | Share of false findings falsified, and share of real findings kept |
 | `synthesis` | A repo and the findings its groups wrote, each marked keep or drop | Share of drop findings removed, and share of keep findings carried |
 | `verify` | A repo, a fix pass's uncommitted edits to it, and claimed fixes each marked holds or broken | Share of broken fixes not called verified, and share of good fixes called verified |
+| `plan-review` | A repo, a `plan.md` with planted defects (or none), and the defects' kinds and anchors | Share of planted defects named, and share of reports that name one |
 
 Every case needs a `src/` directory: it is copied into the throwaway git repo
 that becomes the run's `cwd`, and a case without one is skipped. That repo is
@@ -6283,7 +6313,7 @@ Task implementations live in `eval_scoring_<task>.py` and are resolved lazily so
 that adding a task does not make every other task's dependencies load.
 
 Each task names the production `Phase` it measures (review: `single`, ci-fix:
-`ci_fix`, skill: `comments_fix`, disprove: `disprove`, verify: `fix_verify`, synthesis: `synthesis`). With `--models` omitted,
+`ci_fix`, skill: `comments_fix`, disprove: `disprove`, verify: `fix_verify`, synthesis: `synthesis`, plan-review: `disprove`, borrowed until a plan-review phase exists). With `--models` omitted,
 `resolved_model` picks that phase's model through `agent.phases.phase_model`
 before the run, so results are labelled with the id that served them rather
 than `(default)`, and the eval measures what production runs instead of the backend's interactive

@@ -15,6 +15,7 @@ tasks existed keeps working.
 | `disprove` | A repo and planted findings, each marked real or false | Share of false findings falsified, and share of real findings kept |
 | `synthesis` | A repo and the findings its groups wrote, each marked keep or drop | Share of drop findings removed, and share of keep findings carried |
 | `verify` | A repo, a fix pass's uncommitted edits to it, and claimed fixes each marked holds or broken | Share of broken fixes not called verified, and share of good fixes called verified |
+| `plan-review` | A repo, a `plan.md` with planted defects (or none), and the defects' kinds and anchors | Share of planted defects named, and share of reports that name one |
 
 Every case needs a `src/` directory: it is copied into the throwaway git repo
 that becomes the run's `cwd`, and a case without one is skipped. That repo is
@@ -38,7 +39,7 @@ Task implementations live in `eval_scoring_<task>.py` and are resolved lazily so
 that adding a task does not make every other task's dependencies load.
 
 Each task names the production `Phase` it measures (review: `single`, ci-fix:
-`ci_fix`, skill: `comments_fix`, disprove: `disprove`, verify: `fix_verify`, synthesis: `synthesis`). With `--models` omitted,
+`ci_fix`, skill: `comments_fix`, disprove: `disprove`, verify: `fix_verify`, synthesis: `synthesis`, plan-review: `disprove`, borrowed until a plan-review phase exists). With `--models` omitted,
 `resolved_model` picks that phase's model through `agent.phases.phase_model`
 before the run, so results are labelled with the id that served them rather
 than `(default)`, and the eval measures what production runs instead of the backend's interactive
@@ -303,6 +304,11 @@ def _verify_task() -> EvalTask:
     return VerifyTask()
 
 
+def _plan_review_task() -> EvalTask:
+    from eval.scoring_plan_review import PlanReviewTask
+    return PlanReviewTask()
+
+
 _TASK_FACTORIES = {
     DEFAULT_TASK: _review_task,
     "ci-fix": _cifix_task,
@@ -310,6 +316,7 @@ _TASK_FACTORIES = {
     "disprove": _disprove_task,
     "verify": _verify_task,
     "synthesis": _synthesis_task,
+    "plan-review": _plan_review_task,
 }
 
 

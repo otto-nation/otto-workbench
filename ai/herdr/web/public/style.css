@@ -177,6 +177,10 @@ body.detail-open .board, body.detail-open .msections, body.detail-open .filters 
 .diff .d { background: color-mix(in srgb, var(--ansi1) var(--fill-del), transparent); }
 .diff .h { background: var(--raised); color: var(--muted); }
 .mbar, .msections { display: none; }
+/* action bar: the mod's row under the header; the phone bar (.mbar) takes over on compact widths. */
+.actions { display: flex; flex-wrap: wrap; gap: var(--sp-sm); align-items: center; padding: var(--sp-md) var(--sp-lg); border-bottom: 1px solid var(--border); }
+.actions .msg, .mbar .msg { font: var(--font-body); flex: 1 0 100%; }
+.sheet .btn { width: 100%; justify-content: center; }
 
 /* dialog: window treatment plus scrim; modal via showModal(); flat, outline edge, no shadow. */
 .dialog { background: var(--surface); color: var(--foreground); border: 1px solid var(--input); border-radius: var(--radius-card);

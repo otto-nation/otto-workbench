@@ -194,6 +194,16 @@ def test_a_preamble_comment_does_not_make_the_first_section_optional():
     assert template.required_headers == ["## What", "## Why"]
 
 
+def test_a_commented_out_section_with_a_delete_phrase_does_not_make_the_previous_required():
+    """A hidden section's deletability marker must not leak into the live one."""
+    template = _from_text(
+        "## Summary\n\n"
+        "<!--\n## Follow-ups\n\nRemove this section if none.\n-->\n"
+    )
+    assert template.headers == ["## Summary"]
+    assert template.required_headers == ["## Summary"]
+
+
 def test_a_heading_inside_an_html_comment_is_not_a_section():
     """GitHub does not render commented-out headings; the body gate must not either.
 

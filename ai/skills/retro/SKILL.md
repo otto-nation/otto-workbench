@@ -50,6 +50,11 @@ them, and prints the scan ID that authorises it:
 <!-- scan-id: a1b2c3d4e5f6 | consumed: 5 -->
 ```
 
+A first `--consume` (no prior stamp) walks up to 250 merged PRs per repo and
+takes tens of minutes. Start it with a long harness job bound (`job_start`
+under Pi, `run_in_background` under Claude Code; `timeout_minutes` of 90, or
+`timeout_minutes: 0`). A 15-minute cap kills a healthy first scan.
+
 **Keep that ID — Phase 4 requires it.** Without `--consume` nothing is
 recorded and Phase 4 deletes nothing, which is the right behaviour for a scan
 that is not part of a retro.

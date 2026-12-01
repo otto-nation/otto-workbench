@@ -481,8 +481,11 @@ def _fetch_repo_review_data_rest(repo: str, since_ts: int) -> list[dict]:
     """REST fallback for fetch_repo_review_data."""
     merged_prs = fetch_merged_prs(repo, since_ts)
     results = []
-    for pr in merged_prs:
-        comments = fetch_pr_comments(repo, pr["number"])
+    total = len(merged_prs)
+    for index, pr in enumerate(merged_prs, start=1):
+        number = pr["number"]
+        core.log.info(f"Fetching comments for {repo}#{number} ({index}/{total})")
+        comments = fetch_pr_comments(repo, number)
         if comments:
             results.append({
                 "number": pr["number"],

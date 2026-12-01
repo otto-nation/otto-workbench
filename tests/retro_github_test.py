@@ -115,6 +115,22 @@ def test_each_in_window_pr_is_logged_as_progress():
     assert "Fetching comments for owner/repo#2 (2/2)" in texts
 
 
+def test_rest_fallback_logs_each_pr_as_progress():
+    """GraphQL's counter must not vanish when the scan falls back to REST."""
+    prs = [
+        {"number": 1, "title": "a", "user": {}, "merged_at": ""},
+        {"number": 2, "title": "b", "user": {}, "merged_at": ""},
+    ]
+    with patch.object(retro.github, "fetch_merged_prs", return_value=prs), \
+         patch.object(retro.github, "fetch_pr_comments",
+                      return_value=[{"body": "x"}]), \
+         patch("core.log.info") as info:
+        retro.github._fetch_repo_review_data_rest("owner/repo", _JUN)
+    texts = [call.args[0] for call in info.call_args_list]
+    assert "Fetching comments for owner/repo#1 (1/2)" in texts
+    assert "Fetching comments for owner/repo#2 (2/2)" in texts
+
+
 def test_a_pr_whose_detail_fails_is_skipped_not_fatal(capsys):
     """One unreadable PR costs a rule signal, not the whole scan."""
     with patch.object(gh.client, "graphql") as gql:

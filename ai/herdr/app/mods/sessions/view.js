@@ -5,6 +5,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme } from "herdr";
 import { folderBasename, machineCountsLine } from "./_lib/sessions.js";
+import { COPIED_TEXT } from "./_lib/pr_link.js";
 import { SP } from "./_lib/tokens.js";
 import {
   pane, paneHeader, scrollBody, card, text, type, tag, hoverRow,
@@ -24,7 +25,8 @@ function renderActions(row, props) {
   return h_flex().gap(SP.xs).items_center()
     .child(button(`sessions-open-${row.key}`, "Open", () => props.onOpen(row)))
     .when(row.live, (e) => e.child(button(`sessions-close-${row.key}`, "Close", () => props.onClose(row))))
-    .when(!row.live && !renaming && row.harness === "pi", (e) => e.child(button(`sessions-rename-${row.key}`, "Rename", () => props.onRenameStart(row))));
+    .when(!row.live && !renaming && row.harness === "pi", (e) => e.child(button(`sessions-rename-${row.key}`, "Rename", () => props.onRenameStart(row))))
+    .child(button(`sessions-copy-${row.key}`, props.copied === row.key ? COPIED_TEXT : "Copy ID", () => props.onCopyId(row)));
 }
 
 function renderRow(row, props) {

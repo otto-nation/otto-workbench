@@ -212,13 +212,22 @@ teardown() {
   grep -q 'opts.onBack()' "$view"
 }
 
-@test "queue sections are cards; empty is a header line with no None" {
+@test "queue sections are cards; an empty one is not drawn, with no None" {
   local view="$MODS/queue/view.js"
   grep -Fq 'card(`queue-lane-${on ?? "local"}-${lane.key}`, { linked: false })' "$view"
   grep -q 'laneTitle(lane.label, lane.count)' "$view"
-  grep -q 'if (!lane.card)' "$view"
-  grep -q 'sectionLabel(lane.label, lane.count)' "$view"
+  grep -q 'filter((lane) => lane.card)' "$view"
+  run grep -nF 'sectionLabel(' "$view"
+  [ "$status" -eq 1 ]
   run grep -nF 'placeholder("None")' "$view"
+  [ "$status" -eq 1 ]
+}
+
+@test "settings page sections are cards titled by laneTitle, like queue and hosts" {
+  local view="$MODS/settings/view.js"
+  grep -q 'laneTitle("Models")' "$view"
+  grep -q 'laneTitle("Preview")' "$view"
+  run grep -nE 'sectionLabel\("(Models|Preview)"\)' "$view"
   [ "$status" -eq 1 ]
 }
 

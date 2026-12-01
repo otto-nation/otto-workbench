@@ -8,6 +8,7 @@ import { eachByMachine, machineOf } from "./_lib/board_pull.js";
 import { LOAD_DELAY_MS } from "./_lib/load_state.js";
 import { clearMachine, navStateOf, pageOf, selectMachine } from "./_lib/machine_nav.js";
 import { panelOn } from "./_lib/panel_toggle.js";
+import { COPIED_MS } from "./_lib/pr_link.js";
 import { remoteOns } from "./_lib/machines.js";
 import { refreshSpinning } from "./_lib/queue_lanes.js";
 import {
@@ -145,6 +146,18 @@ export default class Sessions extends View {
     this.act(row, () => closePiSession(exec, row));
   }
 
+  // The id a person pastes into `pi --session` or `claude --resume`; the button reads "Copied" for COPIED_MS.
+  copyId(row) {
+    this.acx.write_to_clipboard(row.id);
+    this.copied = row.key;
+    this.acx.timer.after(COPIED_MS, (cx) => {
+      if (this.copied !== row.key) return;
+      this.copied = null;
+      cx.notify();
+    });
+    this.acx.notify();
+  }
+
   renameStart(row) {
     this.renaming = row.key;
     this.renameInput.set_value("");
@@ -196,6 +209,8 @@ export default class Sessions extends View {
       onOlder: (key) => this.older(key),
       onOpen: (row) => this.open(row),
       onClose: (row) => this.close(row),
+      copied: this.copied ?? null,
+      onCopyId: (row) => this.copyId(row),
       onRenameStart: (row) => this.renameStart(row),
       onRenameSave: (row) => this.renameSave(row),
       onRenameCancel: () => this.renameCancel(),

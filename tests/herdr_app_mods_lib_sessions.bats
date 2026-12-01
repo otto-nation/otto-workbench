@@ -110,6 +110,19 @@ _js() {
   [ "$output" = '[["/w/x",["old1","new1"]],["/w/y",["newest"]],["/w/z",["cwdonly"]]]' ]
 }
 
+@test "groupsOf: sessions in different worktrees of one repo share a group named by the repo" {
+  _js '
+    const sessions = [
+      sess({ id: "a", repo: "/g/o/app", worktrees: ["/g/o/app/main"], last_active: "2026-11-17T11:00:00Z" }),
+      sess({ id: "b", repo: "/g/o/app", worktrees: ["/g/o/app/isaac-feat"], last_active: "2026-11-17T11:30:00Z" }),
+      sess({ id: "c", repo: "/g/o/other", cwd: "/g/o/other/main", last_active: "2026-11-17T10:00:00Z" }),
+    ];
+    out(s.groupsOf(sessions, null, NOW).map((g) => [g.label, g.rows.map((r) => r.id)]));
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '[["/g/o/app",["b","a"]],["/g/o/other",["c"]]]' ]
+}
+
 @test "machineSessions: loading, error with its message, ready with groups" {
   _js '
     const base = { key: "", on: null, title: "This computer", since: 9 };

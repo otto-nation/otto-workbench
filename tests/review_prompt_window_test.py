@@ -342,7 +342,7 @@ class TestTheWindowPrefersPisCatalogue:
         """The deep-tier pin aborted a self-review when mise ls timed out.
 
         The table comment says to add a model after exactly that abort. 1M is
-        what the provider catalogue reports for neon, same as the other 5.x ids.
+        what the provider catalogue reports for neon, same as the 5.x ids.
         """
         from review.budget import MODEL_CONTEXT_TOKENS, model_window_tokens
 
@@ -356,6 +356,20 @@ class TestTheWindowPrefersPisCatalogue:
         monkeypatch.setattr(agent.pi_binary, "resolve", unresolvable)
         assert MODEL_CONTEXT_TOKENS["gemini-4-neon"] == 1_000_000
         assert model_window_tokens("gemini-4-neon", cwd=".") == 1_000_000
+
+    def test_gemini_4_carbon_falls_back_to_the_table_when_the_catalogue_is_unreadable(
+        self, monkeypatch,
+    ):
+        """Carbon still sits in default_thinking; an unreadable catalogue must not abort."""
+        from review.budget import MODEL_CONTEXT_TOKENS, model_window_tokens
+
+        def unresolvable(_cwd):
+            raise agent.pi_binary.PiUnresolvable("no pi")
+
+        monkeypatch.setattr(agent.pi_models, "catalogue_for", _REAL_CATALOGUE_FOR)
+        monkeypatch.setattr(agent.pi_binary, "resolve", unresolvable)
+        assert MODEL_CONTEXT_TOKENS["gemini-4-carbon"] == 1_000_000
+        assert model_window_tokens("gemini-4-carbon", cwd=".") == 1_000_000
 
     def test_the_window_comes_from_the_pi_chosen_for_the_reviewed_directory(
         self, monkeypatch,

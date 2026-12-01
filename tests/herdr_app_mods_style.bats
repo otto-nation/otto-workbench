@@ -36,6 +36,17 @@ teardown() {
   grep -q "fail: Object.freeze({ glyph: '×'" "$MODS/_lib/status.js"
 }
 
+# overflow_y_scrollbar() wraps its element in a root sized 100% of the parent, which is never definite
+# under an auto-height parent: a max_h box clipped at the cap and nothing scrolled (the review box).
+@test "a box capped with max_h scrolls through scrollBox, never overflow_y_scrollbar" {
+  grep -q 'export function scrollBox(' "$MODS/_ui/ui.js"
+  grep -qE 'scrollBox\(id, child' "$MODS/_ui/ui.js"
+  for f in "$MODS"/_ui/*.js "$MODS"/prs/*.js "$MODS"/queue/*.js "$MODS"/hosts/*.js "$MODS"/sessions/*.js "$MODS"/settings/*.js; do
+    run bash -c 'tr "\n" " " < "$1" | grep -E "max_h\([^;]*overflow_y_scrollbar"' _ "$f"
+    [ "$status" -eq 1 ] || { echo "$f"; return 1; }
+  done
+}
+
 @test "load_status indicators are static: no spin, frames, loop, or transition" {
   run grep -nE '\.(spin|frames|loop|transition)\(' "$MODS/prs/load_status.js"
   [ "$status" -eq 1 ]

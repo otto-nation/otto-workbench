@@ -9,8 +9,8 @@ import { theme } from "herdr";
 import { invoke, readJson } from "./_lib/board_data.js";
 import { overrideSummary, REVIEW_PHASES, copyRef } from "./_lib/model_overrides.js";
 import { choicesArgv, parseChoices, phaseOptions, defaultLabel, refBlocked } from "./_lib/model_choices.js";
-import { SP, LAYOUT } from "./_lib/tokens.js";
-import { button, textInput, popoverSurface, menuButton, text, caption, hoverRow, sectionLabel } from "./_ui/ui.js";
+import { SP } from "./_lib/tokens.js";
+import { button, textInput, popoverSurface, menuButton, text, caption, hoverRow, scrollBox, sectionLabel } from "./_ui/ui.js";
 
 // Below herdr's 30 s exec cap so a hung `pr models` still settles.
 const CHOICES_TIMEOUT_MS = 25_000;
@@ -230,12 +230,9 @@ export class ModelPicker {
       kids.push(sectionLabel(section.label));
       for (const row of section.rows) kids.push(this.optionRow(phase, row, n++));
     }
-    // Overflow on a div wrapping one child, same as scrollInset: a v_flex of
-    // rows with max_h in an auto-height popover does not scroll.
     return v_flex().gap(SP.xxs)
       .child(textInput(this.search))
-      .child(div().id(`${this.id}-${phase}-list`).max_h(LAYOUT.bodyMaxH).overflow_y_scrollbar()
-        .child(v_flex().gap(SP.xxs).children(kids)))
+      .child(scrollBox(`${this.id}-${phase}-list`, v_flex().gap(SP.xxs).children(kids)))
       .child(this.customRow(phase));
   }
 

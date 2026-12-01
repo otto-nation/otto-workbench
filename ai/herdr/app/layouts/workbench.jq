@@ -21,8 +21,11 @@ then error("main layout has no single panel-body node")
 else
   (.. | objects | select(.id? == "panel-body") | .children) |= (map(select(.id != "prs-panel" and .id != "queue-panel" and .id != "hosts-panel" and .id != "sessions-panel" and .id != "workbench-panel" and .id != "settings-panel" and .id != "files" and .id != "changes")) + [workbench_panel, prs_panel, queue_panel, hosts_panel, sessions_panel, settings_panel])
   | (.. | objects | select(.id? == "panel-body")) |= if (.active == "files" or .active == "changes") then .active = "workbench-panel" else . end
-  # Keep main's 900px panel cap. Dropping it let Full screen fill the window, but the
-  # everyday panel then had no upper bound and ate the terminals.
+  # Herdr clamps a node to its max even at weight 1, and layout.resize takes only px or weight, so a
+  # panel max of 900 holds Full screen to 900px. Drop it and bound the everyday panel from the other
+  # side: main keeps a minimum width, so dragging the panel wider cannot take the terminals.
+  | (.. | objects | select(.id? == "panel")) |= del(.max)
+  | (.. | objects | select(.id? == "main" and .type? == "block")) |= (.min = 320)
   # A second run finds tabs inside tabs-row, not under work, so the wrap is a no-op.
   | if ([.. | objects | select(.id? == "tabs")] | length) == 1
     then (.. | objects | select(.id? == "work") | .children) |= map(if .id == "tabs" then tabs_row else . end)

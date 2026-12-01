@@ -5,7 +5,7 @@ import { h_flex, v_flex, Popover, InputState } from "gpui-base";
 import { theme } from "herdr";
 import { searchOptions } from "./_lib/filters.js";
 import { SP, RADIUS, CONTROL, LAYOUT } from "./_lib/tokens.js";
-import { button, iconButton, textInput, checkRow, popoverSurface, menuButton, text, sectionLabel } from "./_ui/ui.js";
+import { button, iconButton, textInput, checkRow, popoverSurface, menuButton, scrollBox, text, sectionLabel } from "./_ui/ui.js";
 
 export class FilterBar {
   constructor(acx, query = "") {
@@ -112,8 +112,7 @@ export class FilterBar {
       .when(Boolean(f.search), (e) => e.child(
         textInput(this.search),
       ))
-      .child(v_flex().id(`facet-${f.key}-list`).max_h(LAYOUT.bodyMaxH).overflow_y_scrollbar()
-        .children(kids));
+      .child(scrollBox(`facet-${f.key}-list`, v_flex().children(kids)));
   }
 
   flagRow(f, row, onAction) {

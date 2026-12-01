@@ -83,26 +83,34 @@ def write_file(path: Path, content: str) -> None:
 def load_units(platform: str) -> int:
     try:
         if platform == "darwin":
-            listed = subprocess.run(
-                ["launchctl", "list", LABEL], check=False, capture_output=True,
-                timeout=core.timeouts.LOCAL)
-            if listed.returncode == 0:
-                subprocess.run(
-                    ["launchctl", "unload", str(PLIST)],
-                    check=False, capture_output=True, timeout=core.timeouts.LOCAL)
-            return subprocess.run(
-                ["launchctl", "load", str(PLIST)], check=False,
-                timeout=core.timeouts.LOCAL).returncode
-        reload = subprocess.run(
-            ["systemctl", "--user", "daemon-reload"], check=False,
-            timeout=core.timeouts.LOCAL)
-        if reload.returncode != 0:
-            return reload.returncode
-        return subprocess.run(
-            ["systemctl", "--user", "enable", "--now", SYSTEMD_TIMER],
-            check=False, timeout=core.timeouts.LOCAL).returncode
+            return _load_darwin()
+        return _load_linux()
     except (OSError, subprocess.TimeoutExpired):
         return 1
+
+
+def _load_darwin() -> int:
+    listed = subprocess.run(
+        ["launchctl", "list", LABEL], check=False, capture_output=True,
+        timeout=core.timeouts.LOCAL)
+    if listed.returncode == 0:
+        subprocess.run(
+            ["launchctl", "unload", str(PLIST)],
+            check=False, capture_output=True, timeout=core.timeouts.LOCAL)
+    return subprocess.run(
+        ["launchctl", "load", str(PLIST)], check=False,
+        timeout=core.timeouts.LOCAL).returncode
+
+
+def _load_linux() -> int:
+    reload = subprocess.run(
+        ["systemctl", "--user", "daemon-reload"], check=False,
+        timeout=core.timeouts.LOCAL)
+    if reload.returncode != 0:
+        return reload.returncode
+    return subprocess.run(
+        ["systemctl", "--user", "enable", "--now", SYSTEMD_TIMER],
+        check=False, timeout=core.timeouts.LOCAL).returncode
 
 
 def unload_units(platform: str) -> None:

@@ -110,23 +110,8 @@ def _once(args, bin_dir: Path) -> int:
     trail = Trail.start(script="pr-batch-watch", context={"checkout": checkout},
                         record=True)
     tick = _OnceTick(checkout, bin_dir, trail)
-    lock = core.workbench_paths.state_dir() / "batch" / "watch.lock"
     try:
-        with core.flock_wait.held(lock, wait_s=0) as locked:
-            if not locked:
-                trail.info("watch_skipped", checkout, data={"reason": "busy"})
-                return 0
-            state = batch.watch_state.load()
-            result = batch.watch.tick(
-                load_needs=tick.load_needs,
-                live_labels=tick.live_labels,
-                submit=tick.submit,
-                holds=tick.holds,
-                notify=tick.notify,
-                state=state,
-            )
-            batch.watch_state.save(state)
-        return 1 if result.failed else 0
+        return _run_locked_tick(tick, trail, checkout)
     finally:
         tick.drop_unowned_refs()
         trail.finish()
@@ -228,16 +213,7 @@ class _OnceTick:
                 batch.inbox.Inbox(batch.inbox.ApplyContext()),
                 focus=())
             self.run_owns_refs = True
-            try:
-                cli.pr_batch._emit_started(started.session.run)
-                cli.pr_batch_common.submit_jobs(
-                    started.session.run, str(self.bin_dir / "pr"),
-                    submit=submit)
-                if not queued:
-                    started.session.run.status = RunStatus.CANCELLED
-                started.session.commit()
-            finally:
-                started.trail.finish()
+            _finish_mint(started, self.bin_dir, submit, queued)
 
     def holds(self) -> tuple[Hold, ...]:
         if self.plan is None:
@@ -348,3 +324,35 @@ def _holds_for_row(row: PlanRow) -> list[Hold]:
         Hold(row.key, f"{finding.reason.value}:{finding.step}", worktree)
         for finding in batch.target_report.findings(state)
     ]
+
+
+def _run_locked_tick(tick: _OnceTick, trail: Trail, checkout: str) -> int:
+    lock = core.workbench_paths.state_dir() / "batch" / "watch.lock"
+    with core.flock_wait.held(lock, wait_s=0) as locked:
+        if not locked:
+            trail.info("watch_skipped", checkout, data={"reason": "busy"})
+            return 0
+        state = batch.watch_state.load()
+        result = batch.watch.tick(
+            load_needs=tick.load_needs,
+            live_labels=tick.live_labels,
+            submit=tick.submit,
+            holds=tick.holds,
+            notify=tick.notify,
+            state=state,
+        )
+        batch.watch_state.save(state)
+    return 1 if result.failed else 0
+
+
+def _finish_mint(started, bin_dir: Path, submit, queued: list[Need]) -> None:
+    try:
+        import cli.pr_batch
+        cli.pr_batch._emit_started(started.session.run)
+        cli.pr_batch_common.submit_jobs(
+            started.session.run, str(bin_dir / "pr"), submit=submit)
+        if not queued:
+            started.session.run.status = RunStatus.CANCELLED
+        started.session.commit()
+    finally:
+        started.trail.finish()

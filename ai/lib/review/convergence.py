@@ -29,6 +29,7 @@ from pr.fix import FixOutcome, ItemOutcome
 from review.document import covers
 from review.paths import read_review_meta, write_review_meta
 from review.record import Disposition, RecordFinding, ReviewRecord
+from review.rounds import BLOCKING
 from review.types import (
     SEVERITY_IDIOMS, SEVERITY_NIT, Finding, FindingOrigin, FixInterruption,
     ReviewJob, StickySkip,
@@ -234,9 +235,16 @@ def held_nits(job: ReviewJob, *, incremental: bool) -> tuple[str, ...]:
 
 
 def fix_work_set(
-    findings: list[Finding], held: tuple[str, ...], *, quiet: bool = False,
+    findings: list[Finding], held: tuple[str, ...], churned: tuple[str, ...] = (),
+    *, quiet: bool = False,
 ) -> list[Finding]:
-    """*findings* without the nits and idioms the review withheld from fix work (D13).
+    """*findings* without what the review withheld from fix work: nits (D13) and churn.
+
+    *churned* is `ReviewMeta.churned`, the must-fix and should-fix findings
+    that point at lines the prior fix commit wrote (`review.churn`). They stay
+    open and counted, but a pass that took them would edit its own edit again.
+
+    The nits and idioms the review withheld (D13):
 
     Every fix commit moves HEAD and re-arms a round, and on the rounds that
     prompted this most of what was fixed was nits. A nit an incremental round
@@ -258,11 +266,17 @@ def fix_work_set(
     if withheld and not quiet:
         core.log.info(f"Incremental: {len(withheld)} nit/idiom finding(s) left open for a "
                       f"person or the next full review ({', '.join(withheld)})")
-    return [f for f in findings if f.id not in withheld]
+    churn = sorted(f.id for f in findings
+                   if f.severity in BLOCKING and f.stable_id and f.stable_id in set(churned))
+    if churn and not quiet:
+        core.log.info(f"{len(churn)} finding(s) point at lines the last fix commit wrote, left "
+                      f"open for a person ({', '.join(churn)})")
+    return [f for f in findings if f.id not in withheld and f.id not in churn]
 
 
 def fix_candidates(
-    findings: list[Finding], held: tuple[str, ...], *, quiet: bool = False,
+    findings: list[Finding], held: tuple[str, ...], churned: tuple[str, ...] = (),
+    *, quiet: bool = False,
 ) -> list[Finding]:
     """The findings a fix pass would still take.
 
@@ -272,7 +286,7 @@ def fix_candidates(
     (the withheld-nit log is for the operator) and True on the count.
     """
     work = [f for f in findings if not f.checked and not f.declined and not f.skipped]
-    return fix_work_set(work, held, quiet=quiet)
+    return fix_work_set(work, held, churned, quiet=quiet)
 
 
 def interrupted_fix(review_dir: Path, wt_path: str) -> FixInterruption | None:

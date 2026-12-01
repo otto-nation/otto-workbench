@@ -222,6 +222,25 @@ settled, unchanged, synthesised — inherits it and none defines clean for itsel
   holds back and `next_round` counts from 1. No `SCHEMA_VERSION` bump: that guards
   `review.json`, and every `ReviewMeta` field has a default
 
+## Churn: findings on the fix commit's own lines
+
+`review/churn.py` owns it. A fix pass edits the lines a finding named, and the next
+round can object to the edit itself. `churned_ids` withholds exactly one case: a
+must-fix or should-fix this round raised for the first time, on a line the prior
+round's fix commit wrote, in a round whose head is that fix commit.
+
+- Withheld means kept out of the fix pass only. The finding stays open, counted and
+  on the page, so it still makes the round non-clean and still counts toward the cap
+- It fails safe. No prior fix commit, a head that moved past it, or a diff git will
+  not give withholds nothing. A nit is never churn, and a finding with no line has
+  none to be on. Deletion-only hunks write no line
+- `ReviewMeta.churned` holds the stable ids, this round's plus every earlier round's,
+  so a finding stays withheld while later rounds carry it. `fix_work_set` takes it
+  beside `held_nits`; the two are separate sets because the nit set clears on a full
+  round and this one does not
+- The blocking severities are `review.rounds.BLOCKING`, the one tuple the clean
+  test and this share
+
 ## Debugging review
 
 Review artifacts live in `~/.local/state/workbench/reviews/{repo}-{pr_or_branch}/`:

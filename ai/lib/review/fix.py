@@ -1004,8 +1004,9 @@ def run_fix_pass(job: ReviewJob, trail: Trail | None = None) -> int:
         core.log.warn(gate.reason)
         _report_unpushed(job)
         return 0
+    withheld = read_review_meta(review_dir)
     findings = fix_candidates(
-        doc.open_findings, read_review_meta(review_dir).held_nits, quiet=False,
+        doc.open_findings, withheld.held_nits, withheld.churned, quiet=False,
     )
     violations = _static_items(
         job.static_results, read_review_meta(review_dir).static_declined,

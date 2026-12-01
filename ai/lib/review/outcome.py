@@ -28,6 +28,7 @@ import review.claims
 import review.coverage
 from core.phases import Mode
 from pr.domains import ReviewStatus
+from review.churn import carried_churn, churned_ids
 from review.convergence import (
     apply_sticky_skips, change_set, held_nits, new_nit_ids, prior_ids,
 )
@@ -142,6 +143,7 @@ def _publish(job: ReviewJob, record: ReviewRecord, *, skipped_groups: int = 0,
         meta, sticky_skips=sticky.marks,
         rounds=next_round(left, clean=clean, same_head=same_head),
         held_nits=held_nits(job, incremental=_is_incremental(job)),
+        churned=carried_churn(job),
         head_moved_to=_head_moved_to(job),
         dirty_files=_dirty_files(job),
         coverage_gaps=coverage,
@@ -301,6 +303,7 @@ def _reconcile_and_verify(job: ReviewJob, record: ReviewRecord) -> ReviewRecord:
     # Before post-processing clears the sids: a carried finding is known by
     # its sid, and only this record still has them (D13).
     job.new_nits = new_nit_ids(record, prior_ids(job)) if _is_incremental(job) else frozenset()
+    job.new_churn = churned_ids(job, record, prior_ids(job))
     # Reconciliation reads the ledger, which post-processing then clears.
     record_prior_findings(job.review_file, job.prior, record, job.wt_path,
                           head_sha=job.pr.head_sha, changed=change_set(job))

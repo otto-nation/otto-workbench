@@ -1185,6 +1185,22 @@ rejection, too conservative is a shallower review.
 `agent.types.RetryBudget` is a different thing that shares the word — it
 budgets retries, not bytes.
 
+### review/churn.py
+
+Findings that point into the code the last fix commit just wrote.
+
+A fix pass edits the lines a finding named, the next round reads them, and a
+reviewer with nothing left to object to objects to the fix itself. Each round
+then moves HEAD again. `churned_ids` recognises that case exactly and no wider:
+a must-fix or should-fix this round raised for the first time, on a line the
+prior round's fix commit changed, in a round that reviewed that commit as its
+head.
+
+Anything it cannot decide it leaves out. With no fix commit, a head that is not
+that commit, or a diff git will not give, nothing is withheld, so the rule can
+only hold back fix work and never hides a finding: a churned finding stays open
+on the page for a person.
+
 ### review/claims.py
 
 The claims ledger: the check, the fingerprint, the record entries, and

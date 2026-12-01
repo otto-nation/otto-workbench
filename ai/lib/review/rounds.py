@@ -29,7 +29,7 @@ ROUND_CAP = 3
 
 # The severities a round must be free of to be clean. Nits and idioms never
 # decide it: a loop that cannot stop for a nit would never converge.
-_BLOCKING = (SEVERITY_MUST, SEVERITY_SHOULD)
+BLOCKING = (SEVERITY_MUST, SEVERITY_SHOULD)
 
 
 @dataclass(frozen=True)
@@ -54,7 +54,7 @@ def is_clean(
     """
     if status not in (None, ReviewStatus.COMPLETED):
         return False
-    return not coverage_gaps and not any(open_counts.get(k, 0) for k in _BLOCKING)
+    return not coverage_gaps and not any(open_counts.get(k, 0) for k in BLOCKING)
 
 
 def next_round(prior: ReviewMeta, *, clean: bool, same_head: bool) -> RoundState:

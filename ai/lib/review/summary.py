@@ -49,7 +49,7 @@ def _workable_count(doc: ReviewDocument, meta: ReviewMeta) -> int:
     """
     if not fix_gate(meta.rounds).allowed:
         return 0
-    return len(fix_candidates(doc.open_findings, meta.held_nits, quiet=True))
+    return len(fix_candidates(doc.open_findings, meta.held_nits, meta.churned, quiet=True))
 
 
 @dataclass(frozen=True)
@@ -93,7 +93,7 @@ class ReviewSummaryReport:
     # `unpushed_fix_commit` is not: in-process readers take the typed report.
     reviewed_through: str = ""
     # Open findings a fix pass would still take: not declined, not skipped,
-    # and not in `ReviewMeta.held_nits`. Counts findings, not static-analysis
+    # and not in `ReviewMeta.held_nits` or `ReviewMeta.churned`. Counts findings, not static-analysis
     # violations (which `run_fix_pass` also acts on). Not in `to_json`;
     # `pr.review_sync` reads the typed report.
     workable: int = 0

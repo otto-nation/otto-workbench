@@ -368,6 +368,12 @@ class ReviewMeta:
     # pass. Read by `run_fix_pass`, so a resumed or later pass on this review
     # withholds what the publishing round withheld.
     held_nits: tuple[str, ...] = ()
+    # The stable ids of must-fix and should-fix findings withheld from fix work
+    # because they point at lines the prior round's fix commit wrote
+    # (`review.churn`): this round's plus every earlier round's, so the finding
+    # stays withheld while it stays open. Reported and counted like any open
+    # finding; only the fix pass skips it.
+    churned: tuple[str, ...] = ()
     # Two timestamps because a review run has two moments worth recording and
     # they are not the same one. `started_at` is taken when the run begins;
     # `reviewed_at` is stamped only where a run reached its end with a review in
@@ -765,6 +771,9 @@ class ReviewJob:
     # sids that tell a carry from a new finding; `_publish` adds them to
     # `ReviewMeta.held_nits`. Empty on every path that adds no finding.
     new_nits: frozenset[str] = frozenset()
+    # The same for this round's churned findings (`review.churn.churned_ids`),
+    # which `_publish` adds to `ReviewMeta.churned`.
+    new_churn: frozenset[str] = frozenset()
     reply_threads: ReplyThreads | None = None
     verification: dict | None = None
     pr_state_data: "PRState | None" = None

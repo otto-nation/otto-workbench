@@ -328,7 +328,7 @@ def _mise_current(cwd: str) -> dict:
     """
     try:
         result = core.proc.run(
-            ["mise", "ls", "--current", "--json"], cwd=cwd, timeout=core.timeouts.LOCAL,
+            ["mise", "ls", "--current", "--json"], cwd=cwd, timeout=core.timeouts.LAUNCH,
             env=agent.machine_env.base_env(cwd),
         )
     except (OSError, agent.machine_env.MachineEnvUnavailable) as exc:

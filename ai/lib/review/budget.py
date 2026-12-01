@@ -68,6 +68,10 @@ MODEL_CONTEXT_TOKENS = {
     "claude-sonnet-4-5": 200_000,
     "claude-opus-4-6": 200_000,
     "claude-haiku-4-5": 200_000,
+    # Absent until a self-review aborted on UnknownModelWindow when mise ls
+    # timed out and the catalogue could not be read. 1M is what the provider
+    # catalogue reports (`pi --list-models`).
+    "gemini-4-neon": 1_000_000,
 }
 
 # What a phase with no configured model is worth. `agent.phases.phase_model`

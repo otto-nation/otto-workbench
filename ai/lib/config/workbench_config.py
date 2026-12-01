@@ -656,6 +656,19 @@ class RebaseConfig:
     squash: SquashPolicy = SquashPolicy.AUTO
 
 
+_MACHINE_ONLY = ScopeRule(
+    frozenset({GLOBAL_SCOPE}),
+    "maintenance runs once per machine on its timer, from no repo in particular,"
+    " so a repo's value would never be the one it read",
+)
+
+_BATCH_WATCH_MACHINE_ONLY = ScopeRule(
+    frozenset({GLOBAL_SCOPE}),
+    "watch runs once per machine on its timer, from no repo in particular,"
+    " so a repo's value would never be the one it read",
+)
+
+
 @dataclass(frozen=True)
 class BatchConfig:
     """How `pr batch` sizes a run on this host.
@@ -664,6 +677,8 @@ class BatchConfig:
     `cpu_pressure_max`, and `mem_pressure_max` feed otto-queue admission for
     heavy tickets. `pool_default` is accepted but ignored: batch no longer
     admits steps against a machine-wide pool.
+    `watch` / `watch_interval` / `watch_checkouts` are the machine timer for
+    `pr batch watch`: one or more checkouts, each a GitHub repo to poll.
     """
 
     pool_max: int = 2
@@ -672,13 +687,15 @@ class BatchConfig:
     mem_reserve: str = "2G"
     cpu_pressure_max: float = 30.0
     mem_pressure_max: float = 5.0
+    watch: bool = field(default=False, metadata={"scope": _BATCH_WATCH_MACHINE_ONLY})
+    watch_interval: int = field(default=300, metadata={"scope": _BATCH_WATCH_MACHINE_ONLY})
+    watch_checkouts: list[str] = field(
+        default_factory=list, metadata={"scope": _BATCH_WATCH_MACHINE_ONLY})
 
-
-_MACHINE_ONLY = ScopeRule(
-    frozenset({GLOBAL_SCOPE}),
-    "maintenance runs once per machine on its timer, from no repo in particular,"
-    " so a repo's value would never be the one it read",
-)
+    def __post_init__(self):
+        if self.watch_interval < 1:
+            raise ValueError(
+                f"batch.watch_interval must be 1 or more, not {self.watch_interval}")
 
 
 @dataclass(frozen=True)

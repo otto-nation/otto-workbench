@@ -1187,6 +1187,15 @@ Exit codes: `0` ok · `1` failure · `2` usage — writes nothing remotely; [con
 | `--format` `<json\|md>` | Print JSON or markdown (default: one line per PR, then the report path). |
 | `--offline` | Skip the `github` section: report only what this machine saved, without asking GitHub for the run's repos' open PRs. Without it, a read runs `git fetch` in every repo and a GraphQL search (slower, uses API quota), even while a job is RUNNING. |
 
+**`pr batch watch`** — Poll open PRs; submit ready steps and page new holds
+
+| Flag | Description |
+|------|-------------|
+| `--once` | One tick: submit ready needs, page new holds, then exit. Not with `--install`, `--uninstall`. |
+| `--install` | Install the machine timer (launchd or systemd). Not with `--once`, `--uninstall`. |
+| `--uninstall` | Remove the machine timer. Not with `--once`, `--install`. |
+| `--checkout` `<dir>` | A checkout whose open PRs to watch; repeatable. Else batch.watch_checkouts. |
+
 **`pr target report`** — Print what this target waits on (JSON), read offline
 
 Takes no flags.

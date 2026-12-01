@@ -348,6 +348,18 @@
         },
         "mem_pressure_max": {
           "type": "number"
+        },
+        "watch": {
+          "type": "boolean"
+        },
+        "watch_interval": {
+          "type": "integer"
+        },
+        "watch_checkouts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },

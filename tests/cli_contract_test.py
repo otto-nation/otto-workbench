@@ -29,7 +29,7 @@ KNOWN_REMOTE = {
     "comments": {"--post", "--finish --post", "--fix --post"},
     "review": {"", "--self --fix --push", "--post", "--track"},
     "fix": {"--post"},
-    "batch": {"run --auto-publish", "run --no-verify"},
+    "batch": {"run --auto-publish", "run --no-verify", "watch --once"},
 }
 
 

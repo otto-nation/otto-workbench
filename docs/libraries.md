@@ -213,6 +213,9 @@ Every key any of them accepts:
 | `batch.mem_reserve` | string | `2G` |
 | `batch.cpu_pressure_max` | number | `30.0` |
 | `batch.mem_pressure_max` | number | `5.0` |
+| `batch.watch` | boolean | `false` |
+| `batch.watch_interval` | integer | `300` |
+| `batch.watch_checkouts` | list of string | `[]` |
 | `maintenance.prune.go_cache` | boolean | `true` |
 | `maintenance.prune.go_cache_gb` | integer | `15` |
 | `maintenance.prune.mise` | boolean | `false` |
@@ -231,6 +234,8 @@ Every key any of them accepts:
 | `queue.heavy_repos` | list of string | `[]` |
 
 `<phase>` is one of: `single`, `holistic`, `scout`, `group`, `synthesis`, `disprove`, `fix`, `fix_verify`, `comments_fix`, `comments_verify`, `comments_triage`, `comments_plan`, `comments_implement`, `comments_escalate`, `ci_fix`, `ci_verify`, `rebase`, `prepush_fix`, `describe`, `create`
+
+`batch.watch`, `batch.watch_checkouts` and `batch.watch_interval` may only be written at global scope: watch runs once per machine on its timer, from no repo in particular, so a repo's value would never be the one it read.
 
 `context.compact_at` may only be written at global scope: both harnesses keep it in machine-wide settings, and Pi takes no per-run override, so a repo's value would never reach Pi.
 

@@ -4927,6 +4927,25 @@ the checkout's `origin`, and the item's branch — so the lock the batch holds i
 the one its child resolves. An item whose checkout has no `origin` has no
 target: nothing can hold one for it, and its steps fail to resolve on their own.
 
+### batch/watch.py
+
+One tick of `pr batch watch`: submit ready needs, skip live jobs and busy/github.
+
+### batch/watch_install.py
+
+Render and load/unload the `pr batch watch` timer units.
+
+`--install` writes a launchd plist or a systemd oneshot+timer that runs
+`pr batch watch --once`. `--uninstall` removes those units and does not
+cancel in-flight otto-queue jobs. Callers inject `write` / `load` /
+`unload` / `remove` so tests never invoke launchctl or systemctl.
+
+### batch/watch_state.py
+
+Persist which watch holds have already been paged.
+
+State file: ``state_dir()/batch/watch.json``. Missing file → empty paged.
+
 ## Work queue
 
 The machine-wide queue for background work: the ledger that records every entry, the leases that say an entry's process is alive, the slots admission hands out, tickets, and the keys that stop paid work running twice.
@@ -9698,6 +9717,7 @@ binary to discover the tool; it imports `cli.schema.tool_schema` directly.
 
     pr batch plan   --checkout DIR …           which PRs need which steps (JSON)
     pr batch run    --checkout DIR … [opts]    start a run; NDJSON events on stdout
+    pr batch watch  --once [--checkout DIR]    one poll; submit ready, page new holds
     pr batch cancel [RUN_ID] [--kill]          stop the run; a recorded cancel is final
     pr batch status [RUN_ID] [--full] [--offline]   the run report (JSON)
     pr batch report [RUN_ID] [--offline] [--format json|md]         per-PR session commands
@@ -9733,6 +9753,14 @@ session recipe's pi, replacing this process.
 Read-only `pr batch` views: plan, status and report.
 
 Moved out of `cli.pr_batch` so the dispatcher stays under the file-size cap.
+
+### cli/pr_batch_watch.py
+
+`pr batch watch` — one poll of open PRs, or the machine timer.
+
+    pr batch watch --once [--checkout DIR]...
+    pr batch watch --install [--checkout DIR]...
+    pr batch watch --uninstall
 
 ### cli/pr_board.py
 

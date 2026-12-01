@@ -1,0 +1,13 @@
+[Unit]
+Description=otto-workbench pr batch watch — one poll
+
+[Service]
+Type=oneshot
+# workbench_env gives the tick the PATH and ~/.env.local an interactive
+# shell has (zsh/env.sh). Paths are substituted at render time.
+ExecStart=/bin/sh -c '. "__WORKBENCH_DIR__/zsh/env.sh" && workbench_env && exec "__WORKBENCH_DIR__/ai/bin/pr" batch watch --once'
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+# The default control-group kill mode would take queued children down with the
+# oneshot, the same way launchd's process group does — see AbandonProcessGroup
+# in batch-watch.plist.template.
+KillMode=process

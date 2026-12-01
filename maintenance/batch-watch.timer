@@ -1,0 +1,12 @@
+[Unit]
+Description=otto-workbench pr batch watch timer
+
+[Timer]
+# OnUnitActiveSec alone is not re-armed after a user-manager restart (see
+# maintenance/migrations/20261107-maintenance-timer-startup.sh). OnStartupSec
+# counts from the manager's start so the timer fires again after login.
+OnStartupSec=__INTERVAL__
+OnUnitActiveSec=__INTERVAL__
+
+[Install]
+WantedBy=timers.target

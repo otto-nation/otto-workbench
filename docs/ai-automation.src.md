@@ -3,7 +3,7 @@ title: AI Automation
 description: Claude Code integration for coding guidelines, intelligent skills, and AI-powered git automation.
 ---
 
-<!-- doc-budget: 926 -->
+<!-- doc-budget: 935 -->
 
 # AI Automation
 
@@ -814,6 +814,16 @@ share a repo. No start in a dirty worktree except restoring generated files.
 `pr batch run --continue ID` is the idempotent submit: ready jobs on an existing
 run, no new id. `pr batch cancel` stops that run's queue jobs; a recorded cancel
 is final.
+
+`pr batch watch --once` is one poll of that same plan across every
+`--checkout` (repeatable; else `batch.watch_checkouts`): your open PRs
+(`author:@me`) in those repos, steps rebase/ci/comments with `--with-ai` and
+`--auto-publish ff`, then exit. A launchd/systemd timer calls it;
+default off (`pr batch watch --install` / `--uninstall`). Clean work
+does not notify. A hold pages once; the notification names the PR, the
+finding, and `pr target session` (`--repo-dir` when a worktree exists).
+Ticks are in `otto-log` (`script=pr-batch-watch`); jobs stay on
+the batch run's `events.jsonl`.
 
 `pr batch run` emits `run_started` and returns; it does not wait for jobs or print `run_summary`. Report keys: `run` (`id`,
 `status`, `active`, `exit_hint`, `hint`, `pending_requests`, `failed_requests`),

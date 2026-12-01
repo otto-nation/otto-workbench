@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>com.otto-workbench.batch-watch</string>
+	<!-- workbench_env gives the tick the PATH and ~/.env.local an
+	     interactive shell has (zsh/env.sh). -->
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>-c</string>
+		<string>. "__WORKBENCH_DIR__/zsh/env.sh" &amp;&amp; workbench_env &amp;&amp; exec "__WORKBENCH_DIR__/ai/bin/pr" batch watch --once</string>
+	</array>
+	<key>StartInterval</key>
+	<integer>__INTERVAL__</integer>
+	<key>RunAtLoad</key>
+	<true/>
+	<!-- launchd kills every process sharing the job's process group when the job
+	     exits (launchd.plist(5)). --once submits otto-queue jobs that must
+	     outlive the tick: without this key they are reaped the moment watch
+	     finishes. -->
+	<key>AbandonProcessGroup</key>
+	<true/>
+	<key>StandardOutPath</key>
+	<string>__LOG_DIR__/batch-watch.log</string>
+	<key>StandardErrorPath</key>
+	<string>__LOG_DIR__/batch-watch.log</string>
+	<key>EnvironmentVariables</key>
+	<dict>
+		<key>PATH</key>
+		<string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+	</dict>
+</dict>
+</plist>

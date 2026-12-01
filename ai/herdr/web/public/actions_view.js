@@ -22,7 +22,7 @@ export function pageActions(pr, act) {
   return {
     on: all.filter((a) => a.enabled),
     why: all.find((a) => !a.enabled) ?? null,
-    warn: actionBarWarn({ headMoved, run }),
+    warn: actionBarWarn(all),
   };
 }
 

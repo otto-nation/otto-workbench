@@ -107,9 +107,11 @@ function headMovedReason(pending) {
 }
 
 // Caption when posts are hidden because HEAD moved; null otherwise. The bar still draws Re-run.
-export function actionBarWarn({ headMoved = false, run = null } = {}) {
-  if (!headMoved) return null;
-  return headMovedReason(run?.post?.event === 'pending');
+// Reads disabled POST reasons from actionsFor so prReason stays the only gate.
+export function actionBarWarn(actions) {
+  const moved = new Set([headMovedReason(false), headMovedReason(true)]);
+  const post = (actions ?? []).find((a) => POSTS[a.id] && !a.enabled && moved.has(a.reason));
+  return post?.reason ?? null;
 }
 
 /**

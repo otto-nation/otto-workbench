@@ -48,7 +48,7 @@ export function renderActionBar(actions, { confirm, note, warn, starting = false
     .children(fixes.map((f) => button(f.id, f.label, () => onFix(f), { disabled: !f.enabled, reason: f.reason })))
     .children(on.map((a) => button(`act-${a.id}`, a.label, () => onAction(a))))
     .when(!on.length && !fixes.length && Boolean(why), (e) => e.child(caption(why.reason)))
-    .when(Boolean(warn), (e) => e.child(caption(warn, warnColor())))
+    .when(!starting && on.length > 0 && Boolean(warn), (e) => e.child(caption(warn, warnColor())))
     .when(trailing != null, (e) => e.child(trailing))
     .when(starting, (e) => e.child(caption("Starting…")))
     .when(!starting && Boolean(note), (e) => e.child(caption(note, dangerColor())));

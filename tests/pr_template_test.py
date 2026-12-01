@@ -194,6 +194,24 @@ def test_a_preamble_comment_does_not_make_the_first_section_optional():
     assert template.required_headers == ["## What", "## Why"]
 
 
+def test_a_heading_inside_an_html_comment_is_not_a_section():
+    """GitHub does not render commented-out headings; the body gate must not either.
+
+    Maximum's template wraps ``## Design`` in an HTML comment that says to leave
+    the comments as they are — not "delete this section". Parsing every ``## ``
+    line as a heading made Design required and refused a body that followed the
+    template.
+    """
+    template = _from_text(
+        "## TL;DR\n\n"
+        "## Link\n\n<!-- ENG-XXX or delete section if no issue -->\n\n"
+        "<!--\n## Design\n\nThis is **PR 1 of 3**.\n-->\n\n"
+        "## Summary\n"
+    )
+    assert template.headers == ["## TL;DR", "## Link", "## Summary"]
+    assert template.required_headers == ["## TL;DR", "## Summary"]
+
+
 def test_optional_in_prose_or_a_comment_without_delete_section_stays_required():
     """Bare 'optional' / 'if none' are not markers — they fire on real templates.
 

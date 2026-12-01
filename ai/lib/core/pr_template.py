@@ -145,9 +145,23 @@ def _is_deletable(body: str) -> bool:
     return any(_DELETABLE_SECTION.search(comment) for comment in _HTML_COMMENT.findall(body))
 
 
+def _blank_html_comments(text: str) -> str:
+    """*text* with HTML comments replaced by spaces, newlines kept.
+
+    Headings inside ``<!-- ... -->`` are not GitHub section headers — they do
+    not render — so they must not become required PR-body sections. Blanking
+    rather than deleting keeps line indexes aligned with the original text, so
+    section bodies still include the comments ``_is_deletable`` reads.
+    """
+    def repl(match: re.Match[str]) -> str:
+        return re.sub(r"[^\n]", " ", match.group(0))
+    return _HTML_COMMENT.sub(repl, text)
+
+
 def _parse_sections(text: str) -> list[TemplateSection]:
     lines = text.splitlines()
-    starts = [i for i, line in enumerate(lines) if line.startswith(_HEADER_PREFIX)]
+    visible = _blank_html_comments(text).splitlines()
+    starts = [i for i, line in enumerate(visible) if line.startswith(_HEADER_PREFIX)]
     sections: list[TemplateSection] = []
     for index, start in enumerate(starts):
         end = starts[index + 1] if index + 1 < len(starts) else len(lines)

@@ -3,14 +3,14 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Popover } from "gpui-base";
 import { theme } from "herdr";
-import { LAYOUT, SP } from "./_lib/tokens.js";
+import { SP } from "./_lib/tokens.js";
 import {
   SETTINGS_TARGETS, TARGET_LABEL, currentValues, displayValue, isCustomValue,
   previewModel, syncBarModel, targetOptions,
 } from "./_lib/settings.js";
 import {
   actionBar, button, caption, card, errorLine, hoverRow, keyValue, menuButton,
-  laneTitle, pane, paneHeader, placeholder, popoverSurface, scrollBody, sectionLabel,
+  laneTitle, pane, paneHeader, placeholder, popoverSurface, scrollBody, scrollBox, sectionLabel,
   solidButton, statusText, text, textInput,
 } from "./_ui/ui.js";
 
@@ -80,8 +80,7 @@ function renderPopoverContent(target, current, props) {
   return popoverSurface()
     .when(Boolean(opts.catalogueError), (e) => e.child(caption(opts.catalogueError)))
     .child(textInput(props.search))
-    .child(div().id(`settings-${target}-list`).max_h(LAYOUT.bodyMaxH).overflow_y_scrollbar()
-      .child(v_flex().gap(SP.xxs).children(kids)))
+    .child(scrollBox(`settings-${target}-list`, v_flex().gap(SP.xxs).children(kids)))
     .child(renderCustomInput(target, props, customOpen));
 }
 

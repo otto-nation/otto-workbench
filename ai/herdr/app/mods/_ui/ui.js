@@ -2,7 +2,7 @@
 // icon), checkbox, checkRow, popover surface, tag, status glyph, section label, segmented control,
 // card, list row, keyValue, meter, machine card, pane header. Sizes come from _lib/tokens.js; colours come from the active theme, never from here.
 import { div, svg } from "gpui-kit";
-import { h_flex, v_flex, TextView, Checkbox, Input } from "gpui-base";
+import { h_flex, v_flex, TextView, Checkbox, Input, Scrollbar } from "gpui-base";
 import { theme, settings } from "herdr";
 import { SP, TYPE, RADIUS, CONTROL, LAYOUT, ROW_H, METER } from "../_lib/tokens.js";
 import { STATUS, DIFF, statusOf } from "../_lib/status.js";
@@ -150,10 +150,19 @@ export function sectionHeading(label, count = null) {
 
 // A bordered box for short static content (a landed-run summary). Long text that must
 // scroll goes through scrollInset, which keeps the border off the scroller.
-export function inset({ maxH = LAYOUT.bodyMaxH, scroll = true } = {}) {
+export function inset() {
   const t = theme();
-  return div().p(SP.md).rounded(RADIUS.control).border_1().border_color(t.border)
-    .max_h(maxH).when(scroll, (e) => e.overflow_y_scrollbar());
+  return div().p(SP.md).rounded(RADIUS.control).border_1().border_color(t.border);
+}
+
+// A scroller that is as tall as its content up to maxH, then scrolls, with a bar. The one owner
+// of that shape: overflow_y_scrollbar() wraps its element in a root sized 100% of its parent, which
+// is never definite under an auto-height parent, so the box clipped at maxH and nothing scrolled.
+// A plain overflow_y_scroll honours max_h itself; the bar is paired with it by id.
+export function scrollBox(id, child, { maxH = LAYOUT.bodyMaxH } = {}) {
+  return div().relative()
+    .child(div().id(id).max_h(maxH).overflow_y_scroll().child(child))
+    .child(Scrollbar.vertical(id).absolute().inset_0());
 }
 
 // Bordered outer that never scrolls, inner scroller with a definite max height.
@@ -161,7 +170,7 @@ export function inset({ maxH = LAYOUT.bodyMaxH, scroll = true } = {}) {
 export function scrollInset(id, child, { maxH = LAYOUT.bodyMaxH } = {}) {
   const t = theme();
   return div().flex_none().p(SP.md).rounded(RADIUS.control).border_1().border_color(t.border)
-    .child(div().id(id).max_h(maxH).overflow_y_scrollbar().child(child));
+    .child(scrollBox(id, child, { maxH }));
 }
 
 // list-row: hover fills; selected adds the selected fill, a 2px primary rule on the left and ink

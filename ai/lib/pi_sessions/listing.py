@@ -32,6 +32,7 @@ from pathlib import Path
 
 import pi_sessions.claude
 from pi_sessions.live import Live
+from pi_sessions.repo import repo_of
 from pi_sessions.session_file import Tail, find_session, read_header, read_tail, session_files
 
 DAY_S = 86400
@@ -56,13 +57,14 @@ class SessionRow:
     live: Live | None
     spend: tuple[dict, ...]
     harness: str = "pi"
+    repo: str = ""
 
     def to_json(self) -> dict:
         return {"id": self.id, "file": self.file, "cwd": self.cwd, "started": self.started,
                 "last_active": self.last_active, "name": self.name, "title_set": self.title_set,
                 "tldr": self.tldr, "worktrees": list(self.worktrees), "prs": list(self.prs),
                 "live": self.live.to_json() if self.live else None, "spend": list(self.spend),
-                "harness": self.harness}
+                "harness": self.harness, "repo": self.repo}
 
 
 def _iso(ts: float) -> str:
@@ -86,14 +88,15 @@ def _row(path: Path, mtime: float, tail: Tail, live: Live | None) -> SessionRow 
         return None
     brief = tail.brief or {}
     title_set = brief.get("title_set")
+    worktrees = tuple(w for w in brief.get("worktrees") or () if isinstance(w, str))
     return SessionRow(
         id=header.id, file=str(path), cwd=header.cwd, started=header.timestamp,
         last_active=_iso(mtime), name=tail.name,
         title_set=title_set if isinstance(title_set, str) and title_set else None,
         tldr=str(brief.get("tldr") or ""),
-        worktrees=tuple(w for w in brief.get("worktrees") or () if isinstance(w, str)),
+        worktrees=worktrees,
         prs=tuple(p for p in brief.get("prs") or () if isinstance(p, dict)),
-        live=live, spend=_spend(brief))
+        live=live, spend=_spend(brief), repo=repo_of(worktrees[0] if worktrees else header.cwd))
 
 
 def _named(tail: Tail) -> bool:
@@ -142,7 +145,8 @@ def _claude_row(path: Path, mtime: float, titles: pi_sessions.claude.Titles, liv
     return SessionRow(
         id=header.id, file=str(path), cwd=header.cwd, started=header.timestamp,
         last_active=_iso(mtime), name=titles.custom, title_set=titles.ai, tldr="",
-        worktrees=(), prs=(), live=live, spend=(), harness="claude")
+        worktrees=(), prs=(), live=live, spend=(), harness="claude",
+        repo=repo_of(header.cwd))
 
 
 def list_claude(root: Path, *, now: float, since_days: int, live: Mapping[str, Live],

@@ -8,7 +8,7 @@ import { tailLines } from "./_lib/output.js";
 import { friendlyError } from "./_lib/scope.js";
 import { SP, LAYOUT } from "./_lib/tokens.js";
 import {
-  pane, scrollBody, sectionLabel, laneTitle, hoverRow, text, type, statusText, button,
+  pane, scrollBody, laneTitle, hoverRow, text, type, statusText, button,
   dangerButton, placeholder, errorLine, caption, scrollInset, selectableCode,
   keyValue, card, machineCard, machineHeader, paneHeader,
 } from "./_ui/ui.js";
@@ -196,10 +196,9 @@ function renderMore(lane, opts) {
     .child(caption(`${lane.more} more`));
 }
 
+// A section with nothing in it is not drawn: the machine header's counts already say "0 queued",
+// and a lone muted line beside real cards read as a section that failed to render.
 function renderLane(on, lane, opts) {
-  if (!lane.card) {
-    return sectionLabel(lane.label, lane.count);
-  }
   return card(`queue-lane-${on ?? "local"}-${lane.key}`, { linked: false })
     .gap(SP.xs)
     .child(laneTitle(lane.label, lane.count))
@@ -242,7 +241,7 @@ function renderMachine(opts) {
   }
   return scrollBody().p(SP.md).gap(SP.md)
     .child(body)
-    .children((page.lanes ?? []).map((lane) => renderLane(opts.on, lane, opts)));
+    .children((page.lanes ?? []).filter((lane) => lane.card).map((lane) => renderLane(opts.on, lane, opts)));
 }
 
 export function renderQueue(props) {

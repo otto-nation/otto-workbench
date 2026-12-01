@@ -183,6 +183,8 @@ export default class PrsBoard extends Board {
           this.watching.add(res.terminal);
           this.watch(cx, res.terminal, d);
         }
+        // The card moves lane (queued, then running) as soon as the run exists, not at the next pull.
+        this.refresh(cx, { listingOnly: true });
       }
       cx.notify();
     });
@@ -249,7 +251,12 @@ export default class PrsBoard extends Board {
         entry = terminalsOf(ran.code === 0 ? [JSON.parse(ran.stdout)] : null)[0] ?? null;
       } catch { entry = null; }
       if (this.output?.terminal === id) this.readOutput(id);
-      if (entry?.state === "live") { this.watch(cx, id, pr); return; }
+      if (entry?.state === "live") {
+        // A cache re-read, no GitHub call: the lane follows the run's queued → running step.
+        this.refresh(cx, { listingOnly: true });
+        this.watch(cx, id, pr);
+        return;
+      }
       this.finish(id, entry, pr, cx);
     });
   }

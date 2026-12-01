@@ -92,8 +92,10 @@ export function rowModel(session, on, nowMs) {
   };
 }
 
+// A session belongs to its repository, never to the one worktree it ran in. A machine on an
+// older pi-sessions sends no repo and falls back to the first worktree, else the cwd.
 function groupLabel(session) {
-  return (session.worktrees ?? [])[0] ?? session.cwd ?? '';
+  return session.repo || (session.worktrees ?? [])[0] || session.cwd || '';
 }
 
 // Close candidates first (T3-g), then the most recently active.

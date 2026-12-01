@@ -8754,6 +8754,16 @@ not ``pi``. ``running(now)`` is every live marker keyed by session file.
 ``CLOSE_RSS_MB`` (200 MB). ``close(marker)`` sends SIGTERM to a live pi, whose
 session_shutdown handlers run before it exits; the session file stays.
 
+### pi_sessions/repo.py
+
+Which repository a session belongs to, so the Sessions panel groups by repo, not by worktree.
+
+``repo_of(path)`` is the directory that holds the repository: the bare-repo container
+for a worktree under one, the checkout itself for an ordinary clone. A worktree that
+was removed after the session ended has no directory left to ask git, so the nearest
+ancestor that still exists answers instead (a removed worktree's parent is its
+container). A path nothing exists above returns *path* unchanged.
+
 ### pi_sessions/session_file.py
 
 Reading pi's session files: the header, the tail, every entry, and lookup by id.

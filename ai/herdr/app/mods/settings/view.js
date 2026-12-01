@@ -10,7 +10,7 @@ import {
 } from "./_lib/settings.js";
 import {
   actionBar, button, caption, card, errorLine, hoverRow, keyValue, menuButton,
-  pane, paneHeader, placeholder, popoverSurface, scrollBody, sectionLabel,
+  laneTitle, pane, paneHeader, placeholder, popoverSurface, scrollBody, sectionLabel,
   solidButton, statusText, text, textInput,
 } from "./_ui/ui.js";
 
@@ -106,7 +106,7 @@ function renderTargetRow(target, current, props) {
 
 function renderModelsCard(values, props) {
   return card("settings-models", { linked: false }).gap(SP.sm)
-    .child(sectionLabel("Models"))
+    .child(laneTitle("Models"))
     .child(caption("Machine-wide defaults (~/.config/workbench/config.yml)"))
     .children(SETTINGS_TARGETS.map((t) => renderTargetRow(t, values[t], props)));
 }
@@ -114,7 +114,7 @@ function renderModelsCard(values, props) {
 function renderPreviewCard(doc) {
   const { rows, skipped } = previewModel(doc);
   return card("settings-preview", { linked: false }).gap(SP.sm)
-    .child(sectionLabel("Preview"))
+    .child(laneTitle("Preview"))
     .child(rows.length > 0 ? keyValue(rows) : caption("No models configured"))
     .children(skipped.map((note) => caption(note)));
 }

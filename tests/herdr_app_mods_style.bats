@@ -223,6 +223,14 @@ teardown() {
   [ "$status" -eq 1 ]
 }
 
+@test "settings page sections are cards titled by laneTitle, like queue and hosts" {
+  local view="$MODS/settings/view.js"
+  grep -q 'laneTitle("Models")' "$view"
+  grep -q 'laneTitle("Preview")' "$view"
+  run grep -nE 'sectionLabel\("(Models|Preview)"\)' "$view"
+  [ "$status" -eq 1 ]
+}
+
 @test "queue has no filter or segmented control" {
   local view="$MODS/queue/view.js"
   local main="$MODS/queue/main.js"

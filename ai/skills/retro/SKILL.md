@@ -46,6 +46,11 @@ retro-scan --consume
 `--consume` records which local reviews the scan read, so Phase 4 may delete
 them, and prints the scan ID that authorises it:
 
+A first `--consume` (no prior stamp) walks up to 250 merged PRs per repo and
+takes tens of minutes. Start it with a long harness job bound (`job_start`
+`timeout_minutes` of 90, or `timeout_minutes: 0`). A 15-minute cap kills a
+healthy first scan.
+
 ```
 <!-- scan-id: a1b2c3d4e5f6 | consumed: 5 -->
 ```

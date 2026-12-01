@@ -355,8 +355,11 @@ def fetch_repo_review_data(repo: str, since_ts: int) -> list[dict]:
         return _fetch_repo_review_data_rest(repo, since_ts)
 
     results = []
-    for pr_node in in_window:
-        detail = _fetch_pr_detail(repo, owner, name, pr_node["number"])
+    total = len(in_window)
+    for index, pr_node in enumerate(in_window, start=1):
+        number = pr_node["number"]
+        core.log.info(f"Fetching comments for {repo}#{number} ({index}/{total})")
+        detail = _fetch_pr_detail(repo, owner, name, number)
         if detail is None:
             continue
         parsed = _parse_pr_node(repo, detail, since_date)

@@ -435,10 +435,7 @@ competes with `job_start`/`run_in_background` as a way to spawn work.
   agent's herdr-core terminals sit in. A Bun server (`bun ai/herdr/web/server/main.js`) reuses
   `ai/herdr/app/mods/_lib/` for every fetch and decision, binds `127.0.0.1`, and requires its access
   token (`PR_BOARD_TOKEN`) on every request but `GET /healthz`, `GET /login`, `GET /login.css` and
-  `POST /login`; sign in once at `/login` and the browser keeps a host-only session cookie. A PR's detail offers the
-  mod's review and post actions as an action bar, and on a phone as a bottom bar with the next action and a ••• sheet
-  for the rest (`POST /api/action`, behind the same token and same-origin gate; the request names only the PR and an
-  action id, the server runs the mod's rule on its own record, and a post to GitHub asks to confirm first). `ai/herdr/web/bin/pr-board-release --out DIR --ref REF` assembles a
+  `POST /login`; sign in once at `/login` and the browser keeps a host-only session cookie. Review and post actions (action bar; on a phone a bar plus ••• sheet) go through `POST /api/action` (same gate; a GitHub post asks to confirm). `ai/herdr/web/bin/pr-board-release --out DIR --ref REF` assembles a
   self-contained, offline-startable release tree (no dependencies). Environment, routes, health, auth
   behaviour, tools and memory: [PR board deploy contract](#pr-board-deploy-contract).
 - `herdr-app` with no arguments opens the main window through `open -n` and returns, so the

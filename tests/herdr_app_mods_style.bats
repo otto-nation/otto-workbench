@@ -437,6 +437,16 @@ teardown() {
   [ "$status" -eq 1 ]
 }
 
+@test "no raw ansiN slot in a mod view: status colours come from _lib/status.js" {
+  # `_lib/status.js` names the slot behind danger and warn (STATUS, DIFF) and `_ui/ui.js` reads it
+  # through dangerColor, warnColor and statusText. A view reaching for `t.ansi1` or `t.ansi3`
+  # restates that choice, and DESIGN.md's state cues drifted that way before.
+  run grep -rnE --include='*.js' --exclude-dir=_lib --exclude-dir=_ui '\.ansi[0-9]+\b' "$MODS"
+  [ "$status" -eq 1 ]
+  grep -q "export const dangerColor = () => theme()\[STATUS.fail.field\]" "$MODS/_ui/ui.js"
+  grep -q "export const warnColor = () => theme()\[STATUS.warn.field\]" "$MODS/_ui/ui.js"
+}
+
 # A mod imports `_lib` and `_ui` through its own installed copy, which node cannot load here (the
 # files import herdr), so a name removed from a shared module only fails when the app opens the mod.
 @test "every name a mod imports from _lib or _ui is exported by that module" {

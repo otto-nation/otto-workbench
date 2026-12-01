@@ -194,6 +194,9 @@ export function placeholder(content) {
 // an outline "Retry" button beside it.
 export const dangerColor = () => theme()[STATUS.fail.field];
 
+// The warn colour for text that carries no status glyph of its own (a wait reason, a stale note).
+export const warnColor = () => theme()[STATUS.warn.field];
+
 export function errorLine(content) {
   return text("body", content, dangerColor());
 }

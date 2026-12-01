@@ -13,7 +13,7 @@ import { OUTDATED_TEXT } from "./_lib/run_session.js";
 import { SP, RADIUS } from "./_lib/tokens.js";
 import {
   hoverRow, card, scrollInset, scrollBody, type, text, caption, placeholder, errorLine,
-  badge, selectableCode, button, statusText,
+  badge, selectableCode, button, statusText, dangerColor, warnColor,
 } from "./_ui/ui.js";
 
 function prCount(n) {
@@ -143,8 +143,8 @@ function renderNeedsYou(item, state) {
   return card("batch-notes").gap(SP.xs)
     .child(text("title", "Needs you"))
     .children((item.findings ?? []).map(renderFinding))
-    .when(Boolean(wait), (e) => e.child(text("body", wait, t.ansi3)))
-    .when(moved, (e) => e.child(text("body", "Head moved since the run", t.ansi3)))
+    .when(Boolean(wait), (e) => e.child(text("body", wait, warnColor())))
+    .when(moved, (e) => e.child(text("body", "Head moved since the run", warnColor())))
     .when(Boolean(state.sessionLoading), (e) => e.child(placeholder("Loading actions…")))
     .when(Boolean(state.sessionError) && !state.sessionLoading, (e) => e.child(errorLine(state.sessionError)))
     .when(ready, (e) => e
@@ -159,7 +159,6 @@ function renderNeedsYou(item, state) {
 
 function renderNotes(item, state) {
   if (laneOf(item) === "attention") return renderNeedsYou(item, state);
-  const t = theme();
   const findings = item.findings ?? [];
   const wait = item.waitReason;
   const moved = item.headMoved;
@@ -167,8 +166,8 @@ function renderNotes(item, state) {
   return card("batch-notes").gap(SP.xs)
     .child(text("title", "Notes"))
     .children(findings.map(renderFinding))
-    .when(Boolean(wait), (e) => e.child(text("body", wait, t.ansi3)))
-    .when(moved, (e) => e.child(text("body", "Head moved since the run", t.ansi3)));
+    .when(Boolean(wait), (e) => e.child(text("body", wait, warnColor())))
+    .when(moved, (e) => e.child(text("body", "Head moved since the run", warnColor())));
 }
 
 function renderLog(state, id, running) {
@@ -198,7 +197,7 @@ function renderStepCard(item, name, state) {
     .child(badge(stepStatus(rec.status)))
     .when(Boolean(dur), (e) => e.child(caption(dur)))
     .when(rec.exitCode != null, (e) => e.child(
-      caption(`exit ${rec.exitCode}`, rec.exitCode !== 0 ? t.ansi1 : t.muted)));
+      caption(`exit ${rec.exitCode}`, rec.exitCode !== 0 ? dangerColor() : t.muted)));
   if (!rec.logPath) {
     return cardShell(`step-${name}`).gap(SP.xs)
       .child(head)

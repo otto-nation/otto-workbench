@@ -41,6 +41,15 @@ class ChangedLines:
         return any(first < r.stop and last >= r.start for r in self.by_path.get(path, ()))
 
 
+def _written(text: str) -> range | None:
+    """The new-side lines a hunk header writes; None for any other line or a deleting hunk."""
+    m = _HUNK.match(text)
+    if m is None:
+        return None
+    count = int(m.group(2)) if m.group(2) is not None else 1
+    return range(int(m.group(1)), int(m.group(1)) + count) if count else None
+
+
 def changed_lines(wt_path: str, sha: str) -> ChangedLines | None:
     """The lines *sha* wrote, or None when git cannot say.
 
@@ -57,10 +66,8 @@ def changed_lines(wt_path: str, sha: str) -> ChangedLines | None:
             path = m.group(1)
         elif text.startswith("+++ "):
             path = ""
-        elif path and (m := _HUNK.match(text)):
-            count = int(m.group(2)) if m.group(2) is not None else 1
-            if count:
-                found.setdefault(path, []).append(range(int(m.group(1)), int(m.group(1)) + count))
+        elif path and (written := _written(text)):
+            found.setdefault(path, []).append(written)
     return ChangedLines({p: tuple(r) for p, r in found.items()})
 
 

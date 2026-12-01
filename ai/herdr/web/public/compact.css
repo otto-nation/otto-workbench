@@ -14,10 +14,12 @@ header { padding: var(--sp-sm) var(--sp-md); gap: var(--sp-sm); }
 .dhead .desk-btns { display: none; }
 .actions { display: none; }
 /* ceiling: phone touch target the brand has no token for; upgrade trigger: once DESIGN.md defines a touch control height, use it. */
-.mbar { display: flex; gap: var(--sp-sm); padding: var(--sp-sm) var(--sp-md) calc(var(--sp-sm) + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: var(--canvas); }
+.mbar { display: flex; flex-wrap: wrap; gap: var(--sp-sm); padding: var(--sp-sm) var(--sp-md) calc(var(--sp-sm) + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: var(--canvas); }
 .mbar .btn { flex: 1; height: 40px; justify-content: center; }
 .mbar .more { flex: 0 0 56px; }
 .sheet .btn { height: 40px; }
+/* the sheet opens above the bar so the ••• button that closes it stays reachable. */
+.sheet { bottom: calc(56px + env(safe-area-inset-bottom)); padding-bottom: var(--sp-md); }
 body:has(.detail.open) .toast { bottom: calc(56px + env(safe-area-inset-bottom) + var(--sp-md)); }
 .output, .tabs, .scroll { margin-left: var(--sp-md); margin-right: var(--sp-md); padding-left: 0; padding-right: 0; }
 .load-strip { padding: 0 var(--sp-md) var(--sp-xs); }

@@ -1,7 +1,7 @@
 /**
  * The PR board's HTTP surface (spec § 5.5) as one fetch(Request) → Response, so tests drive it
  * without a socket. Order: health and sign-in (no token) → token gate → CSRF for POST → routes.
- * Phases 2/3 add routes through `routes` without touching this file's gate.
+ * POST /api/action starts a review run or post through `actions` (actions.js), behind the same gate.
  */
 import { readFile } from 'node:fs/promises';
 import { readReview } from '../../app/mods/_lib/board_data.js';
@@ -50,7 +50,7 @@ export async function readBody(request) {
 export function createApp({
   config, board, hub, files, readTextFile, statics, pages, version,
   budget = createGuessBudget(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
-  onSubscribe = (_view) => {}, routes = [],
+  onSubscribe = (_view) => {}, routes = [], actions = null,
 }) {
   const unauthorized = (request) => {
     const wantsHtml = request.method === 'GET' && (request.headers.get('accept') ?? '').includes('text/html');
@@ -99,6 +99,19 @@ export function createApp({
     });
   }
 
+  // The body names a PR and an action id; actions.js owns what may start and refuses the rest.
+  async function startAction(request) {
+    if (!actions) return json({ error: 'not_found' }, 404);
+    const body = await readBody(request);
+    if (!body.ok) return json({ error: 'too_large' }, 413);
+    let doc;
+    try { doc = JSON.parse(body.text); } catch { return json({ error: 'bad_request' }, 400); }
+    const ref = prRef(new URLSearchParams({ repo: String(doc?.repo ?? ''), number: String(doc?.number ?? '') }));
+    if (!ref) return json({ error: 'bad_request' }, 400);
+    const res = await actions.run({ ...ref, id: doc.id, confirmed: doc.confirmed === true });
+    return json(res.body, res.status);
+  }
+
   async function staticFile(pathname) {
     if (pathname === '/') return respond(pages.index, { type: HTML });
     if (pathname === '/gen/theme.css') return respond(pages.themeCss, { type: TYPES['.css'] });
@@ -136,6 +149,7 @@ export function createApp({
         board.refresh({ fresh: true });
         return json({ ok: true }, 202);
       }
+      if (pathname === '/api/action') return startAction(request);
     }
     if (method === 'GET') {
       // Spec § 5.5/§ 7 name only /healthz, /login, /login.css, POST /login as public.

@@ -10,6 +10,7 @@ import { createBoard, createPoller } from './board.js';
 import { createHub, changeFeed } from './sse.js';
 import { createApp } from './app.js';
 import { createFiles } from './files.js';
+import { createActions } from './actions.js';
 import { loadStatics } from './static.js';
 import { fill } from './pages.js';
 import { checkTools } from '../../app/mods/_lib/board_data.js';
@@ -67,6 +68,7 @@ const app = createApp({
   config, board, hub, version, pages,
   files: createFiles({ exec }),
   readTextFile: makeReadTextFile({ exec, rootFor: (on) => board.reviewsRootFor(on) }),
+  actions: createActions({ board, exec }),
   statics: await loadStatics(HERDR),
   onSubscribe: (view) => poller.wake(wantFor(view).owed),
 });

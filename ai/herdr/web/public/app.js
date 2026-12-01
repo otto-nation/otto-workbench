@@ -6,6 +6,7 @@ import { renderBoard, renderSections } from './board_view.js';
 import { renderFilterBar } from './filter_bar.js';
 import { renderLoad } from './load_status.js';
 import { renderDetail } from './detail_view.js';
+import { actionSlots, freshAct } from './actions_view.js';
 import { boardModel, toggleFilter } from '../lib/view.js';
 import { loadState, LOAD_DELAY_MS, errorStatus, errorsStatus } from '../../app/mods/_lib/load_state.js';
 import { GLYPH } from '../../app/mods/_lib/status.js';
@@ -16,7 +17,7 @@ import { MONO } from '../../app/mods/_lib/tokens.js';
 import { relativeTime, runKey, toggleOpen } from '../../app/mods/_lib/history.js';
 
 const $ = (s) => document.querySelector(s);
-const freshDetail = () => ({ tab: 'history', openKey: null, bodies: new Map(), files: null, openFile: null, diff: null, slots: null });
+const freshDetail = () => ({ tab: 'history', openKey: null, bodies: new Map(), files: null, openFile: null, diff: null, slots: null, act: freshAct() });
 const S = { ui: loadUi(), snap: null, sel: null, collapsed: new Set(['landed', 'merged']), refreshing: false, loadSince: null, detail: freshDetail() };
 // Later phases register here: detailSlots (Phase 2/3/4), onBoard, onRun (Phase 2), headExtra, cardItem and
 // boardOverride (Phase 4: the Batch page replaces the Mine board).
@@ -114,6 +115,28 @@ export function toast(msg, kind = 'none') {
     h('button', { class: 'icon-btn', title: 'Dismiss', 'aria-label': 'Dismiss', onclick: () => { t.hidden = true; } }, GLYPH.fail));
   t.hidden = false;
 }
+
+function setAct(patch) {
+  S.detail.act = { ...S.detail.act, ...patch };
+  render();
+}
+
+// The server runs the rule again and refuses what is not offered; its reason is what the reader sees.
+async function runAction(pr, action, confirmed = false) {
+  setAct({ busy: true, confirm: null, sheet: false });
+  try {
+    await postJson('/api/action', { repo: pr.repoSlug, number: pr.number, id: action.id, confirmed });
+    toast(`${action.label} started`, 'pass');
+  } catch (err) { toast(err.message, 'fail'); }
+  setAct({ busy: false });
+}
+
+hooks.detailSlots = (pr, st) => actionSlots(pr, st.detail.act, {
+  onRun: (a) => (a.confirm ? setAct({ confirm: a, sheet: false }) : runAction(pr, a)),
+  onConfirm: (a) => runAction(pr, a, true),
+  onCancel: () => setAct({ confirm: null }),
+  onSheet: (open) => setAct({ sheet: open }),
+});
 
 function refreshNow() {
   S.refreshing = true;

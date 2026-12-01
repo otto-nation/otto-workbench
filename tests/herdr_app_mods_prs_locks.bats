@@ -180,3 +180,57 @@ LOCK_JS
   [ "$status" -eq 0 ]
   [ "$output" = '{"locked":false,"open":true}' ]
 }
+
+@test "detail: head moved since review warns on the action bar while rerun stays" {
+  _host "$LOCK_JS
+    const fs = await import('node:fs');
+    const doc = JSON.parse(fs.readFileSync(FIX, 'utf8'));
+    H.exec = fakePr(doc);
+    const { default: PrsBoard } = await import(M + '/main.js');
+    const b = new PrsBoard();
+    const host = fakeCx();
+    b.init({}, host.cx);
+    await host.settle();
+    b.models.render = () => null;
+    const pr = {
+      isMine: false, state: 'OPEN', repoSlug: 'a/b', number: 1, title: 't', author: 'them',
+      branch: 'feat', url: 'https://github.com/a/b/pull/1', cwd: '/w',
+      hasNewChangesSinceReview: true,
+      features: ['review-publish'],
+      reviewRuns: [{ run: { status: 'completed', head_sha: 'abc1234deadbeef', post: null } }],
+      presentation: {
+        ref: 'a/b#1', title: 't', author: 'them', branch: 'feat', base_branch: 'main',
+        stats: { additions: '+0', deletions: '-0', files: '0 files' },
+        tags: [], ci: null, decision: null, detail_issues: [], review: null, busy: null,
+        issues: [], badges: [], row_badges: [],
+      },
+    };
+    b.selectedPr = pr;
+    globalThis.__gpuiRecord = [];
+    b.detailView(pr, host.cx);
+    const rec = globalThis.__gpuiRecord;
+    const bar = ids(rec);
+    out({
+      buttons: bar.filter((e) => String(e.id).startsWith('act-')).map((e) => e.kids[0]),
+      warn: hasText(rec, 'Head moved since the review — re-run'),
+    });"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"buttons":["Re-run","Dismiss"],"warn":true}' ]
+}
+
+@test "detail: action bar omits head-moved warn while starting or when no action is on" {
+  _host "$LOCK_JS
+    const { renderActionBar } = await import(M + '/detail.js');
+    const warn = 'Head moved since the review — re-run';
+    const on = [{ id: 'rerun', label: 'Re-run', enabled: true }];
+    const off = [{ id: 'review', label: 'Review', enabled: false, reason: 'No checkout for this repo' }];
+    const shot = (actions, opts) => {
+      globalThis.__gpuiRecord = [];
+      renderActionBar(actions, { warn, onAction: () => {}, ...opts });
+      const rec = globalThis.__gpuiRecord;
+      return { warn: hasText(rec, warn), starting: hasText(rec, 'Starting…'), why: hasText(rec, 'No checkout for this repo') };
+    };
+    out({ starting: shot(on, { starting: true }), empty: shot(off, { starting: false }), ok: shot(on, { starting: false }) });"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"starting":{"warn":false,"starting":true,"why":false},"empty":{"warn":false,"starting":false,"why":true},"ok":{"warn":true,"starting":false,"why":false}}' ]
+}

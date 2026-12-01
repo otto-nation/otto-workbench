@@ -2,21 +2,28 @@
 // offers right now (_lib/actions.js actionsFor), drawn as buttons. The page holds no checkout path, so
 // the rule runs here with a stand-in for it; the server runs it again on the real record before
 // anything starts (server/actions.js), and a write to GitHub asks first on both sides.
-import { actionsFor } from '../../app/mods/_lib/actions.js';
+import { actionBarWarn, actionsFor } from '../../app/mods/_lib/actions.js';
 import { h } from './dom.js';
 
 export const freshAct = () => ({ busy: false, confirm: null, sheet: false });
 
 // Enabled actions as buttons; when none is enabled, the first reason says why.
+// Head-moved still leaves Re-run on, so the warn is a caption beside the buttons.
 export function pageActions(pr, act) {
+  const run = (pr.reviewRuns ?? [])[0]?.run ?? null;
+  const headMoved = Boolean(pr.hasNewChangesSinceReview);
   const all = actionsFor({
     repo: pr.repoSlug, number: pr.number, repoDir: pr.hasCheckout ? 'checkout' : null,
-    run: (pr.reviewRuns ?? [])[0]?.run ?? null, headMoved: Boolean(pr.hasNewChangesSinceReview),
+    run, headMoved,
     batchBusy: Boolean(pr.busy) || act.busy, live: pr.reviewing ? 'live' : null,
     features: pr.features ?? [], own: Boolean(pr.isMine), lock: pr.lock ?? null,
   // cancel and watch have no argv: they drive a herdr terminal the page does not have.
   }).filter((a) => a.argv);
-  return { on: all.filter((a) => a.enabled), why: all.find((a) => !a.enabled) ?? null };
+  return {
+    on: all.filter((a) => a.enabled),
+    why: all.find((a) => !a.enabled) ?? null,
+    warn: actionBarWarn(all),
+  };
 }
 
 const confirmRow = (act, { onConfirm, onCancel }, cls) => [
@@ -27,7 +34,7 @@ const confirmRow = (act, { onConfirm, onCancel }, cls) => [
 
 // Returns the slots renderDetail reads: actionBar and phoneBar.
 export function actionSlots(pr, act, handlers) {
-  const { on, why } = pageActions(pr, act);
+  const { on, why, warn } = pageActions(pr, act);
   const btn = (a, cls = 'btn') => h('button', { class: cls, type: 'button', disabled: act.busy, onclick: () => handlers.onRun(a) }, a.label);
   if (act.confirm) {
     return {
@@ -35,10 +42,11 @@ export function actionSlots(pr, act, handlers) {
       phoneBar: h('div', { class: 'mbar' }, confirmRow(act, handlers, 'msg')),
     };
   }
-  const note = act.busy ? 'Starting…' : on.length ? null : why?.reason ?? null;
+  const note = act.busy ? 'Starting…' : on.length ? warn : (why?.reason ?? null);
   const [first, ...rest] = on;
+  const caption = note ? h('span', { class: 'meta-text' }, note) : null;
   return {
-    actionBar: h('div', { class: 'actions' }, on.map((a) => btn(a)), note ? h('span', { class: 'meta-text' }, note) : null),
+    actionBar: h('div', { class: 'actions' }, on.map((a) => btn(a)), caption),
     phoneBar: h('div', { class: 'mbar' },
       first ? btn(first, 'btn solid') : h('span', { class: 'msg meta-text' }, note ?? ''),
       rest.length ? h('button', { class: 'btn more', type: 'button', 'aria-label': 'More actions', 'aria-expanded': act.sheet ? 'true' : 'false',

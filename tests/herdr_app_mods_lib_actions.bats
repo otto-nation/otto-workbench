@@ -86,6 +86,36 @@ _js() {
   [ "$output" = '["rerun","dismiss"]' ]
 }
 
+@test "actionBarWarn is silent when the head has not moved" {
+  _js 'm.actionBarWarn(m.actionsFor(ctx({ run: done() })))'
+  [ "$status" -eq 0 ]
+  [ "$output" = 'null' ]
+}
+
+@test "actionBarWarn names the review when headMoved" {
+  _js 'm.actionBarWarn(m.actionsFor(ctx({ run: done(), headMoved: true })))'
+  [ "$status" -eq 0 ]
+  [ "$output" = '"Head moved since the review — re-run"' ]
+}
+
+@test "actionBarWarn names the draft when pending and headMoved" {
+  _js 'm.actionBarWarn(m.actionsFor(ctx({ run: done({ post: { event: "pending" } }), headMoved: true })))'
+  [ "$status" -eq 0 ]
+  [ "$output" = '"Head moved since the draft — re-run"' ]
+}
+
+@test "headMoved post reason matches actionBarWarn" {
+  _js '(()=>{const a=m.actionsFor(ctx({run:done(),headMoved:true}));const w=m.actionBarWarn(a);const post=a.find(x=>x.id==="post-approve");return [w,post.reason];})()'
+  [ "$status" -eq 0 ]
+  [ "$output" = '["Head moved since the review — re-run","Head moved since the review — re-run"]' ]
+}
+
+@test "actionBarWarn is silent when posts are disabled for a reason other than headMoved" {
+  _js '[m.actionBarWarn(m.actionsFor(ctx({run:done(),headMoved:true,live:"t1"}))),m.actionBarWarn(m.actionsFor(ctx({run:done(),headMoved:true,repoDir:null}))),m.actionBarWarn(m.actionsFor(ctx({run:done({post:{event:"approve"}}),headMoved:true}))),m.actionBarWarn(m.actionsFor(ctx({run:done(),headMoved:true,features:[]}))),m.actionBarWarn(m.actionsFor(ctx({run:undefined,headMoved:true})))]'
+  [ "$status" -eq 0 ]
+  [ "$output" = '[null,null,null,null,null]' ]
+}
+
 @test "published comment/approve and dismissed enable only rerun" {
   _js '[posted("comment"),posted("approve"),posted("dismissed")]'
   [ "$status" -eq 0 ]

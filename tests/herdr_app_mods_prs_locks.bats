@@ -217,3 +217,20 @@ LOCK_JS
   [ "$status" -eq 0 ]
   [ "$output" = '{"buttons":["Re-run","Dismiss"],"warn":true}' ]
 }
+
+@test "detail: action bar omits head-moved warn while starting or when no action is on" {
+  _host "$LOCK_JS
+    const { renderActionBar } = await import(M + '/detail.js');
+    const warn = 'Head moved since the review — re-run';
+    const on = [{ id: 'rerun', label: 'Re-run', enabled: true }];
+    const off = [{ id: 'review', label: 'Review', enabled: false, reason: 'No checkout for this repo' }];
+    const shot = (actions, opts) => {
+      globalThis.__gpuiRecord = [];
+      renderActionBar(actions, { warn, onAction: () => {}, ...opts });
+      const rec = globalThis.__gpuiRecord;
+      return { warn: hasText(rec, warn), starting: hasText(rec, 'Starting…'), why: hasText(rec, 'No checkout for this repo') };
+    };
+    out({ starting: shot(on, { starting: true }), empty: shot(off, { starting: false }), ok: shot(on, { starting: false }) });"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"starting":{"warn":false,"starting":true,"why":false},"empty":{"warn":false,"starting":false,"why":true},"ok":{"warn":true,"starting":false,"why":false}}' ]
+}

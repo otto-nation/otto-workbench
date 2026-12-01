@@ -409,7 +409,7 @@ export default class PrsBoard extends Board {
         confirm: this.confirm,
         starting: this.launching || (mine && this.launcher.starting),
         note: this.note ?? (mine ? this.launcher.note : null),
-        warn: actionBarWarn({ headMoved: this.detail.headMoved, run: (this.detail.runs ?? [])[0] ?? null }),
+        warn: actionBarWarn(this.actions()),
         fixes: fixesFor(pr, { starting: this.launcher.starting, busy: this.detail.batchBusy || this.launching, live: this.live }),
         onFix: (f) => this.launcher.fixOne(pr, f),
         onAction: (a) => this.onAction(a, cx),

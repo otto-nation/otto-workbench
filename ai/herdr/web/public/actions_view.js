@@ -51,7 +51,6 @@ export function actionSlots(pr, act, handlers) {
       first ? btn(first, 'btn solid') : h('span', { class: 'msg meta-text' }, note ?? ''),
       rest.length ? h('button', { class: 'btn more', type: 'button', 'aria-label': 'More actions', 'aria-expanded': act.sheet ? 'true' : 'false',
         onclick: () => handlers.onSheet(!act.sheet) }, '•••') : null,
-      rest.length ? h('div', { class: `sheet${act.sheet ? ' open' : ''}` }, rest.map((a) => btn(a))) : null,
-      first && caption),
+      rest.length ? h('div', { class: `sheet${act.sheet ? ' open' : ''}` }, rest.map((a) => btn(a))) : null),
   };
 }

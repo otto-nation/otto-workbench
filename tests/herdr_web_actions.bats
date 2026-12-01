@@ -150,11 +150,19 @@ const handlers = { onRun: (a) => seen.push(["run", a.id]), onConfirm: (a) => see
   [ "$output" = '[[["span","No checkout for this repo"]],["No checkout for this repo"]]' ]
 }
 
-@test "client: head moved since review warns on both bars while rerun stays" {
+@test "client: head moved since review warns on the action bar while rerun stays" {
   _web "$DOM const p = pr({ hasNewChangesSinceReview: true });
         const a = pageActions(p, freshAct());
         const s = actionSlots(p, freshAct(), handlers);
         out([a.on.map((x) => x.id), a.warn, s.actionBar.kids.map(text), s.phoneBar.kids.map(text)]);"
   [ "$status" -eq 0 ]
-  [ "$output" = '[["rerun","dismiss"],"Head moved since the review — re-run",["Re-run","Dismiss","Head moved since the review — re-run"],["Re-run","•••","Dismiss","Head moved since the review — re-run"]]' ]
+  [ "$output" = '[["rerun","dismiss"],"Head moved since the review — re-run",["Re-run","Dismiss","Head moved since the review — re-run"],["Re-run","•••","Dismiss"]]' ]
+}
+
+@test "client: head moved does not warn when posts are already blocked" {
+  _web "$DOM const live = pageActions(pr({ hasNewChangesSinceReview: true, reviewing: true }), freshAct());
+        const posted = pageActions(pr({ hasNewChangesSinceReview: true, reviewRuns: [{ run: { ...done, post: { event: 'approve' } } }] }), freshAct());
+        out([live.warn, posted.warn]);"
+  [ "$status" -eq 0 ]
+  [ "$output" = '[null,null]' ]
 }

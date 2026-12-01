@@ -307,6 +307,45 @@ class TestLaunchBound:
         _resolve(machine)
         assert bounds == [core.timeouts.LAUNCH]
 
+    def test_mise_ls_is_asked_under_the_launch_bound(self, machine, monkeypatch):
+        """mise ls in a large worktree is process start-up, not a flat local read.
+
+        LOCAL (10s) timed out in a 30k-file tree and made every review's catalogue
+        unreadable. LAUNCH is the bound mise hook-env already uses.
+        """
+        machine.managed("1.2.0")
+        machine.mise()
+        real = agent.pi_binary.core.proc.run
+        bounds = []
+
+        def run(cmd, *a, **k):
+            if cmd[:2] == ["mise", "ls"]:
+                bounds.append(k["timeout"])
+            return real(cmd, *a, **k)
+
+        monkeypatch.setattr(agent.pi_binary.core.proc, "run", run)
+        _resolve(machine)
+        assert bounds == [core.timeouts.LAUNCH]
+
+    def test_mise_which_pi_is_asked_under_the_launch_bound(self, machine, monkeypatch):
+        """mise which pi loads the same config mise ls does, so it takes the same bound.
+
+        LOCAL (10s) is too short in a large worktree once the pin is newer than
+        the managed install and resolve has to ask mise which binary it is.
+        """
+        machine.pin("0.87.1")
+        real = agent.pi_binary.core.proc.run
+        bounds = []
+
+        def run(cmd, *a, **k):
+            if cmd[:2] == ["mise", "which"]:
+                bounds.append(k["timeout"])
+            return real(cmd, *a, **k)
+
+        monkeypatch.setattr(agent.pi_binary.core.proc, "run", run)
+        _resolve(machine)
+        assert bounds == [core.timeouts.LAUNCH]
+
 
 class TestMissingDirectory:
     def test_a_directory_that_does_not_exist_is_unresolvable(self, machine):

@@ -328,7 +328,7 @@ def _mise_current(cwd: str) -> dict:
     """
     try:
         result = core.proc.run(
-            ["mise", "ls", "--current", "--json"], cwd=cwd, timeout=core.timeouts.LOCAL,
+            ["mise", "ls", "--current", "--json"], cwd=cwd, timeout=core.timeouts.LAUNCH,
             env=agent.machine_env.base_env(cwd),
         )
     except (OSError, agent.machine_env.MachineEnvUnavailable) as exc:
@@ -397,7 +397,7 @@ def _pin_binary(pin: _Pin, cwd: str) -> str:
             f"run `mise install` in {cwd}"
         )
     try:
-        result = core.proc.run(["mise", "which", "pi"], cwd=cwd, timeout=core.timeouts.LOCAL)
+        result = core.proc.run(["mise", "which", "pi"], cwd=cwd, timeout=core.timeouts.LAUNCH)
     except OSError as exc:
         raise PiUnresolvable(f"cannot run mise to find the pinned pi binary: {exc}") from exc
     path = result.stdout.strip() if result.ok else ""

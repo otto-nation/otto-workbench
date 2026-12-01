@@ -129,17 +129,6 @@ def claims_body(claims: tuple[ClaimEntry, ...] | None) -> str:
     return "\n".join(claim_line(c) for c in claims)
 
 
-def claims_comment(claims: tuple[ClaimEntry, ...] | None) -> str:
-    """The GitHub-comment Claims lines: verdict, source, text; no C ids."""
-    if claims is None:
-        return "*Not assessed this round.*"
-    lines: list[str] = []
-    for c in claims:
-        lines.append(f"- **{c.verdict.value}** *({c.source.value})* — {_continued(c.text)}")
-        lines.append("  " + _continued(c.evidence))
-    return "\n".join(lines)
-
-
 def _behaviour_citation(b: BehaviourEntry) -> str:
     cited = f"test cited: `{b.test_cited}`" if b.test_cited else "no test found"
     note = f" *({b.note})*" if b.note else ""
@@ -156,13 +145,6 @@ def behaviours_body(behaviours: tuple[BehaviourEntry, ...] | None) -> str:
     if behaviours is None:
         return "*Not assessed this round.*"
     return "\n".join(behaviour_line(b) for b in behaviours)
-
-
-def behaviours_comment(behaviours: tuple[BehaviourEntry, ...] | None) -> str:
-    """The GitHub-comment Test evidence lines: text and citation; no B ids."""
-    if behaviours is None:
-        return "*Not assessed this round.*"
-    return "\n".join(f"- {_behaviour_citation(b)}" for b in behaviours)
 
 
 _NOOP_FOCUS_SENTENCE = re.compile(
@@ -221,11 +203,11 @@ def _comment_prose(record: ReviewRecord, verdict: str) -> list[str]:
     """The Summary, closed by the verdict line, and its subsections."""
     summary = "\n\n".join(p for p in (record.summary.strip(), verdict) if p)
     lines = [f"## {SECTION_SUMMARY}", "", summary, ""] if summary else []
+    # Claims and Test evidence stay on review.md with File Triage: they are
+    # the harness ledger, and a contradicted claim is already a finding.
     for heading, body in (
         (SECTION_FOCUS, focus_comment(record.focus)),
         (SECTION_QUESTIONS, "\n".join(question_line(q) for q in record.questions)),
-        (SECTION_CLAIMS, claims_comment(record.claims) if record.claims != () else ""),
-        (SECTION_TEST_EVIDENCE, behaviours_comment(record.behaviours) if record.behaviours != () else ""),
     ):
         text = body.strip()
         if not text:
@@ -288,8 +270,8 @@ def comment_body(record: ReviewRecord, findings: list[Finding], *,
     `findings` are the ones `review.format` placed in the body, tagged with
     their record IDs. A declined finding is stated in a block of its own.
     `meta` supplies the verdict line's mode and status. Models, phases, verified
-    notes and the static-analysis dump stay on review.md — they are the operator
-    ledger, not an ask of the author.
+    notes, claims, test evidence and the static-analysis dump stay on review.md
+    — they are the operator ledger, not an ask of the author.
     """
     labels = ", ".join(s.label for s in SEVERITIES if s.key in severity_filter)
     lines = _comment_prose(record, comment_verdict_line(record, meta))

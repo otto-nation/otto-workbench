@@ -108,32 +108,26 @@ def test_the_comment_omits_the_prior_findings_ledger():
     assert "[M4]" not in body
 
 
-def test_the_comment_carries_claims_under_the_summary():
+def test_the_comment_omits_claims():
     body = _comment(record(summary="looked", claims=(claim(),)))
-    assert body.index("## Summary") < body.index("### Claims") < body.index("---")
-    assert "**supported**" in body and "a.py" not in body and "[C1]" not in body
+    assert "### Claims" not in body and "**supported**" not in body
+    assert "## Claims" in review.render.render_body(
+        record(summary="looked", claims=(claim(),)))
 
 
-def test_the_comment_carries_test_evidence():
+def test_the_comment_omits_test_evidence():
     body = _comment(record(summary="looked", behaviours=(behaviour(),)))
-    assert body.index("## Summary") < body.index("### Test evidence") < body.index("---")
-    assert "[B1]" not in body
+    assert "### Test evidence" not in body and "no test found" not in body
+    assert "## Test evidence" in review.render.render_body(
+        record(summary="looked", behaviours=(behaviour(),)))
 
 
-def test_the_comment_carries_unassessed_claims():
-    body = _comment(record(claims=None))
-    assert "### Claims" in body
-    assert "Not assessed" in body.split("### Claims", 1)[1]
+def test_the_comment_omits_unassessed_claims():
+    assert "### Claims" not in _comment(record(claims=None))
 
 
-def test_the_comment_carries_unassessed_test_evidence():
-    body = _comment(record(behaviours=None))
-    assert "### Test evidence" in body
-    assert "Not assessed" in body.split("### Test evidence", 1)[1]
-
-
-def test_the_comment_omits_empty_test_evidence():
-    assert "### Test evidence" not in _comment(record(behaviours=()))
+def test_the_comment_omits_unassessed_test_evidence():
+    assert "### Test evidence" not in _comment(record(behaviours=None))
 
 
 def test_the_comment_carries_focus_under_the_summary():
@@ -160,7 +154,7 @@ def test_the_comment_sections_run_in_posted_order():
         severity_filter={s.key for s in SEVERITIES},
     )
     markers = (
-        "## Summary", "### Focus", "### Claims", "### Test evidence",
+        "## Summary", "### Focus",
         "---", "Have some comments marked as",
         "**Findings outside the diff:**", "### Must fix", "### Should fix",
         "<summary>Nit (1)</summary>", "<summary>Idioms (1)</summary>",
@@ -169,6 +163,7 @@ def test_the_comment_sections_run_in_posted_order():
     )
     idxs = [body.index(m) for m in markers]
     assert idxs == sorted(idxs)
+    assert "### Claims" not in body and "### Test evidence" not in body
     assert "[C1]" not in body and "[B1]" not in body and "[F1]" not in body
     assert "File Triage" not in body and "Prior findings" not in body
     assert "Nesting depth" not in body

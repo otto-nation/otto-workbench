@@ -330,7 +330,8 @@ next write overwrites the edit; nothing reads it back.
   its agents ran on (read once from the usage ledger), the phases that ran or
   were skipped and why, and any coverage gaps — is `meta.json`'s; the header
   at the top of `review.md` is rendered from it. The posted comment does not
-  repeat `Models:` or `Phases:` — those stay on the operator ledger.
+  repeat `Models:`, `Phases:`, Claims, or Test evidence — those stay on the
+  operator ledger.
 - **A finding's disposition** — open, fixed, declined, skipped, unreached,
   falsified — replaces the checkbox and annotation ledgers.
   `review-orchestrate --track` files the findings a fix pass left skipped or

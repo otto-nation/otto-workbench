@@ -186,8 +186,24 @@ def test_cli_install_persists_checkout_and_is_quiet(monkeypatch, capsys):
     assert _main(["batch", "watch", "--install", "--checkout", "/wt"]) == 0
     out = capsys.readouterr()
     assert out.out == ""
-    assert ("batch.watch_checkout", "/wt") in writes
+    assert ("batch.watch_checkouts", "[/wt]") in writes
     assert installs
+
+
+def test_cli_install_persists_every_checkout(monkeypatch, capsys):
+    writes = []
+    monkeypatch.setattr(
+        config.workbench_config, "load_config_or_default",
+        lambda *_a, **_k: config.workbench_config.WorkbenchConfig(
+            batch=config.workbench_config.BatchConfig(watch_interval=60)))
+    monkeypatch.setattr(
+        "config.workbench_config_write.set_value",
+        lambda key, value, *a, **k: writes.append((key, value)))
+    monkeypatch.setattr("batch.watch_install.install", lambda **k: 0)
+    assert _main(["batch", "watch", "--install",
+                  "--checkout", "/wt-a", "--checkout", "/wt-b"]) == 0
+    assert capsys.readouterr().out == ""
+    assert ("batch.watch_checkouts", "[/wt-a, /wt-b]") in writes
 
 
 def test_install_does_not_set_watch_when_load_fails(tmp_path):
@@ -228,7 +244,7 @@ def test_cli_install_nonzero_when_load_fails(monkeypatch):
     monkeypatch.setattr(
         config.workbench_config, "load_config_or_default",
         lambda *_a, **_k: config.workbench_config.WorkbenchConfig(
-            batch=config.workbench_config.BatchConfig(watch_checkout="/wt")))
+            batch=config.workbench_config.BatchConfig(watch_checkouts=["/wt"])))
     monkeypatch.setattr(
         "config.workbench_config_write.set_value",
         lambda key, value, *a, **k: writes.append((key, value)))
@@ -252,7 +268,7 @@ def test_cli_install_does_not_persist_checkout_when_load_fails(monkeypatch):
     monkeypatch.setattr("batch.watch_install.load_units", lambda platform: 1)
     monkeypatch.setattr("batch.watch_install.remove_units", lambda platform: None)
     assert _main(["batch", "watch", "--install", "--checkout", "/wt"]) != 0
-    assert ("batch.watch_checkout", "/wt") not in writes
+    assert ("batch.watch_checkouts", "[/wt]") not in writes
 
 
 def _run_recording(calls, rc_for):

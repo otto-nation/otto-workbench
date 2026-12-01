@@ -12,6 +12,7 @@ BIN_DIR = REPO_ROOT / "ai" / "bin"
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
+import batch.plan  # noqa: E402
 import batch.store  # noqa: E402
 import batch.watch  # noqa: E402
 import batch.watch_state  # noqa: E402
@@ -50,6 +51,20 @@ def test_contract_lists_watch_once():
     assert "watch --install" in flags
 
 
+def test_load_needs_plans_every_checkout(monkeypatch):
+    seen = []
+
+    def fake_plan(dirs, prs=None):
+        seen.append(list(dirs))
+        return SimpleNamespace(rows=[])
+
+    monkeypatch.setattr(batch.plan, "build_run_plan", fake_plan)
+    adapter = cli.pr_batch_watch._OnceTick(
+        ["/repo-a", "/repo-b"], Path("/bin"), _recording_trail())
+    assert adapter.load_needs() == ()
+    assert seen == [["/repo-a", "/repo-b"]]
+
+
 HOLD = Hold("o/r#1", "ci_failing:ci", "/wt")
 NEED = Need("o/r#1", "comments")
 
@@ -74,7 +89,7 @@ def _fake_started(*_a, **_k):
 
 def test_submit_jobs_one_still_pages_when_not_busy(monkeypatch):
     trail = _recording_trail()
-    adapter = cli.pr_batch_watch._OnceTick("/wt", Path("/bin"), trail)
+    adapter = cli.pr_batch_watch._OnceTick(["/wt"], Path("/bin"), trail)
     adapter.plan = object()
     monkeypatch.setattr(cli.pr_batch_watch, "_covering_unfinished", lambda ready: None)
     monkeypatch.setattr(cli.pr_batch, "_start_run", _fake_started)
@@ -107,7 +122,7 @@ def test_submit_jobs_one_still_pages_when_not_busy(monkeypatch):
 
 def test_submit_emits_run_started(monkeypatch):
     trail = _recording_trail()
-    adapter = cli.pr_batch_watch._OnceTick("/wt", Path("/bin"), trail)
+    adapter = cli.pr_batch_watch._OnceTick(["/wt"], Path("/bin"), trail)
     adapter.plan = object()
     emitted = []
     monkeypatch.setattr(cli.pr_batch_watch, "_covering_unfinished", lambda ready: None)
@@ -120,7 +135,7 @@ def test_submit_emits_run_started(monkeypatch):
 
 def test_notify_returns_false_when_herdr_fails(monkeypatch):
     trail = _recording_trail()
-    adapter = cli.pr_batch_watch._OnceTick("/wt", Path("/bin"), trail)
+    adapter = cli.pr_batch_watch._OnceTick(["/wt"], Path("/bin"), trail)
 
     def fail_run(*_a, **_k):
         return subprocess.CompletedProcess(["herdr"], 1)
@@ -132,7 +147,7 @@ def test_notify_returns_false_when_herdr_fails(monkeypatch):
 
 def test_notify_logs_and_names_target_session_when_herdr_succeeds(monkeypatch):
     trail = _recording_trail()
-    adapter = cli.pr_batch_watch._OnceTick("/wt", Path("/bin"), trail)
+    adapter = cli.pr_batch_watch._OnceTick(["/wt"], Path("/bin"), trail)
     calls = []
 
     def ok_run(cmd, *a, **k):
@@ -149,7 +164,7 @@ def test_notify_logs_and_names_target_session_when_herdr_succeeds(monkeypatch):
 
 def test_notify_omits_session_command_without_worktree(monkeypatch):
     trail = _recording_trail()
-    adapter = cli.pr_batch_watch._OnceTick("/wt", Path("/bin"), trail)
+    adapter = cli.pr_batch_watch._OnceTick(["/wt"], Path("/bin"), trail)
     calls = []
 
     def ok_run(cmd, *a, **k):
@@ -166,7 +181,7 @@ def test_notify_omits_session_command_without_worktree(monkeypatch):
 
 def test_empty_mint_cancels_the_run(monkeypatch):
     trail = _recording_trail()
-    adapter = cli.pr_batch_watch._OnceTick("/wt", Path("/bin"), trail)
+    adapter = cli.pr_batch_watch._OnceTick(["/wt"], Path("/bin"), trail)
     adapter.plan = object()
     run = SimpleNamespace(status=None)
 
@@ -188,7 +203,7 @@ def test_empty_mint_cancels_the_run(monkeypatch):
 
 def test_submit_reuses_covering_unfinished_run(monkeypatch):
     trail = _recording_trail()
-    adapter = cli.pr_batch_watch._OnceTick("/wt", Path("/bin"), trail)
+    adapter = cli.pr_batch_watch._OnceTick(["/wt"], Path("/bin"), trail)
     adapter.plan = object()
     started = []
     continued = []
@@ -209,7 +224,7 @@ def test_submit_reuses_covering_unfinished_run(monkeypatch):
 
 def test_submit_busy_after_a_queue_still_pages(monkeypatch):
     trail = _recording_trail()
-    adapter = cli.pr_batch_watch._OnceTick("/wt", Path("/bin"), trail)
+    adapter = cli.pr_batch_watch._OnceTick(["/wt"], Path("/bin"), trail)
     adapter.plan = object()
     monkeypatch.setattr(cli.pr_batch_watch, "_covering_unfinished", lambda ready: None)
     monkeypatch.setattr(cli.pr_batch, "_start_run", _fake_started)
@@ -246,7 +261,7 @@ def test_submit_busy_after_a_queue_still_pages(monkeypatch):
 
 def test_ledger_busy_in_live_labels_does_not_submit(monkeypatch):
     trail = _recording_trail()
-    adapter = cli.pr_batch_watch._OnceTick("/wt", Path("/bin"), trail)
+    adapter = cli.pr_batch_watch._OnceTick(["/wt"], Path("/bin"), trail)
 
     def busy_open(*_a, **_k):
         raise otto_queue.ledger.LedgerBusy("busy")
@@ -270,7 +285,7 @@ def test_ledger_busy_in_live_labels_does_not_submit(monkeypatch):
 
 def test_unreadable_ledger_in_live_labels_does_not_submit(monkeypatch):
     trail = _recording_trail()
-    adapter = cli.pr_batch_watch._OnceTick("/wt", Path("/bin"), trail)
+    adapter = cli.pr_batch_watch._OnceTick(["/wt"], Path("/bin"), trail)
 
     def bad_open(*_a, **_k):
         raise otto_queue.ledger.LedgerError("unreadable")
@@ -294,7 +309,7 @@ def test_once_skips_when_lock_held(monkeypatch):
     monkeypatch.setattr(
         config.workbench_config, "load_config_or_default",
         lambda *_a, **_k: config.workbench_config.WorkbenchConfig(
-            batch=config.workbench_config.BatchConfig(watch_checkout="/wt")))
+            batch=config.workbench_config.BatchConfig(watch_checkouts=["/wt"])))
 
     @contextlib.contextmanager
     def held(_path, *, wait_s, poll_s=0.05):
@@ -316,7 +331,7 @@ def test_once_nonzero_when_submit_fails(monkeypatch):
     monkeypatch.setattr(
         config.workbench_config, "load_config_or_default",
         lambda *_a, **_k: config.workbench_config.WorkbenchConfig(
-            batch=config.workbench_config.BatchConfig(watch_checkout="/wt")))
+            batch=config.workbench_config.BatchConfig(watch_checkouts=["/wt"])))
 
     @contextlib.contextmanager
     def held(_path, *, wait_s, poll_s=0.05):
@@ -337,7 +352,7 @@ def test_once_nonzero_when_submit_fails(monkeypatch):
 
 def test_submit_no_worker_marks_failed(monkeypatch):
     trail = _recording_trail()
-    adapter = cli.pr_batch_watch._OnceTick("/wt", Path("/bin"), trail)
+    adapter = cli.pr_batch_watch._OnceTick(["/wt"], Path("/bin"), trail)
     adapter.plan = object()
     monkeypatch.setattr(cli.pr_batch_watch, "_covering_unfinished", lambda ready: None)
     monkeypatch.setattr(cli.pr_batch, "_start_run", _fake_started)

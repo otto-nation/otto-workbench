@@ -815,8 +815,9 @@ share a repo. No start in a dirty worktree except restoring generated files.
 run, no new id. `pr batch cancel` stops that run's queue jobs; a recorded cancel
 is final.
 
-`pr batch watch --once` is one poll of that same plan: your open PRs
-(`author:@me`), steps rebase/ci/comments with `--with-ai` and
+`pr batch watch --once` is one poll of that same plan across every
+`--checkout` (repeatable; else `batch.watch_checkouts`): your open PRs
+(`author:@me`) in those repos, steps rebase/ci/comments with `--with-ai` and
 `--auto-publish ff`, then exit. A launchd/systemd timer calls it;
 default off (`pr batch watch --install` / `--uninstall`). Clean work
 does not notify. A hold pages once; the notification names the PR, the

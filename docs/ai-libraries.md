@@ -9745,8 +9745,8 @@ Moved out of `cli.pr_batch` so the dispatcher stays under the file-size cap.
 
 `pr batch watch` — one poll of open PRs, or the machine timer.
 
-    pr batch watch --once [--checkout DIR]
-    pr batch watch --install
+    pr batch watch --once [--checkout DIR]...
+    pr batch watch --install [--checkout DIR]...
     pr batch watch --uninstall
 
 ### cli/pr_board.py

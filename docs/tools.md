@@ -1194,7 +1194,7 @@ Exit codes: `0` ok · `1` failure · `2` usage — writes nothing remotely; [con
 | `--once` | One tick: submit ready needs, page new holds, then exit. Not with `--install`, `--uninstall`. |
 | `--install` | Install the machine timer (launchd or systemd). Not with `--once`, `--uninstall`. |
 | `--uninstall` | Remove the machine timer. Not with `--once`, `--install`. |
-| `--checkout` `<dir>` | Checkout whose open PRs to watch; else batch.watch_checkout. |
+| `--checkout` `<dir>` | A checkout whose open PRs to watch; repeatable. Else batch.watch_checkouts. |
 
 **`pr target report`** — Print what this target waits on (JSON), read offline
 

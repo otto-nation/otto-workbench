@@ -1,7 +1,7 @@
 """`pr batch watch` — one poll of open PRs, or the machine timer.
 
-    pr batch watch --once [--checkout DIR]
-    pr batch watch --install
+    pr batch watch --once [--checkout DIR]...
+    pr batch watch --install [--checkout DIR]...
     pr batch watch --uninstall
 """
 
@@ -54,9 +54,9 @@ def cmd_watch(args, bin_dir: Path) -> int:
 
 def _install(args, bin_dir: Path) -> int:
     cfg = config.workbench_config.load_config_or_default(None).batch
-    checkout = args.checkout or cfg.watch_checkout
-    if not checkout:
-        print("pr batch: watch --install needs --checkout or batch.watch_checkout",
+    dirs = _watch_dirs(args, cfg)
+    if not dirs:
+        print("pr batch: watch --install needs --checkout or batch.watch_checkouts",
               file=sys.stderr)
         return 2
     platform = batch.watch_install.current_platform()
@@ -72,7 +72,7 @@ def _install(args, bin_dir: Path) -> int:
     )
     if status == 0 and args.checkout:
         config.workbench_config_write.set_value(
-            "batch.watch_checkout", args.checkout)
+            "batch.watch_checkouts", _flow_checkouts(dirs))
     return status
 
 
@@ -102,16 +102,17 @@ def _workbench_dir(bin_dir: Path) -> Path:
 
 def _once(args, bin_dir: Path) -> int:
     cfg = config.workbench_config.load_config_or_default(None).batch
-    checkout = args.checkout or cfg.watch_checkout
-    if not checkout:
-        print("pr batch: watch --once needs --checkout or batch.watch_checkout",
+    dirs = _watch_dirs(args, cfg)
+    if not dirs:
+        print("pr batch: watch --once needs --checkout or batch.watch_checkouts",
               file=sys.stderr)
         return 2
-    trail = Trail.start(script="pr-batch-watch", context={"checkout": checkout},
+    label = ",".join(dirs)
+    trail = Trail.start(script="pr-batch-watch", context={"checkouts": dirs},
                         record=True)
-    tick = _OnceTick(checkout, bin_dir, trail)
+    tick = _OnceTick(dirs, bin_dir, trail)
     try:
-        return _run_locked_tick(tick, trail, checkout)
+        return _run_locked_tick(tick, trail, label)
     finally:
         tick.drop_unowned_refs()
         trail.finish()
@@ -120,8 +121,8 @@ def _once(args, bin_dir: Path) -> int:
 class _OnceTick:
     """Adapters `tick` calls for one `--once` poll."""
 
-    def __init__(self, checkout: str, bin_dir: Path, trail: Trail) -> None:
-        self.checkout = checkout
+    def __init__(self, checkouts: list[str], bin_dir: Path, trail: Trail) -> None:
+        self.checkouts = checkouts
         self.bin_dir = bin_dir
         self.trail = trail
         self.plan: Plan | None = None
@@ -129,9 +130,10 @@ class _OnceTick:
 
     def load_needs(self) -> tuple[Need, ...]:
         try:
-            self.plan = batch.plan.build_run_plan([self.checkout], None)
+            self.plan = batch.plan.build_run_plan(self.checkouts, None)
         except batch.plan.PlanError:
-            self.trail.info("watch_skipped", self.checkout, data={"reason": "github"})
+            self.trail.info("watch_skipped", ",".join(self.checkouts),
+                            data={"reason": "github"})
             raise TickSkip("github") from None
         needs: list[Need] = []
         for row in self.plan.rows:
@@ -150,7 +152,8 @@ class _OnceTick:
         return _live_labels(ledger)
 
     def _skip(self, reason: str) -> None:
-        self.trail.info("watch_skipped", self.checkout, data={"reason": reason})
+        self.trail.info("watch_skipped", ",".join(self.checkouts),
+                        data={"reason": reason})
         raise TickSkip(reason)
 
     def submit(self, ready: tuple[Need, ...]) -> SubmitTick:
@@ -184,7 +187,8 @@ class _OnceTick:
         else:
             self._mint_run(ready, submit, queued)
         if busy and not queued:
-            self.trail.info("watch_skipped", self.checkout, data={"reason": "busy"})
+            self.trail.info("watch_skipped", ",".join(self.checkouts),
+                            data={"reason": "busy"})
             return SubmitTick(tuple(queued), True, failed=failed)
         return SubmitTick(tuple(queued), False, failed=failed)
 
@@ -206,7 +210,7 @@ class _OnceTick:
 
     def _mint_run(self, ready: tuple[Need, ...], submit, queued: list[Need]) -> None:
         import cli.pr_batch
-        ns = _run_namespace(self.checkout, ready)
+        ns = _run_namespace(self.checkouts, ready)
         with contextlib.ExitStack() as held:
             started = cli.pr_batch._start_run(
                 held, ns, self.plan,
@@ -270,7 +274,16 @@ def _need_from_request(request) -> Need | None:
     return Need(parts[2], parts[1])
 
 
-def _run_namespace(checkout: str, ready: tuple[Need, ...]) -> argparse.Namespace:
+def _watch_dirs(args, cfg) -> list[str]:
+    raw = list(args.checkout or ()) or list(cfg.watch_checkouts)
+    return [os.path.abspath(d) for d in raw if d]
+
+
+def _flow_checkouts(dirs: list[str]) -> str:
+    return "[" + ", ".join(dirs) + "]"
+
+
+def _run_namespace(checkouts: list[str], ready: tuple[Need, ...]) -> argparse.Namespace:
     import cli.pr_batch
     grouped: dict[str, list[Step]] = {}
     for need in ready:
@@ -278,7 +291,7 @@ def _run_namespace(checkout: str, ready: tuple[Need, ...]) -> argparse.Namespace
     return argparse.Namespace(
         prs="",
         select=[cli.pr_batch.Selection(key, steps) for key, steps in grouped.items()],
-        checkout=[checkout],
+        checkout=list(checkouts),
         pool=None,
         no_verify=False,
         with_ai=list(_WATCH_STEPS),

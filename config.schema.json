@@ -355,8 +355,11 @@
         "watch_interval": {
           "type": "integer"
         },
-        "watch_checkout": {
-          "type": "string"
+        "watch_checkouts": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },

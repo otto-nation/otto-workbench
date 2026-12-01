@@ -266,8 +266,9 @@ def build_parser() -> argparse.ArgumentParser:
                       help="Install the machine timer (launchd or systemd)")
     mode.add_argument("--uninstall", action="store_true",
                       help="Remove the machine timer")
-    w.add_argument("--checkout", default="", metavar="DIR",
-                   help="Checkout whose open PRs to watch; else batch.watch_checkout")
+    w.add_argument("--checkout", action="append", default=[], metavar="DIR",
+                   help="A checkout whose open PRs to watch; repeatable. "
+                        "Else batch.watch_checkouts")
     return parser
 
 

@@ -13,7 +13,7 @@ PUSH_WAIT = (
     "never kills a push (WORKBENCH_PUSH_HEARTBEAT_SECS sets the interval). This repo's "
     "own hook bounds each captured step (WORKBENCH_PREPUSH_STEP_TIMEOUT) and names the "
     "step it killed. Use --no-verify only for a hook failure already understood (a "
-    "flake, or a check the branch did not cause), or when creating or pushing a merge "
+    "flake, or a check the branch did not cause), or when pushing a merge "
     "commit — never because a push is slow."
 )
 

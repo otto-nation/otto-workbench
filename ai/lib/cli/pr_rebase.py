@@ -93,7 +93,7 @@ CONTRACT = core.command_contract.CommandContract(
             "--no-verify", "nothing extra: changes how the push above runs", "origin",
             "adds --no-verify to git push, skipping the git pre-push hook; the owner check "
             "still runs. For a hook failure already understood — a flake, or a check the "
-            "branch did not cause — or when pushing a merge commit",
+            "branch did not cause",
             "as for the push it modifies"),
     ),
     exits=(
@@ -261,8 +261,7 @@ def build_parser() -> ToolParser:
     parser.add_argument(
         "--no-verify", action="store_true",
         help="Skip the pre-push hook on the force-push. For a hook failure "
-             "already understood — a flake, or one the branch did not cause — "
-             "or when pushing a merge commit",
+             "already understood — a flake, or one the branch did not cause",
     )
     parser.add_argument("--force-landed", dest="force", action="store_true",
                         help="Rebase even when the branch's work already landed on the "

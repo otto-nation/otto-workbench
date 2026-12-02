@@ -4,7 +4,7 @@ import { v_flex, h_flex } from "gpui-base";
 import { theme } from "herdr";
 import { SP } from "./_lib/tokens.js";
 import {
-  pane, scrollBody, laneTitle, text, type, button,
+  pane, scrollBody, laneTitle, text, type,
   placeholder, segmented, segment, keyValue, card,
   machineCard, machineHeader, paneHeader, crumbs,
 } from "./_ui/ui.js";

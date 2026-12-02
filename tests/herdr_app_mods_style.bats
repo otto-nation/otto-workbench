@@ -530,9 +530,10 @@ teardown() {
   grep -q '  clearSelection() {' "$MODS/prs/batch_launcher.js"
 }
 
-@test "render keeps the list mounted when a PR is open" {
+@test "render fills the panel with detail unless fullscreen" {
   run grep -nE 'if \(open\) return open' "$MODS/prs/board_view.js"
   [ "$status" -eq 1 ]
+  grep -q 'shell === "detail"' "$MODS/prs/board_view.js"
   grep -q 'shellOf(' "$MODS/prs/board_view.js"
 }
 

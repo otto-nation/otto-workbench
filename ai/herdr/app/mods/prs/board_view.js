@@ -256,8 +256,10 @@ export default class PrsBoard extends View {
     const picked = this.selectedId
       ? (view.prs.find((p) => cardId(p) === this.selectedId) ?? this.selectedPr) : null;
     const open = picked ? this.detailView(picked, cx) : null;
-    const shell = shellOf(this.size?.width, Boolean(open));
+    const fullscreen = !this.inPanel || fullscreenState(layout()) === "on";
+    const shell = shellOf(this.size?.width, Boolean(open), { fullscreen });
     const note = (e) => e.on_size_change((size, cx2) => this.onSize(size, cx2));
+    if (shell === "detail") return note(open);
     if (this.batchOpen && tabOf() === "mine" && !open) {
       this.launcher.loaded = view.repoSlugs;
       this.launcher.knownLabels = this.model(view, "mine").options.labels;
@@ -292,9 +294,9 @@ export default class PrsBoard extends View {
     return boardModel(view, { tab, filters: filtersOf(), scope: scopeOf() });
   }
 
-  // The detail sits beside the list in this same pane; Back clears selectedId. The card is looked
-  // up in the live state on every render, so its runs and busy state follow refreshes; the clicked
-  // copy only stands in if the PR drops out of the list.
+  // The herdr panel fills with detail unless fullscreen (then the list stays beside it). Back
+  // clears selectedId. The card is looked up in the live state on every render, so its runs and
+  // busy state follow refreshes; the clicked copy only stands in if the PR drops out of the list.
   // `tab` names the detail tab to open on; omitted, the detail keeps its current tab.
   openDetail(pr, cx, tab = null) {
     this.onDetailSwitch?.(pr);

@@ -29,10 +29,10 @@ _js() {
   jq -e '.a==.b and .a==400' <<<"$output"
 }
 
-@test "shellOf: compact is rail; board width splits only when a PR is open" {
-  _js '({a:shellOf(400,false),b:shellOf(400,true),c:shellOf(900,false),d:shellOf(900,true),e:shellOf(undefined,false),f:shellOf(undefined,true)})'
+@test "shellOf: panel fills with detail; fullscreen splits; no PR keeps the list" {
+  _js '({a:shellOf(400,false),b:shellOf(400,true),c:shellOf(900,false),d:shellOf(900,true),e:shellOf(400,true,{fullscreen:true}),f:shellOf(900,true,{fullscreen:true}),g:shellOf(undefined,false),h:shellOf(undefined,true)})'
   [ "$status" -eq 0 ]
-  jq -e '.a=="rail" and .b=="rail" and .c=="board" and .d=="board-split" and .e=="board" and .f=="board-split"' <<<"$output"
+  jq -e '.a=="rail" and .b=="detail" and .c=="board" and .d=="detail" and .e=="rail" and .f=="board-split" and .g=="board" and .h=="detail"' <<<"$output"
 }
 
 @test "compactSections: drops empty groups" {

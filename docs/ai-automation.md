@@ -1100,7 +1100,7 @@ Create a pull request for the current branch, or preview it with --dry-run. Push
 - `pr create --draft --skip-review "user asked to skip"` — skip the self-review gate; the reason is recorded on the trail
 
 > AI work waits for an otto-queue slot first (exit 75 if none came in time, 130 if cancelled); --no-queue or WORKBENCH_PR_NO_QUEUE=1 skips it.
-> Slow or hung? A push that prints '⏱ still pushing <branch>' every minute is slow, not hung: git is waiting on the pre-push hook or the transfer, and the workbench never kills a push (WORKBENCH_PUSH_HEARTBEAT_SECS sets the interval). This repo's own hook bounds each captured step (WORKBENCH_PREPUSH_STEP_TIMEOUT) and names the step it killed. Use --no-verify only for a hook failure already understood (a flake, or a check the branch did not cause), or when creating or pushing a merge commit — never because a push is slow.
+> Slow or hung? A push that prints '⏱ still pushing <branch>' every minute is slow, not hung: git is waiting on the pre-push hook or the transfer, and the workbench never kills a push (WORKBENCH_PUSH_HEARTBEAT_SECS sets the interval). This repo's own hook bounds each captured step (WORKBENCH_PREPUSH_STEP_TIMEOUT) and names the step it killed. Use --no-verify only for a hook failure already understood (a flake, or a check the branch did not cause), or when pushing a merge commit — never because a push is slow.
 > --dry-run takes no lock, pushes nothing and never calls gh.
 
 #### pr status contract
@@ -1153,7 +1153,7 @@ Report CI failures for the branch. --fix diagnoses and applies fixes; --post pus
 - `pr ci --fix --no-rebase --post` — fix and push without rebasing first
 
 > AI work waits for an otto-queue slot first (exit 75 if none came in time, 130 if cancelled); --no-queue or WORKBENCH_PR_NO_QUEUE=1 skips it.
-> Slow or hung? A push that prints '⏱ still pushing <branch>' every minute is slow, not hung: git is waiting on the pre-push hook or the transfer, and the workbench never kills a push (WORKBENCH_PUSH_HEARTBEAT_SECS sets the interval). This repo's own hook bounds each captured step (WORKBENCH_PREPUSH_STEP_TIMEOUT) and names the step it killed. Use --no-verify only for a hook failure already understood (a flake, or a check the branch did not cause), or when creating or pushing a merge commit — never because a push is slow.
+> Slow or hung? A push that prints '⏱ still pushing <branch>' every minute is slow, not hung: git is waiting on the pre-push hook or the transfer, and the workbench never kills a push (WORKBENCH_PUSH_HEARTBEAT_SECS sets the interval). This repo's own hook bounds each captured step (WORKBENCH_PREPUSH_STEP_TIMEOUT) and names the step it killed. Use --no-verify only for a hook failure already understood (a flake, or a check the branch did not cause), or when pushing a merge commit — never because a push is slow.
 > --no-verify here skips the verify gate (an agent exercising each fix), not git's pre-push hook.
 > --fix without --post still rebases locally when behind and commits; both pushes are drafted.
 > --fix may gh run rerun --failed once when every remaining failure is transient rate-limit infra (not gated by --post).
@@ -1193,7 +1193,7 @@ Run the configured review agent on a PR, or handle a mode (--post an existing re
 - `pr review --json-summary 42` — review PR 42; stdout is one REVIEW_SUMMARY:{json} line
 
 > AI work waits for an otto-queue slot first (exit 75 if none came in time, 130 if cancelled); --no-queue or WORKBENCH_PR_NO_QUEUE=1 skips it.
-> Slow or hung? A push that prints '⏱ still pushing <branch>' every minute is slow, not hung: git is waiting on the pre-push hook or the transfer, and the workbench never kills a push (WORKBENCH_PUSH_HEARTBEAT_SECS sets the interval). This repo's own hook bounds each captured step (WORKBENCH_PREPUSH_STEP_TIMEOUT) and names the step it killed. Use --no-verify only for a hook failure already understood (a flake, or a check the branch did not cause), or when creating or pushing a merge commit — never because a push is slow.
+> Slow or hung? A push that prints '⏱ still pushing <branch>' every minute is slow, not hung: git is waiting on the pre-push hook or the transfer, and the workbench never kills a push (WORKBENCH_PUSH_HEARTBEAT_SECS sets the interval). This repo's own hook bounds each captured step (WORKBENCH_PREPUSH_STEP_TIMEOUT) and names the step it killed. Use --no-verify only for a hook failure already understood (a flake, or a check the branch did not cause), or when pushing a merge commit — never because a push is slow.
 > Under `pr review`, `--post` names a mode that posts an existing review; the `review` binary's own `--post` (post after running) is not reachable through `pr`.
 > A plain PR run prompts before posting a draft and again before publishing it as a comment; --no-post skips both. --force skips the stale/pending prompts, not the post prompts. `--force` still overrides supersession; prefer `--force-superseded`.
 > A self-review files no GitHub review.
@@ -1228,7 +1228,7 @@ Fetch and manage PR review threads. Phase flags pick the work; --post publishes 
 - `pr comments --reply <id> --body-file reply.md --post` — post one thread reply
 
 > AI work waits for an otto-queue slot first (exit 75 if none came in time, 130 if cancelled); --no-queue or WORKBENCH_PR_NO_QUEUE=1 skips it.
-> Slow or hung? A push that prints '⏱ still pushing <branch>' every minute is slow, not hung: git is waiting on the pre-push hook or the transfer, and the workbench never kills a push (WORKBENCH_PUSH_HEARTBEAT_SECS sets the interval). This repo's own hook bounds each captured step (WORKBENCH_PREPUSH_STEP_TIMEOUT) and names the step it killed. Use --no-verify only for a hook failure already understood (a flake, or a check the branch did not cause), or when creating or pushing a merge commit — never because a push is slow.
+> Slow or hung? A push that prints '⏱ still pushing <branch>' every minute is slow, not hung: git is waiting on the pre-push hook or the transfer, and the workbench never kills a push (WORKBENCH_PUSH_HEARTBEAT_SECS sets the interval). This repo's own hook bounds each captured step (WORKBENCH_PREPUSH_STEP_TIMEOUT) and names the step it killed. Use --no-verify only for a hook failure already understood (a flake, or a check the branch did not cause), or when pushing a merge commit — never because a push is slow.
 > Without --post, GitHub writes and the held-commit push are drafted.
 > --settle writes local state only and refuses --post.
 > --no-verify skips the verify gate after --fix, not git's pre-push hook.
@@ -1264,7 +1264,7 @@ Run the review and CI fix passes from cached state, then revise the PR descripti
 > --post is forwarded to the review binary and to ci, not through cmd_review, so it is the binary's publish flag (may_publish), not the pr review --post mode.
 > A self-review files no GitHub review. argv other than --post is not forwarded to describe.
 > `--force` still overrides supersession; prefer `--force-superseded`.
-> Slow or hung? A push that prints '⏱ still pushing <branch>' every minute is slow, not hung: git is waiting on the pre-push hook or the transfer, and the workbench never kills a push (WORKBENCH_PUSH_HEARTBEAT_SECS sets the interval). This repo's own hook bounds each captured step (WORKBENCH_PREPUSH_STEP_TIMEOUT) and names the step it killed. Use --no-verify only for a hook failure already understood (a flake, or a check the branch did not cause), or when creating or pushing a merge commit — never because a push is slow.
+> Slow or hung? A push that prints '⏱ still pushing <branch>' every minute is slow, not hung: git is waiting on the pre-push hook or the transfer, and the workbench never kills a push (WORKBENCH_PUSH_HEARTBEAT_SECS sets the interval). This repo's own hook bounds each captured step (WORKBENCH_PREPUSH_STEP_TIMEOUT) and names the step it killed. Use --no-verify only for a hook failure already understood (a flake, or a check the branch did not cause), or when pushing a merge commit — never because a push is slow.
 
 #### pr rebase contract
 
@@ -1278,7 +1278,7 @@ Rebase the branch onto its base, handle conflicts, and force-push the result und
 | `--fix` | the same push, after AI conflict resolution | origin | git push [--no-verify] --force-with-lease=refs/heads/<branch>:<expect> (same lease as the bare invocation) | origin moved since the lease was taken: git reports stale info, nothing is written, exit 1. Resume line: git ls-remote origin refs/heads/<branch>. |
 | `--push-only` | refs/heads/<branch> := current HEAD, commits added since the rebase included; no rebase runs | origin | git push [--no-verify] --force-with-lease=refs/heads/<branch>:<expect>, where <expect> is RebaseSummary.lease_expect that the last rebase saved in the target's state.json (a completed run or a conflict stop) | No recorded rebase: exit 1. A recorded empty lease while origin has the branch: exit 1 ('recorded lease is stale'). origin moved since the lease was taken: git reports stale info, nothing is written, exit 1. Resume line: git ls-remote origin refs/heads/<branch>. |
 | `--push-only --expect` | refs/heads/<branch> := current HEAD; no rebase runs | origin | git push [--no-verify] --force-with-lease=refs/heads/<branch>:<expect>, where <expect> is exactly the SHA given (use the full SHA); no recorded rebase is needed | origin moved since the lease was taken: git reports stale info, nothing is written, exit 1. Resume line: git ls-remote origin refs/heads/<branch>. |
-| `--no-verify` | nothing extra: changes how the push above runs | origin | adds --no-verify to git push, skipping the git pre-push hook; the owner check still runs. For a hook failure already understood — a flake, or a check the branch did not cause — or when pushing a merge commit | as for the push it modifies |
+| `--no-verify` | nothing extra: changes how the push above runs | origin | adds --no-verify to git push, skipping the git pre-push hook; the owner check still runs. For a hook failure already understood — a flake, or a check the branch did not cause | as for the push it modifies |
 
 **Exit codes**
 
@@ -1332,7 +1332,7 @@ Rebase the branch onto its base, handle conflicts, and force-push the result und
 
 > AI work waits for an otto-queue slot first (exit 75 if none came in time, 130 if cancelled); --no-queue or WORKBENCH_PR_NO_QUEUE=1 skips it.
 > `--force` is a deprecated alias of `--force-landed`.
-> Slow or hung? A push that prints '⏱ still pushing <branch>' every minute is slow, not hung: git is waiting on the pre-push hook or the transfer, and the workbench never kills a push (WORKBENCH_PUSH_HEARTBEAT_SECS sets the interval). This repo's own hook bounds each captured step (WORKBENCH_PREPUSH_STEP_TIMEOUT) and names the step it killed. Use --no-verify only for a hook failure already understood (a flake, or a check the branch did not cause), or when creating or pushing a merge commit — never because a push is slow.
+> Slow or hung? A push that prints '⏱ still pushing <branch>' every minute is slow, not hung: git is waiting on the pre-push hook or the transfer, and the workbench never kills a push (WORKBENCH_PUSH_HEARTBEAT_SECS sets the interval). This repo's own hook bounds each captured step (WORKBENCH_PREPUSH_STEP_TIMEOUT) and names the step it killed. Use --no-verify only for a hook failure already understood (a flake, or a check the branch did not cause), or when pushing a merge commit — never because a push is slow.
 
 #### pr push contract
 
@@ -1359,7 +1359,7 @@ Push HEAD to origin under a lease on the remote tip you planned from. Never reba
 - `pr push --expect 0123456789abcdef0123456789abcdef01234567` — push HEAD if origin still holds that commit, or an ancestor of it
 - `pr push --expect <sha> --no-verify` — the same, skipping the pre-push hook
 
-> Slow or hung? A push that prints '⏱ still pushing <branch>' every minute is slow, not hung: git is waiting on the pre-push hook or the transfer, and the workbench never kills a push (WORKBENCH_PUSH_HEARTBEAT_SECS sets the interval). This repo's own hook bounds each captured step (WORKBENCH_PREPUSH_STEP_TIMEOUT) and names the step it killed. Use --no-verify only for a hook failure already understood (a flake, or a check the branch did not cause), or when creating or pushing a merge commit — never because a push is slow.
+> Slow or hung? A push that prints '⏱ still pushing <branch>' every minute is slow, not hung: git is waiting on the pre-push hook or the transfer, and the workbench never kills a push (WORKBENCH_PUSH_HEARTBEAT_SECS sets the interval). This repo's own hook bounds each captured step (WORKBENCH_PREPUSH_STEP_TIMEOUT) and names the step it killed. Use --no-verify only for a hook failure already understood (a flake, or a check the branch did not cause), or when pushing a merge commit — never because a push is slow.
 
 #### pr describe contract
 
@@ -1483,7 +1483,7 @@ Rebase, CI, comments and (opt-in) self-review across my open PRs. A default run 
 - `pr batch run --checkout DIR --auto-publish ff` — the same, fast-forwarding a clean close
 - `pr batch run --continue ID` — submit ready jobs on an existing run
 
-> Slow or hung? A push that prints '⏱ still pushing <branch>' every minute is slow, not hung: git is waiting on the pre-push hook or the transfer, and the workbench never kills a push (WORKBENCH_PUSH_HEARTBEAT_SECS sets the interval). This repo's own hook bounds each captured step (WORKBENCH_PREPUSH_STEP_TIMEOUT) and names the step it killed. Use --no-verify only for a hook failure already understood (a flake, or a check the branch did not cause), or when creating or pushing a merge commit — never because a push is slow.
+> Slow or hung? A push that prints '⏱ still pushing <branch>' every minute is slow, not hung: git is waiting on the pre-push hook or the transfer, and the workbench never kills a push (WORKBENCH_PUSH_HEARTBEAT_SECS sets the interval). This repo's own hook bounds each captured step (WORKBENCH_PREPUSH_STEP_TIMEOUT) and names the step it killed. Use --no-verify only for a hook failure already understood (a flake, or a check the branch did not cause), or when pushing a merge commit — never because a push is slow.
 > Batch declares NO_LOCK; 75 is not an exit. LockBusy on an item is exit 1 (fail), not TEMPFAIL. A default run never opens a decision.
 
 #### pr target contract

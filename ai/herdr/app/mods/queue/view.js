@@ -10,7 +10,7 @@ import { SP, LAYOUT } from "./_lib/tokens.js";
 import {
   pane, scrollBody, laneTitle, hoverRow, text, type, statusText, button,
   dangerButton, placeholder, errorLine, caption, scrollInset, selectableCode,
-  keyValue, card, machineCard, machineHeader, paneHeader,
+  keyValue, card, machineCard, machineHeader, paneHeader, crumbs,
 } from "./_ui/ui.js";
 
 function headline(row) {
@@ -230,8 +230,6 @@ function renderMachine(opts) {
     muted,
   };
   const body = v_flex().gap(SP.md);
-  body.child(h_flex().items_center().gap(SP.xs)
-    .child(button("queue-back", "‹ Machines", () => opts.onBack())));
   body.child(machineHeader(model));
   if (opts.loading) return scrollBody().p(SP.md).gap(SP.md).child(body).child(placeholder("Loading…"));
   if (opts.busy) return scrollBody().p(SP.md).gap(SP.md).child(body).child(caption("busy"));
@@ -248,7 +246,15 @@ export function renderQueue(props) {
   const t = theme();
   const opts = { ...props, t, openGroups: props.openGroups ?? {} };
   const body = opts.page == null ? renderHome(opts) : renderMachine(opts);
+  const machine = opts.page?.summary?.title;
+  const trail = crumbs([
+    { id: "crumb-hub", label: "Workbench", onClick: props.onHub },
+    machine
+      ? { id: "crumb-queue", label: "Queue", onClick: props.onBack }
+      : { id: "crumb-queue", label: "Queue" },
+    ...(machine ? [{ id: "crumb-machine", label: machine }] : []),
+  ]);
   return pane("queue")
-    .child(paneHeader("Queue", { spinning: props.spinning, onRefresh: () => props.onRefresh(), id: "queue-refresh" }))
+    .child(paneHeader("Queue", { spinning: props.spinning, onRefresh: () => props.onRefresh(), id: "queue-refresh", trail }))
     .child(body);
 }

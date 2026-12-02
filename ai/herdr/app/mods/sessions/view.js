@@ -10,7 +10,7 @@ import { SP } from "./_lib/tokens.js";
 import {
   pane, paneHeader, scrollBody, card, text, type, tag, hoverRow,
   button, statusText, textInput, placeholder, caption,
-  machineCard, machineHeader,
+  machineCard, machineHeader, crumbs,
 } from "./_ui/ui.js";
 
 function renderRename(row, props) {
@@ -79,8 +79,6 @@ function renderFolder(group, props) {
 function renderMachinePage(props) {
   const page = props.page;
   const body = v_flex().gap(SP.md);
-  body.child(h_flex().items_center().gap(SP.xs)
-    .child(button("sessions-back", "‹ Machines", () => props.onBack())));
   body.child(machineHeader({
     title: page.title,
     counts: machineCountsLine(page),
@@ -104,7 +102,15 @@ function renderMachinePage(props) {
 export function renderSessions(props) {
   const opts = { ...props, t: theme() };
   const body = props.page == null ? renderHome(opts) : renderMachinePage(opts);
+  const machine = props.page?.title;
+  const trail = crumbs([
+    { id: "crumb-hub", label: "Workbench", onClick: props.onHub },
+    machine
+      ? { id: "crumb-sessions", label: "Sessions", onClick: props.onBack }
+      : { id: "crumb-sessions", label: "Sessions" },
+    ...(machine ? [{ id: "crumb-machine", label: machine }] : []),
+  ]);
   return pane("sessions")
-    .child(paneHeader("Sessions", { spinning: props.spinning, onRefresh: () => props.onRefresh(), id: "sessions-refresh" }))
+    .child(paneHeader("Sessions", { spinning: props.spinning, onRefresh: () => props.onRefresh(), id: "sessions-refresh", trail }))
     .child(body);
 }

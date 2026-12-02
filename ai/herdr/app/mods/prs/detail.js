@@ -10,7 +10,7 @@ import { sessionControl } from "./workflows_view.js";
 import {
   button, solidButton, scrollInset, card, placeholder, caption, textInput,
   paneBar, pinned, copyable, selectableCode, scrollBody, pane, type, text, statusText, errorLine, dangerColor, warnColor,
-  badgeRow, statsRow, tag, backButton,
+  badgeRow, statsRow, tag, crumbs,
 } from "./_ui/ui.js";
 
 function reviewBody(id, body) {
@@ -115,20 +115,26 @@ export function renderOutput(output, { onHide, onTab, onToggleTail, onViewReview
       type(scrollInset("output-box", selectableCode("output", lines), { maxH }), "code")));
 }
 
-export function renderDetailHeader(d, { onClose, onOpenUrl, onReview, reviewState, targetSession, copied = null, onCopy = () => {} }) {
+export function renderDetailHeader(d, { onClose, onHub, onOpenUrl, onReview, reviewState, targetSession, copied = null, onCopy = () => {}, headerTrailing = null }) {
   const t = theme();
   const copy = Object.fromEntries(d.copy.map((f) => [f.key, f]));
   const copyOf = (key, shown) => (copy[key] ? copyable(`copy-${key}`, copy[key], shown, { copied: copied === key, onCopy }) : shown);
   const p = d.presentation;
   const marks = [p.ci, p.decision, ...p.detail_issues, p.review, p.busy].filter(Boolean);
   return paneBar().p(SP.lg)
+    .child(h_flex().items_center().gap(SP.sm).min_w(0)
+      .child(div().flex_1().min_w(0).child(crumbs([
+        { id: "crumb-hub", label: "Workbench", onClick: onHub },
+        { id: "crumb-prs", label: "PRs", onClick: onClose },
+        { id: "crumb-pr", label: p.ref },
+      ])))
+      .when(Boolean(headerTrailing), (e) => e.child(headerTrailing)))
     .child(h_flex().gap(SP.sm).flex_wrap().items_center()
       .child(button("detail-review", "Session", () => onReview(), { disabled: !reviewState.enabled, reason: reviewState.reason }))
       .child(button("detail-open", "View on GitHub", () => onOpenUrl(d.link)))
       .when(Boolean(copy.link), (e) => e.child(button("copy-link", copied === "link" ? COPIED_TEXT : "Copy link", () => onCopy(copy.link))))
       .when(Boolean(targetSession), (e) => e.child(sessionControl("open-session-target", targetSession))))
     .child(h_flex().gap(SP.xs).items_start().min_w(0)
-      .child(backButton("detail-back", () => onClose()))
       .child(copyOf("ref", text("body", p.ref, t.muted).flex_none()))
       .child(type(div().flex_1().min_w(0).max_h(LAYOUT.titleMaxH).overflow_hidden(), "title").child(p.title))
       .children(p.tags.map(tag)))
@@ -157,14 +163,15 @@ function runCard(r, { onSelect, selected = false }) {
 }
 
 export function renderDetail(d, {
-  onClose, onOpenUrl, onReview, reviewState, nowMs, openKey, bodyFor, onSelect, actionBar, outputPanel,
+  onClose, onHub, onOpenUrl, onReview, reviewState, nowMs, openKey, bodyFor, onSelect, actionBar, outputPanel,
   tab, onTab, historyOpen, onToggleHistory, filesBody, batchBody, targetSession, copied, onCopy,
+  headerTrailing = null,
 }) {
   const rows = historyRows(d.runs ?? [], nowMs);
   const filesOn = tab === "files";
   const batchOn = tab === "batch";
   return pane("prs-detail")
-    .child(renderDetailHeader(d, { onClose, onOpenUrl, onReview, reviewState, targetSession, copied, onCopy }))
+    .child(renderDetailHeader(d, { onClose, onHub, onOpenUrl, onReview, reviewState, targetSession, copied, onCopy, headerTrailing }))
     .child(actionBar)
     .when(Boolean(outputPanel), (e) => e.child(outputPanel))
     .child(pinned(h_flex().px(SP.lg).py(SP.md).gap(SP.sm)

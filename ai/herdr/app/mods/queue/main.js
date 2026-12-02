@@ -235,6 +235,7 @@ export default class Queue extends View {
       onToggleGroup: (on, row) => this.toggleGroup(on, row),
       onSelectMachine: (key) => this.openMachine(key),
       onBack: () => this.closeMachine(),
+      onHub: () => run("layout.select", { stack: "panel-body", child: "workbench-panel" }),
       onShowMore: () => this.showMore(model.key),
       onShowOlder: () => this.showOlder(model.key),
       onOpenPr: (row) => this.copyPr(row),

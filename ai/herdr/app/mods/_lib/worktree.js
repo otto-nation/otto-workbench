@@ -1,5 +1,5 @@
 /**
- * Pure helpers for Open for Review: check a PR out with the workbench's `wt` and land in it.
+ * Pure helpers for Session: check a PR out with the workbench's `wt` and land in it.
  * Imports nothing.
  *
  * `wt switch pr:<n> --no-cd --format json` prints a JSON object on stdout,
@@ -51,7 +51,7 @@ export function parseSwitch(stdout) {
 
 // Only a checkout on this machine can become a space here; the reason names why not.
 export function openForReviewState({ cwd, on }) {
-  if (on) return { enabled: false, reason: 'Open for Review works on this machine only' };
+  if (on) return { enabled: false, reason: 'Session works on this machine only' };
   if (!cwd) return { enabled: false, reason: 'No local checkout of this repository' };
   return { enabled: true, reason: '' };
 }

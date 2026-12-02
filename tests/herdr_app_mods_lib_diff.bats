@@ -92,7 +92,7 @@ _js() {
 
 @test "openForReviewState needs a local checkout and gives the reason" {
   _js '[w.openForReviewState({cwd:"/r",on:null}).enabled, w.openForReviewState({cwd:"/r",on:"m"}).reason, w.openForReviewState({cwd:null,on:null}).reason]'
-  [ "$output" = '[true,"Open for Review works on this machine only","No local checkout of this repository"]' ]
+  [ "$output" = '[true,"Session works on this machine only","No local checkout of this repository"]' ]
 }
 
 @test "spaceFor matches a local space by folder only" {

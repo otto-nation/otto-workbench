@@ -4,7 +4,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, Popover, InputState } from "gpui-base";
 import { theme } from "herdr";
 import { searchOptions } from "./_lib/filters.js";
-import { SP, RADIUS, CONTROL, LAYOUT } from "./_lib/tokens.js";
+import { SP, RADIUS, CONTROL } from "./_lib/tokens.js";
 import { button, iconButton, textInput, checkRow, popoverSurface, menuButton, scrollBox, text, sectionLabel } from "./_ui/ui.js";
 
 export class FilterBar {
@@ -28,26 +28,29 @@ export class FilterBar {
   render(model, onAction, { trailing = null } = {}) {
     const t = theme();
     this._onAction = onAction;
-    return h_flex().id("prs-filters").flex_none().flex_wrap().items_center()
-      .gap(SP.sm).px(SP.lg).py(SP.sm).bg(t.background)
-      .child(this.queryField(model, onAction))
-      .children((model.facets ?? []).map((f) => this.facet(f, onAction)))
-      .child(this.tagsRow(model.tags ?? [], onAction))
-      .child(div().flex_1())
-      .when(trailing != null, (e) => e.child(trailing))
-      .when(Boolean(model.clear), (e) => e.child(
-        button("filters-clear", "Clear filters", () => {
-          this.prSearch.set_value("");
-          onAction(model.clear);
-        }),
+    const tags = model.tags ?? [];
+    const showChips = tags.length > 0 || Boolean(model.queryActive);
+    return v_flex().id("prs-filters").flex_none().gap(SP.lg).px(SP.lg).py(SP.sm).bg(t.background)
+      .child(h_flex().flex_none().flex_wrap().items_center().gap(SP.sm)
+        .child(this.queryField(model, onAction))
+        .children((model.facets ?? []).map((f) => this.facet(f, onAction)))
+        .when(trailing != null, (e) => e.child(trailing)))
+      .when(showChips, (bar) => bar.child(
+        h_flex().flex_none().flex_wrap().items_center().gap(SP.sm)
+          .child(this.tagsRow(tags, onAction))
+          .when(Boolean(model.clear), (row) => row.child(
+            button("filters-clear", "Clear", () => {
+              this.prSearch.set_value("");
+              onAction(model.clear);
+            }),
+          )),
       ));
   }
 
   queryField(model, onAction) {
-    const t = theme();
-    return h_flex().id("prs-query").flex_none().h(CONTROL.h).gap(SP.xs).items_center()
+    return h_flex().id("prs-query").flex_1().min_w(0).h(CONTROL.h).gap(SP.xs).items_center()
       .child(
-        textInput(this.prSearch, { width: LAYOUT.searchW }),
+        textInput(this.prSearch).flex_1().min_w(0),
       )
       .when(Boolean(model.queryActive), (e) => e.child(
         iconButton("filters-query-clear", "mods/prs/close.svg", "Clear search", () => {

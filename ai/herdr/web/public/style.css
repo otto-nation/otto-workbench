@@ -74,9 +74,11 @@ header { display: flex; align-items: center; gap: var(--sp-md); padding: var(--s
 .errors:empty { display: none; }
 .errors .row { display: flex; gap: var(--sp-sm); align-items: center; font: var(--font-meta); color: var(--muted); }
 
-/* filters: wrap row of facet menus, tags, optional trailing, Clear. */
-.filters { padding: var(--sp-sm) var(--sp-lg); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-sm);
+/* filters: controls row, then chips+Clear. Related gap sm, group gap lg. */
+.filters { padding: var(--sp-sm) var(--sp-lg); display: flex; flex-direction: column; gap: var(--sp-lg);
   flex: none; background: var(--canvas); }
+.fcontrols, .fchips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-sm); }
+.fsearch { flex: 1; min-width: 0; }
 .facet { position: relative; }
 .facet-btn { gap: var(--sp-xs); }
 .facet-btn .dot { color: var(--foreground); }

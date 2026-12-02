@@ -142,7 +142,7 @@ teardown() {
 @test "PR search is a Search PRs input at the start of the filter bar" {
   grep -q 'placeholder: "Search PRs"' "$MODS/prs/filter_bar.js"
   grep -q 'id("prs-query")' "$MODS/prs/filter_bar.js"
-  awk '/return h_flex\(\)\.id\("prs-filters"\)/,/\.children\(\(model\.facets/' "$MODS/prs/filter_bar.js" | grep -q 'this.queryField'
+  awk '/return v_flex\(\)\.id\("prs-filters"\)/,/\.children\(\(model\.facets/' "$MODS/prs/filter_bar.js" | grep -q 'this.queryField'
 }
 
 @test "board load line is one statusRow used by both the wide and compact headers" {
@@ -423,10 +423,14 @@ teardown() {
   [ "$status" -eq 1 ]
 }
 
-@test "PR search input has an explicit width: an Input in a flex_none row has none of its own" {
-  grep -q 'textInput(this.prSearch, { width: LAYOUT.searchW })' "$MODS/prs/filter_bar.js"
-  grep -q 'width == null ? el : el.w(width)' "$MODS/_ui/ui.js"
-  grep -q 'searchW:' "$MODS/_lib/tokens.js"
+@test "PR search grows with the filter row; chips sit with Clear, no flex_1 spacer" {
+  grep -q 'id("prs-query").flex_1()' "$MODS/prs/filter_bar.js"
+  grep -q 'textInput(this.prSearch).flex_1().min_w(0)' "$MODS/prs/filter_bar.js"
+  grep -q 'button("filters-clear", "Clear"' "$MODS/prs/filter_bar.js"
+  run grep -nF 'div().flex_1()' "$MODS/prs/filter_bar.js"
+  [ "$status" -eq 1 ]
+  run grep -nF 'Clear filters' "$MODS/prs/filter_bar.js"
+  [ "$status" -eq 1 ]
 }
 
 @test "one menuButton draws facet and Models triggers; Models always shows its value" {

@@ -95,6 +95,15 @@ teardown() {
   [ "$status" -eq 1 ]
 }
 
+@test "filter bar has no grow spacer; Clear sits with chips" {
+  run grep -nF "h('div', { class: 'grow' })" "$WEB/public/filter_bar.js"
+  [ "$status" -eq 1 ]
+  grep -q "class: 'fchips'" "$WEB/public/filter_bar.js"
+  grep -q ", 'Clear')" "$WEB/public/filter_bar.js"
+  run grep -nF 'Clear filters' "$WEB/public/filter_bar.js"
+  [ "$status" -eq 1 ]
+}
+
 @test "detail-open does not hide the board or compact list" {
   run grep -nE 'body\.detail-open[^;]*\.(board|msections)' "$WEB/public/style.css"
   [ "$status" -eq 1 ]

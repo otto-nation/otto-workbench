@@ -446,9 +446,10 @@ FAKE_DOM='class N {}
         el.contains = () => false;
         el.querySelector = () => null;
         renderFilterBar(el, model, { onAction: () => {} });
-        const open = el.children[0].children[0].listeners.find((l) => l[0] === 'click')[1];
+        const facetEl = el.children[0].children.find((c) => c.className === 'facet');
+        const open = facetEl.children[0].listeners.find((l) => l[0] === 'click')[1];
         open();
-        const pop = el.children[0].children[1];
+        const pop = el.children[0].children.find((c) => c.className === 'facet').children[1];
         const list = pop.children[0];
         const rows = list.children.filter((c) => c.className === 'frow' || c.className === 'frow ex').map((row) => {
           const label = row.children[0];

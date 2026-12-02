@@ -146,26 +146,39 @@ function facet(f, onAction) {
 export function renderFilterBar(el, model, { onAction, trailing = null } = {}) {
   bind();
   last = { el, model, opts: { onAction, trailing } };
-  const keepSearch = el.contains(document.activeElement)
-    && document.activeElement.matches?.('input.input');
-  const tags = h('div', { class: 'ftags' },
-    (model.tags ?? []).map((t) => h('button', {
-      class: t.excluded ? 'ftag ex' : 'ftag',
-      type: 'button',
-      'aria-label': `Remove ${t.text}`,
-      onclick: () => onAction(t.action),
-    }, t.text, h('span', { class: 'x' }, '×'))));
+  const active = document.activeElement;
+  const keepSearch = el.contains(active) && active.matches?.('input.input');
+  const tags = (model.tags ?? []).map((t) => h('button', {
+    class: t.excluded ? 'ftag ex' : 'ftag',
+    type: 'button',
+    'aria-label': `Remove ${t.text}`,
+    onclick: () => onAction(t.action),
+  }, t.text, h('span', { class: 'x' }, '×')));
   const clear = model.clear
-    ? h('button', { class: 'btn', type: 'button', onclick: () => onAction(model.clear) }, 'Clear filters')
+    ? h('button', { class: 'btn', type: 'button', onclick: () => onAction(model.clear) }, 'Clear')
     : null;
+  const showChips = tags.length > 0 || Boolean(model.queryActive);
+  const search = h('input', {
+    class: 'input fsearch',
+    type: 'search',
+    placeholder: 'Search PRs',
+    value: model.query ?? '',
+    oninput: (e) => onAction(`query:${e.target.value}`),
+  });
   setChildren(el,
-    (model.facets ?? []).map((f) => facet(f, onAction)),
-    tags,
-    h('div', { class: 'grow' }),
-    trailing,
-    clear);
-  if (keepSearch || state.focusSearch) {
-    el.querySelector('input.input')?.focus();
+    h('div', { class: 'fcontrols' },
+      search,
+      (model.facets ?? []).map((f) => facet(f, onAction)),
+      trailing),
+    showChips ? h('div', { class: 'fchips' },
+      tags.length ? h('div', { class: 'ftags' }, tags) : null,
+      clear) : null);
+  if (state.focusSearch) {
+    el.querySelector(`[data-facet="${state.open}"] input.input`)?.focus();
     state.focusSearch = false;
+  } else if (keepSearch && active.classList?.contains('fsearch')) {
+    el.querySelector('input.fsearch')?.focus();
+  } else if (keepSearch) {
+    el.querySelector(`[data-facet="${state.open}"] input.input`)?.focus();
   }
 }

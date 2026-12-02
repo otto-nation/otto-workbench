@@ -1,6 +1,6 @@
 // Hosts: this machine's host-health and each remote's, polled while this pane is shown.
 import { View } from "gpui-kit";
-import { exec, shared, setShared, layout } from "herdr";
+import { exec, shared, setShared, layout, run } from "herdr";
 import { eachByMachine, machineOf } from "./_lib/board_pull.js";
 import { hostPage, hostsModel } from "./_lib/hosts.js";
 import { loadHealth } from "./_lib/hosts_load.js";
@@ -125,6 +125,7 @@ export default class Hosts extends View {
       spinning: refreshSpinning(this.refreshSince, nowMs),
       onSelectMachine: (key) => this.openMachine(key),
       onBack: () => this.closeMachine(),
+      onHub: () => run("layout.select", { stack: "panel-body", child: "workbench-panel" }),
       onBy: (by) => this.setBy(by),
       onRefresh: () => this.refreshNow(),
     });

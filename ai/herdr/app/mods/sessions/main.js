@@ -204,6 +204,7 @@ export default class Sessions extends View {
       isOpen: (key) => isFolderOpen(open ?? shared("sessions.open"), key, groups.length),
       onSelectMachine: (key) => this.openMachine(key),
       onBack: () => this.back(),
+      onHub: () => run("layout.select", { stack: "panel-body", child: "workbench-panel" }),
       onToggleFolder: (key) => this.toggleFolder(key, groups.length, allKeys),
       onRefresh: () => this.refreshNow(),
       onOlder: (key) => this.older(key),

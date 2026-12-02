@@ -4,9 +4,9 @@ import { v_flex, h_flex } from "gpui-base";
 import { theme } from "herdr";
 import { SP } from "./_lib/tokens.js";
 import {
-  pane, scrollBody, laneTitle, text, type, button,
+  pane, scrollBody, laneTitle, text, type,
   placeholder, segmented, segment, keyValue, card,
-  machineCard, machineHeader, paneHeader,
+  machineCard, machineHeader, paneHeader, crumbs,
 } from "./_ui/ui.js";
 
 function renderHome(props) {
@@ -43,8 +43,6 @@ function renderDetails(page) {
 function renderMachine(props) {
   const page = props.page;
   const body = v_flex().gap(SP.md);
-  body.child(h_flex().items_center().gap(SP.xs)
-    .child(button("hosts-back", "‹ Machines", () => props.onBack())));
   body.child(machineHeader(page.model));
   if (page.health == null) {
     if (page.model.status.word === "loading") body.child(placeholder("Loading…"));
@@ -60,7 +58,15 @@ export function renderHosts(props) {
   const t = theme();
   const opts = { ...props, t };
   const body = props.page == null ? renderHome(opts) : renderMachine(opts);
+  const machine = props.page?.model?.title;
+  const trail = crumbs([
+    { id: "crumb-hub", label: "Workbench", onClick: props.onHub },
+    machine
+      ? { id: "crumb-hosts", label: "Hosts", onClick: props.onBack }
+      : { id: "crumb-hosts", label: "Hosts" },
+    ...(machine ? [{ id: "crumb-machine", label: machine }] : []),
+  ]);
   return pane("hosts")
-    .child(paneHeader("Hosts", { spinning: props.spinning, onRefresh: () => props.onRefresh(), id: "hosts-refresh" }))
+    .child(paneHeader("Hosts", { spinning: props.spinning, onRefresh: () => props.onRefresh(), id: "hosts-refresh", trail }))
     .child(body);
 }

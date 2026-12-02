@@ -35,9 +35,9 @@ _js() {
   [ "$output" = '[true,false,false]' ]
 }
 
-@test "groupClickSteps: hidden shows hub, hub hides, destination returns to hub" {
+@test "groupClickSteps: hidden shows hub, hub or destination hides" {
   _js '[m.groupClickSteps(null, "workbench-panel", ["workbench-panel","queue-panel"]), m.groupClickSteps("workbench-panel", "workbench-panel", ["workbench-panel","queue-panel"]), m.groupClickSteps("queue-panel", "workbench-panel", ["workbench-panel","queue-panel"])]'
-  [ "$output" = '[[{"command":"layout.select","args":{"stack":"panel-body","child":"workbench-panel"}},{"command":"layout.show","args":{"id":"panel"}}],[{"command":"layout.hide","args":{"id":"panel"}}],[{"command":"layout.select","args":{"stack":"panel-body","child":"workbench-panel"}}]]' ]
+  [ "$output" = '[[{"command":"layout.select","args":{"stack":"panel-body","child":"workbench-panel"}},{"command":"layout.show","args":{"id":"panel"}}],[{"command":"layout.hide","args":{"id":"panel"}}],[{"command":"layout.hide","args":{"id":"panel"}}]]' ]
 }
 
 @test "enableWorkspacePanels drops files and changes and adds every missing child once" {

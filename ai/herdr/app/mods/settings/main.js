@@ -3,7 +3,7 @@
 // the panel comes on screen, and on Refresh).
 import { View } from "gpui-kit";
 import { InputState } from "gpui-base";
-import { exec, layout } from "herdr";
+import { exec, layout, run } from "herdr";
 import { LOAD_DELAY_MS } from "./_lib/load_state.js";
 import { panelOn } from "./_lib/panel_toggle.js";
 import { refreshSpinning } from "./_lib/queue_lanes.js";
@@ -210,6 +210,7 @@ export default class Settings extends View {
       note: this.note,
       spinning: refreshSpinning(this.refreshSince, Date.now()),
       onRefresh: () => this.refreshNow(),
+      onHub: () => run("layout.select", { stack: "panel-body", child: "workbench-panel" }),
       onToggleTarget: (target, open, current) => this.toggleTarget(target, open, current),
       onPick: (target, ref) => this.writeValue(target, ref),
       onOpenCustom: (target) => this.openCustom(target),

@@ -296,9 +296,9 @@ export function machineHeader(m) {
   return el;
 }
 
-export function paneHeader(title, { spinning = false, onRefresh, id = "refresh", icon = "mods/queue/refresh.svg" } = {}) {
+export function paneHeader(title, { spinning = false, onRefresh, id = "refresh", icon = "mods/queue/refresh.svg", trail = null } = {}) {
   return paneBar().child(h_flex().items_center().gap(SP.sm)
-    .child(div().flex_1().child(text("title", title)))
+    .child(div().flex_1().min_w(0).child(trail ?? text("title", title)))
     .child(iconButton(id, icon, spinning ? "Refreshing…" : "Refresh", () => onRefresh(), { spinning })));
 }
 
@@ -317,6 +317,27 @@ export function pinned(el) {
 // Navigation to the parent view: outline "← <parent>", first in the header beside the title.
 export function backButton(id, onBack, label = "Back") {
   return button(id, `← ${label}`, onBack);
+}
+
+// Trail of muted links then the current title. A segment with onClick is an ancestor; the last
+// without one is here. Separator is ›.
+export function crumbs(items) {
+  const t = theme();
+  const kids = [];
+  (items ?? []).forEach((item, i) => {
+    if (i > 0) kids.push(text("meta", "›", t.muted).flex_none());
+    if (item.onClick) {
+      kids.push(type(h_flex().id(item.id).flex_none().h(CONTROL.h).px(SP.xs).items_center().rounded(RADIUS.control), "label")
+        .text_color(t.muted).cursor_pointer()
+        .hover((s) => s.bg(t.hover))
+        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+        .on_click(item.onClick)
+        .child(item.label));
+      return;
+    }
+    kids.push(type(div().id(item.id).min_w(0).truncate(), "title").text_color(t.foreground).child(item.label));
+  });
+  return h_flex().gap(SP.xs).items_center().min_w(0).children(kids);
 }
 
 // The top strip of a pane: hairline below, content stacked.

@@ -9,7 +9,7 @@ import {
   previewModel, syncBarModel, targetOptions,
 } from "./_lib/settings.js";
 import {
-  actionBar, button, caption, card, errorLine, hoverRow, keyValue, menuButton,
+  actionBar, button, caption, card, crumbs, errorLine, hoverRow, keyValue, menuButton,
   laneTitle, pane, paneHeader, placeholder, popoverSurface, scrollBody, scrollBox, sectionLabel,
   solidButton, statusText, text, textInput,
 } from "./_ui/ui.js";
@@ -138,6 +138,10 @@ export function renderSettings(props) {
     spinning: props.spinning,
     onRefresh: () => props.onRefresh(),
     id: "settings-refresh",
+    trail: crumbs([
+      { id: "crumb-hub", label: "Workbench", onClick: props.onHub },
+      { id: "crumb-settings", label: "Settings" },
+    ]),
   });
 
   if (props.models == null) {

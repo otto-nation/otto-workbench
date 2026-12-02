@@ -121,13 +121,18 @@ teardown() {
 @test "back is one backButton, first in the header beside the title" {
   grep -qF 'export function backButton(' "$MODS/_ui/ui.js"
   grep -qF 'backButton("batch-back", onBack)' "$MODS/prs/batch_page.js"
-  grep -qF 'backButton("detail-back"' "$MODS/prs/detail.js"
   grep -qF 'backButton("diff-back", onBack, "Files")' "$MODS/prs/files_view.js"
   run grep -nF 'button("batch-back"' "$MODS/prs/batch_page.js"
   [ "$status" -eq 1 ]
-  run grep -nF 'button("detail-back"' "$MODS/prs/detail.js"
-  [ "$status" -eq 1 ]
   run grep -nF 'button("diff-back"' "$MODS/prs/files_view.js"
+  [ "$status" -eq 1 ]
+}
+
+@test "pane headers use crumbs to Workbench; detail has no Back" {
+  grep -qF 'export function crumbs(' "$MODS/_ui/ui.js"
+  grep -qF 'crumb-hub' "$MODS/prs/detail.js"
+  grep -qF 'prTrail' "$MODS/prs/board_view.js"
+  run grep -nF 'backButton("detail-back"' "$MODS/prs/detail.js"
   [ "$status" -eq 1 ]
 }
 
@@ -219,10 +224,10 @@ teardown() {
   [ "$status" -eq 1 ]
 }
 
-@test "queue machine page has a Machines back button" {
+@test "queue machine page crumbs go through Queue to the machine" {
   local view="$MODS/queue/view.js"
-  grep -q 'button("queue-back", "‹ Machines"' "$view"
-  grep -q 'opts.onBack()' "$view"
+  grep -q 'crumb-queue' "$view"
+  grep -q 'props.onBack' "$view"
 }
 
 @test "queue sections are cards; an empty one is not drawn, with no None" {
@@ -530,9 +535,10 @@ teardown() {
   grep -q '  clearSelection() {' "$MODS/prs/batch_launcher.js"
 }
 
-@test "render keeps the list mounted when a PR is open" {
+@test "render fills the panel with detail unless fullscreen" {
   run grep -nE 'if \(open\) return open' "$MODS/prs/board_view.js"
   [ "$status" -eq 1 ]
+  grep -q 'shell === "detail"' "$MODS/prs/board_view.js"
   grep -q 'shellOf(' "$MODS/prs/board_view.js"
 }
 
@@ -557,9 +563,9 @@ teardown() {
   [ "$status" -eq 1 ]
 }
 
-@test "sessions home uses machineCard; machine page uses Machines back" {
+@test "sessions home uses machineCard; machine page crumbs go through Sessions" {
   grep -q 'machineCard(' "$MODS/sessions/view.js"
-  grep -q '‹ Machines' "$MODS/sessions/view.js"
+  grep -q 'crumb-sessions' "$MODS/sessions/view.js"
   grep -q 'sessions.open' "$MODS/sessions/main.js"
 }
 

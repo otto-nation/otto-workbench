@@ -13,8 +13,10 @@ export function viewOf(width) {
   return (width ?? Infinity) < BREAKPOINT.compact ? "compact" : "board";
 }
 
-// Compact is always the list rail. Board width grows a detail pane beside the columns.
-export function shellOf(width, hasDetail) {
+// The herdr panel is too narrow to split: an open PR fills it (`detail`) unless fullscreen.
+// Fullscreen compact is still a rail; fullscreen board width is columns + detail.
+export function shellOf(width, hasDetail, { fullscreen = false } = {}) {
+  if (hasDetail && !fullscreen) return "detail";
   if (viewOf(width) === "compact") return "rail";
   return hasDetail ? "board-split" : "board";
 }

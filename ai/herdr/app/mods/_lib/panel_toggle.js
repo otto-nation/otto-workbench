@@ -9,7 +9,7 @@
  * groupOn(root, children) -> the panel is showing and active is in children.
  *
  * groupClickSteps(active, hub, children) -> select hub + show panel when off,
- * hide panel when active is hub, else select hub without hiding.
+ * hide panel when any listed child (hub or destination) is already showing.
  *
  * enableWorkspacePanels(enabled, children) -> the workspace.panels list with
  * each child included, or null when nothing changes. A missing or non-array
@@ -43,8 +43,7 @@ export function groupClickSteps(active, hub, children) {
       { command: "layout.show", args: { id: "panel" } },
     ];
   }
-  if (active === hub) return [{ command: "layout.hide", args: { id: "panel" } }];
-  return [{ command: "layout.select", args: { stack: "panel-body", child: hub } }];
+  return [{ command: "layout.hide", args: { id: "panel" } }];
 }
 
 export function enableWorkspacePanels(enabled, children) {

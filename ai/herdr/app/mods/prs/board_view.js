@@ -28,8 +28,9 @@ import { renderBatchPage } from "./batch_page.js";
 import { FilterBar } from "./filter_bar.js";
 import { prKey } from "./_lib/launch.js";
 import { machineFeatures } from "./_lib/run_session.js";
+import { WORKBENCH_HUB } from "./_lib/workbench.js";
 import { SP, LAYOUT } from "./_lib/tokens.js";
-import { segment, segmented, emptyPane, pinned, pane, button, solidButton, iconButton, tag, text, type, statusText, badge, placeholder, errorLine } from "./_ui/ui.js";
+import { crumbs, segment, segmented, emptyPane, pinned, pane, button, solidButton, iconButton, tag, text, type, statusText, badge, placeholder, errorLine } from "./_ui/ui.js";
 
 function ctxOf() {
   return locate(spaces(), panes(), focused());
@@ -401,10 +402,22 @@ export default class PrsBoard extends View {
       .when(Boolean(err), (e) => e.child(err));
   }
 
+  goHub() {
+    run("layout.select", { stack: "panel-body", child: WORKBENCH_HUB });
+  }
+
+  prTrail(here) {
+    return crumbs([
+      { id: "crumb-hub", label: "Workbench", onClick: () => this.goHub() },
+      here,
+    ]);
+  }
+
   compactHeader(state, tab, load) {
     const err = this.errorStatus(state);
     const status = this.statusRow(load, err);
     return pinned(v_flex().px(SP.md).py(SP.sm).gap(SP.sm)
+      .child(this.prTrail({ id: "crumb-prs", label: "PRs" }))
       .child(h_flex().items_center()
         .child(this.scopeToggle())
         .child(div().flex_1())
@@ -488,6 +501,7 @@ export default class PrsBoard extends View {
     // Title on the left names the subject (the repo); the controls that filter it sit on the right.
     // Load line and error sit on their own row so they cannot shrink the title into the controls.
     return pinned(v_flex().id("prs-header").px(SP.lg).py(SP.sm).gap(SP.sm)
+      .child(this.prTrail({ id: "crumb-prs", label: "PRs" }))
       .child(h_flex().min_h(LAYOUT.headerH).flex_wrap().gap(SP.md).items_center()
         .child(h_flex().flex_1().min_w(0).gap(SP.sm).items_center()
           .child(type(div().min_w(0).truncate(), "title").child(title))

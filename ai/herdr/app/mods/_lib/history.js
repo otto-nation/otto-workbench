@@ -37,6 +37,12 @@ export function toggleOpen(currentKey, key) {
   return { open: key, load: true };
 }
 
+// Files/Batch hide the stack; History from those panes opens it. Toggle only on review.
+export function toggleHistory(tab, historyOpen) {
+  if (tab === 'files' || tab === 'batch') return { tab: 'review', historyOpen: true };
+  return { tab, historyOpen: !historyOpen };
+}
+
 export function relativeTime(iso, nowMs) {
   const t = Date.parse(iso);
   if (Number.isNaN(t)) return '';

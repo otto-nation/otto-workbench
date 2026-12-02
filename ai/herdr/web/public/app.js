@@ -14,7 +14,7 @@ import { viewOf } from '../../app/mods/_lib/compact.js';
 import { cardId } from '../../app/mods/_lib/scope.js';
 import { patchRows } from '../../app/mods/_lib/diff.js';
 import { MONO } from '../../app/mods/_lib/tokens.js';
-import { relativeTime, runKey, primaryRun, historyRows } from '../../app/mods/_lib/history.js';
+import { relativeTime, runKey, primaryRun, historyRows, toggleHistory } from '../../app/mods/_lib/history.js';
 
 const $ = (s) => document.querySelector(s);
 const freshDetail = () => ({ tab: 'review', openKey: null, historyOpen: false, bodies: new Map(), files: null, openFile: null, diff: null, slots: null, act: freshAct() });
@@ -203,8 +203,9 @@ export function render() {
       onClose: () => { location.hash = ''; },
       onTab: (tab) => { S.detail.tab = tab; S.detail.openFile = null; S.detail.diff = null; render(); },
       onToggleHistory: () => {
-        if (S.detail.tab === 'files' || S.detail.tab === 'batch') S.detail.tab = 'review';
-        S.detail.historyOpen = !S.detail.historyOpen;
+        const next = toggleHistory(S.detail.tab, S.detail.historyOpen);
+        S.detail.tab = next.tab;
+        S.detail.historyOpen = next.historyOpen;
         render();
       },
       onToggleRun: (key) => selectRun(pr, key),

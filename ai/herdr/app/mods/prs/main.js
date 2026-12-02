@@ -20,7 +20,7 @@ import { ModelPicker, fetchChoices } from "./model_picker.js";
 import { actionLabel, writesGitHub } from "./_lib/batch.js";
 import { getArgv, terminalsOf } from "./_lib/busy.js";
 import { statsText } from "./_lib/pr_status.js";
-import { runKey, primaryRun, historyRows } from "./_lib/history.js";
+import { runKey, primaryRun, historyRows, toggleHistory } from "./_lib/history.js";
 
 function overlayPr(d) {
   return { repoSlug: d.repoSlug ?? d.repo, number: d.number };
@@ -477,8 +477,9 @@ export default class PrsBoard extends Board {
       tab: this.tab,
       historyOpen: this.historyOpen,
       onToggleHistory: () => {
-        if (this.tab === "files" || this.tab === "batch") this.tab = "review";
-        this.historyOpen = !this.historyOpen;
+        const next = toggleHistory(this.tab, this.historyOpen);
+        this.tab = next.tab;
+        this.historyOpen = next.historyOpen;
         this.acx.notify();
       },
       onTab: (tab) => {

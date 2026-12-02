@@ -58,11 +58,6 @@ MINE_COLUMNS: tuple[Column, ...] = (
 def team_lane(row: Row) -> TeamLane:
     if row.state is PrState.MERGED or row.in_merge_queue:
         return TeamLane.LANDED
-    if row.is_requested_reviewer or row.has_new_changes_since_review:
-        return TeamLane.NEEDS_MY_REVIEW
-    queued = _queue_lane(row)
-    if queued is not None:
-        return queued
     runs = row.review_runs
     if runs:
         latest_posted_idx = next(
@@ -77,6 +72,11 @@ def team_lane(row: Row) -> TeamLane:
             )
         if has_newer_unposted:
             return TeamLane.REVIEW_READY
+    if row.is_requested_reviewer or row.has_new_changes_since_review:
+        return TeamLane.NEEDS_MY_REVIEW
+    queued = _queue_lane(row)
+    if queued is not None:
+        return queued
     if row.my_review_state:
         return TeamLane.REVIEWED
     if runs:

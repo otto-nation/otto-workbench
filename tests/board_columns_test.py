@@ -52,12 +52,12 @@ TEAM_LANE_CASES = [
         TeamLane.NEEDS_MY_REVIEW,
     ),
     (
-        "needs-my-review beats an unposted run",
+        "unposted run beats isRequestedReviewer",
         dict(
             is_requested_reviewer=True,
             review_runs=(ReviewRunRef(posted_event=None),),
         ),
-        TeamLane.NEEDS_MY_REVIEW,
+        TeamLane.REVIEW_READY,
     ),
     (
         "unposted newer than posted -> review-ready",

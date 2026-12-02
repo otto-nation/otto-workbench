@@ -94,3 +94,13 @@ teardown() {
   run grep -ri ghost "$WEB/public"
   [ "$status" -eq 1 ]
 }
+
+@test "detail-open does not hide the board or compact list" {
+  run grep -nE 'body\.detail-open[^;]*\.(board|msections)' "$WEB/public/style.css"
+  [ "$status" -eq 1 ]
+}
+
+@test "compact detail is a sibling of the list, not a full-screen overlay" {
+  run grep -nE 'position:\s*fixed' "$WEB/public/compact.css"
+  [ "$status" -eq 1 ]
+}

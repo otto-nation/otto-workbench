@@ -186,12 +186,15 @@ export function hoverRow(id, { selected = false } = {}) {
 
 // card: hairline on canvas, card radius and padding. linked (default) is card-linked: hover
 // fills, the border stays, the card is a click target. A section card passes linked: false.
-export function card(id, { linked = true } = {}) {
+// Selected matches hoverRow: selected fill, a 2px primary rule on the left, ink text.
+export function card(id, { linked = true, selected = false } = {}) {
   const t = theme();
   const el = v_flex().id(id).min_w(0).overflow_hidden().p(SP.md).rounded(RADIUS.card)
     .border_1().border_color(t.border);
   if (!linked) return el;
-  return el.cursor_pointer().hover((s) => s.bg(t.hover));
+  return el.cursor_pointer()
+    .when(selected, (e) => e.bg(t.selected).border_l_2().border_color(t.accent).text_color(t.foreground))
+    .when(!selected, (e) => e.hover((s) => s.bg(t.hover)));
 }
 
 // The empty and loading state: muted body text ("Loading…", "No pull requests").

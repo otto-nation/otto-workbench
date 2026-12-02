@@ -141,7 +141,6 @@ main { flex: 1; min-height: 0; display: flex; }
 /* detail */
 .detail { display: none; flex-direction: column; min-height: 0; background: var(--canvas); flex: 1; min-width: 0; }
 .detail.open { display: flex; }
-body.detail-open .board, body.detail-open .msections, body.detail-open .filters { display: none; }
 .dhead { padding: var(--sp-md) var(--sp-lg); border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: var(--sp-sm); }
 .dhead .row { display: flex; gap: var(--sp-sm); align-items: center; flex-wrap: wrap; }
 .dhead .num { font: var(--font-body); color: var(--muted); }

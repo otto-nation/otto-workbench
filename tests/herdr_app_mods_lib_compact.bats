@@ -11,7 +11,7 @@ _js() {
   run node --input-type=module -e "
     const m = await import('$REPO_ROOT/ai/herdr/app/mods/_lib/compact.js');
     const { groupColumns } = await import('$REPO_ROOT/ai/herdr/app/mods/_lib/columns.js');
-    const { viewOf, compactSections } = m;
+    const { viewOf, compactSections, shellOf } = m;
     process.stdout.write(JSON.stringify(eval($(node_body_read 1))));
   " -- "$(node_body "$1")"
 }
@@ -20,6 +20,12 @@ _js() {
   _js '({a:viewOf(400),b:viewOf(900),c:viewOf(undefined)})'
   [ "$status" -eq 0 ]
   jq -e '.a=="compact" and .b=="board" and .c=="board"' <<<"$output"
+}
+
+@test "shellOf: compact is rail; board width splits only when a PR is open" {
+  _js '({a:shellOf(400,false),b:shellOf(400,true),c:shellOf(900,false),d:shellOf(900,true),e:shellOf(undefined,false),f:shellOf(undefined,true)})'
+  [ "$status" -eq 0 ]
+  jq -e '.a=="rail" and .b=="rail" and .c=="board" and .d=="board-split" and .e=="board" and .f=="board-split"' <<<"$output"
 }
 
 @test "compactSections: drops empty groups" {

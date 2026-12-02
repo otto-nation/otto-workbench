@@ -524,6 +524,19 @@ teardown() {
   grep -q '  clearSelection() {' "$MODS/prs/batch_launcher.js"
 }
 
+@test "render keeps the list mounted when a PR is open" {
+  run grep -nE 'if \(open\) return open' "$MODS/prs/board_view.js"
+  [ "$status" -eq 1 ]
+  grep -q 'shellOf(' "$MODS/prs/board_view.js"
+}
+
+@test "a selected card uses the selected fill and left accent, like hoverRow" {
+  grep -A20 'export function card(' "$MODS/_ui/ui.js" | grep -q 't.selected'
+  grep -A20 'export function card(' "$MODS/_ui/ui.js" | grep -q 'border_l_2'
+  grep -q 'selected: cardId(pr) === selectedId' "$MODS/prs/board.js"
+  grep -qF 'hoverRow(cardId(pr), { selected: cardId(pr) === selectedId })' "$MODS/prs/compact.js"
+}
+
 @test "card clips: min_w(0) and overflow_hidden on the card itself" {
   grep -A6 'export function card(' "$MODS/_ui/ui.js" | grep -q 'min_w(0)'
   grep -A6 'export function card(' "$MODS/_ui/ui.js" | grep -q 'overflow_hidden()'

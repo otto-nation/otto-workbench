@@ -8,6 +8,12 @@ export function viewOf(width) {
   return (width ?? Infinity) < BREAKPOINT.compact ? "compact" : "board";
 }
 
+// Compact is always the list rail. Board width grows a detail pane beside the columns.
+export function shellOf(width, hasDetail) {
+  if (viewOf(width) === "compact") return "rail";
+  return hasDetail ? "board-split" : "board";
+}
+
 // A lane with PRs, or one whose data is still loading or failed (its state is the section's content).
 // A group without a status is ready.
 export function compactSections(groups) {

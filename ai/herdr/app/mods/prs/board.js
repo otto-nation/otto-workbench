@@ -38,7 +38,7 @@ export function laneSelect(lane, select) {
 }
 
 // `columns` and `spec` are _lib/board_model.js boardModel's shown lanes and lane order.
-export function renderBoard({ columns, spec, loading, onOpen, select, workflowOf, emptyLabel }) {
+export function renderBoard({ columns, spec, loading, onOpen, select, workflowOf, emptyLabel, selectedId }) {
   const t = theme();
   const board = type(h_flex().id("prs-board").flex_1().h_full().min_h(0).min_w(0).gap(SP.sm).px(SP.lg).py(SP.sm)
     .bg(t.background).text_color(t.foreground).overflow_x_scrollbar(), "body");
@@ -46,14 +46,14 @@ export function renderBoard({ columns, spec, loading, onOpen, select, workflowOf
   if (!columns.length) {
     return board.child(placeholder(emptyLabel ?? "No pull requests").p(SP.lg));
   }
-  return board.children(columns.map((c) => column(c, { onOpen, workflowOf, select })));
+  return board.children(columns.map((c) => column(c, { onOpen, workflowOf, select, selectedId })));
 }
 
-export function renderCard(pr, { onOpen, workflowOf, select }) {
+export function renderCard(pr, { onOpen, workflowOf, select, selectedId }) {
   const t = theme();
   const p = prPresentation(pr, { item: workflowOf?.(pr) ?? null });
   const pick = select?.can(pr);
-  return card(cardId(pr)).gap(SP.sm).on_click(() => (pick ? select.toggle(pr) : (select ? null : onOpen(pr))))
+  return card(cardId(pr), { selected: cardId(pr) === selectedId }).gap(SP.sm).on_click(() => (pick ? select.toggle(pr) : (select ? null : onOpen(pr))))
     .child(h_flex().gap(SP.sm).items_start()
       .when(pick, (e) => e.child(checkbox(select.on(pr))))
       .child(type(div().flex_1().min_w(0).max_h(LAYOUT.cardTitleMaxH).overflow_hidden(), "title").child(p.title))

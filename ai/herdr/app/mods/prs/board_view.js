@@ -14,7 +14,7 @@ import { LOAD_DELAY_MS, loadState, errorsStatus } from "./_lib/load_state.js";
 import { runStatus } from "./_lib/batch.js";
 import { batchReason, selectionPreset } from "./_lib/batch_launch.js";
 import { createBoardStore, ctxKey, NO_WANT, FULL_PULL_MS } from "./_lib/board_store.js";
-import { applyOverlay } from "./_lib/board_overlay.js";
+import { applyOverlay, reconcileOverlay } from "./_lib/board_overlay.js";
 import { createGateMap, createReaders } from "./_lib/load_backoff.js";
 import { boardModel, mineOpen, wantFor } from "./_lib/board_model.js";
 import { normalizeFilters, filterAction } from "./_lib/filters.js";
@@ -199,6 +199,9 @@ export default class PrsBoard extends View {
       // The watch follows the machine's reviews root, not a checkout.
       onCommit: (state, ctx) => { if (ctx.on == null) this.startWatch(cx, state.reviewsRoot); },
     });
+    if (listingOnly) {
+      reconcileOverlay(this.overlay, this.store.view(this.activeTargets(), scopeOf()).prs);
+    }
   }
 
   // Entering Mine reads what each PR is owed (when the last read is a minute old): a comments-only

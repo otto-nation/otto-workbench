@@ -44,6 +44,18 @@ _js() {
   [ "$output" = 'true' ]
 }
 
+@test "prArgv appends --focus for review and rerun when text is non-empty after trim" {
+  _js '[m.prArgv("review",7,"/w",{focus:"  auth  "}),m.prArgv("rerun",7,"/w",{focus:"auth"}),m.prArgv("recover",7,"/w",{focus:"auth"}),m.prArgv("dismiss",7,"/w",{focus:"auth"}),m.prArgv("post-draft",7,"/w",{focus:"auth"})]'
+  [ "$status" -eq 0 ]
+  [ "$output" = '[["pr","review","--no-post","--pr","7","--repo-dir","/w","--focus","auth"],["pr","review","--no-post","--force","--pr","7","--repo-dir","/w","--focus","auth"],["pr","review","--recover","--pr","7","--repo-dir","/w"],["pr","review","--dismiss","--pr","7","--repo-dir","/w"],["pr","review","--post","--pr","7","--repo-dir","/w"]]' ]
+}
+
+@test "prArgv omits --focus when empty, whitespace, or omitted" {
+  _js '[m.prArgv("review",7,"/w"),m.prArgv("review",7,"/w",{}),m.prArgv("review",7,"/w",{focus:""}),m.prArgv("review",7,"/w",{focus:"  "}),m.prArgv("rerun",7,"/w",{focus:"\t"})]'
+  [ "$status" -eq 0 ]
+  [ "$output" = '[["pr","review","--no-post","--pr","7","--repo-dir","/w"],["pr","review","--no-post","--pr","7","--repo-dir","/w"],["pr","review","--no-post","--pr","7","--repo-dir","/w"],["pr","review","--no-post","--pr","7","--repo-dir","/w"],["pr","review","--no-post","--force","--pr","7","--repo-dir","/w"]]' ]
+}
+
 @test "run undefined disables all pr actions with Review state unknown" {
   _js 'prs({run:undefined}).map(a => [a.enabled, a.reason])'
   [ "$status" -eq 0 ]

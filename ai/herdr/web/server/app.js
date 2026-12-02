@@ -108,7 +108,10 @@ export function createApp({
     try { doc = JSON.parse(body.text); } catch { return json({ error: 'bad_request' }, 400); }
     const ref = prRef(new URLSearchParams({ repo: String(doc?.repo ?? ''), number: String(doc?.number ?? '') }));
     if (!ref) return json({ error: 'bad_request' }, 400);
-    const res = await actions.run({ ...ref, id: doc.id, confirmed: doc.confirmed === true });
+    const res = await actions.run({
+      ...ref, id: doc.id, confirmed: doc.confirmed === true,
+      focus: typeof doc.focus === 'string' ? doc.focus : '',
+    });
     return json(res.body, res.status);
   }
 

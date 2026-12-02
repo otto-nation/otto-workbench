@@ -10,7 +10,7 @@ teardown() { common_teardown; }
 _js() {
   run node --input-type=module -e "
     const m = await import('$REPO_ROOT/ai/herdr/app/mods/_lib/history.js');
-    const { historyRows, relativeTime, formatTokens, runKey, toggleOpen } = m;
+    const { historyRows, relativeTime, formatTokens, runKey, toggleOpen, primaryRun } = m;
     const now = Date.parse('2026-08-18T14:00:00Z');
     const iso = (ms) => new Date(ms).toISOString();
     const run = (over={}) => ({
@@ -88,4 +88,10 @@ _js() {
   _js '({a:historyRows([run({models:"group claude-sonnet-5-5 (medium)"})],now)[0].modelsText,b:historyRows([run()],now)[0].modelsText,c:historyRows([run({structured:false,models:"x"})],now)[0].modelsText})'
   [ "$status" -eq 0 ]
   jq -e '.a=="group claude-sonnet-5-5 (medium)" and .b=="" and .c==""' <<<"$output"
+}
+
+@test "primaryRun is the first (newest) row, or null" {
+  _js '({a:primaryRun(historyRows([run({stamp:"old",reviewed_at:"2026-08-18T10:00:00Z"}),run({stamp:"new",reviewed_at:"2026-08-18T13:00:00Z"})],now)).stamp,b:primaryRun([]),c:primaryRun(null),d:primaryRun(undefined)})'
+  [ "$status" -eq 0 ]
+  jq -e '.a=="new" and .b==null and .c==null and .d==null' <<<"$output"
 }

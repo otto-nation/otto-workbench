@@ -1,12 +1,14 @@
 // prs entry: the board, with a PR's detail shown in the same pane when a card is opened.
 import { div } from "gpui-kit";
+import { InputState } from "gpui-base";
 import { exec, readTextFile, run, notify, spaces } from "herdr";
 import Board from "./board_view.js";
 import { renderDetail, renderActionBar, renderOutput, detailOf } from "./detail.js";
 import { renderBatchTab } from "./workflows_view.js";
 import { renderFileList, renderDiff } from "./files_view.js";
 import { MONO, LAYOUT } from "./_lib/tokens.js";
-import { actionBarWarn, actionsFor } from "./_lib/actions.js";
+import { actionBarWarn, actionsFor, prArgv } from "./_lib/actions.js";
+import { overlayAfter } from "./_lib/board_overlay.js";
 import { fixesFor } from "./_lib/pr_fixes.js";
 import { readReview, loadFilesIncremental, loadPatch } from "./_lib/board_data.js";
 import { patchRows, summarize } from "./_lib/diff.js";
@@ -18,7 +20,11 @@ import { ModelPicker, fetchChoices } from "./model_picker.js";
 import { actionLabel, writesGitHub } from "./_lib/batch.js";
 import { getArgv, terminalsOf } from "./_lib/busy.js";
 import { statsText } from "./_lib/pr_status.js";
-import { runKey, toggleOpen } from "./_lib/history.js";
+import { runKey, primaryRun, historyRows } from "./_lib/history.js";
+
+function overlayPr(d) {
+  return { repoSlug: d.repoSlug ?? d.repo, number: d.number };
+}
 
 export default class PrsBoard extends Board {
   init(p, cx) {
@@ -35,7 +41,8 @@ export default class PrsBoard extends Board {
     this.actionOf = new Map();
     this.tailOpen = new Set();
     this.reviews = new Map();
-    this.tab = "history";
+    this.tab = "review";
+    this.historyOpen = false;
     this.filesByPr = new Map();
     this.patchCacheByPr = new Map();
     this.openFile = null;
@@ -47,6 +54,8 @@ export default class PrsBoard extends Board {
     this.models = new ModelPicker(this.acx, REVIEW_PHASES, "review-models", () => (
       fetchChoices(exec, { on: this.detail?.on ?? null, cwd: this.detail?.cwd })
     ));
+    this.focusInput = InputState.new({ placeholder: "Focus" });
+    this.focusInput.on("change", () => this.acx.notify());
     this.onDetailSwitch = (pr) => {
       const prev = this.detail;
       if (prev && (prev.repo !== pr.repoSlug || prev.number !== pr.number)) {
@@ -65,11 +74,13 @@ export default class PrsBoard extends Board {
     this.live = null;
     this.finishedId = null;
     this.output = null;
-    this.tab = "history";
+    this.tab = "review";
+    this.historyOpen = false;
     this.openFile = null;
     this.diff = null;
     this.opening = false;
     this.copied = null;
+    this.focusInput?.set_value("");
     this.models.reset();
   }
 
@@ -87,11 +98,19 @@ export default class PrsBoard extends Board {
     return this.reviews.get(this.cacheKey(run))?.result ?? null;
   }
 
-  onToggle(key) {
-    const { open, load } = toggleOpen(this.openKey, key);
-    this.openKey = open;
-    if (load) this.loadReview(key);
+  onSelect(key) {
+    if (this.openKey === key) return;
+    this.openKey = key;
+    this.loadReview(key);
     this.acx.notify();
+  }
+
+  ensurePrimaryOpen() {
+    if (this.openKey != null) return;
+    const primary = primaryRun(historyRows(this.detail.runs ?? [], Date.now()));
+    if (!primary) return;
+    this.openKey = primary.key;
+    this.loadReview(primary.key);
   }
 
   loadReview(key) {
@@ -122,6 +141,7 @@ export default class PrsBoard extends Board {
       headMoved: d.headMoved, batchBusy: d.batchBusy || this.launching, live: this.launching ? null : (this.live ?? d.live),
       starting: this.launcher.starting && Boolean(this.selectedPr) && this.launcher.involvesPr(this.selectedPr),
       finished: this.finishedId, features: d.features, own: d.own, lock: d.lock,
+      focus: this.focusInput?.value?.() ?? "",
     });
   }
 
@@ -155,10 +175,14 @@ export default class PrsBoard extends Board {
     this.acx.spawn(async (cx) => {
       let res;
       try {
+        const focus = this.focusInput?.value?.() ?? "";
+        const rawArgv = (action.id === "review" || action.id === "rerun")
+          ? prArgv(action.id, d.number, cwd, { focus })
+          : action.argv;
         const argv = hcRunArgv({
           repo: d.repo, number: d.number, action: action.id, cwd, on,
           argv: RUNS_MODELS.has(action.id)
-            ? withPhaseModels(action.argv, this.models.values(), REVIEW_PHASES) : action.argv,
+            ? withPhaseModels(rawArgv, this.models.values(), REVIEW_PHASES) : rawArgv,
         });
         res = parseRunReply(await exec("hc", argv, {}));
       } catch (err) {
@@ -167,6 +191,7 @@ export default class PrsBoard extends Board {
       this.launching = false;
       if (!res.ok) {
         this.note = res.error.message;
+        overlayAfter({ overlay: this.overlay, action: "fail", pr: overlayPr(d) });
       } else {
         // The run is followed to its end even if another PR was opened meanwhile; only the
         // open PR's own controls track it.
@@ -183,7 +208,10 @@ export default class PrsBoard extends Board {
           this.watching.add(res.terminal);
           this.watch(cx, res.terminal, d);
         }
-        // The card moves lane (queued, then running) as soon as the run exists, not at the next pull.
+        if (action.id === "review" || action.id === "rerun") {
+          overlayAfter({ overlay: this.overlay, action: "start", pr: overlayPr(d) });
+        }
+        // listingOnly reconciles the overlay once the document lane catches up.
         this.refresh(cx, { listingOnly: true });
       }
       cx.notify();
@@ -274,6 +302,9 @@ export default class PrsBoard extends Board {
       this.live = null;
     }
     if (this.output?.terminal === id) this.readOutput(id);
+    if ((rec?.action === "review" || rec?.action === "rerun") && rec?.exitCode === 0) {
+      overlayAfter({ overlay: this.overlay, action: "finishUnposted", pr: overlayPr(d) });
+    }
     notify({ title: outcome.title, body: `#${d.number} ${d.title ?? ""}`, level: outcome.level });
     // The card, its runs and the head-moved flag come from the board's own refresh.
     this.refresh(cx, { listingOnly: true });
@@ -383,6 +414,7 @@ export default class PrsBoard extends Board {
   detailView(pr, cx) {
     const item = this.workflows.itemFor(pr.repoSlug, pr.number);
     this.detail = detailOf(pr, { item });
+    this.ensurePrimaryOpen();
     const files = this.ensureFiles(this.detail);
     // The header counts what people wrote: once the files are known, generated ones drop out.
     if (files?.ok) {
@@ -394,7 +426,7 @@ export default class PrsBoard extends Board {
       };
     }
     const file = this.openFile && files?.files?.find((f) => f.path === this.openFile);
-    if (!item && this.tab === "batch") this.tab = "history";
+    if (!item && this.tab === "batch") this.tab = "review";
     if (item && this.tab === "batch" && this.workflows.openKey !== item.key) {
       const key = item.key;
       this.acx.spawn(async () => { this.workflows.openItem(key); });
@@ -404,7 +436,7 @@ export default class PrsBoard extends Board {
       nowMs: Date.now(),
       openKey: this.openKey,
       bodyFor: (key) => this.bodyFor(key),
-      onToggle: (key) => this.onToggle(key),
+      onSelect: (key) => this.onSelect(key),
       actionBar: renderActionBar(this.actions(), {
         confirm: this.confirm,
         starting: this.launching || (mine && this.launcher.starting),
@@ -416,6 +448,7 @@ export default class PrsBoard extends Board {
         onConfirm: () => { const a = this.confirm; this.confirm = null; this.launch(a, cx); this.acx.notify(); },
         onCancel: () => { this.confirm = null; this.acx.notify(); },
         trailing: this.models.render(),
+        focusInput: this.focusInput,
       }),
       outputPanel: this.output && renderOutput({
         ...this.output,
@@ -434,14 +467,20 @@ export default class PrsBoard extends Board {
           this.acx.notify();
         },
         onViewReview: (key) => {
-          this.tab = "history";
-          if (this.openKey !== key) this.onToggle(key);
+          this.tab = "review";
+          if (this.openKey !== key) this.onSelect(key);
           else this.acx.notify();
         },
         // The run output grows with the window: 40% of its height, never under the fixed token.
         maxH: Math.max(LAYOUT.bodyMaxH, Math.round((this.size?.height ?? 0) * 0.4)),
       }),
       tab: this.tab,
+      historyOpen: this.historyOpen,
+      onToggleHistory: () => {
+        if (this.tab === "files" || this.tab === "batch") this.tab = "review";
+        this.historyOpen = !this.historyOpen;
+        this.acx.notify();
+      },
       onTab: (tab) => {
         this.tab = tab;
         this.openFile = null;
@@ -454,7 +493,7 @@ export default class PrsBoard extends Board {
         : renderFileList(files, { onPick: (path) => this.pickFile(path) }),
       batchBody: item ? (this.tab === "batch" ? renderBatchTab(item, this.workflows.tabState()) : div()) : null,
       reviewState: openForReviewState(this.detail),
-      targetSession: this.workflows.targetSession(this.detail.on, this.detail),
+      targetSession: this.detail.own ? this.workflows.targetSession(this.detail.on, this.detail) : null,
       onReview: () => this.openForReview(),
       copied: this.copied,
       onCopy: (field) => this.copyField(field),

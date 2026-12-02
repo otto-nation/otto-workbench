@@ -85,6 +85,10 @@ function healthOf(run) {
   return 'ok';
 }
 
+export function primaryRun(rows) {
+  return rows?.[0] ?? null;
+}
+
 export function historyRows(runs, nowMs) {
   const list = [...(runs ?? [])].sort((a, b) => {
     const ta = Date.parse(a.reviewed_at);

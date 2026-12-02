@@ -106,7 +106,9 @@ teardown() {
   grep -q 'pinned(h_flex().gap(SP.md)' "$MODS/prs/batch_page.js"
   grep -q 'pinned(v_flex().id("prs-header")' "$MODS/prs/board_view.js"
   grep -q 'pinned(v_flex().px(SP.md)' "$MODS/prs/board_view.js"
-  grep -q 'pinned(h_flex().px(SP.lg).py(SP.md).child(segmented(segs)))' "$MODS/prs/detail.js"
+  grep -q 'pinned(h_flex().px(SP.lg).py(SP.md).gap(SP.sm)' "$MODS/prs/detail.js"
+  grep -qF 'button("detail-history", "History"' "$MODS/prs/detail.js"
+  grep -qF 'button("detail-files", "Files"' "$MODS/prs/detail.js"
   run grep -ln 'TextView.markdown(`output-\|TextView.markdown(`step-log' "$MODS"/prs/*.js
   [ "$status" -eq 1 ]
   grep -q 'selectableCode("output"' "$MODS/prs/detail.js"
@@ -370,9 +372,9 @@ teardown() {
   [ "$status" -eq 1 ]
 }
 
-@test "detail header: disabled Open for Review carries the reason as a tooltip, not a caption line" {
+@test "detail header: disabled Session carries the reason as a tooltip, not a caption line" {
   local detail="$MODS/prs/detail.js"
-  grep -qF 'button("detail-review", "Open for Review", () => onReview(), { disabled: !reviewState.enabled, reason: reviewState.reason })' "$detail"
+  grep -qF 'button("detail-review", "Session", () => onReview(), { disabled: !reviewState.enabled, reason: reviewState.reason })' "$detail"
   run grep -nF '.tooltip(reviewState.reason)' "$detail"
   [ "$status" -eq 1 ]
   run grep -nF 'caption(reviewState.reason)' "$detail"

@@ -22,7 +22,7 @@ const hasText = (rec, s) => rec.some((e) => e.children.includes(s));
 LOCK_JS
 )"
 
-@test "detail: a locked PR disables every fix; View on GitHub, Copy link, Open session, Open for Review stay on" {
+@test "detail: a locked PR disables every fix; View on GitHub, Copy link, Open session, Session stay on" {
   _host "$LOCK_JS
     const { renderActionBar, renderDetailHeader } = await import(M + '/detail.js');
     const { fixesFor } = await import(M + '/_lib/pr_fixes.js');

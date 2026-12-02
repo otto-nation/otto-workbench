@@ -1,4 +1,4 @@
-// The PR detail: header, Review history (expandable bodies), Files and one file's diff.
+// The PR detail: header, latest review body, History/Files toggles, and one file's diff.
 // Phase 2 adds the action bar, phone bar and output panel through `slots`; Phase 4 the Batch tab.
 import { badge, copyable, h, setChildren, status, tag, trustedMarkdown } from './dom.js';
 import { historyRows } from '../../app/mods/_lib/history.js';
@@ -40,21 +40,23 @@ function reviewBody(body) {
   return trustedMarkdown(h('div', { class: 'inset body' }), renderMarkdown(body.text));
 }
 
-function history(pr, { openKey, bodies, onToggleRun, now }) {
+function history(pr, { openKey, onToggleRun, now }) {
   const rows = historyRows((pr.reviewRuns ?? []).map((r) => r.run), now);
+  return rows.map((r) =>
+    h('button', { class: 'card run', type: 'button', 'aria-selected': openKey === r.key ? 'true' : 'false', onclick: () => onToggleRun(r.key) },
+      h('div', { class: 'top' }, h('span', {}, r.verdict || 'review'), h('span', { class: 'meta-text' }, r.when), h('span', { class: 'code' }, r.shortSha)),
+      h('div', {}, r.findingsText),
+      h('div', { class: 'top' }, status(r.post.status, r.post.label), r.healthStatus ? status(r.healthStatus, r.health) : null,
+        r.costText ? h('span', { class: 'meta-text' }, r.costText) : null),
+      r.modelsText ? h('div', { class: 'meta-text' }, r.modelsText) : null));
+}
+
+function reviewPane(pr, state, handlers) {
+  const rows = historyRows((pr.reviewRuns ?? []).map((r) => r.run), state.now);
   if (!rows.length) return [h('div', { class: 'none' }, 'No reviews yet')];
-  return rows.map((r) => {
-    const open = openKey === r.key;
-    return [
-      h('button', { class: 'card run', type: 'button', 'aria-expanded': open ? 'true' : 'false', onclick: () => onToggleRun(r.key) },
-        h('div', { class: 'top' }, h('span', {}, r.verdict || 'review'), h('span', { class: 'meta-text' }, r.when), h('span', { class: 'code' }, r.shortSha)),
-        h('div', {}, r.findingsText),
-        h('div', { class: 'top' }, status(r.post.status, r.post.label), r.healthStatus ? status(r.healthStatus, r.health) : null,
-          r.costText ? h('span', { class: 'meta-text' }, r.costText) : null),
-        r.modelsText ? h('div', { class: 'meta-text' }, r.modelsText) : null),
-      open ? h('div', { onclick: (e) => e.stopPropagation() }, reviewBody(bodies.get(r.key))) : null,
-    ];
-  });
+  const body = state.openKey ? reviewBody(state.bodies.get(state.openKey)) : null;
+  const stack = state.historyOpen ? history(pr, { ...state, ...handlers }) : [];
+  return [body, ...stack];
 }
 
 function fileList(files, { onPick }) {
@@ -90,18 +92,21 @@ export function renderDetail(el, pr, state, handlers) {
   document.body.classList.toggle('detail-open', Boolean(pr));
   if (!pr) { el.replaceChildren(); return; }
   const batchTab = state.slots?.batchTab ?? null;
-  const tab = state.tab === 'batch' && !batchTab ? 'history' : state.tab;
-  const body = tab === 'files'
+  const tab = state.tab === 'batch' && !batchTab ? 'review' : state.tab;
+  const filesOn = tab === 'files';
+  const batchOn = tab === 'batch';
+  const body = filesOn
     ? (state.openFile ? diffView(state.openFile, state.diff, handlers) : fileList(state.files, handlers))
-    : tab === 'batch' ? batchTab
-      : history(pr, { ...state, ...handlers });
-  const seg = (id, label) => h('button', { class: tab === id ? 'on' : '', 'aria-selected': tab === id ? 'true' : 'false', onclick: () => handlers.onTab(id) }, label);
+    : batchOn ? batchTab
+      : reviewPane(pr, state, handlers);
   setChildren(el,
     header(pr, state.files, { ...handlers, slots: state.slots }),
     state.slots?.actionBar ?? null,
     state.slots?.output ?? null,
-    h('div', { class: 'tabs' }, h('div', { class: 'seg', role: 'tablist' }, seg('history', 'Review history'), seg('files', 'Files'),
-      batchTab ? seg('batch', 'Batch') : null)),
+    h('div', { class: 'tabs' },
+      h('button', { class: 'btn', type: 'button', onclick: () => handlers.onToggleHistory() }, 'History'),
+      h('button', { class: 'btn', type: 'button', onclick: () => handlers.onTab(filesOn ? 'review' : 'files') }, 'Files'),
+      batchTab ? h('button', { class: 'btn', type: 'button', onclick: () => handlers.onTab(batchOn ? 'review' : 'batch') }, 'Batch') : null),
     h('div', { class: 'scroll', dataset: { scroll: 'detail' } }, body),
     state.slots?.phoneBar ?? null,
   );

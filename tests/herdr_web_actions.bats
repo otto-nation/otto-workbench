@@ -50,6 +50,14 @@ const tail = (args) => args.slice(args.indexOf("--") + 1);'
   [ "$output" = '[202,{"ok":true,"terminal":"t1"},1,"hc",["run","--bg","--json","--cwd","/w/box","--label","otto.pr=acme/box#3","--label","otto.action=review","--label","otto.app=pr","--","pr","review","--no-post","--pr","3","--repo-dir","/w/box"],{"listingOnly":true}]' ]
 }
 
+@test "action: review focus is trimmed onto argv; request argv extras still never reach it" {
+  _web "$ACT cur = mk(); const app = build(fakeExec(HC_OK));
+        const r = await send(app, { repo: 'acme/box', number: 3, id: 'review', focus: '  auth  ', argv: ['rm', '-rf', '/'] });
+        out([r.s, tail(calls[0].args)]);"
+  [ "$status" -eq 0 ]
+  [ "$output" = '[202,["pr","review","--no-post","--pr","3","--repo-dir","/w/box","--focus","auth"]]' ]
+}
+
 @test "action: what the mod's rule refuses is refused with its reason, and nothing starts" {
   _web "$ACT const app = build(fakeExec(HC_OK));
         cur = mk({ reviewRuns: [{ run: done }] }); const again = await send(app, { repo: 'acme/box', number: 3, id: 'review' });
@@ -128,9 +136,9 @@ const handlers = { onRun: (a) => seen.push(["run", a.id]), onConfirm: (a) => see
 @test "client: the phone bar leads with the next action and keeps the rest behind the more button" {
   _web "$DOM const s = actionSlots(pr(), freshAct(), handlers); const bar = s.phoneBar;
         const [first, more, sheet] = bar.kids; first.on.click(); more.on.click(); sheet.kids[0].on.click();
-        out([bar.className, first.className, text(first), more.className, more.attrs['aria-label'], sheet.className, sheet.kids.map(text), s.actionBar.className, s.actionBar.kids.map(text), seen]);"
+        out([bar.className, first.className, text(first), more.className, more.attrs['aria-label'], sheet.className, sheet.kids.map(text), s.actionBar.className, s.actionBar.kids.map((k) => k.tag === 'input' ? k.attrs.placeholder : text(k)), seen]);"
   [ "$status" -eq 0 ]
-  [ "$output" = '["mbar","btn solid","Re-run","btn more","More actions","sheet",["Post draft","Post comment","Approve","Request changes","Dismiss"],"actions",["Re-run","Post draft","Post comment","Approve","Request changes","Dismiss"],[["run","rerun"],["sheet",true],["run","post-draft"]]]' ]
+  [ "$output" = '["mbar","btn solid","Re-run","btn more","More actions","sheet",["Post draft","Post comment","Approve","Request changes","Dismiss"],"actions",["Focus","Re-run","Post draft","Post comment","Approve","Request changes","Dismiss"],[["run","rerun"],["sheet",true],["run","post-draft"]]]' ]
 }
 
 @test "client: a post asks first on both bars; confirm and cancel reach their handlers" {
@@ -154,9 +162,9 @@ const handlers = { onRun: (a) => seen.push(["run", a.id]), onConfirm: (a) => see
   _web "$DOM const p = pr({ hasNewChangesSinceReview: true });
         const a = pageActions(p, freshAct());
         const s = actionSlots(p, freshAct(), handlers);
-        out([a.on.map((x) => x.id), a.warn, s.actionBar.kids.map(text), s.phoneBar.kids.map(text)]);"
+        out([a.on.map((x) => x.id), a.warn, s.actionBar.kids.map((k) => k.tag === 'input' ? k.attrs.placeholder : text(k)), s.phoneBar.kids.map(text)]);"
   [ "$status" -eq 0 ]
-  [ "$output" = '[["rerun","dismiss"],"Head moved since the review — re-run",["Re-run","Dismiss","Head moved since the review — re-run"],["Re-run","•••","Dismiss"]]' ]
+  [ "$output" = '[["rerun","dismiss"],"Head moved since the review — re-run",["Focus","Re-run","Dismiss","Head moved since the review — re-run"],["Re-run","•••","Dismiss"]]' ]
 }
 
 @test "client: head moved does not warn when posts are already blocked" {

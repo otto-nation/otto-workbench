@@ -1,8 +1,8 @@
 /**
  * POST /api/action: start a `pr review` run or post from the page, as the herdr-app mod's detail
- * buttons do. The request names a PR and an action id and nothing else; the argv, checkout and
+ * buttons do. The request names a PR, an action id, and optional focus text; the argv, checkout and
  * machine come from the board's own record through _lib/actions.js (the one rule for what is
- * offered and why not), so no request text ever reaches a command line. The run starts in a
+ * offered and why not). Focus is trimmed and attached only for review/rerun. The run starts in a
  * labelled background terminal through `hc run --bg`, exactly as the mod launches it.
  *
  * Writes to GitHub (post, approve, request changes) need `confirmed: true`; without it the reply
@@ -20,7 +20,7 @@ export function createActions({ board, exec }) {
   // One launch per PR at a time: a second click before the first run exists would start a second run.
   const starting = new Set();
 
-  async function run({ repo, number, id, confirmed = false }) {
+  async function run({ repo, number, id, confirmed = false, focus } = {}) {
     if (typeof id !== 'string' || !WEB_ACTIONS.includes(id)) return { status: 400, body: { error: 'bad_request' } };
     const pr = board.findPr(repo, number);
     if (!pr) return { status: 404, body: { error: 'not_found' } };
@@ -29,6 +29,7 @@ export function createActions({ board, exec }) {
       repo, number, repoDir: pr.cwd ?? null, run: (pr.reviewRuns ?? [])[0]?.run ?? null,
       headMoved: Boolean(pr.hasNewChangesSinceReview), batchBusy: Boolean(pr.busy) || starting.has(key),
       live: pr.reviewTerminal ?? null, features: pr.features ?? [], own: Boolean(pr.isMine), lock: pr.lock ?? null,
+      focus: typeof focus === 'string' ? focus : '',
     }).find((a) => a.id === id);
     // An own PR is not offered approve or request changes, so the rule has no row for it.
     if (!action) return { status: 409, body: { error: 'refused', reason: 'Not offered on your own PR' } };

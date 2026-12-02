@@ -71,13 +71,16 @@ function confirmMessage(id, pr, sha) {
   }
 }
 
-export function prArgv(id, number, repoDir) {
+// ceiling: one --focus text. Upgrade if operators need multiple areas.
+export function prArgv(id, number, repoDir, { focus } = {}) {
   const n = String(number);
+  const text = typeof focus === 'string' ? focus.trim() : '';
+  const withFocus = (argv) => (text && (id === 'review' || id === 'rerun') ? [...argv, '--focus', text] : argv);
   switch (id) {
     case 'review':
-      return ['pr', 'review', '--no-post', '--pr', n, '--repo-dir', repoDir];
+      return withFocus(['pr', 'review', '--no-post', '--pr', n, '--repo-dir', repoDir]);
     case 'rerun':
-      return ['pr', 'review', '--no-post', '--force', '--pr', n, '--repo-dir', repoDir];
+      return withFocus(['pr', 'review', '--no-post', '--force', '--pr', n, '--repo-dir', repoDir]);
     case 'recover':
       return ['pr', 'review', '--recover', '--pr', n, '--repo-dir', repoDir];
     case 'dismiss':
@@ -179,7 +182,7 @@ export function actionsFor(ctx) {
     const isPr = id !== 'cancel' && id !== 'watch';
     const reason = isPr ? prReason(id, ctx) : terminalReason(id, ctx);
     const action = { id, label: LABELS[id], enabled: reason == null, reason };
-    if (isPr) action.argv = prArgv(id, number, repoDir);
+    if (isPr) action.argv = prArgv(id, number, repoDir, { focus: ctx.focus });
     if (id === 'cancel' && live != null) {
       action.command = terminalCommand('terminal.kill', live);
     }

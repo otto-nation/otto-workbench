@@ -99,7 +99,7 @@ async function loadRunBody(pr, key) {
   if (cached === null) return;
   if (S.detail.bodies.has(key) && cached?.ok !== false) return;
   const wasFail = cached?.ok === false;
-  S.detail.bodies.set(key, null);
+  if (!wasFail) S.detail.bodies.set(key, null);
   const stamp = (pr.reviewRuns ?? []).map((r) => r.run).find((r) => r && runKey(r) === key)?.stamp ?? '';
   try { S.detail.bodies.set(key, await getJson(`/api/review?${q({ repo: pr.repoSlug, number: pr.number, stamp })}`)); }
   catch (err) { S.detail.bodies.set(key, { ok: false, error: { message: err.message } }); }

@@ -37,6 +37,12 @@ export function toggleOpen(currentKey, key) {
   return { open: key, load: true };
 }
 
+// Files/Batch hide the stack; History from those panes opens it. Toggle only on review.
+export function toggleHistory(tab, historyOpen) {
+  if (tab === 'files' || tab === 'batch') return { tab: 'review', historyOpen: true };
+  return { tab, historyOpen: !historyOpen };
+}
+
 export function relativeTime(iso, nowMs) {
   const t = Date.parse(iso);
   if (Number.isNaN(t)) return '';
@@ -83,6 +89,16 @@ function healthOf(run) {
   if (run.status === 'partial') return 'Partial';
   if (run.status === 'error') return 'Error';
   return 'ok';
+}
+
+export function primaryRun(rows) {
+  return rows?.[0] ?? null;
+}
+
+// Keep the History pick while it is still a row; otherwise the latest run.
+export function openRunKey(rows, currentKey) {
+  if (currentKey != null && (rows ?? []).some((r) => r.key === currentKey)) return currentKey;
+  return primaryRun(rows)?.key ?? null;
 }
 
 export function historyRows(runs, nowMs) {

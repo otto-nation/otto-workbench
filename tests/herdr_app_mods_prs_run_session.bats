@@ -151,7 +151,7 @@ RUNS_JS
   local detail="$REPO_ROOT/ai/herdr/app/mods/prs/detail.js"
   run grep -c '.when(Boolean(targetSession), (e) => e.child(sessionControl("open-session-target", targetSession)))' "$detail"
   [ "$output" = "1" ]
-  run grep -c 'targetSession: this.workflows.targetSession(this.detail.on, this.detail)' "$REPO_ROOT/ai/herdr/app/mods/prs/main.js"
+  run grep -c 'targetSession: this.detail.own ? this.workflows.targetSession(this.detail.on, this.detail) : null' "$REPO_ROOT/ai/herdr/app/mods/prs/main.js"
   [ "$output" = "1" ]
 }
 

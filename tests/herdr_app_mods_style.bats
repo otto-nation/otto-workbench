@@ -106,11 +106,13 @@ teardown() {
   grep -q 'pinned(h_flex().gap(SP.md)' "$MODS/prs/batch_page.js"
   grep -q 'pinned(v_flex().id("prs-header")' "$MODS/prs/board_view.js"
   grep -q 'pinned(v_flex().px(SP.md)' "$MODS/prs/board_view.js"
-  grep -q 'pinned(h_flex().px(SP.lg).py(SP.md).child(segmented(segs)))' "$MODS/prs/detail.js"
+  grep -q 'pinned(h_flex().px(SP.lg).py(SP.md).gap(SP.sm)' "$MODS/prs/detail.js"
+  grep -qF 'button("detail-history", "History"' "$MODS/prs/detail.js"
+  grep -qF 'button("detail-files", "Files"' "$MODS/prs/detail.js"
   run grep -ln 'TextView.markdown(`output-\|TextView.markdown(`step-log' "$MODS"/prs/*.js
   [ "$status" -eq 1 ]
   grep -q 'selectableCode("output"' "$MODS/prs/detail.js"
-  grep -q 'card(`run-${r.key}`)' "$MODS/prs/detail.js"
+  grep -q 'card(`run-${r.key}`' "$MODS/prs/detail.js"
   run grep -F 'card(`run-${r.stamp}`)' "$MODS/prs/detail.js"
   [ "$status" -eq 1 ]
   grep -q 'selectableCode(`step-log-' "$MODS/prs/workflows_view.js"
@@ -142,7 +144,7 @@ teardown() {
 @test "PR search is a Search PRs input at the start of the filter bar" {
   grep -q 'placeholder: "Search PRs"' "$MODS/prs/filter_bar.js"
   grep -q 'id("prs-query")' "$MODS/prs/filter_bar.js"
-  awk '/return h_flex\(\)\.id\("prs-filters"\)/,/\.children\(\(model\.facets/' "$MODS/prs/filter_bar.js" | grep -q 'this.queryField'
+  awk '/return v_flex\(\)\.id\("prs-filters"\)/,/\.children\(\(model\.facets/' "$MODS/prs/filter_bar.js" | grep -q 'this.queryField'
 }
 
 @test "board load line is one statusRow used by both the wide and compact headers" {
@@ -370,9 +372,9 @@ teardown() {
   [ "$status" -eq 1 ]
 }
 
-@test "detail header: disabled Open for Review carries the reason as a tooltip, not a caption line" {
+@test "detail header: disabled Session carries the reason as a tooltip, not a caption line" {
   local detail="$MODS/prs/detail.js"
-  grep -qF 'button("detail-review", "Open for Review", () => onReview(), { disabled: !reviewState.enabled, reason: reviewState.reason })' "$detail"
+  grep -qF 'button("detail-review", "Session", () => onReview(), { disabled: !reviewState.enabled, reason: reviewState.reason })' "$detail"
   run grep -nF '.tooltip(reviewState.reason)' "$detail"
   [ "$status" -eq 1 ]
   run grep -nF 'caption(reviewState.reason)' "$detail"
@@ -423,10 +425,14 @@ teardown() {
   [ "$status" -eq 1 ]
 }
 
-@test "PR search input has an explicit width: an Input in a flex_none row has none of its own" {
-  grep -q 'textInput(this.prSearch, { width: LAYOUT.searchW })' "$MODS/prs/filter_bar.js"
-  grep -q 'width == null ? el : el.w(width)' "$MODS/_ui/ui.js"
-  grep -q 'searchW:' "$MODS/_lib/tokens.js"
+@test "PR search grows with the filter row; chips sit with Clear, no flex_1 spacer" {
+  grep -q 'id("prs-query").flex_1()' "$MODS/prs/filter_bar.js"
+  grep -q 'textInput(this.prSearch).flex_1().min_w(0)' "$MODS/prs/filter_bar.js"
+  grep -q 'button("filters-clear", "Clear"' "$MODS/prs/filter_bar.js"
+  run grep -nF 'div().flex_1()' "$MODS/prs/filter_bar.js"
+  [ "$status" -eq 1 ]
+  run grep -nF 'Clear filters' "$MODS/prs/filter_bar.js"
+  [ "$status" -eq 1 ]
 }
 
 @test "one menuButton draws facet and Models triggers; Models always shows its value" {
@@ -522,6 +528,19 @@ teardown() {
   run grep -n 'if (tabOf() !== "mine" && this.selecting) this.stopSelecting' "$MODS/prs/board_view.js"
   [ "$status" -eq 1 ]
   grep -q '  clearSelection() {' "$MODS/prs/batch_launcher.js"
+}
+
+@test "render keeps the list mounted when a PR is open" {
+  run grep -nE 'if \(open\) return open' "$MODS/prs/board_view.js"
+  [ "$status" -eq 1 ]
+  grep -q 'shellOf(' "$MODS/prs/board_view.js"
+}
+
+@test "a selected card uses the selected fill and left accent, like hoverRow" {
+  grep -A20 'export function card(' "$MODS/_ui/ui.js" | grep -q 't.selected'
+  grep -A20 'export function card(' "$MODS/_ui/ui.js" | grep -q 'border_l_2'
+  grep -q 'selected: cardId(pr) === selectedId' "$MODS/prs/board.js"
+  grep -qF 'hoverRow(cardId(pr), { selected: cardId(pr) === selectedId })' "$MODS/prs/compact.js"
 }
 
 @test "card clips: min_w(0) and overflow_hidden on the card itself" {

@@ -1,11 +1,22 @@
 /**
  * Compact view selection for the PRs board.
  */
-import { BREAKPOINT } from "./tokens.js";
+import { BREAKPOINT, LAYOUT } from "./tokens.js";
+
+// Compact rail beside detail: column max, not an even flex split.
+export function railMaxW() {
+  return LAYOUT.colMax;
+}
 
 // The block's measured width picks the density: a narrow panel gets the compact list.
 export function viewOf(width) {
   return (width ?? Infinity) < BREAKPOINT.compact ? "compact" : "board";
+}
+
+// Compact is always the list rail. Board width grows a detail pane beside the columns.
+export function shellOf(width, hasDetail) {
+  if (viewOf(width) === "compact") return "rail";
+  return hasDetail ? "board-split" : "board";
 }
 
 // A lane with PRs, or one whose data is still loading or failed (its state is the section's content).

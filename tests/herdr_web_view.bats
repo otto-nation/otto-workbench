@@ -255,8 +255,8 @@ FAKE_DOM='class N {}
         document.body = { classList: { toggle() {} } };
         const el = document.createElement('div');
         el.classList = { toggle() {} };
-        renderDetail(el, pr, { tab: 'history', openKey: runKey(run), bodies: new Map(), now: Date.parse('2026-08-18T14:00:00Z') }, {
-          onClose() {}, onTab() {}, onToggleRun() {}, onPick() {}, onBack() {},
+        renderDetail(el, pr, { tab: 'review', openKey: runKey(run), historyOpen: true, bodies: new Map(), now: Date.parse('2026-08-18T14:00:00Z') }, {
+          onClose() {}, onTab() {}, onToggleHistory() {}, onToggleRun() {}, onPick() {}, onBack() {},
         });
         const walk = (n, acc = []) => {
           if (n == null) return acc;
@@ -265,23 +265,25 @@ FAKE_DOM='class N {}
           for (const c of n.children ?? []) walk(c, acc);
           return acc;
         };
-        const btn = walk(el).find((n) => n.attrs && n.attrs['aria-expanded'] === 'true');
-        out({ key: runKey(run), expanded: btn && btn.attrs['aria-expanded'], empty: runKey(run) === '' });"
+        const btn = walk(el).find((n) => n.attrs && n.attrs['aria-selected'] === 'true');
+        out({ key: runKey(run), selected: btn && btn.attrs['aria-selected'], empty: runKey(run) === '' });"
   [ "$status" -eq 0 ]
-  [ "$output" = '{"key":"live@2026-08-18T13:00:00Z","expanded":"true","empty":false}' ]
+  [ "$output" = '{"key":"live@2026-08-18T13:00:00Z","selected":"true","empty":false}' ]
 }
 
-@test "view: history rows and files are buttons; the expanded body is a sibling" {
+@test "view: history rows and files are buttons; History and Files are outline controls" {
   DETAIL="$REPO_ROOT/ai/herdr/web/public/detail_view.js"
   run grep -F "h('button', { class: 'card run', type: 'button'" "$DETAIL"
   [ "$status" -eq 0 ]
   run grep -F "type: 'button', onclick: () => onPick" "$DETAIL"
   [ "$status" -eq 0 ]
-  run grep -F "e.stopPropagation()" "$DETAIL"
+  run grep -F "'History'" "$DETAIL"
   [ "$status" -eq 0 ]
   run grep -F "h('div', { class: 'card run'" "$DETAIL"
   [ "$status" -eq 1 ]
   run grep -E "h\('div'.*onPick" "$DETAIL"
+  [ "$status" -eq 1 ]
+  run grep -F "Review history" "$DETAIL"
   [ "$status" -eq 1 ]
 }
 
@@ -446,9 +448,10 @@ FAKE_DOM='class N {}
         el.contains = () => false;
         el.querySelector = () => null;
         renderFilterBar(el, model, { onAction: () => {} });
-        const open = el.children[0].children[0].listeners.find((l) => l[0] === 'click')[1];
+        const facetEl = el.children[0].children.find((c) => c.className === 'facet');
+        const open = facetEl.children[0].listeners.find((l) => l[0] === 'click')[1];
         open();
-        const pop = el.children[0].children[1];
+        const pop = el.children[0].children.find((c) => c.className === 'facet').children[1];
         const list = pop.children[0];
         const rows = list.children.filter((c) => c.className === 'frow' || c.className === 'frow ex').map((row) => {
           const label = row.children[0];

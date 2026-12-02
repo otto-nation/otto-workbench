@@ -14,10 +14,11 @@ import { LOAD_DELAY_MS, loadState, errorsStatus } from "./_lib/load_state.js";
 import { runStatus } from "./_lib/batch.js";
 import { batchReason, selectionPreset } from "./_lib/batch_launch.js";
 import { createBoardStore, ctxKey, NO_WANT, FULL_PULL_MS } from "./_lib/board_store.js";
+import { applyOverlay, reconcileOverlay } from "./_lib/board_overlay.js";
 import { createGateMap, createReaders } from "./_lib/load_backoff.js";
 import { boardModel, mineOpen, wantFor } from "./_lib/board_model.js";
 import { normalizeFilters, filterAction } from "./_lib/filters.js";
-import { viewOf } from "./_lib/compact.js";
+import { railMaxW, shellOf } from "./_lib/compact.js";
 import { renderBoard } from "./board.js";
 import { loadPlaceholder, renderLoadLine, renderLoadProgress, renderLoadStrip } from "./load_status.js";
 import { renderCompact } from "./compact.js";
@@ -50,6 +51,18 @@ function targetsOf() {
 
 function filtersOf() {
   return normalizeFilters(shared("prs.filters"));
+}
+
+// List stays mounted; an open PR is a sibling pane, not a replacement.
+// Compact rail is capped; board-width columns still share the row.
+function splitBody(list, detail, { rail = false } = {}) {
+  if (!detail) return list;
+  const left = rail
+    ? list.flex_none().max_w(railMaxW()).min_w(0).min_h(0)
+    : list.flex_1().min_w(0).min_h(0);
+  return h_flex().flex_1().min_h(0).min_w(0)
+    .child(left)
+    .child(detail.flex_1().min_w(0).min_h(0));
 }
 
 function tabOf() {
@@ -94,6 +107,7 @@ export default class PrsBoard extends View {
     this.selecting = false;
     // Every pull goes through the shared store (_lib/board_store.js); this view only schedules and draws.
     this.store = createBoardStore({ exec, now: () => Date.now() });
+    this.overlay = {};
     this.inflight = this.again = this.againListing = false;
     this.watchRoot = this.key = null;
     this.pollListing = false;
@@ -170,7 +184,8 @@ export default class PrsBoard extends View {
   want() { return this.shown() ? wantFor(tabOf()) : NO_WANT; }
 
   stateView() {
-    return this.store.view(this.activeTargets(), scopeOf());
+    const v = this.store.view(this.activeTargets(), scopeOf());
+    return { ...v, prs: applyOverlay(v.prs, this.overlay) };
   }
 
   async pull(cx, listingOnly, targets) {
@@ -188,6 +203,7 @@ export default class PrsBoard extends View {
       // The watch follows the machine's reviews root, not a checkout.
       onCommit: (state, ctx) => { if (ctx.on == null) this.startWatch(cx, state.reviewsRoot); },
     });
+    reconcileOverlay(this.overlay, this.store.view(this.activeTargets(), scopeOf()).prs);
   }
 
   // Entering Mine reads what each PR is owed (when the last read is a minute old): a comments-only
@@ -240,10 +256,9 @@ export default class PrsBoard extends View {
     const picked = this.selectedId
       ? (view.prs.find((p) => cardId(p) === this.selectedId) ?? this.selectedPr) : null;
     const open = picked ? this.detailView(picked, cx) : null;
-    if (open) return open.on_size_change((size, cx2) => this.onSize(size, cx2));
-    const mode = viewOf(this.size?.width);
+    const shell = shellOf(this.size?.width, Boolean(open));
     const note = (e) => e.on_size_change((size, cx2) => this.onSize(size, cx2));
-    if (this.batchOpen && tabOf() === "mine") {
+    if (this.batchOpen && tabOf() === "mine" && !open) {
       this.launcher.loaded = view.repoSlugs;
       this.launcher.knownLabels = this.model(view, "mine").options.labels;
       return note(renderBatchPage({
@@ -269,17 +284,17 @@ export default class PrsBoard extends View {
         .child(placeholder("No open space is in a GitHub repository").max_w(LAYOUT.msgMaxW))
         .child(this.scopeToggle());
     }
-    if (mode === "compact") return this.compactView(view, t, cx, load);
-    return this.boardView(cx, targets[0], view, t, load);
+    if (shell === "rail") return this.compactView(view, t, cx, load, open);
+    return this.boardView(cx, targets[0], view, t, load, open);
   }
 
   model(view, tab = tabOf()) {
     return boardModel(view, { tab, filters: filtersOf(), scope: scopeOf() });
   }
 
-  // The detail replaces the board in this same pane; Back returns. The card is looked up in the
-  // live state on every render, so its runs and busy state follow refreshes; the clicked copy only
-  // stands in if the PR drops out of the list.
+  // The detail sits beside the list in this same pane; Back clears selectedId. The card is looked
+  // up in the live state on every render, so its runs and busy state follow refreshes; the clicked
+  // copy only stands in if the PR drops out of the list.
   // `tab` names the detail tab to open on; omitted, the detail keeps its current tab.
   openDetail(pr, cx, tab = null) {
     this.onDetailSwitch?.(pr);
@@ -414,7 +429,7 @@ export default class PrsBoard extends View {
     }, { selected: state === "on" });
   }
 
-  compactView(state, t, cx, load) {
+  compactView(state, t, cx, load, detail) {
     const tab = tabOf(), mine = tab === "mine";
     const model = this.model(state, tab);
     const empty = state.loading && !state.repos ? loadPlaceholder(load) : placeholder(model.bar.emptyLabel);
@@ -423,12 +438,13 @@ export default class PrsBoard extends View {
       .child(this.compactHeader(state, tab, load))
       .when(Boolean(load.shown), (e) => e.child(renderLoadProgress(load)))
       .when(mine && this.selecting, (e) => e.child(this.selectionBar(model.sections)))
-      .child(renderCompact({
+      .child(splitBody(renderCompact({
         sections: model.sections, onOpen: (pr) => this.openDetail(pr, cx),
         width: this.size?.width, select: mine ? this.selection() : null,
         empty,
         workflowOf: (pr) => this.workflows.itemFor(pr.repoSlug, pr.number),
-      }));
+        selectedId: this.selectedId,
+      }), detail, { rail: true }));
   }
 
   scopeToggle() {
@@ -439,7 +455,7 @@ export default class PrsBoard extends View {
     ]);
   }
 
-  boardView(cx, ctx, state, t, load) {
+  boardView(cx, ctx, state, t, load, detail) {
     const tab = tabOf();
     const model = this.model(state, tab);
     return pane("prs")
@@ -449,14 +465,15 @@ export default class PrsBoard extends View {
       .child(this.filterBar.render(model.bar, (a) => this.toggleChip(a, this.acx)))
       .when(load.strip.length > 0, (e) => e.child(renderLoadStrip(load)))
       .when(tab === "mine" && this.selecting, (e) => e.child(this.selectionBar(model.columns)))
-      .child(renderBoard({
+      .child(splitBody(renderBoard({
         columns: model.columns, spec: model.spec,
         onOpen: (pr) => this.openDetail(pr, cx),
         select: tab === "mine" ? this.selection() : null,
         loading: Boolean(state.loading && !state.repos),
         workflowOf: (pr) => this.workflows.itemFor(pr.repoSlug, pr.number),
         emptyLabel: model.bar.emptyLabel,
-      }));
+        selectedId: this.selectedId,
+      }), detail));
   }
 
   header(ctx, state, tab, t, load) {

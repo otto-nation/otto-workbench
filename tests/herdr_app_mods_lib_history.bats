@@ -10,7 +10,7 @@ teardown() { common_teardown; }
 _js() {
   run node --input-type=module -e "
     const m = await import('$REPO_ROOT/ai/herdr/app/mods/_lib/history.js');
-    const { historyRows, relativeTime, formatTokens, runKey, toggleOpen } = m;
+    const { historyRows, relativeTime, formatTokens, runKey, toggleOpen, toggleHistory, primaryRun, openRunKey } = m;
     const now = Date.parse('2026-08-18T14:00:00Z');
     const iso = (ms) => new Date(ms).toISOString();
     const run = (over={}) => ({
@@ -88,4 +88,36 @@ _js() {
   _js '({a:historyRows([run({models:"group claude-sonnet-5-5 (medium)"})],now)[0].modelsText,b:historyRows([run()],now)[0].modelsText,c:historyRows([run({structured:false,models:"x"})],now)[0].modelsText})'
   [ "$status" -eq 0 ]
   jq -e '.a=="group claude-sonnet-5-5 (medium)" and .b=="" and .c==""' <<<"$output"
+}
+
+@test "toggleHistory opens the stack when leaving files or batch; toggles on review" {
+  _js '({files:toggleHistory("files",true),batch:toggleHistory("batch",false),on:toggleHistory("review",false),off:toggleHistory("review",true)})'
+  [ "$status" -eq 0 ]
+  jq -e '.files.tab=="review" and .files.historyOpen and .batch.tab=="review" and .batch.historyOpen and .on.tab=="review" and .on.historyOpen and .off.tab=="review" and (.off.historyOpen|not)' <<<"$output"
+}
+
+@test "primaryRun is the first (newest) row, or null" {
+  _js '({a:primaryRun(historyRows([run({stamp:"old",reviewed_at:"2026-08-18T10:00:00Z"}),run({stamp:"new",reviewed_at:"2026-08-18T13:00:00Z"})],now)).stamp,b:primaryRun([]),c:primaryRun(null),d:primaryRun(undefined)})'
+  [ "$status" -eq 0 ]
+  jq -e '.a=="new" and .b==null and .c==null and .d==null' <<<"$output"
+}
+
+@test "openRunKey keeps a live History pick only while that key is still a row" {
+  _js '(() => {
+    const old = run({stamp:"old",reviewed_at:"2026-08-18T10:00:00Z"});
+    const live = run({stamp:"",reviewed_at:"2026-08-18T13:00:00Z"});
+    const archived = run({stamp:"s1",reviewed_at:"2026-08-18T13:00:00Z"});
+    const withLive = historyRows([old, live], now);
+    const afterRerun = historyRows([old, archived], now);
+    const liveKey = runKey(live);
+    return {
+      keep: openRunKey(withLive, liveKey),
+      stale: openRunKey(afterRerun, liveKey),
+      primary: openRunKey(afterRerun, null),
+      empty: openRunKey([], "s1"),
+      none: openRunKey(null, null),
+    };
+  })()'
+  [ "$status" -eq 0 ]
+  jq -e '.keep=="live@2026-08-18T13:00:00Z" and .stale=="s1" and .primary=="s1" and .empty==null and .none==null' <<<"$output"
 }

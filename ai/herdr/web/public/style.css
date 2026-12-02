@@ -74,9 +74,11 @@ header { display: flex; align-items: center; gap: var(--sp-md); padding: var(--s
 .errors:empty { display: none; }
 .errors .row { display: flex; gap: var(--sp-sm); align-items: center; font: var(--font-meta); color: var(--muted); }
 
-/* filters: wrap row of facet menus, tags, optional trailing, Clear. */
-.filters { padding: var(--sp-sm) var(--sp-lg); display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-sm);
+/* filters: controls row, then chips+Clear. Related gap sm, group gap lg. */
+.filters { padding: var(--sp-sm) var(--sp-lg); display: flex; flex-direction: column; gap: var(--sp-lg);
   flex: none; background: var(--canvas); }
+.fcontrols, .fchips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-sm); }
+.fsearch { flex: 1; min-width: 0; }
 .facet { position: relative; }
 .facet-btn { gap: var(--sp-xs); }
 .facet-btn .dot { color: var(--foreground); }
@@ -141,7 +143,6 @@ main { flex: 1; min-height: 0; display: flex; }
 /* detail */
 .detail { display: none; flex-direction: column; min-height: 0; background: var(--canvas); flex: 1; min-width: 0; }
 .detail.open { display: flex; }
-body.detail-open .board, body.detail-open .msections, body.detail-open .filters { display: none; }
 .dhead { padding: var(--sp-md) var(--sp-lg); border-bottom: 1px solid var(--border); display: flex; flex-direction: column; gap: var(--sp-sm); }
 .dhead .row { display: flex; gap: var(--sp-sm); align-items: center; flex-wrap: wrap; }
 .dhead .num { font: var(--font-body); color: var(--muted); }
@@ -149,6 +150,7 @@ body.detail-open .board, body.detail-open .msections, body.detail-open .filters 
 .dhead .sub { display: flex; gap: var(--sp-md); flex-wrap: wrap; align-items: center; color: var(--muted); }
 .dhead .sub .meta { font: var(--font-meta); }
 .tabs { padding: var(--sp-md) var(--sp-lg) 0; }
+.tabs .btn.on { background: var(--hover); }
 .scroll { flex: 1; overflow-y: auto; padding: var(--sp-sm) var(--sp-lg) var(--sp-lg); display: flex; flex-direction: column; gap: var(--sp-sm); }
 .run { cursor: pointer; }
 .run .top { display: flex; gap: var(--sp-sm); align-items: center; }
@@ -180,6 +182,7 @@ body.detail-open .board, body.detail-open .msections, body.detail-open .filters 
 /* action bar: the mod's row under the header; the phone bar (.mbar) takes over on compact widths. */
 .actions { display: flex; flex-wrap: wrap; gap: var(--sp-sm); align-items: center; padding: var(--sp-md) var(--sp-lg); border-bottom: 1px solid var(--border); }
 .actions .msg, .mbar .msg { font: var(--font-body); flex: 1 0 100%; }
+.actions .input, .mbar .input { flex: 1 0 100%; }
 .sheet .btn { width: 100%; justify-content: center; }
 
 /* dialog: window treatment plus scrim; modal via showModal(); flat, outline edge, no shadow. */

@@ -32,7 +32,7 @@ def _row(**kwargs) -> Row:
     return Row(**kwargs)
 
 
-# 15 Python team-lane cases: 14 on team_lane, reviewing as team_reviewing.
+# 16 Python team-lane cases: 15 on team_lane, reviewing as team_reviewing.
 TEAM_LANE_CASES = [
     ("merged -> landed", dict(state=PrState.MERGED), TeamLane.LANDED),
     ("inMergeQueue -> landed", dict(in_merge_queue=True), TeamLane.LANDED),
@@ -52,12 +52,20 @@ TEAM_LANE_CASES = [
         TeamLane.NEEDS_MY_REVIEW,
     ),
     (
-        "needs-my-review beats an unposted run",
+        "unposted run beats isRequestedReviewer",
         dict(
             is_requested_reviewer=True,
             review_runs=(ReviewRunRef(posted_event=None),),
         ),
-        TeamLane.NEEDS_MY_REVIEW,
+        TeamLane.REVIEW_READY,
+    ),
+    (
+        "unposted run beats hasNewChangesSinceReview",
+        dict(
+            has_new_changes_since_review=True,
+            review_runs=(ReviewRunRef(posted_event=None),),
+        ),
+        TeamLane.REVIEW_READY,
     ),
     (
         "unposted newer than posted -> review-ready",
@@ -396,6 +404,13 @@ def test_team_needs_my_review_beats_a_queued_review():
     assert team_lane(_row(is_requested_reviewer=True, queue=_queued())) is (
         TeamLane.NEEDS_MY_REVIEW
     )
+
+
+def test_team_unposted_run_beats_a_queued_review():
+    assert team_lane(_row(
+        queue=_queued(),
+        review_runs=(ReviewRunRef(posted_event=None),),
+    )) is TeamLane.REVIEW_READY
 
 
 def test_mine_running_review_is_in_review():

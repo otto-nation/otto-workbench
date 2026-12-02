@@ -6,7 +6,7 @@ import { SP, ROW_H, BREAKPOINT } from "./_lib/tokens.js";
 import { sectionLabel, checkbox, hoverRow, text, type, badge, tag, errorLine, placeholder } from "./_ui/ui.js";
 import { laneSelect } from "./board.js";
 
-export function renderCompact({ sections, onOpen, width, select, empty, workflowOf }) {
+export function renderCompact({ sections, onOpen, width, select, empty, workflowOf, selectedId }) {
   const t = theme();
   const two = (width ?? 0) >= BREAKPOINT.twoLine;
   const list = sections ?? [];
@@ -16,7 +16,7 @@ export function renderCompact({ sections, onOpen, width, select, empty, workflow
   const row = (pr) => {
     const p = prPresentation(pr, { item: workflowOf?.(pr) ?? null });
     const title = type(h_flex().min_w(0).flex_1().truncate(), "body").child(p.title);
-    return hoverRow(cardId(pr)).min_h(two ? ROW_H.sidebar : ROW_H.listDense)
+    return hoverRow(cardId(pr), { selected: cardId(pr) === selectedId }).min_h(two ? ROW_H.sidebar : ROW_H.listDense)
       .flex_none().px(SP.md).mx(SP.xs).justify_center()
       .on_click(() => (select?.can(pr) ? select.toggle(pr) : (select ? null : onOpen(pr))))
       .child(h_flex().gap(SP.sm).items_center()

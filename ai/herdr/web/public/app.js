@@ -14,20 +14,23 @@ import { viewOf } from '../../app/mods/_lib/compact.js';
 import { cardId } from '../../app/mods/_lib/scope.js';
 import { patchRows } from '../../app/mods/_lib/diff.js';
 import { MONO } from '../../app/mods/_lib/tokens.js';
-import { relativeTime, runKey, toggleOpen } from '../../app/mods/_lib/history.js';
+import { relativeTime, runKey, openRunKey, historyRows, toggleHistory } from '../../app/mods/_lib/history.js';
+import { applyOverlay, overlayAfter, reconcileOverlay } from '../../app/mods/_lib/board_overlay.js';
 
 const $ = (s) => document.querySelector(s);
-const freshDetail = () => ({ tab: 'history', openKey: null, bodies: new Map(), files: null, openFile: null, diff: null, slots: null, act: freshAct() });
-const S = { ui: loadUi(), snap: null, sel: null, collapsed: new Set(['landed', 'merged']), refreshing: false, loadSince: null, detail: freshDetail() };
+const freshDetail = () => ({ tab: 'review', openKey: null, historyOpen: false, bodies: new Map(), files: null, openFile: null, diff: null, slots: null, act: freshAct() });
+const S = { ui: loadUi(), snap: null, sel: null, collapsed: new Set(['landed', 'merged']), refreshing: false, loadSince: null, detail: freshDetail(), overlay: {}, fetching: new Set() };
 // Later phases register here: detailSlots (Phase 2/3/4), onBoard, onRun (Phase 2), headExtra, cardItem and
 // boardOverride (Phase 4: the Batch page replaces the Mine board).
 export const hooks = { detailSlots: null, onBoard: [], headExtra: null, cardItem: null, boardOverride: null };
 
-const selectedPr = () => (S.sel ? S.snap?.prs.find((p) => cardId(p) === S.sel) ?? null : null);
+const paintedPrs = () => applyOverlay(S.snap?.prs, S.overlay);
+const selectedPr = () => (S.sel ? paintedPrs().find((p) => cardId(p) === S.sel) ?? null : null);
 
 const STREAM = {
   board: (snap) => {
     S.snap = snap; if (!snap.refreshing) S.refreshing = false;
+    reconcileOverlay(S.overlay, snap.prs);
     const busy = loadState(snap.repoStates).busy;
     if (busy && S.loadSince == null) { S.loadSince = Date.now(); setTimeout(render, LOAD_DELAY_MS); }
     else if (!busy) S.loadSince = null;
@@ -94,16 +97,27 @@ async function pickFile(pr, path) {
   if (S.detail.openFile === path) render();
 }
 
-async function toggleRun(pr, key) {
-  const { open, load } = toggleOpen(S.detail.openKey, key);
-  S.detail.openKey = open;
-  render();
-  if (!load || S.detail.bodies.get(key)?.ok) return;
+async function loadRunBody(pr, key) {
+  const cached = S.detail.bodies.get(key);
+  if (S.fetching.has(key)) return;
+  if (cached === null) return;
+  if (S.detail.bodies.has(key) && cached?.ok !== false) return;
+  const wasFail = cached?.ok === false;
+  if (!wasFail) S.detail.bodies.set(key, null);
+  S.fetching.add(key);
   const stamp = (pr.reviewRuns ?? []).map((r) => r.run).find((r) => r && runKey(r) === key)?.stamp ?? '';
-  S.detail.bodies.delete(key);
   try { S.detail.bodies.set(key, await getJson(`/api/review?${q({ repo: pr.repoSlug, number: pr.number, stamp })}`)); }
   catch (err) { S.detail.bodies.set(key, { ok: false, error: { message: err.message } }); }
+  S.fetching.delete(key);
+  if (wasFail && S.detail.bodies.get(key)?.ok === false) return;
   render();
+}
+
+function selectRun(pr, key) {
+  if (S.detail.openKey === key) return;
+  S.detail.openKey = key;
+  render();
+  loadRunBody(pr, key);
 }
 
 // DESIGN.md toast: popover treatment, glyph plus text, no timer. It stays until the next message
@@ -125,9 +139,17 @@ function setAct(patch) {
 async function runAction(pr, action, confirmed = false) {
   setAct({ busy: true, confirm: null, sheet: false });
   try {
-    await postJson('/api/action', { repo: pr.repoSlug, number: pr.number, id: action.id, confirmed });
+    await postJson('/api/action', { repo: pr.repoSlug, number: pr.number, id: action.id, confirmed, focus: S.detail.act.focus });
+    if (action.id === 'review' || action.id === 'rerun') {
+      overlayAfter({ overlay: S.overlay, action: 'start', pr });
+    }
     toast(`${action.label} started`, 'pass');
-  } catch (err) { toast(err.message, 'fail'); }
+  } catch (err) {
+    if (action.id === 'review' || action.id === 'rerun') {
+      overlayAfter({ overlay: S.overlay, action: 'fail', pr });
+    }
+    toast(err.message, 'fail');
+  }
   setAct({ busy: false });
 }
 
@@ -136,6 +158,7 @@ hooks.detailSlots = (pr, st) => actionSlots(pr, st.detail.act, {
   onConfirm: (a) => runAction(pr, a, true),
   onCancel: () => setAct({ confirm: null }),
   onSheet: (open) => setAct({ sheet: open }),
+  onFocus: (text) => { S.detail.act.focus = text; },
 });
 
 function refreshNow() {
@@ -155,7 +178,7 @@ function renderErrors(errors, now) {
 
 export function render() {
   const now = Date.now();
-  const model = boardModel(S.snap, S.ui);
+  const model = boardModel(S.snap ? { ...S.snap, prs: paintedPrs() } : S.snap, S.ui);
   for (const b of document.querySelectorAll('#tabSeg button')) {
     b.classList.toggle('on', b.dataset.tab === S.ui.tab);
     b.setAttribute('aria-selected', b.dataset.tab === S.ui.tab ? 'true' : 'false');
@@ -187,12 +210,24 @@ export function render() {
       renderBoard($('#board'), model, { loading, selectedId: S.sel, onOpen: (pr) => openPr(pr), itemOf: hooks.cardItem });
     }
     const pr = selectedPr();
+    if (pr) {
+      const rows = historyRows((pr.reviewRuns ?? []).map((r) => r.run), now);
+      const next = openRunKey(rows, S.detail.openKey);
+      if (next !== S.detail.openKey) S.detail.openKey = next;
+      if (next != null) loadRunBody(pr, next);
+    }
     if (pr && S.detail.tab === 'files') loadFiles(pr);
     S.detail.slots = pr && hooks.detailSlots ? hooks.detailSlots(pr, S) : null;
     renderDetail($('#detail'), pr, { ...S.detail, now }, {
       onClose: () => { location.hash = ''; },
       onTab: (tab) => { S.detail.tab = tab; S.detail.openFile = null; S.detail.diff = null; render(); },
-      onToggleRun: (key) => toggleRun(pr, key),
+      onToggleHistory: () => {
+        const next = toggleHistory(S.detail.tab, S.detail.historyOpen);
+        S.detail.tab = next.tab;
+        S.detail.historyOpen = next.historyOpen;
+        render();
+      },
+      onToggleRun: (key) => selectRun(pr, key),
       onPick: (path) => pickFile(pr, path),
       onBack: () => { S.detail.openFile = null; S.detail.diff = null; render(); },
       itemOf: hooks.cardItem,

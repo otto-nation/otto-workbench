@@ -1,5 +1,5 @@
 import { div } from "gpui-kit";
-import { h_flex, TextView } from "gpui-base";
+import { h_flex, v_flex, TextView } from "gpui-base";
 import { theme } from "herdr";
 import { historyRows, runKey } from "./_lib/history.js";
 import { outputModel } from "./_lib/run_output.js";
@@ -8,7 +8,7 @@ import { prPresentation } from "./_lib/pr_status.js";
 import { COPIED_TEXT, copyFields, shortSha, prUrl } from "./_lib/pr_link.js";
 import { sessionControl } from "./workflows_view.js";
 import {
-  segment, segmented, button, solidButton, scrollInset, card, placeholder, caption,
+  button, solidButton, scrollInset, card, placeholder, caption, textInput,
   paneBar, pinned, copyable, selectableCode, scrollBody, pane, type, text, statusText, errorLine, dangerColor, warnColor,
   badgeRow, statsRow, tag, backButton,
 } from "./_ui/ui.js";
@@ -27,7 +27,7 @@ function reviewInset(id, body) {
 // Enabled actions as buttons; when none is enabled, the first reason says why. Head-moved still
 // leaves Re-run on, so warn is a caption beside the buttons. A post action asks first (confirm),
 // because it writes to GitHub.
-export function renderActionBar(actions, { confirm, note, warn, starting = false, onAction, onConfirm, onCancel, trailing = null, fixes = [], onFix = () => {} }) {
+export function renderActionBar(actions, { confirm, note, warn, starting = false, onAction, onConfirm, onCancel, trailing = null, fixes = [], onFix = () => {}, focusInput = null }) {
   const t = theme();
   if (confirm) {
     const c = confirm.confirm;
@@ -43,8 +43,8 @@ export function renderActionBar(actions, { confirm, note, warn, starting = false
   }
   const on = actions.filter((a) => a.enabled);
   const why = actions.find((a) => !a.enabled && a.id !== "cancel" && a.id !== "watch");
-  return h_flex().flex_none().flex_wrap().gap(SP.sm).items_center().px(SP.lg).py(SP.md)
-    .border_b_1().border_color(t.border)
+  const showFocus = Boolean(focusInput) && on.some((a) => a.id === "review" || a.id === "rerun");
+  const bar = h_flex().flex_none().flex_wrap().gap(SP.sm).items_center().px(SP.lg).py(SP.md)
     .children(fixes.map((f) => button(f.id, f.label, () => onFix(f), { disabled: !f.enabled, reason: f.reason })))
     .children(on.map((a) => button(`act-${a.id}`, a.label, () => onAction(a))))
     .when(!on.length && !fixes.length && Boolean(why), (e) => e.child(caption(why.reason)))
@@ -52,6 +52,10 @@ export function renderActionBar(actions, { confirm, note, warn, starting = false
     .when(trailing != null, (e) => e.child(trailing))
     .when(starting, (e) => e.child(caption("Starting…")))
     .when(!starting && Boolean(note), (e) => e.child(caption(note, dangerColor())));
+  return v_flex().flex_none().border_b_1().border_color(t.border)
+    .when(showFocus, (e) => e.child(
+      h_flex().flex_none().px(SP.lg).pt(SP.md).child(textInput(focusInput).flex_1().min_w(0))))
+    .child(bar);
 }
 
 // What the detail view needs from a board card.
@@ -119,7 +123,7 @@ export function renderDetailHeader(d, { onClose, onOpenUrl, onReview, reviewStat
   const marks = [p.ci, p.decision, ...p.detail_issues, p.review, p.busy].filter(Boolean);
   return paneBar().p(SP.lg)
     .child(h_flex().gap(SP.sm).flex_wrap().items_center()
-      .child(button("detail-review", "Open for Review", () => onReview(), { disabled: !reviewState.enabled, reason: reviewState.reason }))
+      .child(button("detail-review", "Session", () => onReview(), { disabled: !reviewState.enabled, reason: reviewState.reason }))
       .child(button("detail-open", "View on GitHub", () => onOpenUrl(d.link)))
       .when(Boolean(copy.link), (e) => e.child(button("copy-link", copied === "link" ? COPIED_TEXT : "Copy link", () => onCopy(copy.link))))
       .when(Boolean(targetSession), (e) => e.child(sessionControl("open-session-target", targetSession))))
@@ -138,9 +142,9 @@ export function renderDetailHeader(d, { onClose, onOpenUrl, onReview, reviewStat
     .when(marks.length > 0, (e) => e.child(badgeRow(marks)));
 }
 
-function runCard(r, { openKey, bodyFor, onToggle }) {
-  return card(`run-${r.key}`).gap(SP.xs)
-    .on_click(() => onToggle(r.key))
+function runCard(r, { onSelect, selected = false }) {
+  return card(`run-${r.key}`, { selected }).gap(SP.xs)
+    .on_click(() => onSelect(r.key))
     .child(h_flex().gap(SP.sm).items_center()
       .child(text("body", r.verdict || "review"))
       .child(caption(r.when))
@@ -149,31 +153,30 @@ function runCard(r, { openKey, bodyFor, onToggle }) {
     .child(h_flex().gap(SP.sm).items_center().child(statusText(r.post.status, r.post.label))
       .when(Boolean(r.healthStatus), (e) => e.child(statusText(r.healthStatus, r.health)))
       .when(Boolean(r.costText), (e) => e.child(caption(r.costText))))
-    .when(Boolean(r.modelsText), (e) => e.child(caption(r.modelsText)))
-    .when(openKey === r.key, (e) => e.child(reviewInset(r.key, bodyFor(r.key))));
+    .when(Boolean(r.modelsText), (e) => e.child(caption(r.modelsText)));
 }
 
 export function renderDetail(d, {
-  onClose, onOpenUrl, onReview, reviewState, nowMs, openKey, bodyFor, onToggle, actionBar, outputPanel,
-  tab, onTab, filesBody, batchBody, targetSession, copied, onCopy,
+  onClose, onOpenUrl, onReview, reviewState, nowMs, openKey, bodyFor, onSelect, actionBar, outputPanel,
+  tab, onTab, historyOpen, onToggleHistory, filesBody, batchBody, targetSession, copied, onCopy,
 }) {
   const rows = historyRows(d.runs ?? [], nowMs);
-  const segs = [
-    segment("tab-history", "Review history", tab === "history", () => onTab("history")),
-    segment("tab-files", "Files", tab === "files", () => onTab("files")),
-  ];
-  if (batchBody != null) {
-    segs.push(segment("tab-batch", "Batch", tab === "batch", () => onTab("batch")));
-  }
+  const filesOn = tab === "files";
+  const batchOn = tab === "batch";
   return pane("prs-detail")
     .child(renderDetailHeader(d, { onClose, onOpenUrl, onReview, reviewState, targetSession, copied, onCopy }))
     .child(actionBar)
     .when(Boolean(outputPanel), (e) => e.child(outputPanel))
-    .child(pinned(h_flex().px(SP.lg).py(SP.md).child(segmented(segs))))
-    .when(tab === "files", (e) => e.child(filesBody))
-    .when(tab === "batch", (e) => e.child(batchBody))
-    .when(tab !== "files" && tab !== "batch", (e) => e.child(scrollBody().px(SP.lg).pb(SP.lg)
+    .child(pinned(h_flex().px(SP.lg).py(SP.md).gap(SP.sm)
+      .child(button("detail-history", "History", () => onToggleHistory(), { selected: historyOpen && !filesOn && !batchOn }))
+      .child(button("detail-files", "Files", () => onTab(filesOn ? "review" : "files"), { selected: filesOn }))
+      .when(batchBody != null, (e) => e.child(
+        button("detail-batch", "Batch", () => onTab(batchOn ? "review" : "batch"), { selected: batchOn })))))
+    .when(filesOn, (e) => e.child(filesBody))
+    .when(batchOn, (e) => e.child(batchBody))
+    .when(!filesOn && !batchOn, (e) => e.child(scrollBody().px(SP.lg).pb(SP.lg)
       .pt(SP.sm).gap(SP.sm)
       .when(!rows.length, (x) => x.child(placeholder("No reviews yet")))
-      .children(rows.map((r) => runCard(r, { openKey, bodyFor, onToggle })))));
+      .when(Boolean(openKey) && rows.length > 0, (x) => x.child(reviewInset(openKey, bodyFor(openKey))))
+      .when(historyOpen, (x) => x.children(rows.map((r) => runCard(r, { onSelect, selected: r.key === openKey }))))));
 }

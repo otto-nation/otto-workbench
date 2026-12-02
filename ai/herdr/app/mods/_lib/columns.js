@@ -39,7 +39,9 @@ export function hasQueueLanes(pr) {
 // so a row without them is malformed and groupColumns drops it. `reviewing` (a live review terminal) and
 // a `queue` ticket (when the machine's features include queue-lanes) pick the variant: Team queued →
 // In Queue, running or a terminal → In Progress; Mine running → In Review, queued stays resting.
-// A terminal and a queue entry count once. `board` is 'team' or 'mine'. An older `pr` has no queue-lanes.
+// A terminal and a queue entry count once. After those, `pendingLane[board]` (a local click overlay)
+// paints until `pr board` confirms; live reviewing still wins so In Progress is not overwritten by a
+// stale pending Ready. `board` is 'team' or 'mine'. An older `pr` has no queue-lanes.
 export function laneOf(pr, board) {
   const l = pr.lanes ?? {};
   if (pr.reviewing) return l[`${board}_reviewing`];
@@ -48,6 +50,7 @@ export function laneOf(pr, board) {
     if (state === 'running') return l[`${board}_reviewing`];
     if (state === 'queued' && board === 'team') return 'in-queue';
   }
+  if (pr.pendingLane?.[board]) return pr.pendingLane[board];
   return l[board];
 }
 

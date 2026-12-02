@@ -220,3 +220,20 @@ print(json.dumps([[col.board.value, col.key, col.label, col.order] for col in bo
   [ "$status" -eq 0 ]
   [ "$output" = '{"queuedTeam":"in-queue","queuedMine":"awaiting-review","runningTeam":"in-progress","runningMine":"in-review","oldTeam":"open","bothTeam":"in-progress"}' ]
 }
+
+@test "laneOf: pendingLane wins when not reviewing; live reviewing still wins over it" {
+  _cols '(() => {
+    const lanes = { team: "open", mine: "awaiting-review", team_reviewing: "in-progress", mine_reviewing: "in-review" };
+    const pending = { team: "review-ready", mine: "in-review" };
+    const rest = { lanes, pendingLane: pending };
+    const live = { lanes, pendingLane: pending, reviewing: true };
+    const teamOnly = { lanes, pendingLane: { team: "review-ready" } };
+    return {
+      pendingTeam: m.laneOf(rest, "team"), pendingMine: m.laneOf(rest, "mine"),
+      liveTeam: m.laneOf(live, "team"), liveMine: m.laneOf(live, "mine"),
+      teamOnlyMine: m.laneOf(teamOnly, "mine"),
+    };
+  })()'
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"pendingTeam":"review-ready","pendingMine":"in-review","liveTeam":"in-progress","liveMine":"in-review","teamOnlyMine":"awaiting-review"}' ]
+}

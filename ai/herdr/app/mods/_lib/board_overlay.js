@@ -1,0 +1,64 @@
+/**
+ * Click-local pending lanes for the PR board. Python still owns resting lanes;
+ * this map paints the next lane until `pr board` confirms.
+ */
+
+export function overlayKey(pr) {
+  return `${pr.repoSlug}#${pr.number}`;
+}
+
+export function applyOverlay(prs, overlay) {
+  return (prs ?? []).map((p) => {
+    const entry = overlay?.[overlayKey(p)];
+    if (!entry) return p;
+    const next = { ...p };
+    if (entry.pendingLane) next.pendingLane = { ...entry.pendingLane };
+    if (Object.hasOwn(entry, 'reviewing')) next.reviewing = entry.reviewing;
+    return next;
+  });
+}
+
+export function overlayAfter({ overlay, action, pr, tab: _tab }) {
+  const key = overlayKey(pr);
+  if (action === 'fail') {
+    delete overlay[key];
+    return overlay;
+  }
+  if (action === 'start') {
+    overlay[key] = {
+      pendingLane: { team: 'in-progress', mine: 'in-review' },
+      reviewing: true,
+    };
+    return overlay;
+  }
+  if (action === 'finishUnposted') {
+    overlay[key] = {
+      pendingLane: { team: 'review-ready' },
+      reviewing: false,
+    };
+    return overlay;
+  }
+  return overlay;
+}
+
+// Live reviewing, then `pr.lanes[board]`. Ignore `pendingLane` so an already-painted
+// row cannot match itself and drop the overlay.
+function documentLane(pr, board) {
+  const l = pr.lanes ?? {};
+  if (pr.reviewing) return l[`${board}_reviewing`];
+  return l[board];
+}
+
+export function reconcileOverlay(overlay, prs) {
+  const byKey = new Map((prs ?? []).map((p) => [overlayKey(p), p]));
+  for (const key of Object.keys(overlay ?? {})) {
+    const pr = byKey.get(key);
+    const pending = overlay[key]?.pendingLane ?? {};
+    const boards = Object.keys(pending);
+    if (!pr || !boards.length) continue;
+    if (boards.every((board) => documentLane(pr, board) === pending[board])) {
+      delete overlay[key];
+    }
+  }
+  return overlay;
+}

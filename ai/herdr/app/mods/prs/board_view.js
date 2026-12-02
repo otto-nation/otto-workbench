@@ -14,6 +14,7 @@ import { LOAD_DELAY_MS, loadState, errorsStatus } from "./_lib/load_state.js";
 import { runStatus } from "./_lib/batch.js";
 import { batchReason, selectionPreset } from "./_lib/batch_launch.js";
 import { createBoardStore, ctxKey, NO_WANT, FULL_PULL_MS } from "./_lib/board_store.js";
+import { applyOverlay } from "./_lib/board_overlay.js";
 import { createGateMap, createReaders } from "./_lib/load_backoff.js";
 import { boardModel, mineOpen, wantFor } from "./_lib/board_model.js";
 import { normalizeFilters, filterAction } from "./_lib/filters.js";
@@ -94,6 +95,7 @@ export default class PrsBoard extends View {
     this.selecting = false;
     // Every pull goes through the shared store (_lib/board_store.js); this view only schedules and draws.
     this.store = createBoardStore({ exec, now: () => Date.now() });
+    this.overlay = {};
     this.inflight = this.again = this.againListing = false;
     this.watchRoot = this.key = null;
     this.pollListing = false;
@@ -170,7 +172,8 @@ export default class PrsBoard extends View {
   want() { return this.shown() ? wantFor(tabOf()) : NO_WANT; }
 
   stateView() {
-    return this.store.view(this.activeTargets(), scopeOf());
+    const v = this.store.view(this.activeTargets(), scopeOf());
+    return { ...v, prs: applyOverlay(v.prs, this.overlay) };
   }
 
   async pull(cx, listingOnly, targets) {

@@ -1094,7 +1094,7 @@ Exit codes: `0` ok · `1` failure · `2` usage · `3` conflicts · `4` refused �
 | Flag | Description |
 |------|-------------|
 | `--expect` `<sha>` | The remote tip you planned from. A fast-forward from any ancestor of it pushes under a lease on what origin holds. A moved origin is refused with no force advice. Required. |
-| `--no-verify` | Skip the pre-push hook. For a hook failure already understood — a flake, or one the branch did not cause. |
+| `--no-verify` | Skip the pre-push hook. For a hook failure already understood — a flake, or one the branch did not cause — or when pushing a merge commit. |
 
 Exit codes: `0` ok · `1` failure · `2` usage · `75` tempfail — writes remotely; [contract](ai-automation.md#pr-push-contract)
 

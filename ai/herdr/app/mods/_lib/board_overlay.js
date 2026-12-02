@@ -41,11 +41,12 @@ export function overlayAfter({ overlay, action, pr, tab: _tab }) {
   return overlay;
 }
 
-// Live reviewing, then `pr.lanes[board]`. Ignore `pendingLane` so an already-painted
-// row cannot match itself and drop the overlay.
+// Resting `pr.lanes[board]`, or live reviewing when the row is a store PR.
+// A painted row carries `pendingLane` (store PRs never do); ignore its overlaid
+// `reviewing` so start+applyOverlay cannot match `_reviewing` lanes and self-drop.
 function documentLane(pr, board) {
   const l = pr.lanes ?? {};
-  if (pr.reviewing) return l[`${board}_reviewing`];
+  if (pr.reviewing && !pr.pendingLane) return l[`${board}_reviewing`];
   return l[board];
 }
 

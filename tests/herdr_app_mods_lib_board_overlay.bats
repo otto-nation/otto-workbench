@@ -142,3 +142,19 @@ _ov() {
   [ "$status" -eq 0 ]
   [ "$output" = '["o/r#7"]' ]
 }
+
+@test "reconcileOverlay keeps start when painted reviewing would otherwise match" {
+  _ov '(() => {
+    const overlay = {};
+    const pr = {
+      repoSlug: "o/r", number: 7,
+      lanes: { team: "open", mine: "awaiting-review", team_reviewing: "in-progress", mine_reviewing: "in-review" },
+    };
+    m.overlayAfter({ overlay, action: "start", pr, tab: "team" });
+    const painted = m.applyOverlay([pr], overlay);
+    m.reconcileOverlay(overlay, painted);
+    return Object.keys(overlay);
+  })()'
+  [ "$status" -eq 0 ]
+  [ "$output" = '["o/r#7"]' ]
+}

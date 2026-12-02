@@ -58,7 +58,7 @@ function filtersOf() {
 function splitBody(list, detail, { rail = false } = {}) {
   if (!detail) return list;
   const left = rail
-    ? list.max_w(railMaxW()).min_w(0).min_h(0)
+    ? list.flex_none().max_w(railMaxW()).min_w(0).min_h(0)
     : list.flex_1().min_w(0).min_h(0);
   return h_flex().flex_1().min_h(0).min_w(0)
     .child(left)
@@ -203,9 +203,7 @@ export default class PrsBoard extends View {
       // The watch follows the machine's reviews root, not a checkout.
       onCommit: (state, ctx) => { if (ctx.on == null) this.startWatch(cx, state.reviewsRoot); },
     });
-    if (listingOnly) {
-      reconcileOverlay(this.overlay, this.store.view(this.activeTargets(), scopeOf()).prs);
-    }
+    reconcileOverlay(this.overlay, this.store.view(this.activeTargets(), scopeOf()).prs);
   }
 
   // Entering Mine reads what each PR is owed (when the last read is a minute old): a comments-only
@@ -260,10 +258,10 @@ export default class PrsBoard extends View {
     const open = picked ? this.detailView(picked, cx) : null;
     const shell = shellOf(this.size?.width, Boolean(open));
     const note = (e) => e.on_size_change((size, cx2) => this.onSize(size, cx2));
-    if (this.batchOpen && tabOf() === "mine" && !open) {
+    if (this.batchOpen && tabOf() === "mine") {
       this.launcher.loaded = view.repoSlugs;
       this.launcher.knownLabels = this.model(view, "mine").options.labels;
-      return note(renderBatchPage({
+      const batch = renderBatchPage({
         launcher: this.launcher,
         workflows: this.workflows,
         prs: mineOpen(view.prs, view.me ?? ""),
@@ -273,7 +271,8 @@ export default class PrsBoard extends View {
         onBack: () => { this.batchOpen = false; this.acx.notify(); },
         run,
         load,
-      }));
+      });
+      return note(splitBody(batch, open));
     }
     if (view.repos === 0 && view.errors.length && !view.loading) {
       return note(emptyPane())

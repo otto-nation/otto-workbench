@@ -62,7 +62,10 @@ export function reconcileOverlay(overlay, prs) {
     const pr = byKey.get(key);
     const pending = overlay[key]?.pendingLane ?? {};
     const boards = Object.keys(pending);
-    if (!pr || !boards.length) continue;
+    if (!pr || !boards.length) {
+      delete overlay[key];
+      continue;
+    }
     if (boards.every((board) => documentLane(pr, board) === pending[board])) {
       delete overlay[key];
     }

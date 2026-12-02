@@ -54,6 +54,7 @@ export function actionSlots(pr, act, handlers) {
   return {
     actionBar: h('div', { class: 'actions' }, focus, on.map((a) => btn(a)), caption),
     phoneBar: h('div', { class: 'mbar' },
+      focus,
       first ? btn(first, 'btn solid') : h('span', { class: 'msg meta-text' }, note ?? ''),
       rest.length ? h('button', { class: 'btn more', type: 'button', 'aria-label': 'More actions', 'aria-expanded': act.sheet ? 'true' : 'false',
         onclick: () => handlers.onSheet(!act.sheet) }, '•••') : null,

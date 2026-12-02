@@ -168,10 +168,10 @@ export function renderDetail(d, {
     .child(actionBar)
     .when(Boolean(outputPanel), (e) => e.child(outputPanel))
     .child(pinned(h_flex().px(SP.lg).py(SP.md).gap(SP.sm)
-      .child(button("detail-history", "History", () => onToggleHistory()))
-      .child(button("detail-files", "Files", () => onTab(filesOn ? "review" : "files")))
+      .child(button("detail-history", "History", () => onToggleHistory(), { selected: historyOpen && !filesOn && !batchOn }))
+      .child(button("detail-files", "Files", () => onTab(filesOn ? "review" : "files"), { selected: filesOn }))
       .when(batchBody != null, (e) => e.child(
-        button("detail-batch", "Batch", () => onTab(batchOn ? "review" : "batch"))))))
+        button("detail-batch", "Batch", () => onTab(batchOn ? "review" : "batch"), { selected: batchOn })))))
     .when(filesOn, (e) => e.child(filesBody))
     .when(batchOn, (e) => e.child(batchBody))
     .when(!filesOn && !batchOn, (e) => e.child(scrollBody().px(SP.lg).pb(SP.lg)

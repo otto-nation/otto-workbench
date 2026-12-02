@@ -15,19 +15,22 @@ import { cardId } from '../../app/mods/_lib/scope.js';
 import { patchRows } from '../../app/mods/_lib/diff.js';
 import { MONO } from '../../app/mods/_lib/tokens.js';
 import { relativeTime, runKey, openRunKey, historyRows, toggleHistory } from '../../app/mods/_lib/history.js';
+import { applyOverlay, overlayAfter, reconcileOverlay } from '../../app/mods/_lib/board_overlay.js';
 
 const $ = (s) => document.querySelector(s);
 const freshDetail = () => ({ tab: 'review', openKey: null, historyOpen: false, bodies: new Map(), files: null, openFile: null, diff: null, slots: null, act: freshAct() });
-const S = { ui: loadUi(), snap: null, sel: null, collapsed: new Set(['landed', 'merged']), refreshing: false, loadSince: null, detail: freshDetail() };
+const S = { ui: loadUi(), snap: null, sel: null, collapsed: new Set(['landed', 'merged']), refreshing: false, loadSince: null, detail: freshDetail(), overlay: {}, fetching: new Set() };
 // Later phases register here: detailSlots (Phase 2/3/4), onBoard, onRun (Phase 2), headExtra, cardItem and
 // boardOverride (Phase 4: the Batch page replaces the Mine board).
 export const hooks = { detailSlots: null, onBoard: [], headExtra: null, cardItem: null, boardOverride: null };
 
-const selectedPr = () => (S.sel ? S.snap?.prs.find((p) => cardId(p) === S.sel) ?? null : null);
+const paintedPrs = () => applyOverlay(S.snap?.prs, S.overlay);
+const selectedPr = () => (S.sel ? paintedPrs().find((p) => cardId(p) === S.sel) ?? null : null);
 
 const STREAM = {
   board: (snap) => {
     S.snap = snap; if (!snap.refreshing) S.refreshing = false;
+    reconcileOverlay(S.overlay, snap.prs);
     const busy = loadState(snap.repoStates).busy;
     if (busy && S.loadSince == null) { S.loadSince = Date.now(); setTimeout(render, LOAD_DELAY_MS); }
     else if (!busy) S.loadSince = null;
@@ -96,13 +99,16 @@ async function pickFile(pr, path) {
 
 async function loadRunBody(pr, key) {
   const cached = S.detail.bodies.get(key);
+  if (S.fetching.has(key)) return;
   if (cached === null) return;
   if (S.detail.bodies.has(key) && cached?.ok !== false) return;
   const wasFail = cached?.ok === false;
   if (!wasFail) S.detail.bodies.set(key, null);
+  S.fetching.add(key);
   const stamp = (pr.reviewRuns ?? []).map((r) => r.run).find((r) => r && runKey(r) === key)?.stamp ?? '';
   try { S.detail.bodies.set(key, await getJson(`/api/review?${q({ repo: pr.repoSlug, number: pr.number, stamp })}`)); }
   catch (err) { S.detail.bodies.set(key, { ok: false, error: { message: err.message } }); }
+  S.fetching.delete(key);
   if (wasFail && S.detail.bodies.get(key)?.ok === false) return;
   render();
 }
@@ -134,8 +140,16 @@ async function runAction(pr, action, confirmed = false) {
   setAct({ busy: true, confirm: null, sheet: false });
   try {
     await postJson('/api/action', { repo: pr.repoSlug, number: pr.number, id: action.id, confirmed, focus: S.detail.act.focus });
+    if (action.id === 'review' || action.id === 'rerun') {
+      overlayAfter({ overlay: S.overlay, action: 'start', pr });
+    }
     toast(`${action.label} started`, 'pass');
-  } catch (err) { toast(err.message, 'fail'); }
+  } catch (err) {
+    if (action.id === 'review' || action.id === 'rerun') {
+      overlayAfter({ overlay: S.overlay, action: 'fail', pr });
+    }
+    toast(err.message, 'fail');
+  }
   setAct({ busy: false });
 }
 
@@ -164,7 +178,7 @@ function renderErrors(errors, now) {
 
 export function render() {
   const now = Date.now();
-  const model = boardModel(S.snap, S.ui);
+  const model = boardModel(S.snap ? { ...S.snap, prs: paintedPrs() } : S.snap, S.ui);
   for (const b of document.querySelectorAll('#tabSeg button')) {
     b.classList.toggle('on', b.dataset.tab === S.ui.tab);
     b.setAttribute('aria-selected', b.dataset.tab === S.ui.tab ? 'true' : 'false');

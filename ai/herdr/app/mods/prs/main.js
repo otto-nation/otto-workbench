@@ -118,8 +118,9 @@ export default class PrsBoard extends Board {
     if (!run) return;
     const ck = this.cacheKey(run);
     const hit = this.reviews.get(ck);
+    if (hit?.fetching) return;
     if (hit && hit.result !== undefined && hit.result.ok !== false) return;
-    this.reviews.set(ck, { result: undefined });
+    this.reviews.set(ck, { result: hit?.result, fetching: true });
     this.acx.spawn(async (cx) => {
       let result;
       try {
@@ -129,7 +130,7 @@ export default class PrsBoard extends Board {
       }
       const cur = this.reviews.get(ck);
       if (!cur) return;
-      this.reviews.set(ck, { result });
+      this.reviews.set(ck, { result, fetching: false });
       cx.notify();
     });
   }

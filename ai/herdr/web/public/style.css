@@ -150,6 +150,7 @@ main { flex: 1; min-height: 0; display: flex; }
 .dhead .sub { display: flex; gap: var(--sp-md); flex-wrap: wrap; align-items: center; color: var(--muted); }
 .dhead .sub .meta { font: var(--font-meta); }
 .tabs { padding: var(--sp-md) var(--sp-lg) 0; }
+.tabs .btn.on { background: var(--hover); }
 .scroll { flex: 1; overflow-y: auto; padding: var(--sp-sm) var(--sp-lg) var(--sp-lg); display: flex; flex-direction: column; gap: var(--sp-sm); }
 .run { cursor: pointer; }
 .run .top { display: flex; gap: var(--sp-sm); align-items: center; }

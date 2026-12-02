@@ -47,12 +47,13 @@ function control(id, { disabled, onClick }) {
 
 // button-outline: hairline border on canvas, ink label; hover fills, the border stays.
 // Disabled: muted label, no hover.
-export function button(id, label, onClick, { disabled = false, reason = null } = {}) {
+export function button(id, label, onClick, { disabled = false, reason = null, selected = false } = {}) {
   const t = theme();
   return type(control(id, { disabled, onClick }), "label").px(CONTROL.px)
     .border_1().border_color(t.border)
     .text_color(disabled ? t.muted : t.foreground)
-    .when(!disabled, (e) => e.hover((s) => s.bg(t.hover)))
+    .when(selected, (e) => e.bg(t.hover))
+    .when(!disabled && !selected, (e) => e.hover((s) => s.bg(t.hover)))
     .when(disabled && Boolean(reason), (e) => e.tooltip(reason))
     .child(label);
 }

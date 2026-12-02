@@ -104,9 +104,9 @@ export function renderDetail(el, pr, state, handlers) {
     state.slots?.actionBar ?? null,
     state.slots?.output ?? null,
     h('div', { class: 'tabs' },
-      h('button', { class: 'btn', type: 'button', onclick: () => handlers.onToggleHistory() }, 'History'),
-      h('button', { class: 'btn', type: 'button', onclick: () => handlers.onTab(filesOn ? 'review' : 'files') }, 'Files'),
-      batchTab ? h('button', { class: 'btn', type: 'button', onclick: () => handlers.onTab(batchOn ? 'review' : 'batch') }, 'Batch') : null),
+      h('button', { class: `btn${state.historyOpen && !filesOn && !batchOn ? ' on' : ''}`, type: 'button', onclick: () => handlers.onToggleHistory() }, 'History'),
+      h('button', { class: `btn${filesOn ? ' on' : ''}`, type: 'button', onclick: () => handlers.onTab(filesOn ? 'review' : 'files') }, 'Files'),
+      batchTab ? h('button', { class: `btn${batchOn ? ' on' : ''}`, type: 'button', onclick: () => handlers.onTab(batchOn ? 'review' : 'batch') }, 'Batch') : null),
     h('div', { class: 'scroll', dataset: { scroll: 'detail' } }, body),
     state.slots?.phoneBar ?? null,
   );

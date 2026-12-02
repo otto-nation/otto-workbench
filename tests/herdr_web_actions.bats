@@ -135,10 +135,10 @@ const handlers = { onRun: (a) => seen.push(["run", a.id]), onConfirm: (a) => see
 
 @test "client: the phone bar leads with the next action and keeps the rest behind the more button" {
   _web "$DOM const s = actionSlots(pr(), freshAct(), handlers); const bar = s.phoneBar;
-        const [first, more, sheet] = bar.kids; first.on.click(); more.on.click(); sheet.kids[0].on.click();
-        out([bar.className, first.className, text(first), more.className, more.attrs['aria-label'], sheet.className, sheet.kids.map(text), s.actionBar.className, s.actionBar.kids.map((k) => k.tag === 'input' ? k.attrs.placeholder : text(k)), seen]);"
+        const [focus, first, more, sheet] = bar.kids; first.on.click(); more.on.click(); sheet.kids[0].on.click();
+        out([bar.className, focus.tag, focus.attrs.placeholder, first.className, text(first), more.className, more.attrs['aria-label'], sheet.className, sheet.kids.map(text), s.actionBar.className, s.actionBar.kids.map((k) => k.tag === 'input' ? k.attrs.placeholder : text(k)), seen]);"
   [ "$status" -eq 0 ]
-  [ "$output" = '["mbar","btn solid","Re-run","btn more","More actions","sheet",["Post draft","Post comment","Approve","Request changes","Dismiss"],"actions",["Focus","Re-run","Post draft","Post comment","Approve","Request changes","Dismiss"],[["run","rerun"],["sheet",true],["run","post-draft"]]]' ]
+  [ "$output" = '["mbar","input","Focus","btn solid","Re-run","btn more","More actions","sheet",["Post draft","Post comment","Approve","Request changes","Dismiss"],"actions",["Focus","Re-run","Post draft","Post comment","Approve","Request changes","Dismiss"],[["run","rerun"],["sheet",true],["run","post-draft"]]]' ]
 }
 
 @test "client: a post asks first on both bars; confirm and cancel reach their handlers" {
@@ -162,9 +162,9 @@ const handlers = { onRun: (a) => seen.push(["run", a.id]), onConfirm: (a) => see
   _web "$DOM const p = pr({ hasNewChangesSinceReview: true });
         const a = pageActions(p, freshAct());
         const s = actionSlots(p, freshAct(), handlers);
-        out([a.on.map((x) => x.id), a.warn, s.actionBar.kids.map((k) => k.tag === 'input' ? k.attrs.placeholder : text(k)), s.phoneBar.kids.map(text)]);"
+        out([a.on.map((x) => x.id), a.warn, s.actionBar.kids.map((k) => k.tag === 'input' ? k.attrs.placeholder : text(k)), s.phoneBar.kids.map((k) => k.tag === 'input' ? k.attrs.placeholder : text(k))]);"
   [ "$status" -eq 0 ]
-  [ "$output" = '[["rerun","dismiss"],"Head moved since the review — re-run",["Focus","Re-run","Dismiss","Head moved since the review — re-run"],["Re-run","•••","Dismiss"]]' ]
+  [ "$output" = '[["rerun","dismiss"],"Head moved since the review — re-run",["Focus","Re-run","Dismiss","Head moved since the review — re-run"],["Focus","Re-run","•••","Dismiss"]]' ]
 }
 
 @test "client: head moved does not warn when posts are already blocked" {

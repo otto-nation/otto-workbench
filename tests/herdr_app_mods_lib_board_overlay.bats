@@ -170,6 +170,29 @@ _ov() {
   [ "$output" = '["o/r#7"]' ]
 }
 
+@test "reconcileOverlay deletes an entry when the PR is gone" {
+  _ov '(() => {
+    const overlay = {};
+    const pr = { repoSlug: "o/r", number: 7, lanes: { team: "open" } };
+    m.overlayAfter({ overlay, action: "start", pr, tab: "team" });
+    m.reconcileOverlay(overlay, []);
+    return overlay;
+  })()'
+  [ "$status" -eq 0 ]
+  [ "$output" = '{}' ]
+}
+
+@test "reconcileOverlay deletes an entry with empty pendingLane" {
+  _ov '(() => {
+    const overlay = { "o/r#7": { pendingLane: {}, reviewing: true } };
+    const pr = { repoSlug: "o/r", number: 7, lanes: { team: "open" } };
+    m.reconcileOverlay(overlay, [pr]);
+    return overlay;
+  })()'
+  [ "$status" -eq 0 ]
+  [ "$output" = '{}' ]
+}
+
 @test "reconcileOverlay keeps start when painted reviewing would otherwise match" {
   _ov '(() => {
     const overlay = {};

@@ -258,10 +258,10 @@ export default class PrsBoard extends View {
     const open = picked ? this.detailView(picked, cx) : null;
     const shell = shellOf(this.size?.width, Boolean(open));
     const note = (e) => e.on_size_change((size, cx2) => this.onSize(size, cx2));
-    if (this.batchOpen && tabOf() === "mine") {
+    if (this.batchOpen && tabOf() === "mine" && !open) {
       this.launcher.loaded = view.repoSlugs;
       this.launcher.knownLabels = this.model(view, "mine").options.labels;
-      const batch = renderBatchPage({
+      return note(renderBatchPage({
         launcher: this.launcher,
         workflows: this.workflows,
         prs: mineOpen(view.prs, view.me ?? ""),
@@ -271,8 +271,7 @@ export default class PrsBoard extends View {
         onBack: () => { this.batchOpen = false; this.acx.notify(); },
         run,
         load,
-      });
-      return note(splitBody(batch, open));
+      }));
     }
     if (view.repos === 0 && view.errors.length && !view.loading) {
       return note(emptyPane())

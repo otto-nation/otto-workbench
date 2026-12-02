@@ -731,7 +731,7 @@
               "writes": "refs/heads/<branch> := current HEAD; no rebase runs"
             },
             {
-              "how": "adds --no-verify to git push, skipping the git pre-push hook; the owner check still runs. For a hook failure already understood \u2014 a flake, or a check the branch did not cause",
+              "how": "adds --no-verify to git push, skipping the git pre-push hook; the owner check still runs. For a hook failure already understood \u2014 a flake, or a check the branch did not cause \u2014 or when pushing a merge commit",
               "on_refusal": "as for the push it modifies",
               "trigger": "--no-verify",
               "where": "origin",

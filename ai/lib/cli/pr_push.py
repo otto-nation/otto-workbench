@@ -90,7 +90,8 @@ def build_parser() -> ToolParser:
                              "holds. A moved origin is refused with no force advice.")
     parser.add_argument("--no-verify", action="store_true",
                         help="Skip the pre-push hook. For a hook failure already "
-                             "understood — a flake, or one the branch did not cause")
+                             "understood — a flake, or one the branch did not cause — "
+                             "or when pushing a merge commit")
     add_trail_args(parser)
     return parser
 

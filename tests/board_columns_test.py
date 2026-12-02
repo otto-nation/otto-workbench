@@ -398,6 +398,13 @@ def test_team_needs_my_review_beats_a_queued_review():
     )
 
 
+def test_team_unposted_run_beats_a_queued_review():
+    assert team_lane(_row(
+        queue=_queued(),
+        review_runs=(ReviewRunRef(posted_event=None),),
+    )) is TeamLane.REVIEW_READY
+
+
 def test_mine_running_review_is_in_review():
     assert mine_lane(_row(queue=_running())) is MineLane.IN_REVIEW
     assert mine_lane(_row(

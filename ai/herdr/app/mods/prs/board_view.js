@@ -18,7 +18,7 @@ import { applyOverlay, reconcileOverlay } from "./_lib/board_overlay.js";
 import { createGateMap, createReaders } from "./_lib/load_backoff.js";
 import { boardModel, mineOpen, wantFor } from "./_lib/board_model.js";
 import { normalizeFilters, filterAction } from "./_lib/filters.js";
-import { shellOf } from "./_lib/compact.js";
+import { railMaxW, shellOf } from "./_lib/compact.js";
 import { renderBoard } from "./board.js";
 import { loadPlaceholder, renderLoadLine, renderLoadProgress, renderLoadStrip } from "./load_status.js";
 import { renderCompact } from "./compact.js";
@@ -54,10 +54,14 @@ function filtersOf() {
 }
 
 // List stays mounted; an open PR is a sibling pane, not a replacement.
-function splitBody(list, detail) {
+// Compact rail is capped; board-width columns still share the row.
+function splitBody(list, detail, { rail = false } = {}) {
   if (!detail) return list;
+  const left = rail
+    ? list.max_w(railMaxW()).min_w(0).min_h(0)
+    : list.flex_1().min_w(0).min_h(0);
   return h_flex().flex_1().min_h(0).min_w(0)
-    .child(list.flex_1().min_w(0).min_h(0))
+    .child(left)
     .child(detail.flex_1().min_w(0).min_h(0));
 }
 
@@ -442,7 +446,7 @@ export default class PrsBoard extends View {
         empty,
         workflowOf: (pr) => this.workflows.itemFor(pr.repoSlug, pr.number),
         selectedId: this.selectedId,
-      }), detail));
+      }), detail, { rail: true }));
   }
 
   scopeToggle() {

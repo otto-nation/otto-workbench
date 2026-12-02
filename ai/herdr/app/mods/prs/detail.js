@@ -142,8 +142,8 @@ export function renderDetailHeader(d, { onClose, onOpenUrl, onReview, reviewStat
     .when(marks.length > 0, (e) => e.child(badgeRow(marks)));
 }
 
-function runCard(r, { onSelect }) {
-  return card(`run-${r.key}`).gap(SP.xs)
+function runCard(r, { onSelect, selected = false }) {
+  return card(`run-${r.key}`, { selected }).gap(SP.xs)
     .on_click(() => onSelect(r.key))
     .child(h_flex().gap(SP.sm).items_center()
       .child(text("body", r.verdict || "review"))
@@ -178,5 +178,5 @@ export function renderDetail(d, {
       .pt(SP.sm).gap(SP.sm)
       .when(!rows.length, (x) => x.child(placeholder("No reviews yet")))
       .when(Boolean(openKey) && rows.length > 0, (x) => x.child(reviewInset(openKey, bodyFor(openKey))))
-      .when(historyOpen, (x) => x.children(rows.map((r) => runCard(r, { onSelect }))))));
+      .when(historyOpen, (x) => x.children(rows.map((r) => runCard(r, { onSelect, selected: r.key === openKey }))))));
 }

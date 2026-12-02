@@ -7,6 +7,7 @@ header { padding: var(--sp-sm) var(--sp-md); gap: var(--sp-sm); }
 .mfstate { display: inline; font: var(--font-meta); color: var(--muted); }
 .board { display: none; }
 .msections { display: flex; flex-direction: column; flex: 1; min-width: 0; overflow-y: auto; padding: 0 var(--sp-md) var(--sp-lg); gap: var(--sp-xs); }
+body.detail-open .msections { flex: 0 1 var(--col-max); max-width: var(--col-max); }
 .msec > button { width: 100%; border: 0; background: none; text-align: left; padding: var(--sp-md) var(--sp-xxs) var(--sp-xs); font: var(--font-section); color: var(--muted); display: flex; gap: var(--sp-sm); }
 .mback { display: inline-flex; flex: 1 1 100%; }
 .dhead h2 { flex: 1 1 100%; }

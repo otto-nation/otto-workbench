@@ -32,7 +32,7 @@ def _row(**kwargs) -> Row:
     return Row(**kwargs)
 
 
-# 15 Python team-lane cases: 14 on team_lane, reviewing as team_reviewing.
+# 16 Python team-lane cases: 15 on team_lane, reviewing as team_reviewing.
 TEAM_LANE_CASES = [
     ("merged -> landed", dict(state=PrState.MERGED), TeamLane.LANDED),
     ("inMergeQueue -> landed", dict(in_merge_queue=True), TeamLane.LANDED),
@@ -55,6 +55,14 @@ TEAM_LANE_CASES = [
         "unposted run beats isRequestedReviewer",
         dict(
             is_requested_reviewer=True,
+            review_runs=(ReviewRunRef(posted_event=None),),
+        ),
+        TeamLane.REVIEW_READY,
+    ),
+    (
+        "unposted run beats hasNewChangesSinceReview",
+        dict(
+            has_new_changes_since_review=True,
             review_runs=(ReviewRunRef(posted_event=None),),
         ),
         TeamLane.REVIEW_READY,

@@ -11,7 +11,8 @@ _js() {
   run node --input-type=module -e "
     const m = await import('$REPO_ROOT/ai/herdr/app/mods/_lib/compact.js');
     const { groupColumns } = await import('$REPO_ROOT/ai/herdr/app/mods/_lib/columns.js');
-    const { viewOf, compactSections, shellOf } = m;
+    const { viewOf, compactSections, shellOf, railMaxW } = m;
+    const { LAYOUT } = await import('$REPO_ROOT/ai/herdr/app/mods/_lib/tokens.js');
     process.stdout.write(JSON.stringify(eval($(node_body_read 1))));
   " -- "$(node_body "$1")"
 }
@@ -20,6 +21,12 @@ _js() {
   _js '({a:viewOf(400),b:viewOf(900),c:viewOf(undefined)})'
   [ "$status" -eq 0 ]
   jq -e '.a=="compact" and .b=="board" and .c=="board"' <<<"$output"
+}
+
+@test "railMaxW is LAYOUT.colMax so a compact split is not 50/50" {
+  _js '({a:railMaxW(), b:LAYOUT.colMax})'
+  [ "$status" -eq 0 ]
+  jq -e '.a==.b and .a==400' <<<"$output"
 }
 
 @test "shellOf: compact is rail; board width splits only when a PR is open" {

@@ -14,7 +14,7 @@ import { viewOf } from '../../app/mods/_lib/compact.js';
 import { cardId } from '../../app/mods/_lib/scope.js';
 import { patchRows } from '../../app/mods/_lib/diff.js';
 import { MONO } from '../../app/mods/_lib/tokens.js';
-import { relativeTime, runKey, primaryRun, historyRows, toggleHistory } from '../../app/mods/_lib/history.js';
+import { relativeTime, runKey, openRunKey, historyRows, toggleHistory } from '../../app/mods/_lib/history.js';
 
 const $ = (s) => document.querySelector(s);
 const freshDetail = () => ({ tab: 'review', openKey: null, historyOpen: false, bodies: new Map(), files: null, openFile: null, diff: null, slots: null, act: freshAct() });
@@ -95,11 +95,15 @@ async function pickFile(pr, path) {
 }
 
 async function loadRunBody(pr, key) {
-  if (S.detail.bodies.has(key)) return;
+  const cached = S.detail.bodies.get(key);
+  if (cached === null) return;
+  if (S.detail.bodies.has(key) && cached?.ok !== false) return;
+  const wasFail = cached?.ok === false;
   S.detail.bodies.set(key, null);
   const stamp = (pr.reviewRuns ?? []).map((r) => r.run).find((r) => r && runKey(r) === key)?.stamp ?? '';
   try { S.detail.bodies.set(key, await getJson(`/api/review?${q({ repo: pr.repoSlug, number: pr.number, stamp })}`)); }
   catch (err) { S.detail.bodies.set(key, { ok: false, error: { message: err.message } }); }
+  if (wasFail && S.detail.bodies.get(key)?.ok === false) return;
   render();
 }
 
@@ -140,7 +144,7 @@ hooks.detailSlots = (pr, st) => actionSlots(pr, st.detail.act, {
   onConfirm: (a) => runAction(pr, a, true),
   onCancel: () => setAct({ confirm: null }),
   onSheet: (open) => setAct({ sheet: open }),
-  onFocus: (text) => setAct({ focus: text }),
+  onFocus: (text) => { S.detail.act.focus = text; },
 });
 
 function refreshNow() {
@@ -192,11 +196,12 @@ export function render() {
       renderBoard($('#board'), model, { loading, selectedId: S.sel, onOpen: (pr) => openPr(pr), itemOf: hooks.cardItem });
     }
     const pr = selectedPr();
-    if (pr && S.detail.openKey == null) {
-      const primary = primaryRun(historyRows((pr.reviewRuns ?? []).map((r) => r.run), now));
-      if (primary) S.detail.openKey = primary.key;
+    if (pr) {
+      const rows = historyRows((pr.reviewRuns ?? []).map((r) => r.run), now);
+      const next = openRunKey(rows, S.detail.openKey);
+      if (next !== S.detail.openKey) S.detail.openKey = next;
+      if (next != null) loadRunBody(pr, next);
     }
-    if (pr && S.detail.openKey != null) loadRunBody(pr, S.detail.openKey);
     if (pr && S.detail.tab === 'files') loadFiles(pr);
     S.detail.slots = pr && hooks.detailSlots ? hooks.detailSlots(pr, S) : null;
     renderDetail($('#detail'), pr, { ...S.detail, now }, {

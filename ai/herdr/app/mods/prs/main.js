@@ -8,7 +8,7 @@ import { renderBatchTab } from "./workflows_view.js";
 import { renderFileList, renderDiff } from "./files_view.js";
 import { MONO, LAYOUT } from "./_lib/tokens.js";
 import { actionBarWarn, actionsFor, prArgv } from "./_lib/actions.js";
-import { overlayAfter } from "./_lib/board_overlay.js";
+import { overlayAfter, overlayActionForExit } from "./_lib/board_overlay.js";
 import { fixesFor } from "./_lib/pr_fixes.js";
 import { readReview, loadFilesIncremental, loadPatch } from "./_lib/board_data.js";
 import { patchRows, summarize } from "./_lib/diff.js";
@@ -20,7 +20,7 @@ import { ModelPicker, fetchChoices } from "./model_picker.js";
 import { actionLabel, writesGitHub } from "./_lib/batch.js";
 import { getArgv, terminalsOf } from "./_lib/busy.js";
 import { statsText } from "./_lib/pr_status.js";
-import { runKey, primaryRun, historyRows, toggleHistory } from "./_lib/history.js";
+import { runKey, openRunKey, historyRows, toggleHistory } from "./_lib/history.js";
 
 function overlayPr(d) {
   return { repoSlug: d.repoSlug ?? d.repo, number: d.number };
@@ -106,11 +106,11 @@ export default class PrsBoard extends Board {
   }
 
   ensurePrimaryOpen() {
-    if (this.openKey != null) return;
-    const primary = primaryRun(historyRows(this.detail.runs ?? [], Date.now()));
-    if (!primary) return;
-    this.openKey = primary.key;
-    this.loadReview(primary.key);
+    const rows = historyRows(this.detail.runs ?? [], Date.now());
+    const next = openRunKey(rows, this.openKey);
+    if (next === this.openKey) return;
+    this.openKey = next;
+    if (next != null) this.loadReview(next);
   }
 
   loadReview(key) {
@@ -302,9 +302,8 @@ export default class PrsBoard extends Board {
       this.live = null;
     }
     if (this.output?.terminal === id) this.readOutput(id);
-    if ((rec?.action === "review" || rec?.action === "rerun") && rec?.exitCode === 0) {
-      overlayAfter({ overlay: this.overlay, action: "finishUnposted", pr: overlayPr(d) });
-    }
+    const overlayAct = overlayActionForExit(rec?.action, rec?.exitCode ?? null);
+    if (overlayAct) overlayAfter({ overlay: this.overlay, action: overlayAct, pr: overlayPr(d) });
     notify({ title: outcome.title, body: `#${d.number} ${d.title ?? ""}`, level: outcome.level });
     // The card, its runs and the head-moved flag come from the board's own refresh.
     this.refresh(cx, { listingOnly: true });

@@ -138,9 +138,9 @@ LANE_EXEMPT='/prs/batch_page.js:|/web/public/batch_page.js:'
   [ "$status" -ne 0 ]
 }
 
-@test "parity: both views default-open the latest run through primaryRun, never a truthiness test on the open key" {
-  grep -q 'primaryRun' "$MODS/prs/main.js"
-  grep -q 'primaryRun' "$WEB/public/app.js"
+@test "parity: both views default-open the latest run through openRunKey, never a truthiness test on the open key" {
+  grep -q 'openRunKey' "$MODS/prs/main.js"
+  grep -q 'openRunKey' "$WEB/public/app.js"
   run grep -nE 'if \(this\.openStamp\)|!S\.detail\.openStamp|if \(this\.openKey\)|!S\.detail\.openKey' \
     "$MODS/prs/main.js" "$WEB/public/app.js"
   [ "$status" -eq 1 ]

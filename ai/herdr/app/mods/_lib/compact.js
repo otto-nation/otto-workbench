@@ -1,7 +1,12 @@
 /**
  * Compact view selection for the PRs board.
  */
-import { BREAKPOINT } from "./tokens.js";
+import { BREAKPOINT, LAYOUT } from "./tokens.js";
+
+// Compact rail beside detail: column max, not an even flex split.
+export function railMaxW() {
+  return LAYOUT.colMax;
+}
 
 // The block's measured width picks the density: a narrow panel gets the compact list.
 export function viewOf(width) {

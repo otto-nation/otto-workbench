@@ -49,6 +49,18 @@ _ov() {
   jq -e '.pendingLane.team == "review-ready" and (.pendingLane | has("mine") | not) and .reviewing == false' <<<"$output"
 }
 
+@test "overlayActionForExit fails review/rerun on non-zero or missing exit" {
+  _ov '({
+    ok: m.overlayActionForExit("review", 0),
+    rerunOk: m.overlayActionForExit("rerun", 0),
+    fail: m.overlayActionForExit("review", 1),
+    missing: m.overlayActionForExit("rerun", null),
+    other: m.overlayActionForExit("approve", 0),
+  })'
+  [ "$status" -eq 0 ]
+  jq -e '.ok=="finishUnposted" and .rerunOk=="finishUnposted" and .fail=="fail" and .missing=="fail" and .other==null' <<<"$output"
+}
+
 @test "overlayAfter fail deletes the entry" {
   _ov '(() => {
     const overlay = {};
@@ -113,6 +125,21 @@ _ov() {
   })()'
   [ "$status" -eq 0 ]
   [ "$output" = '["o/r#7"]' ]
+}
+
+@test "reconcileOverlay drops when a running queue ticket already matches start" {
+  _ov '(() => {
+    const overlay = {};
+    const pr = {
+      repoSlug: "o/r", number: 7, queue: { state: "running" },
+      lanes: { team: "open", mine: "awaiting-review", team_reviewing: "in-progress", mine_reviewing: "in-review" },
+    };
+    m.overlayAfter({ overlay, action: "start", pr, tab: "team" });
+    m.reconcileOverlay(overlay, [pr]);
+    return overlay;
+  })()'
+  [ "$status" -eq 0 ]
+  [ "$output" = '{}' ]
 }
 
 @test "reconcileOverlay drops when live reviewing already matches start" {

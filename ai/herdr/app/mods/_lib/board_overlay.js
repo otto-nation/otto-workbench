@@ -18,6 +18,12 @@ export function applyOverlay(prs, overlay) {
   });
 }
 
+// review/rerun: exit 0 is unposted-ready; any other code or a missing code is fail.
+export function overlayActionForExit(action, exitCode) {
+  if (action !== 'review' && action !== 'rerun') return null;
+  return exitCode === 0 ? 'finishUnposted' : 'fail';
+}
+
 export function overlayAfter({ overlay, action, pr, tab: _tab }) {
   const key = overlayKey(pr);
   if (action === 'fail') {
@@ -46,7 +52,7 @@ export function overlayAfter({ overlay, action, pr, tab: _tab }) {
 // `reviewing` so start+applyOverlay cannot match `_reviewing` lanes and self-drop.
 function documentLane(pr, board) {
   const l = pr.lanes ?? {};
-  if (pr.reviewing && !pr.pendingLane) return l[`${board}_reviewing`];
+  if ((pr.reviewing || pr.queue?.state === 'running') && !pr.pendingLane) return l[`${board}_reviewing`];
   return l[board];
 }
 

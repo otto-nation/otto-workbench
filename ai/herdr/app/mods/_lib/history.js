@@ -95,6 +95,12 @@ export function primaryRun(rows) {
   return rows?.[0] ?? null;
 }
 
+// Keep the History pick while it is still a row; otherwise the latest run.
+export function openRunKey(rows, currentKey) {
+  if (currentKey != null && (rows ?? []).some((r) => r.key === currentKey)) return currentKey;
+  return primaryRun(rows)?.key ?? null;
+}
+
 export function historyRows(runs, nowMs) {
   const list = [...(runs ?? [])].sort((a, b) => {
     const ta = Date.parse(a.reviewed_at);

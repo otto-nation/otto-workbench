@@ -143,6 +143,7 @@ def _rereport_after_rerun(
             ctx.repo, ctx.branch, run_id=None,
             timeout=wait_timeout, interval=wait_interval,
             trail=trail, head_sha=report.head_sha,
+            cwd=str(ctx.worktree_root) if ctx.worktree_root else None,
         )
     except pr.ci_runs.RunUnavailable:
         return None

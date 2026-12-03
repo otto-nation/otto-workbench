@@ -32,15 +32,19 @@ def failure_in_diff(
     """Whether *failure_path* (a file or a package) intersects *changed_paths*.
 
     `changed_paths is None` means the three-dot diff was not read: fail open
-    so a git error does not hide every failure as a flake.
+    so a git error does not hide every failure as a flake. An empty path or a
+    `.github` workflow anchor is also unknown — fail open rather than tagging
+    unlocated build/log-fallback failures as main/flake.
     """
     if changed_paths is None:
         return True
     if not failure_path or not failure_path.strip():
-        return False
+        return True
     fail = _norm_path(failure_path)
     if not fail.parts:
-        return False
+        return True
+    if fail.parts[0] == ".github":
+        return True
     for raw in changed_paths:
         changed = _norm_path(raw)
         if not changed.parts:
@@ -54,13 +58,18 @@ def failure_in_diff(
     return False
 
 
-def three_dot_paths(cwd: str | Path | None) -> frozenset[str] | None:
-    """Files in `git diff --name-only origin/<default>...HEAD`.
+def three_dot_paths(
+    cwd: str | Path | None,
+    *,
+    base: str | None = None,
+    head: str = "HEAD",
+) -> frozenset[str] | None:
+    """Files in `git diff --name-only origin/<base>...<head>`.
 
-    That is the file list of the three-dot range `git diff --stat
-    origin/main...HEAD` names. None when there is no checkout or git could
-    not answer — callers then fail open (`in_diff: true`) rather than marking
-    every failure a flake.
+    *base* is a bare branch name (the PR base when known); default is the
+    repo's default branch. *head* is a commit or ref, defaulting to HEAD.
+    None when there is no checkout or git could not answer — callers then
+    fail open (`in_diff: true`) rather than marking every failure a flake.
     """
     if not cwd:
         return None
@@ -68,9 +77,9 @@ def three_dot_paths(cwd: str | Path | None) -> frozenset[str] | None:
     if not root.is_dir():
         return None
     try:
-        default = git.topology.default_branch(root)
+        default = base or git.topology.default_branch(root)
         result = git.client.run(
-            "diff", "--name-only", f"origin/{default}...HEAD", cwd=root,
+            "diff", "--name-only", f"origin/{default}...{head}", cwd=root,
         )
     except FileNotFoundError:
         return None
@@ -106,9 +115,15 @@ def _package_hits(package: tuple[str, ...], changed_parts: tuple[str, ...]) -> b
         if changed_parts and "." in changed_parts[-1]
         else changed_parts
     )
+    if not dirs:
+        # Root-level file (`main.go`): only a module-root import path
+        # (`github.com/org/repo`, three segments) owns it.
+        return len(package) == 3
     for start in range(len(package)):
         needle = package[start:]
-        if needle and dirs[:len(needle)] == needle:
+        if len(needle) < 2:
+            continue
+        if dirs[:len(needle)] == needle:
             return True
     return False
 

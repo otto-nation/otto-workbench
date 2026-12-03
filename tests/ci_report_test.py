@@ -391,6 +391,99 @@ def test_a_package_suffix_is_not_an_infix_of_a_changed_path():
     assert rows[0]["in_diff"] is False
 
 
+def test_changed_paths_none_fails_open():
+    group = FailureGroup(
+        job="pytest", kind=FailureKind.TEST,
+        items=(_make_item("unowned", file="tests/test_pi_guard.py"),),
+    )
+    rows = serialize_failures({"pytest": group}, changed_paths=None)
+    assert rows[0]["in_diff"] is True
+
+
+def test_empty_file_fails_open():
+    group = FailureGroup(
+        job="build", kind=FailureKind.BUILD,
+        items=(_make_item("unlocated", file=None),),
+    )
+    rows = serialize_failures(
+        {"build": group}, changed_paths=frozenset({"ai/lib/pr/ci_report.py"}),
+    )
+    assert rows[0]["in_diff"] is True
+
+
+def test_github_workflow_anchor_fails_open():
+    group = FailureGroup(
+        job="ci", kind=FailureKind.BUILD,
+        items=(_make_item("wf", file=".github/workflows/ci.yml"),),
+    )
+    rows = serialize_failures(
+        {"ci": group}, changed_paths=frozenset({"ai/lib/pr/ci_report.py"}),
+    )
+    assert rows[0]["in_diff"] is True
+
+
+def test_a_single_segment_package_leaf_does_not_match_a_top_level_dir():
+    group = FailureGroup(
+        job="go-test", kind=FailureKind.TEST,
+        items=(_make_item("pkg", file="github.com/org/repo/internal/db"),),
+    )
+    rows = serialize_failures(
+        {"go-test": group},
+        changed_paths=frozenset({"db/migrations/001.sql"}),
+    )
+    assert rows[0]["in_diff"] is False
+
+
+def test_a_root_level_file_intersects_a_module_root_package():
+    group = FailureGroup(
+        job="go-test", kind=FailureKind.TEST,
+        items=(_make_item("pkg", file="github.com/org/repo"),),
+    )
+    rows = serialize_failures(
+        {"go-test": group},
+        changed_paths=frozenset({"main.go"}),
+    )
+    assert rows[0]["in_diff"] is True
+
+
+def test_three_dot_paths_returns_none_without_a_checkout():
+    assert pr.ci_report.three_dot_paths(None) is None
+    assert pr.ci_report.three_dot_paths("/no/such/checkout") is None
+
+
+def test_three_dot_paths_uses_base_and_head(monkeypatch, tmp_path):
+    captured = {}
+
+    class _Result:
+        ok = True
+        stdout = "main.go\nai/lib/pr/ci_report.py\n"
+
+    def fake_run(*args, **kwargs):
+        captured["args"] = args
+        captured["cwd"] = kwargs.get("cwd")
+        return _Result()
+
+    monkeypatch.setattr(pr.ci_report.git.client, "run", fake_run)
+    monkeypatch.setattr(
+        pr.ci_report.git.topology, "default_branch",
+        lambda root: (_ for _ in ()).throw(AssertionError("should not default")),
+    )
+    paths = pr.ci_report.three_dot_paths(
+        tmp_path, base="feat-parent", head="abc1234",
+    )
+    assert paths == frozenset({"main.go", "ai/lib/pr/ci_report.py"})
+    assert captured["args"] == (
+        "diff", "--name-only", "origin/feat-parent...abc1234",
+    )
+
+
+def test_ci_report_to_json_carries_in_diff_from_changed_paths():
+    report = _build(changed_paths=frozenset({"other.py"})).to_json()
+    assert report["failures"][0]["in_diff"] is False
+    open_report = _build(changed_paths=None).to_json()
+    assert open_report["failures"][0]["in_diff"] is True
+
+
 def test_unowned_dashboard_rows_print_as_main_flake_not_this_pr():
     owned = _make_item(
         "a", file="tests/auth.py", headline="tests/auth.py AssertionError",

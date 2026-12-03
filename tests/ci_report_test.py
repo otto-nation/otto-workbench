@@ -378,6 +378,19 @@ def test_a_package_failure_intersects_a_changed_file_under_that_package():
     assert rows[0]["in_diff"] is True
 
 
+def test_a_package_suffix_is_not_an_infix_of_a_changed_path():
+    """`internal/ach` is not a directory prefix of `pkg/ach/foo.go`."""
+    group = FailureGroup(
+        job="go-test", kind=FailureKind.TEST,
+        items=(_make_item("pkg", file="github.com/otto/svc-payment/internal/ach"),),
+    )
+    rows = serialize_failures(
+        {"go-test": group},
+        changed_paths=frozenset({"pkg/ach/foo.go"}),
+    )
+    assert rows[0]["in_diff"] is False
+
+
 def test_unowned_dashboard_rows_print_as_main_flake_not_this_pr():
     owned = _make_item(
         "a", file="tests/auth.py", headline="tests/auth.py AssertionError",

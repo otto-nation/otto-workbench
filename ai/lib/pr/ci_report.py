@@ -108,17 +108,7 @@ def _package_hits(package: tuple[str, ...], changed_parts: tuple[str, ...]) -> b
     )
     for start in range(len(package)):
         needle = package[start:]
-        if _is_subpath(dirs, needle):
-            return True
-    return False
-
-
-def _is_subpath(haystack: tuple[str, ...], needle: tuple[str, ...]) -> bool:
-    if not needle:
-        return False
-    n = len(needle)
-    for i in range(len(haystack) - n + 1):
-        if haystack[i:i + n] == needle:
+        if needle and dirs[:len(needle)] == needle:
             return True
     return False
 

@@ -301,6 +301,16 @@ _MAX_DASHBOARD_HEADLINES = 5
 _MAX_DASHBOARD_ANNOTATION = 120
 
 
+def _dashboard_headline(
+    item: pr.ci_failures.FailureItem,
+    changed_paths: Collection[str] | None,
+) -> str:
+    text = item.headline or item.annotation[:_MAX_DASHBOARD_ANNOTATION]
+    if failure_in_diff(item.file, changed_paths):
+        return text
+    return f"{text} [main/flake]"
+
+
 def render_dashboard(
     run: pr.ci_failures.RunState,
     progression: dict[str, pr.ci_failures.Outcome],
@@ -367,9 +377,7 @@ def render_dashboard(
     for group in run.failures.values():
         group_headlines: dict[str, int] = {}
         for item in group.items:
-            text = item.headline or item.annotation[:_MAX_DASHBOARD_ANNOTATION]
-            if not failure_in_diff(item.file, changed_paths):
-                text = f"{text} [main/flake]"
+            text = _dashboard_headline(item, changed_paths)
             group_headlines[text] = group_headlines.get(text, 0) + 1
 
         if not group_headlines:

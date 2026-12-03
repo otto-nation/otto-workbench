@@ -1,7 +1,7 @@
-// The PR detail: header, latest review body, History/Files toggles, and one file's diff.
+// The PR detail: header, review cards (History/Files toggles), a reading screen, and one file's diff.
 // Phase 2 adds the action bar, phone bar and output panel through `slots`; Phase 4 the Batch tab.
 import { badge, copyable, h, setChildren, status, tag, trustedMarkdown } from './dom.js';
-import { historyRows } from '../../app/mods/_lib/history.js';
+import { historyRows, listRows } from '../../app/mods/_lib/history.js';
 import { MAX_LINES, summarize } from '../../app/mods/_lib/diff.js';
 import { prPresentation, statsText } from '../../app/mods/_lib/pr_status.js';
 import { fileMarkKind } from '../../app/mods/_lib/status.js';
@@ -9,7 +9,7 @@ import { copyFields, shortSha } from '../../app/mods/_lib/pr_link.js';
 import { renderMarkdown } from '../lib/markdown.js';
 import { prUrl, sortedFiles } from '../lib/view.js';
 
-function header(pr, files, { onClose, slots, itemOf }) {
+function header(pr, files, { onClose, onCloseReading, reading, slots, itemOf }) {
   const p = prPresentation(pr, { item: itemOf?.(pr) ?? null });
   const sum = files?.ok ? summarize(files.files) : null;
   const stats = sum ? statsText({ additions: sum.add, deletions: sum.del, files: sum.files }) : p.stats;
@@ -17,7 +17,7 @@ function header(pr, files, { onClose, slots, itemOf }) {
   const url = prUrl(pr);
   const copy = Object.fromEntries(copyFields(pr).map((f) => [f.key, f]));
   return h('div', { class: 'dhead' },
-    h('div', { class: 'row' }, h('button', { class: 'btn mback', onclick: onClose }, '‹ Back'),
+    h('div', { class: 'row' }, h('button', { class: 'btn mback', onclick: reading && onCloseReading ? onCloseReading : onClose }, '‹ Back'),
       (copy.ref ? copyable(copy.ref, p.ref, { cls: 'num' }) : h('span', { class: 'num' }, p.ref)), h('h2', {}, p.title), ...p.tags.map((name) => tag(name)),
       h('button', { class: 'icon-btn desk', title: 'Close', 'aria-label': 'Close', onclick: onClose }, '×')),
     h('div', { class: 'sub' }, h('span', {}, p.author),
@@ -40,10 +40,9 @@ function reviewBody(body) {
   return trustedMarkdown(h('div', { class: 'inset body' }), renderMarkdown(body.text));
 }
 
-function history(pr, { openKey, onToggleRun, now }) {
-  const rows = historyRows((pr.reviewRuns ?? []).map((r) => r.run), now);
+function historyCards(rows, { onToggleRun }) {
   return rows.map((r) =>
-    h('button', { class: 'card run', type: 'button', 'aria-selected': openKey === r.key ? 'true' : 'false', onclick: () => onToggleRun(r.key) },
+    h('button', { class: 'card run', type: 'button', onclick: () => onToggleRun(r.key) },
       h('div', { class: 'top' }, h('span', {}, r.verdict || 'review'), h('span', { class: 'meta-text' }, r.when), h('span', { class: 'code' }, r.shortSha)),
       h('div', {}, r.findingsText),
       h('div', { class: 'top' }, status(r.post.status, r.post.label), r.healthStatus ? status(r.healthStatus, r.health) : null,
@@ -54,9 +53,8 @@ function history(pr, { openKey, onToggleRun, now }) {
 function reviewPane(pr, state, handlers) {
   const rows = historyRows((pr.reviewRuns ?? []).map((r) => r.run), state.now);
   if (!rows.length) return [h('div', { class: 'none' }, 'No reviews yet')];
-  const body = state.openKey ? reviewBody(state.bodies.get(state.openKey)) : null;
-  const stack = state.historyOpen ? history(pr, { ...state, ...handlers }) : [];
-  return [body, ...stack];
+  if (state.openKey) return [reviewBody(state.bodies.get(state.openKey))];
+  return historyCards(listRows(rows, state.historyOpen), handlers);
 }
 
 function fileList(files, { onPick }) {
@@ -95,15 +93,16 @@ export function renderDetail(el, pr, state, handlers) {
   const tab = state.tab === 'batch' && !batchTab ? 'review' : state.tab;
   const filesOn = tab === 'files';
   const batchOn = tab === 'batch';
+  const reading = !filesOn && !batchOn && Boolean(state.openKey);
   const body = filesOn
     ? (state.openFile ? diffView(state.openFile, state.diff, handlers) : fileList(state.files, handlers))
     : batchOn ? batchTab
       : reviewPane(pr, state, handlers);
   setChildren(el,
-    header(pr, state.files, { ...handlers, slots: state.slots }),
+    header(pr, state.files, { ...handlers, slots: state.slots, reading }),
     state.slots?.actionBar ?? null,
     state.slots?.output ?? null,
-    h('div', { class: 'tabs' },
+    reading ? null : h('div', { class: 'tabs' },
       h('button', { class: `btn${state.historyOpen && !filesOn && !batchOn ? ' on' : ''}`, type: 'button', onclick: () => handlers.onToggleHistory() }, 'History'),
       h('button', { class: `btn${filesOn ? ' on' : ''}`, type: 'button', onclick: () => handlers.onTab(filesOn ? 'review' : 'files') }, 'Files'),
       batchTab ? h('button', { class: `btn${batchOn ? ' on' : ''}`, type: 'button', onclick: () => handlers.onTab(batchOn ? 'review' : 'batch') }, 'Batch') : null),

@@ -14,7 +14,7 @@ import { viewOf } from '../../app/mods/_lib/compact.js';
 import { cardId } from '../../app/mods/_lib/scope.js';
 import { patchRows } from '../../app/mods/_lib/diff.js';
 import { MONO } from '../../app/mods/_lib/tokens.js';
-import { relativeTime, runKey, openRunKey, historyRows, toggleHistory } from '../../app/mods/_lib/history.js';
+import { relativeTime, runKey, readingKeyOf, historyRows, toggleHistory } from '../../app/mods/_lib/history.js';
 import { applyOverlay, overlayAfter, reconcileOverlay } from '../../app/mods/_lib/board_overlay.js';
 
 const $ = (s) => document.querySelector(s);
@@ -212,7 +212,7 @@ export function render() {
     const pr = selectedPr();
     if (pr) {
       const rows = historyRows((pr.reviewRuns ?? []).map((r) => r.run), now);
-      const next = openRunKey(rows, S.detail.openKey);
+      const next = readingKeyOf(rows, S.detail.openKey);
       if (next !== S.detail.openKey) S.detail.openKey = next;
       if (next != null) loadRunBody(pr, next);
     }
@@ -230,6 +230,7 @@ export function render() {
       onToggleRun: (key) => selectRun(pr, key),
       onPick: (path) => pickFile(pr, path),
       onBack: () => { S.detail.openFile = null; S.detail.diff = null; render(); },
+      onCloseReading: () => { S.detail.openKey = null; render(); },
       itemOf: hooks.cardItem,
     });
   });

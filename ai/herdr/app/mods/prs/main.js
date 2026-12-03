@@ -20,7 +20,7 @@ import { ModelPicker, fetchChoices } from "./model_picker.js";
 import { actionLabel, writesGitHub } from "./_lib/batch.js";
 import { getArgv, terminalsOf } from "./_lib/busy.js";
 import { statsText } from "./_lib/pr_status.js";
-import { runKey, openRunKey, historyRows, toggleHistory } from "./_lib/history.js";
+import { runKey, readingKeyOf, historyRows, toggleHistory } from "./_lib/history.js";
 
 function overlayPr(d) {
   return { repoSlug: d.repoSlug ?? d.repo, number: d.number };
@@ -99,15 +99,20 @@ export default class PrsBoard extends Board {
   }
 
   onSelect(key) {
+    if (key == null) {
+      this.openKey = null;
+      this.acx.notify();
+      return;
+    }
     if (this.openKey === key) return;
     this.openKey = key;
     this.loadReview(key);
     this.acx.notify();
   }
 
-  ensurePrimaryOpen() {
+  ensureReadingKey() {
     const rows = historyRows(this.detail.runs ?? [], Date.now());
-    const next = openRunKey(rows, this.openKey);
+    const next = readingKeyOf(rows, this.openKey);
     if (next === this.openKey) return;
     this.openKey = next;
     if (next != null) this.loadReview(next);
@@ -414,7 +419,7 @@ export default class PrsBoard extends Board {
   detailView(pr, cx) {
     const item = this.workflows.itemFor(pr.repoSlug, pr.number);
     this.detail = detailOf(pr, { item });
-    this.ensurePrimaryOpen();
+    this.ensureReadingKey();
     const files = this.ensureFiles(this.detail);
     // The header counts what people wrote: once the files are known, generated ones drop out.
     if (files?.ok) {
@@ -437,6 +442,7 @@ export default class PrsBoard extends Board {
       openKey: this.openKey,
       bodyFor: (key) => this.bodyFor(key),
       onSelect: (key) => this.onSelect(key),
+      onBack: () => this.onSelect(null),
       actionBar: renderActionBar(this.actions(), {
         confirm: this.confirm,
         starting: this.launching || (mine && this.launcher.starting),

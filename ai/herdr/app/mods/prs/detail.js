@@ -1,7 +1,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, TextView } from "gpui-base";
 import { theme } from "herdr";
-import { historyRows, runKey } from "./_lib/history.js";
+import { historyRows, listRows, runKey } from "./_lib/history.js";
 import { outputModel } from "./_lib/run_output.js";
 import { SP, LAYOUT } from "./_lib/tokens.js";
 import { prPresentation } from "./_lib/pr_status.js";
@@ -10,7 +10,7 @@ import { sessionControl } from "./workflows_view.js";
 import {
   button, solidButton, scrollInset, card, placeholder, caption, textInput,
   paneBar, pinned, copyable, selectableCode, scrollBody, pane, type, text, statusText, errorLine, dangerColor, warnColor,
-  badgeRow, statsRow, tag, crumbs,
+  badgeRow, statsRow, tag, crumbs, backButton,
 } from "./_ui/ui.js";
 
 function reviewBody(id, body) {
@@ -115,7 +115,7 @@ export function renderOutput(output, { onHide, onTab, onToggleTail, onViewReview
       type(scrollInset("output-box", selectableCode("output", lines), { maxH }), "code")));
 }
 
-export function renderDetailHeader(d, { onClose, onHub, onOpenUrl, onReview, reviewState, targetSession, copied = null, onCopy = () => {}, headerTrailing = null }) {
+export function renderDetailHeader(d, { onClose, onHub, onOpenUrl, onReview, reviewState, targetSession, copied = null, onCopy = () => {}, headerTrailing = null, onBack = () => {}, reading = false }) {
   const t = theme();
   const copy = Object.fromEntries(d.copy.map((f) => [f.key, f]));
   const copyOf = (key, shown) => (copy[key] ? copyable(`copy-${key}`, copy[key], shown, { copied: copied === key, onCopy }) : shown);
@@ -123,11 +123,13 @@ export function renderDetailHeader(d, { onClose, onHub, onOpenUrl, onReview, rev
   const marks = [p.ci, p.decision, ...p.detail_issues, p.review, p.busy].filter(Boolean);
   return paneBar().p(SP.lg)
     .child(h_flex().items_center().gap(SP.sm).min_w(0)
+      .when(reading, (e) => e.child(backButton("review-back", onBack)))
       .child(div().flex_1().min_w(0).child(crumbs([
         { id: "crumb-hub", label: "Workbench", onClick: onHub },
         { id: "crumb-prs", label: "PRs", onClick: onClose },
-        { id: "crumb-pr", label: p.ref },
-      ])))
+        reading ? { id: "crumb-pr", label: p.ref, onClick: onBack } : { id: "crumb-pr", label: p.ref },
+        reading ? { id: "crumb-review", label: "Review" } : null,
+      ].filter(Boolean))))
       .when(Boolean(headerTrailing), (e) => e.child(headerTrailing)))
     .child(h_flex().gap(SP.sm).flex_wrap().items_center()
       .child(button("detail-review", "Session", () => onReview(), { disabled: !reviewState.enabled, reason: reviewState.reason }))
@@ -148,8 +150,8 @@ export function renderDetailHeader(d, { onClose, onHub, onOpenUrl, onReview, rev
     .when(marks.length > 0, (e) => e.child(badgeRow(marks)));
 }
 
-function runCard(r, { onSelect, selected = false }) {
-  return card(`run-${r.key}`, { selected }).gap(SP.xs)
+function runCard(r, { onSelect }) {
+  return card(`run-${r.key}`).gap(SP.xs)
     .on_click(() => onSelect(r.key))
     .child(h_flex().gap(SP.sm).items_center()
       .child(text("body", r.verdict || "review"))
@@ -163,27 +165,28 @@ function runCard(r, { onSelect, selected = false }) {
 }
 
 export function renderDetail(d, {
-  onClose, onHub, onOpenUrl, onReview, reviewState, nowMs, openKey, bodyFor, onSelect, actionBar, outputPanel,
+  onClose, onHub, onOpenUrl, onReview, reviewState, nowMs, openKey, bodyFor, onSelect, onBack, actionBar, outputPanel,
   tab, onTab, historyOpen, onToggleHistory, filesBody, batchBody, targetSession, copied, onCopy,
   headerTrailing = null,
 }) {
   const rows = historyRows(d.runs ?? [], nowMs);
   const filesOn = tab === "files";
   const batchOn = tab === "batch";
+  const reading = !filesOn && !batchOn && Boolean(openKey);
   return pane("prs-detail")
-    .child(renderDetailHeader(d, { onClose, onHub, onOpenUrl, onReview, reviewState, targetSession, copied, onCopy, headerTrailing }))
+    .child(renderDetailHeader(d, { onClose, onHub, onOpenUrl, onReview, reviewState, targetSession, copied, onCopy, headerTrailing, onBack, reading }))
     .child(actionBar)
     .when(Boolean(outputPanel), (e) => e.child(outputPanel))
-    .child(pinned(h_flex().px(SP.lg).py(SP.md).gap(SP.sm)
+    .when(!reading, (e) => e.child(pinned(h_flex().px(SP.lg).py(SP.md).gap(SP.sm)
       .child(button("detail-history", "History", () => onToggleHistory(), { selected: historyOpen && !filesOn && !batchOn }))
       .child(button("detail-files", "Files", () => onTab(filesOn ? "review" : "files"), { selected: filesOn }))
-      .when(batchBody != null, (e) => e.child(
-        button("detail-batch", "Batch", () => onTab(batchOn ? "review" : "batch"), { selected: batchOn })))))
+      .when(batchBody != null, (x) => x.child(
+        button("detail-batch", "Batch", () => onTab(batchOn ? "review" : "batch"), { selected: batchOn }))))))
     .when(filesOn, (e) => e.child(filesBody))
     .when(batchOn, (e) => e.child(batchBody))
     .when(!filesOn && !batchOn, (e) => e.child(scrollBody().px(SP.lg).pb(SP.lg)
       .pt(SP.sm).gap(SP.sm)
       .when(!rows.length, (x) => x.child(placeholder("No reviews yet")))
-      .when(Boolean(openKey) && rows.length > 0, (x) => x.child(reviewInset(openKey, bodyFor(openKey))))
-      .when(historyOpen, (x) => x.children(rows.map((r) => runCard(r, { onSelect, selected: r.key === openKey }))))));
+      .when(reading, (x) => x.child(reviewInset(openKey, bodyFor(openKey))))
+      .when(!reading && rows.length > 0, (x) => x.children(listRows(rows, historyOpen).map((r) => runCard(r, { onSelect }))))));
 }

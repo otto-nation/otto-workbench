@@ -220,6 +220,33 @@ FAKE_DOM='class N {}
         globalThis.Node = N;
         globalThis.document = { createElement: (t) => new E(t), createTextNode: (s) => ({ text: s }) };'
 
+DETAIL_FIX='const presentation = {
+          ref: "o/n#1", title: "t", author: "a", branch: "b", base_branch: "",
+          stats: { additions: "+0", deletions: "-0", files: "0 files" },
+          tags: [], badges: [], issues: [], detail_issues: [], row_badges: [],
+          ci: null, decision: null, review: null, busy: null,
+        };
+        const runA = { stamp: "old", reviewed_at: "2026-08-18T10:00:00Z", verdict: "comment" };
+        const runB = { stamp: "", reviewed_at: "2026-08-18T13:00:00Z", verdict: "approve" };
+        const pr = { number: 1, repoSlug: "o/n", title: "t", author: "a", branch: "b", presentation,
+          reviewRuns: [{ run: runA }, { run: runB }] };
+        document.body = { classList: { toggle() {} } };
+        const el = document.createElement("div");
+        el.classList = { toggle() {} };
+        const walk = (n, acc = []) => {
+          if (n == null) return acc;
+          if (Array.isArray(n)) { for (const x of n) walk(x, acc); return acc; }
+          acc.push(n);
+          for (const c of n.children ?? []) walk(c, acc);
+          return acc;
+        };
+        const cls = (n) => String(n.className || "");
+        const cards = () => walk(el).filter((n) => cls(n).includes("card run"));
+        const insets = () => walk(el).filter((n) => cls(n).split(/\s+/).includes("inset"));
+        const texts = () => walk(el).flatMap((n) => (n.text != null ? [n.text] : []));
+        const handlers = { onClose() {}, onTab() {}, onToggleHistory() {}, onToggleRun() {}, onPick() {}, onBack() {}, onCloseReading() {} };
+        const state = (over) => ({ tab: "review", openKey: null, historyOpen: false, bodies: new Map(), now: Date.parse("2026-08-18T14:00:00Z"), ...over });'
+
 @test "view: h() skips non-function on* keys and refuses a style attribute" {
   _web "$FAKE_DOM
         const { h } = await import(W + '/public/dom.js');
@@ -240,35 +267,26 @@ FAKE_DOM='class N {}
   [ "$output" = '[{"text":"keep"}]' ]
 }
 
-@test "view: a live run renders aria-expanded keyed by runKey" {
-  _web "$FAKE_DOM
+@test "view: the review list is cards from listRows, not the markdown body" {
+  _web "$FAKE_DOM $DETAIL_FIX
+        const { renderDetail } = await import(W + '/public/detail_view.js');
+        renderDetail(el, pr, state({}), handlers);
+        const off = { cards: cards().length, insets: insets().length, history: texts().includes('History') };
+        renderDetail(el, pr, state({ historyOpen: true }), handlers);
+        out({ off, on: { cards: cards().length, insets: insets().length } });"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"off":{"cards":1,"insets":0,"history":true},"on":{"cards":2,"insets":0}}' ]
+}
+
+@test "view: openKey drills into the review body and hides the cards" {
+  _web "$FAKE_DOM $DETAIL_FIX
         const { runKey } = await import(L + '/history.js');
         const { renderDetail } = await import(W + '/public/detail_view.js');
-        const presentation = {
-          ref: 'o/n#1', title: 't', author: 'a', branch: 'b', base_branch: '',
-          stats: { additions: '+0', deletions: '-0', files: '0 files' },
-          tags: [], badges: [], issues: [], detail_issues: [], row_badges: [],
-          ci: null, decision: null, review: null, busy: null,
-        };
-        const run = { stamp: '', reviewed_at: '2026-08-18T13:00:00Z', verdict: 'approve' };
-        const pr = { number: 1, repoSlug: 'o/n', title: 't', author: 'a', branch: 'b', presentation, reviewRuns: [{ run }] };
-        document.body = { classList: { toggle() {} } };
-        const el = document.createElement('div');
-        el.classList = { toggle() {} };
-        renderDetail(el, pr, { tab: 'review', openKey: runKey(run), historyOpen: true, bodies: new Map(), now: Date.parse('2026-08-18T14:00:00Z') }, {
-          onClose() {}, onTab() {}, onToggleHistory() {}, onToggleRun() {}, onPick() {}, onBack() {},
-        });
-        const walk = (n, acc = []) => {
-          if (n == null) return acc;
-          if (Array.isArray(n)) { for (const x of n) walk(x, acc); return acc; }
-          acc.push(n);
-          for (const c of n.children ?? []) walk(c, acc);
-          return acc;
-        };
-        const btn = walk(el).find((n) => n.attrs && n.attrs['aria-selected'] === 'true');
-        out({ key: runKey(run), selected: btn && btn.attrs['aria-selected'], empty: runKey(run) === '' });"
+        const bodies = new Map([[runKey(runB), { ok: true, text: '# Review' }]]);
+        renderDetail(el, pr, state({ openKey: runKey(runB), historyOpen: true, bodies }), handlers);
+        out({ cards: cards().length, insets: insets().length, history: texts().includes('History'), files: texts().includes('Files') });"
   [ "$status" -eq 0 ]
-  [ "$output" = '{"key":"live@2026-08-18T13:00:00Z","selected":"true","empty":false}' ]
+  [ "$output" = '{"cards":0,"insets":1,"history":false,"files":false}' ]
 }
 
 @test "view: history rows and files are buttons; History and Files are outline controls" {

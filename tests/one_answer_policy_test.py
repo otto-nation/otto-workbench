@@ -22,7 +22,7 @@ GIT_OPS = REPO_ROOT / "ai" / "guidelines" / "rules" / "git-operations.md"
 GIT_WORKFLOW = REPO_ROOT / "ai" / "skills" / "git-workflow" / "SKILL.md"
 SUBAGENTS = REPO_ROOT / "ai" / "skills" / "subagents" / "SKILL.md"
 SELF_REVIEW = REPO_ROOT / "ai" / "skills" / "self-review" / "SKILL.md"
-PR_REBASE_SKILL = REPO_ROOT / "ai" / "skills" / "update-branch" / "SKILL.md"
+UPDATE_BRANCH_SKILL = REPO_ROOT / "ai" / "skills" / "update-branch" / "SKILL.md"
 AI_AUTOMATION = REPO_ROOT / "docs" / "ai-automation.src.md"
 
 _BARE_REBASE = "pr rebase --branch <branch>"
@@ -57,7 +57,7 @@ def _exit1_push_only_finish() -> str:
 def test_unpushed_rebase_finish_is_push_only_from_the_contract():
     finish = _exit1_push_only_finish()
     pushing = _section(GIT_OPS.read_text(), "Pushing")
-    skill = PR_REBASE_SKILL.read_text()
+    skill = UPDATE_BRANCH_SKILL.read_text()
     step3 = skill.split("### 3. Finish the push", 1)[1].split("## Constraints", 1)[0]
     docs = AI_AUTOMATION.read_text()
 

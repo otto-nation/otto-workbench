@@ -51,19 +51,31 @@ Do this before `pr rebase` or `git merge`. It is the one look this skill takes.
 Do not preflight landed / conflict-budget / the CLI's automatic squash — those
 stay `pr rebase`'s once rebase is the path.
 
-Work in the branch's worktree (`wt switch <branch>` if it has none). Read:
+Target the branch's worktree. `wt switch <branch>` creates one if it has none;
+it does not change later tool-call cwd. Qualify every git/gh/`pr` command with
+`-C <worktree>`, `--repo-dir <worktree>`, or `--branch <branch>` — never a
+bare command after `wt switch`. `git-operations.md` § Cross-Worktree Safety.
 
-1. PR state — `gh pr view --json isDraft,reviewDecision,state,baseRefName,url`
-   (no PR is a valid answer). Review activity means reviews are present or the
-   PR is ready for review, not merely that a draft exists.
+Fetch first, then read (stale `origin/<base>` folds base commits into a squash):
+
+```bash
+git -C <worktree> fetch origin
+```
+
+1. PR state — `gh pr view --json isDraft,reviewDecision,reviews,reviewRequests,state,baseRefName,url`
+   (no PR is a valid answer). Review activity means `reviews` or `reviewRequests`
+   are present or the PR is ready for review (`isDraft` false), not merely that a
+   draft exists. `reviewDecision` stays empty on drafts and `COMMENTED` reviews.
 2. Authors, subjects, merge commits —
-   `git log --format=%ae origin/<base>..HEAD`,
-   `git log --oneline origin/<base>..HEAD`,
-   `git log --merges --oneline origin/<base>..HEAD`
+   `git -C <worktree> log --format=%ae origin/<base>..HEAD`,
+   `git -C <worktree> log --oneline origin/<base>..HEAD`,
+   `git -C <worktree> log --merges --oneline origin/<base>..HEAD`
 3. Stacked — the PR base is another feature branch, or local ancestry shows a
    parent that is not trunk
 
 `<base>` is the PR's `baseRefName`, else the repo's default branch.
+If `state` is `MERGED` or `CLOSED`, stop: report that and do not merge or push.
+`pr rebase` refuses those with exit 4; do not take the merge-main path instead.
 
 ### Squash first?
 
@@ -75,64 +87,68 @@ Squash when all of these hold:
 - not a stacked parent whose children still sit on these commits
 - no review activity on an open PR, unless the user asked to squash
 
-How: `git reset --soft "$(git merge-base HEAD origin/<base>)"` then one
+How: require a clean tree (`git -C <worktree> status --porcelain` empty) or
+stash first. Then `git -C <worktree> reset --soft "$(git -C <worktree> merge-base HEAD origin/<base>)"` then one
 conventional commit whose header describes the whole change (never `--amend`).
 Then the refresh below. After a squash, **rebase** is the refresh — one commit
 to replay.
 
 Skip squash when the commits are the story (a rebase-merge repo with an
-intentional `feat:`/`fix:` sequence), when there are multiple authors, or when
-the user said to keep history. A squash the user asked for is this same reset,
-even if the bullets above would skip it.
+intentional `feat:`/`fix:` sequence), when there are multiple authors, when
+the user said to keep history, or when they asked only to report conflicts
+(`--stop-on-conflict` / "just tell me what conflicts"). A squash the user asked
+for is this same reset, even if the bullets above would skip it.
 
 ### Merge main vs rebase
 
-**Rebase** (`pr rebase --fix` unless they asked for no AI) when any of:
+Rank in this order; stop at the first that applies:
 
-- they said rebase (this wins)
-- no PR, or a draft with no reviewers
-- stacked
-- we just squashed to one commit
+1. They said **rebase** — rebase.
+2. They said **merge main** (or merge the base in) — merge main, even on a
+   draft, a local branch, or a branch with no PR.
+3. The branch already has merge commits from trunk — merge main (do not replay
+   across those merges).
+4. Stacked, or we just squashed to one commit — rebase.
+5. Open PR (`state` OPEN) with review activity or ready for review — merge main.
+6. No PR, or a draft with no reviewers (`reviews` and `reviewRequests` empty) —
+   rebase.
+7. They said update / catch up / bring up to date, without saying rebase or
+   merge main, and none of the above decided — merge main only for an **open**
+   PR. If there is no PR, rebase. Never merge or push a `MERGED`/`CLOSED` PR.
 
-Then go to *Rebase* below. Do not repeat this look.
+**Rebase** is `pr rebase --fix` unless they asked for no AI. Then go to *Rebase*
+below. Do not repeat this look.
 
-**Merge main** (do it, do not ask) when rebase did not win and any of:
-
-- open PR with review activity or ready for review
-- the branch already has merge commits from trunk
-- they said update / catch up / merge main / bring up to date, without saying
-  rebase
-
-Then go to *Merge main* below.
-
-If both would apply, named rebase wins; stacked wins over merge-main;
-just-squashed wins over merge-main.
+**Merge main** (do it, do not ask) goes to *Merge main* below.
 
 ## Merge main
 
 Fetch, then merge the base:
 
 ```bash
-git fetch origin
-git merge --no-verify origin/<base>
+git -C <worktree> fetch origin
+git -C <worktree> merge --no-verify origin/<base>
 ```
 
-On conflicts, resolve hunk by hunk with Bash (`git-workflow/SKILL.md` § Rebase,
-Cherry-Pick, Merge Conflicts). During a merge `--ours` is the feature branch and
+On conflicts, resolve hunk by hunk with Bash (`git-workflow/SKILL.md` § Rebase, Cherry-Pick, Merge Conflicts). During a merge `--ours` is the feature branch and
 `--theirs` is the base — still never take a side whole in a hand-written file.
-Check the file still parses, `git add` it, then `git commit --no-verify` only
+Check the file still parses, `git -C <worktree> add` it, then `git -C <worktree> commit --no-verify` only
 while `MERGE_HEAD` exists. If the merge completed cleanly, `git merge --no-verify`
 already made the commit.
 
 Publish with:
 
 ```bash
-pr push --expect <sha> --no-verify
+pr push --branch <branch> --expect <sha> --no-verify
 ```
 
-`<sha>` is `origin/<branch>` as it is now (what the lease must match), never the
-merge commit. Never a raw `git push --no-verify`. `--no-push` withholds this
+`<sha>` is the full 40-char remote tip **before** this push (what the lease must
+match), never the merge commit. Resolve it with
+`git ls-remote origin refs/heads/<branch>` (or `git rev-parse origin/<branch>`
+after fetch). Never a raw `git push --no-verify`. `--no-push` withholds this
 push; report that the merge is local.
+`pr push` exits 1 if `origin/<branch>` does not exist or moved off `<sha>` —
+report stderr and stop; do not retry or fall back to `git push`.
 
 This path is done when that push has run, or when the user asked to withhold it.
 
@@ -157,12 +173,12 @@ SHA. The rungs below it yield a branch name that is resolved as
 
 ## Arguments
 
-- `branch` (optional): Target branch to rebase. Passed as `--branch` to
+- `branch` (optional): Target branch. On the rebase path, passed as `--branch` to
   `pr rebase`, which resolves the worktree automatically — and creates one with
-  `wt switch` from any checkout when the branch has none, so there is no need
-  to make it first. `--abort` and `--push-only` never create a worktree: they
-  continue work that must already be in a checkout. When omitted, the current
-  branch is used.
+  `wt switch` from any checkout when the branch has none. `--abort` and `--push-only` never create a worktree: they
+  continue work that must already be in a checkout. On the merge-main path, pass
+  `--branch` to `pr push` and `-C <worktree>` to git; `wt switch` does not persist
+  cwd. When omitted, the current branch is used.
 - `--fix` (optional): Resolve conflicts with AI and rebase (force-pushes
   unless `--no-push`). Pass it on the first run unless the user asked for no AI:
   it calls the AI only for a conflict default mode would have aborted on, so a

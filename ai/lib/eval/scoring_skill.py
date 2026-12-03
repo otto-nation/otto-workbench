@@ -39,8 +39,8 @@ belongs to.
 
 The CLIs the skill drives are stubbed by `responses.json`, one key per binary
 name, fail-closed by default so a fixture gap cannot read as a pass. A case opts
-a binary into `on_no_match: "passthrough"` when it wants the real one — both
-`pr-rebase` cases do this for `git`, because the fixture is a real repo and
+a binary into `on_no_match: "passthrough"` when it wants the real one — the
+`pr-rebase-*` cases do this for `git`, because the fixture is a real repo and
 `git status` should work there. A binary left out entirely is not intercepted at
 all and no trace line is recorded for it, so a binary named as the leading token
 of any group needs an entry here or the group can never be satisfied or violated.

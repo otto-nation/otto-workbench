@@ -505,7 +505,8 @@ export default class PrsBoard extends Board {
       onCopy: (field) => this.copyField(field),
       onClose: () => this.closeDetail(cx),
       onHub: () => this.goHub(),
-      headerTrailing: this.inPanel ? this.fullscreenButton() : null,
+      headerTrailing: this.detailChrome(),
+      showTrail: this.detailShowTrail(),
       // The browser is on this Mac even when the PR's repo is on a remote machine.
       onOpenUrl: (url) => exec("open", [url]),
     });

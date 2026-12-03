@@ -115,7 +115,7 @@ export function renderOutput(output, { onHide, onTab, onToggleTail, onViewReview
       type(scrollInset("output-box", selectableCode("output", lines), { maxH }), "code")));
 }
 
-export function renderDetailHeader(d, { onClose, onHub, onOpenUrl, onReview, reviewState, targetSession, copied = null, onCopy = () => {}, headerTrailing = null, onBack = () => {}, reading = false }) {
+export function renderDetailHeader(d, { onClose, onHub, onOpenUrl, onReview, reviewState, targetSession, copied = null, onCopy = () => {}, headerTrailing = null, onBack = () => {}, reading = false, showTrail = false }) {
   const t = theme();
   const copy = Object.fromEntries(d.copy.map((f) => [f.key, f]));
   const copyOf = (key, shown) => (copy[key] ? copyable(`copy-${key}`, copy[key], shown, { copied: copied === key, onCopy }) : shown);
@@ -124,12 +124,13 @@ export function renderDetailHeader(d, { onClose, onHub, onOpenUrl, onReview, rev
   return paneBar().p(SP.lg)
     .child(h_flex().items_center().gap(SP.sm).min_w(0)
       .when(reading, (e) => e.child(backButton("review-back", onBack)))
-      .child(div().flex_1().min_w(0).child(crumbs([
+      .when(showTrail, (e) => e.child(div().flex_1().min_w(0).child(crumbs([
         { id: "crumb-hub", label: "Workbench", onClick: onHub },
         { id: "crumb-prs", label: "PRs", onClick: onClose },
         reading ? { id: "crumb-pr", label: p.ref, onClick: onBack } : { id: "crumb-pr", label: p.ref },
         reading ? { id: "crumb-review", label: "Review" } : null,
-      ].filter(Boolean))))
+      ].filter(Boolean)))))
+      .when(!showTrail, (e) => e.child(div().flex_1().min_w(0)))
       .when(Boolean(headerTrailing), (e) => e.child(headerTrailing)))
     .child(h_flex().gap(SP.sm).flex_wrap().items_center()
       .child(button("detail-review", "Session", () => onReview(), { disabled: !reviewState.enabled, reason: reviewState.reason }))
@@ -167,14 +168,14 @@ function runCard(r, { onSelect }) {
 export function renderDetail(d, {
   onClose, onHub, onOpenUrl, onReview, reviewState, nowMs, openKey, bodyFor, onSelect, onBack, actionBar, outputPanel,
   tab, onTab, historyOpen, onToggleHistory, filesBody, batchBody, targetSession, copied, onCopy,
-  headerTrailing = null,
+  headerTrailing = null, showTrail = false,
 }) {
   const rows = historyRows(d.runs ?? [], nowMs);
   const filesOn = tab === "files";
   const batchOn = tab === "batch";
   const reading = !filesOn && !batchOn && Boolean(openKey) && rows.length > 0;
   return pane("prs-detail")
-    .child(renderDetailHeader(d, { onClose, onHub, onOpenUrl, onReview, reviewState, targetSession, copied, onCopy, headerTrailing, onBack, reading }))
+    .child(renderDetailHeader(d, { onClose, onHub, onOpenUrl, onReview, reviewState, targetSession, copied, onCopy, headerTrailing, onBack, reading, showTrail }))
     .child(actionBar)
     .when(Boolean(outputPanel), (e) => e.child(outputPanel))
     .when(!reading, (e) => e.child(pinned(h_flex().px(SP.lg).py(SP.md).gap(SP.sm)

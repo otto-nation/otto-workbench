@@ -38,9 +38,10 @@ This file is agent identity and herdr IA, not that doc.
 - PRs: Team is other people's PRs, Mine is the viewer's; the same PR is
   never on both.
   <!-- added by /architecture 2026-11-27 -->
-- PRs: the herdr panel fills with detail unless fullscreen (then the
-  list stays beside it); Open session is Mine only.
-  <!-- added by /architecture 2026-12-02 -->
+- PRs: the herdr panel fills with detail; fullscreen keeps the list
+  beside it unless the PR is expanded (then the window is that PR).
+  Open session is Mine only.
+  <!-- added by /architecture 2026-12-03 -->
 - Settings edits this machine's model config. Picker writes mark the
   pane dirty; `Sync` (`otto-workbench ai sync`) applies them.
   <!-- added by /architecture 2026-11-27 -->

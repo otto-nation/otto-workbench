@@ -148,19 +148,26 @@ _q() {
   [ "$output" = '[["acme/box#7","review","pane-1"],[null,null,null]]' ]
 }
 
-@test "this machine runs otto-queue and the log tail directly, with no remote preamble" {
+@test "this machine runs otto-queue and the log tail through the workbench env preamble" {
   _q '
     const calls = [];
     const exec = async (cmd, args, opts) => {
-      calls.push({ cmd, args: [...args], on: opts && opts.on });
-      return { code: 0, stdout: cmd === "tail" ? "line\n" : "", stderr: "" };
+      calls.push({
+        cmd,
+        dashc: args[0],
+        preamble: args[1] === d.REMOTE_PREAMBLE,
+        isolate: args[1] === d.REMOTE_ISOLATE_PREAMBLE,
+        inner: args.slice(2),
+        on: opts && opts.on,
+      });
+      return { code: 0, stdout: args.includes("tail") ? "line\n" : "", stderr: "" };
     };
     await q.loadStatus(exec, { on: null, cwd: null });
     const log = await q.loadLog(exec, { on: null, cwd: null }, "/s/queue/logs/4.log");
     process.stdout.write(JSON.stringify({ calls, log }));
   '
   [ "$status" -eq 0 ]
-  [ "$output" = '{"calls":[{"cmd":"otto-queue","args":["status","--json","--slots"],"on":null},{"cmd":"tail","args":["-n","80","/s/queue/logs/4.log"],"on":null}],"log":{"ok":true,"text":"line\n"}}' ]
+  [ "$output" = '{"calls":[{"cmd":"sh","dashc":"-c","preamble":true,"isolate":false,"inner":["sh","otto-queue","status","--json","--slots"],"on":null},{"cmd":"sh","dashc":"-c","preamble":true,"isolate":false,"inner":["sh","tail","-n","80","/s/queue/logs/4.log"],"on":null}],"log":{"ok":true,"text":"line\n"}}' ]
 }
 
 @test "logNote: ticket, queued job, finished job without a log" {
@@ -314,6 +321,9 @@ _q() {
   _q '
     const calls = [];
     const exec = async (cmd, args) => {
+      if (cmd === "sh" && args[0] === "-c" && args[2] === "sh") {
+        cmd = args[3]; args = args.slice(4);
+      }
       calls.push({ cmd, args: [...args] });
       if (args.includes("--slots")) {
         return {
@@ -336,6 +346,7 @@ _q() {
   _q '
     const calls = [];
     const exec = async (cmd, args) => {
+      if (cmd === "sh" && args[0] === "-c" && args[2] === "sh") args = args.slice(4);
       calls.push([...args]);
       return { code: 1, stdout: "", stderr: "otto-queue: ledger locked" };
     };

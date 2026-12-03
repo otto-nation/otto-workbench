@@ -60,9 +60,10 @@ function splitBody(list, detail, { rail = false } = {}) {
   if (!detail) return list;
   const left = rail
     ? list.flex_none().max_w(railMaxW()).min_w(0).min_h(0)
-    : list.flex_1().min_w(0).min_h(0);
+    : list.flex_1().min_w(LAYOUT.colMin).min_h(0);
   return h_flex().flex_1().min_h(0).min_w(0)
     .child(left)
+    .child(div().flex_none().w(SP.hair).min_h(0).bg(theme().border))
     .child(detail.flex_1().min_w(0).min_h(0));
 }
 
@@ -79,6 +80,8 @@ export default class PrsBoard extends View {
     // The copy mounted in the side panel (not its width) decides whether it offers Full screen.
     this.inPanel = isPanelCopy(props());
     this.fsState = null;
+    this.prExpanded = false;
+    this.expandedEnteredFs = false;
     this.wasShown = this.shown();
     if (this.inPanel) {
       cx.timer.every(1000, (cx) => {
@@ -258,7 +261,7 @@ export default class PrsBoard extends View {
       ? (view.prs.find((p) => cardId(p) === this.selectedId) ?? this.selectedPr) : null;
     const open = picked ? this.detailView(picked, cx) : null;
     const fullscreen = !this.inPanel || fullscreenState(layout()) === "on";
-    const shell = shellOf(this.size?.width, Boolean(open), { fullscreen });
+    const shell = shellOf(this.size?.width, Boolean(open), { fullscreen, expanded: this.prExpanded });
     const note = (e) => e.on_size_change((size, cx2) => this.onSize(size, cx2));
     if (shell === "detail") return note(open);
     if (this.batchOpen && tabOf() === "mine" && !open) {
@@ -295,8 +298,9 @@ export default class PrsBoard extends View {
     return boardModel(view, { tab, filters: filtersOf(), scope: scopeOf() });
   }
 
-  // The herdr panel fills with detail unless fullscreen (then the list stays beside it). Back
-  // clears selectedId. The card is looked up in the live state on every render, so its runs and
+  // The herdr panel fills with detail unless fullscreen (then the list stays beside it).
+  // Expanded fullscreen is the PR alone. Close and the PRs crumb clear selectedId. The card is
+  // looked up in the live state on every render, so its runs and
   // busy state follow refreshes; the clicked copy only stands in if the PR drops out of the list.
   // `tab` names the detail tab to open on; omitted, the detail keeps its current tab.
   openDetail(pr, cx, tab = null) {
@@ -313,6 +317,28 @@ export default class PrsBoard extends View {
 
   closeDetail(cx) {
     this.selectedId = this.selectedPr = null;
+    const leaveFs = this.expandedEnteredFs;
+    this.prExpanded = false;
+    this.expandedEnteredFs = false;
+    if (leaveFs) exitFullscreen();
+    this.acx.notify();
+  }
+
+  toggleDetailExpand() {
+    if (this.prExpanded) {
+      this.prExpanded = false;
+      if (this.expandedEnteredFs) {
+        this.expandedEnteredFs = false;
+        exitFullscreen();
+      }
+      this.acx.notify();
+      return;
+    }
+    this.prExpanded = true;
+    if (this.inPanel && fullscreenState(layout()) !== "on") {
+      this.expandedEnteredFs = true;
+      enterFullscreen();
+    }
     this.acx.notify();
   }
 
@@ -442,6 +468,25 @@ export default class PrsBoard extends View {
       }
       enterFullscreen();
     }, { selected: state === "on" });
+  }
+
+  expandDetailButton() {
+    return iconButton("detail-expand", "mods/prs/fullscreen.svg", this.prExpanded ? "Exit full screen" : "Full screen", () => this.toggleDetailExpand(), { selected: this.prExpanded });
+  }
+
+  closeDetailButton() {
+    return iconButton("detail-close", "mods/prs/close.svg", "Close", () => this.closeDetail());
+  }
+
+  detailChrome() {
+    return h_flex().gap(SP.sm).items_center()
+      .child(this.expandDetailButton())
+      .child(this.closeDetailButton());
+  }
+
+  detailShowTrail() {
+    const fullscreen = !this.inPanel || fullscreenState(layout()) === "on";
+    return this.prExpanded || !fullscreen;
   }
 
   compactView(state, t, cx, load, detail) {

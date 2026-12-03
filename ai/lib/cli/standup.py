@@ -31,7 +31,7 @@ _SEARCH_OPEN_JSON = "number,repository"
 _SEARCH_MERGED_JSON = "number,title,url,repository,closedAt"
 _ROLLUP_JSON = "statusCheckRollup"
 _PENDING_ROLLUP = [{"name": "statusCheckRollup", "state": "PENDING"}]
-_BLOCKED_MERGEABLE = frozenset({"CONFLICTING", "UNKNOWN", "DIRTY"})
+_CONFLICT_MERGEABLE = frozenset({"CONFLICTING", "DIRTY"})
 
 
 class FetchError(Exception):
@@ -87,30 +87,54 @@ def format_blockers(
     fail: list[str],
     pending: bool,
     merge_state: str,
+    review: str = "",
 ) -> str:
     """Standup suffix for an open PR; empty when nothing blocks merge."""
     parts: list[str] = []
-    if mergeable in _BLOCKED_MERGEABLE:
+    if mergeable in _CONFLICT_MERGEABLE:
         parts.append("conflicts")
+    elif mergeable == "UNKNOWN":
+        parts.append("mergeability unknown")
     parts.extend(fail)
     if pending:
         parts.append("pending")
     if merge_state == "BEHIND":
         parts.append("behind")
+    elif (
+        merge_state == "BLOCKED"
+        and review == "APPROVED"
+        and not parts
+    ):
+        parts.append("blocked")
     return ", ".join(parts)
 
 
 def bucket_open(pr: dict[str, Any]) -> str:
     """Which standup section an open PR belongs in."""
-    if pr.get("isDraft"):
-        return DRAFT
-    if pr.get("reviewDecision") == "APPROVED":
-        return APPROVED
-    mergeable = pr.get("mergeable") or ""
-    if mergeable in _BLOCKED_MERGEABLE:
-        return BLOCKED
     rollup = pr.get("statusCheckRollup")
-    if ci_fail_names(rollup) or ci_pending(rollup):
+    return _bucket_open(
+        bool(pr.get("isDraft")),
+        pr.get("reviewDecision") or "",
+        pr.get("mergeable") or "",
+        ci_fail_names(rollup),
+        ci_pending(rollup),
+    )
+
+
+def _bucket_open(
+    is_draft: bool,
+    review: str,
+    mergeable: str,
+    fail: list[str],
+    pending: bool,
+) -> str:
+    if is_draft:
+        return DRAFT
+    if review == "APPROVED":
+        return APPROVED
+    if mergeable in _CONFLICT_MERGEABLE or mergeable == "UNKNOWN":
+        return BLOCKED
+    if fail or pending:
         return BLOCKED
     return WAITING
 
@@ -135,8 +159,16 @@ def item_from_open(pr: dict[str, Any], repo: str) -> dict[str, Any]:
         "reviewDecision": pr.get("reviewDecision") or "",
         "fail": fail,
         "pending": pending,
-        "blockers": format_blockers(mergeable, fail, pending, merge_state),
-        "bucket": bucket_open(pr),
+        "blockers": format_blockers(
+            mergeable, fail, pending, merge_state, pr.get("reviewDecision") or "",
+        ),
+        "bucket": _bucket_open(
+            bool(pr.get("isDraft")),
+            pr.get("reviewDecision") or "",
+            mergeable,
+            fail,
+            pending,
+        ),
     }
 
 
@@ -225,7 +257,7 @@ def _needs_ci(pr: dict[str, Any]) -> bool:
     if pr.get("isDraft"):
         return False
     mergeable = pr.get("mergeable") or ""
-    return mergeable not in _BLOCKED_MERGEABLE
+    return mergeable not in _CONFLICT_MERGEABLE
 
 
 def _with_rollup(pr: dict[str, Any], repo: str) -> dict[str, Any]:

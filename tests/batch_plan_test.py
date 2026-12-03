@@ -12,6 +12,7 @@ if str(LIB_DIR) not in sys.path:
 import batch.model  # noqa: E402
 import batch.plan  # noqa: E402
 import pr.domains  # noqa: E402
+import pr.owed_feedback  # noqa: E402
 import pr.state  # noqa: E402
 import pr.target  # noqa: E402
 from batch.model import RebaseWhen, Step  # noqa: E402
@@ -48,7 +49,7 @@ def _threads_node(*threads):
 
 
 def test_comments_need_counts_unresolved_unsettled_threads(monkeypatch):
-    monkeypatch.setattr(batch.plan, "_settled_from", lambda state, threads, viewer: {"T2"})
+    monkeypatch.setattr(pr.owed_feedback, "_settled_from", lambda state, threads, viewer: {"T2"})
     node = _threads_node({"id": "T1", "isResolved": False}, {"id": "T2", "isResolved": False},
                          {"id": "T3", "isResolved": True})
     assert batch.plan.comments_need(node, "me", None) == \
@@ -56,9 +57,14 @@ def test_comments_need_counts_unresolved_unsettled_threads(monkeypatch):
 
 
 def test_comments_not_needed_when_every_open_thread_is_settled(monkeypatch):
-    monkeypatch.setattr(batch.plan, "_settled_from", lambda state, threads, viewer: {"T1"})
+    monkeypatch.setattr(pr.owed_feedback, "_settled_from", lambda state, threads, viewer: {"T1"})
     node = _threads_node({"id": "T1", "isResolved": False})
     assert batch.plan.comments_need(node, "me", None).needed is False
+
+
+def test_plan_search_fields_are_the_comments_need_fragment():
+    """The planner must not grow a second copy of the node comments_need reads."""
+    assert pr.owed_feedback.COMMENTS_NODE_FIELDS in batch.plan._PR_FIELDS
 
 
 def test_review_needed_when_no_file(tmp_path):

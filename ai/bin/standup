@@ -2,7 +2,7 @@
 """JSON inventory of the current user's PRs in one GitHub org.
 
 Called by the `standup` skill (`ai/skills/standup`). Prints buckets for
-landed, waiting on review, approved, CI/conflicts, and drafts.
+landed, needs reply, waiting on review, approved, CI/conflicts, and drafts.
 
 ```
 standup [--org ORG] [--days N] [--cwd DIR]

@@ -1,4 +1,5 @@
-"""What a PR is owed an answer for — the one definition `pr comments` and `pr batch` share.
+"""What a PR is owed an answer for — the one definition `pr comments`, `pr batch`
+and standup share.
 
 Owed feedback is three things: review threads triage would still classify
 (not RESOLVED or ADDRESSED, and nobody has settled); review bodies from
@@ -8,10 +9,11 @@ that are not a bot's (`PRData.non_self_issue_comments`). The two top-level
 kinds are then filtered through the seen record a successful triage writes
 (`CommentsSummary.seen_*`), keyed on comment id *and* edit stamp.
 
-`pr comments` flags what triage may skip with `mark_seen`; `pr batch` plans
-its comments step from `owed_feedback`. Both read seen-ness through
-`is_seen`, so the planner cannot skip a review body that `pr comments` would
-decompose, nor plan a step for one it would drop.
+`pr comments` flags what triage may skip with `mark_seen`; `pr batch` and
+standup both call `comments_need` over a search node so they cannot disagree
+with `pr comments` about what is owed. Both read seen-ness through `is_seen`,
+so the planner cannot skip a review body that `pr comments` would decompose,
+nor plan a step for one it would drop.
 """
 
 # doc-group: publishing
@@ -21,6 +23,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+import gh.pr_pages
 from gh.pr_data import PRData
 from pr.comments import compute_thread_state
 from pr.comments_state import ThreadState
@@ -28,7 +31,40 @@ from pr.comments_state import ThreadState
 if TYPE_CHECKING:
     # Type-only: `pr.domains` renders an `OwedFeedback` on the status line, so
     # it imports this module and a runtime import back would be a cycle.
+    # `pr.state` imports domains, so comments_need takes PRState only as a hint.
     from pr.domains import CommentsSummary
+    from pr.state import PRState
+
+# Newest comments on each thread — all `settlement.settled_ids` reads. Nested
+# under reviewThreads, so GitHub prices it per thread.
+# ceiling: a reply older than a thread's newest five comments, posted after
+# the thread was settled, leaves the PR with no comments owed; raise this
+# once a thread is seen to carry that much traffic between two plans.
+THREAD_COMMENTS = 5
+
+# GitHub 502s a request that runs past about ten seconds; each PR's nested
+# threads cost about a quarter of a second.
+# ceiling: lower if a 10-PR comments search 502s; raise only if pages are
+# fast and round-trips dominate.
+COMMENTS_SEARCH_PAGE = 10
+
+# ceiling: reviewThreads first:100 is unpaginated; page it if a PR has >100
+# threads. A PR whose only unanswered feedback is older than its newest 100
+# reviews or PR comments is invisible here; page them, as `pr comments` does,
+# once a PR carries that much top-level traffic.
+COMMENTS_NODE_FIELDS = f"""
+  headRefOid
+  headRefName
+  baseRefName
+  reviewThreads(first: {gh.pr_pages.GQL_THREADS_LIMIT}) {{
+    nodes {{ id isResolved comments(last: {THREAD_COMMENTS}) {{
+      nodes {{ createdAt lastEditedAt author {{ login }} }} }} }}
+  }}
+  reviews(last: {gh.pr_pages.GQL_REVIEWS_LIMIT}) {{
+    nodes {{ databaseId state body minimizedReason lastEditedAt author {{ login __typename }} }}
+  }}
+  comments(last: {gh.pr_pages.GQL_ISSUE_COMMENTS_LIMIT}) {{ nodes {{ databaseId lastEditedAt author {{ login __typename }} }} }}
+""".rstrip("\n") + "\n"
 
 
 def edit_stamp(comment: dict) -> str:
@@ -136,3 +172,40 @@ def owed_feedback(pr_data: PRData, settled: set[str],
         issue_comments=sum(1 for c in pr_data.non_self_issue_comments(me)
                            if not is_seen(c, seen_comments)),
     )
+
+
+def comments_need(
+    node: dict, viewer: str, state: "PRState | None",
+) -> OwedFeedback:
+    """Whether `pr comments` would find feedback to answer on *node*'s PR.
+
+    The answer is `owed_feedback`, read over a search node's threads, newest
+    reviews and PR comments — the same subset `pr batch` plans from — so the
+    planner, standup and `pr comments` cannot disagree about what is owed.
+    """
+    data = PRData(
+        viewer_login=viewer, head_sha=node.get("headRefOid", ""),
+        head_ref=node.get("headRefName", ""), base_ref=node.get("baseRefName") or "",
+        review_threads=(node.get("reviewThreads") or {}).get("nodes") or [],
+        reviews=(node.get("reviews") or {}).get("nodes") or [],
+        issue_comments=(node.get("comments") or {}).get("nodes") or [],
+    )
+    return owed_feedback(
+        data, _settled_from(state, data.review_threads, viewer),
+        state.comments if state is not None else None)
+
+
+def _settled_from(
+    state: "PRState | None", threads: list[dict], viewer: str,
+) -> set[str]:
+    """The threads *state* settles, by the rule `pr comments` triages on."""
+    if state is None:
+        return set()
+    # Imported here: pr.settlement imports pr.state, which imports domains,
+    # which imports this module.
+    import pr.settlement
+    comments = {
+        t["id"]: (t.get("comments") or {}).get("nodes") or []
+        for t in threads if t.get("id")
+    }
+    return pr.settlement.settled_ids(state.fix.fix, comments, viewer)

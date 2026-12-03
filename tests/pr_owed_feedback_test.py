@@ -224,3 +224,35 @@ def test_describe_names_each_kind_and_nothing_when_none_is_owed():
     assert OwedFeedback().describe() == "" and not OwedFeedback().owed
     assert OwedFeedback(threads=2, review_bodies=1, issue_comments=3).describe() == (
         "2 unresolved threads, 1 unanswered review body, 3 unanswered PR comments")
+
+
+# ── comments_need: GraphQL search node → the same OwedFeedback ──────────────
+#
+# batch.plan and standup both walk a search node, not a PRData. This is the
+# one adapter; a second unwrapper would be free to disagree about nesting.
+
+
+def _node(*, threads=(), reviews=(), comments=()):
+    return {
+        "headRefOid": "h", "headRefName": "b", "baseRefName": "main",
+        "reviewThreads": {"nodes": list(threads)},
+        "reviews": {"nodes": list(reviews)},
+        "comments": {"nodes": list(comments)},
+    }
+
+
+def test_comments_need_unwraps_a_search_node():
+    """Nested reviewThreads.nodes, not a flat list — that is the search shape."""
+    owed = pr.owed_feedback.comments_need(
+        _node(threads=[{"id": "T1", "isResolved": False}]), "me", None)
+    assert owed == OwedFeedback(threads=1)
+    assert owed.describe() == "1 unresolved thread"
+
+
+def test_comments_need_reads_seen_from_state():
+    import pr.state
+    state = pr.state.new_state("o/a", "b", None, "h", "/repos/a")
+    state.comments = CommentsSummary(
+        seen_review_body_comments={1: ""}, updated_at="2026-01-01T00:00:00Z")
+    owed = pr.owed_feedback.comments_need(_node(reviews=[_review(1)]), "me", state)
+    assert owed == OwedFeedback()

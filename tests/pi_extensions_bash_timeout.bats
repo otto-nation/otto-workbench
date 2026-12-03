@@ -54,7 +54,7 @@ _guard() {
   [ "$output" = too_long ]
 }
 
-@test "bash-timeout-guard: a short bound on git is refused" {
+@test "bash-timeout-guard: a short bound on git is short_on_writer" {
   _finding 'git status' 15
   [ "$output" = "short_on_writer git" ]
 }
@@ -152,5 +152,7 @@ _guard() {
   grep -qF 'stripLogLine' "$index"
   grep -qF 'appendEntry' "$index"
   grep -qF 'DROP_ENTRY_TYPE' "$index"
+  grep -qF 'ctx.mode !== "tui"' "$index"
+  grep -qF 'ctx.ui.notify' "$index"
   ! grep -q 'is refused' "$index"
 }

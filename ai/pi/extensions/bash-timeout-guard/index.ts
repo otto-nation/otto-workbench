@@ -26,7 +26,7 @@ import {
 } from "./detect.ts";
 
 export default function (pi: ExtensionAPI) {
-  pi.on("tool_call", async (event) => {
+  pi.on("tool_call", async (event, ctx) => {
     if (!isToolCallEventType("bash", event)) return;
 
     const action = applyTimeoutGuard(event.input);
@@ -37,8 +37,14 @@ export default function (pi: ExtensionAPI) {
       return { block: true, reason: action.reason };
     }
 
-    console.error(stripLogLine(action.writer, action.dropped));
+    const line = stripLogLine(action.writer, action.dropped);
+    if (ctx.mode !== "tui") {
+      console.error(line);
+    }
     try {
+      if (ctx.mode === "tui") {
+        ctx.ui.notify(line, "info");
+      }
       pi.appendEntry(DROP_ENTRY_TYPE, {
         writer: action.writer,
         timeout: action.dropped,

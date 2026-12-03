@@ -55,8 +55,9 @@ CI or conflicts already put them in CI / conflicts.
 ## Approved, not merged
 
 `approved_not_merged` — already approved; may still be blocked from merging.
-An approved PR that still owes a reply is under Needs reply instead, unless
-CI or conflicts put it in CI / conflicts or keep it here with `blockers`.
+An approved PR that still owes a reply is under Needs reply instead. An
+approved PR that is conflicting or CI-red stays here; its `blockers` field
+shows the catch.
 
 ## CI / conflicts (mine)
 

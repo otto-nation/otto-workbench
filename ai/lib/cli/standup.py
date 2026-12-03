@@ -360,12 +360,32 @@ def _graphql(query: str, variables: dict[str, Any]) -> dict[str, Any]:
     payload = None
     try:
         payload = json.loads(result.stdout)
+        messages = []
+        if isinstance(payload, dict):
+            messages = [
+                e.get("message", "")
+                for e in (payload.get("errors") or [])
+                if isinstance(e, dict)
+            ]
+        detail = "; ".join(m for m in messages if m)
+        if detail:
+            raise FetchError(f"failed to search owed comments: {detail}")
         data = payload["data"]
         if not isinstance(data, dict):
             raise TypeError("data is not an object")
         return data
+    except FetchError:
+        raise
     except (json.JSONDecodeError, KeyError, TypeError) as exc:
-        raise FetchError("failed to search owed comments") from exc
+        messages = []
+        if isinstance(payload, dict):
+            messages = [
+                e.get("message", "")
+                for e in (payload.get("errors") or [])
+                if isinstance(e, dict)
+            ]
+        detail = "; ".join(m for m in messages if m) or str(exc)
+        raise FetchError(f"failed to search owed comments: {detail}") from exc
 
 
 def _owed_by_pr(org: str) -> dict[tuple[str, int], str]:

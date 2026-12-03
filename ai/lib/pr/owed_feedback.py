@@ -44,8 +44,8 @@ THREAD_COMMENTS = 5
 
 # GitHub 502s a request that runs past about ten seconds; each PR's nested
 # threads cost about a quarter of a second.
-# ceiling: raise if a 10-PR comments search 502s; lower if one PR's threads
-# already timeout the page.
+# ceiling: lower if a 10-PR comments search 502s; raise only if pages are
+# fast and round-trips dominate.
 COMMENTS_SEARCH_PAGE = 10
 
 # ceiling: reviewThreads first:100 is unpaginated; page it if a PR has >100

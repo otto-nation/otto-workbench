@@ -1,9 +1,13 @@
 """Standup gatherer — GitHub calls are faked."""
 
+import json
 from datetime import datetime, timezone
+
+import pytest
 
 import gh.client
 from cli.standup import gather, main, resolve_org
+from core.proc import CmdResult
 
 _NOW = datetime(2026, 11, 23, tzinfo=timezone.utc)
 
@@ -435,3 +439,146 @@ def test_gather_pr_list_includes_reviews_and_comments(monkeypatch):
     row = payload["buckets"]["waiting_on_review"][0]
     assert row["approved_by"] == "alice"
     assert row["commented_by"] == "carol"
+
+
+def _open_green_json_out(*args, **_kw):
+    if args[:2] == ("search", "prs") and "--merged" in args:
+        return []
+    if args[:2] == ("search", "prs"):
+        return [{"number": 1, "repository": {"nameWithOwner": "acme/r"}}]
+    if args[:2] == ("pr", "list"):
+        return [{
+            "number": 1,
+            "title": "open one",
+            "url": "https://github.com/acme/r/pull/1",
+            "isDraft": False,
+            "mergeable": "MERGEABLE",
+            "reviewDecision": "REVIEW_REQUIRED",
+            "additions": 8,
+            "deletions": 1,
+        }]
+    if args[:2] == ("pr", "view"):
+        return {"statusCheckRollup": [{"name": "Unit", "conclusion": "SUCCESS"}]}
+    return []
+
+
+def _gql_search(nodes, *, has_next=False, cursor=None, viewer="me"):
+    payload = {"data": {
+        "viewer": {"login": viewer},
+        "search": {
+            "pageInfo": {"hasNextPage": has_next, "endCursor": cursor},
+            "nodes": list(nodes),
+        },
+    }}
+    return CmdResult(stdout=json.dumps(payload))
+
+
+@pytest.fixture(autouse=True)
+def _empty_owed_search(monkeypatch):
+    monkeypatch.setattr(gh.client, "graphql", lambda *a, **k: _gql_search([]))
+
+
+def _thread_node(number=1, repo="acme/r", **overlay):
+    node = {
+        "number": number,
+        "repository": {"nameWithOwner": repo},
+        "headRefOid": "h",
+        "headRefName": "b",
+        "baseRefName": "main",
+        "reviewThreads": {"nodes": [{"id": "T1", "isResolved": False}]},
+        "reviews": {"nodes": []},
+        "comments": {"nodes": []},
+    }
+    node.update(overlay)
+    return node
+
+
+def test_gather_unresolved_thread_is_needs_reply(monkeypatch):
+    monkeypatch.setattr(gh.client, "json_out", _open_green_json_out)
+    monkeypatch.setattr(
+        gh.client, "graphql",
+        lambda *a, **k: _gql_search([_thread_node()]),
+    )
+    payload = gather("acme", "ada", 7, now=_NOW)
+    rows = payload["buckets"]["needs_reply"]
+    assert [r["number"] for r in rows] == [1]
+    assert rows[0]["owed"] == "1 unresolved thread"
+    assert payload["buckets"]["waiting_on_review"] == []
+
+
+def test_gather_approved_with_owed_is_needs_reply(monkeypatch):
+    def fake_json_out(*args, **_kw):
+        listed = _open_green_json_out(*args, **_kw)
+        if args[:2] == ("pr", "list") and listed:
+            listed[0]["reviewDecision"] = "APPROVED"
+        return listed
+
+    monkeypatch.setattr(gh.client, "json_out", fake_json_out)
+    monkeypatch.setattr(
+        gh.client, "graphql",
+        lambda *a, **k: _gql_search([_thread_node()]),
+    )
+    payload = gather("acme", "ada", 7, now=_NOW)
+    assert [r["number"] for r in payload["buckets"]["needs_reply"]] == [1]
+    assert payload["buckets"]["approved_not_merged"] == []
+
+
+def test_gather_conflicts_keep_owed_on_blocked(monkeypatch):
+    def fake_json_out(*args, **_kw):
+        if args[:2] == ("search", "prs") and "--merged" in args:
+            return []
+        if args[:2] == ("search", "prs"):
+            return [{"number": 1, "repository": {"nameWithOwner": "acme/r"}}]
+        if args[:2] == ("pr", "list"):
+            return [{
+                "number": 1,
+                "title": "conflict",
+                "url": "https://github.com/acme/r/pull/1",
+                "isDraft": False,
+                "mergeable": "CONFLICTING",
+                "reviewDecision": "REVIEW_REQUIRED",
+                "additions": 1,
+                "deletions": 0,
+            }]
+        raise AssertionError(f"unexpected call {args}")
+
+    monkeypatch.setattr(gh.client, "json_out", fake_json_out)
+    monkeypatch.setattr(
+        gh.client, "graphql",
+        lambda *a, **k: _gql_search([_thread_node()]),
+    )
+    payload = gather("acme", "ada", 7, now=_NOW)
+    blocked = payload["buckets"]["ci_or_conflicts"]
+    assert [r["number"] for r in blocked] == [1]
+    assert blocked[0]["owed"] == "1 unresolved thread"
+    assert payload["buckets"]["needs_reply"] == []
+
+
+def test_gather_owed_search_uses_org_and_comments_fields(monkeypatch):
+    import pr.owed_feedback
+    seen = []
+
+    def fake_graphql(query, **kwargs):
+        seen.append((query, kwargs.get("variables") or {}))
+        return _gql_search([])
+
+    monkeypatch.setattr(gh.client, "json_out", _open_green_json_out)
+    monkeypatch.setattr(gh.client, "graphql", fake_graphql)
+    gather("acme", "ada", 7, now=_NOW)
+    assert seen, "owed search was not issued"
+    query, variables = seen[0]
+    assert pr.owed_feedback.COMMENTS_NODE_FIELDS in query
+    assert "org:acme" in variables["q"]
+    assert "author:@me" in variables["q"]
+
+
+def test_main_fails_when_owed_search_fails(monkeypatch, capsys):
+    monkeypatch.setattr("cli.standup.resolve_org", lambda *_a, **_k: "acme")
+    monkeypatch.setattr("cli.standup.resolve_author", lambda: "ada")
+    monkeypatch.setattr(gh.client, "json_out", _open_green_json_out)
+    monkeypatch.setattr(
+        gh.client, "graphql",
+        lambda *a, **k: CmdResult(returncode=1, stderr="boom"),
+    )
+    assert main([]) == 2
+    assert "owed" in capsys.readouterr().err.lower()

@@ -28,7 +28,7 @@ Complete catalog of workbench scripts, installed tools, and shell aliases. Gener
 | `retro-scan` | Scan PR review comments and cross-reference against coding rules |
 | `retro-consume` | Delete the local reviews a retro consumed, for the scan ID that recorded them |
 | `wiki` | Mechanical operations over a compiled knowledge base — status, lint, signals, archive, source hashes, index, browsing link, snapshots |
-| `standup` | JSON inventory of the current user's PRs in one GitHub org |
+| `standup` | JSON inventory of the current user's PRs in one GitHub org, including unaddressed review comments |
 | `workbench-reference` | Reference card — lists all workbench skills, agents, and reuse modes |
 | `ci-check` | Fetch CI run data, classify failures, and output status dashboard |
 | `pr-rebase` | Rebase current branch onto its base with conflict detection and force-push |
@@ -1399,7 +1399,7 @@ scaffolding there is a real thing to want.
 JSON inventory of the current user's PRs in one GitHub org.
 
 Called by the `standup` skill (`ai/skills/standup`). Prints buckets for
-landed, waiting on review, approved, CI/conflicts, and drafts.
+landed, needs reply, waiting on review, approved, CI/conflicts, and drafts.
 
 ```
 standup [--org ORG] [--days N] [--cwd DIR]

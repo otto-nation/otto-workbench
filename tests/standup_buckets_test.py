@@ -4,6 +4,7 @@ from cli.standup import (
     APPROVED,
     BLOCKED,
     DRAFT,
+    NEEDS_REPLY,
     WAITING,
     bucket_open,
     ci_fail_names,
@@ -246,6 +247,46 @@ def test_item_from_open_ci_red_still_shows_approvers():
     assert row["bucket"] == BLOCKED
     assert row["approved_by"] == "alice"
     assert row["blockers"] == "conflicts, Lint"
+
+
+def test_owed_waiting_is_needs_reply():
+    assert bucket_open(_pr(), owed=True) == NEEDS_REPLY
+
+
+def test_owed_approved_green_is_needs_reply():
+    assert bucket_open(_pr(reviewDecision="APPROVED"), owed=True) == NEEDS_REPLY
+
+
+def test_owed_does_not_steal_conflicts():
+    assert bucket_open(_pr(mergeable="CONFLICTING"), owed=True) == BLOCKED
+
+
+def test_owed_does_not_steal_approved_ci_red():
+    assert bucket_open(_pr(
+        reviewDecision="APPROVED",
+        statusCheckRollup=[{"name": "Unit", "conclusion": "FAILURE"}],
+    ), owed=True) == APPROVED
+
+
+def test_item_from_open_carries_owed_describe():
+    row = item_from_open(_pr(), "o/r", owed="1 unresolved thread")
+    assert row["bucket"] == NEEDS_REPLY
+    assert row["owed"] == "1 unresolved thread"
+    assert row["blockers"] == ""
+
+
+def test_item_from_open_blocked_keeps_owed():
+    row = item_from_open(
+        _pr(mergeable="CONFLICTING"), "o/r", owed="1 unanswered review body")
+    assert row["bucket"] == BLOCKED
+    assert row["owed"] == "1 unanswered review body"
+    assert row["blockers"] == "conflicts"
+
+
+def test_item_from_open_empty_owed_stays_waiting():
+    row = item_from_open(_pr(), "o/r", owed="")
+    assert row["bucket"] == WAITING
+    assert row["owed"] == ""
 
 
 def test_item_from_merged_reads_search_repo():

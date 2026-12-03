@@ -1,6 +1,6 @@
 ---
 name: standup
-description: "Inventory the current user's PRs in this GitHub org and format a standup update (landed, waiting on review, approved, blocked, drafts). TRIGGER when: user asks for a standup, standup update, or what landed vs what they are working on. SKIP: reviewing a single PR (use code-review or pr-comments); sweeping many PRs with pr batch; filing or pushing."
+description: "Inventory the current user's PRs in this GitHub org and format a standup update (landed, needs reply, waiting on review, approved, blocked, drafts). TRIGGER when: user asks for a standup, standup update, or what landed vs what they are working on. SKIP: reviewing a single PR (use code-review or pr-comments); sweeping many PRs with pr batch; filing or pushing."
 source: otto-workbench/ai/skills/standup/SKILL.md
 invocation: "/standup"
 trigger: "Use when the user asks for a standup, standup update, or a landed vs working-on breakdown of their PRs."
@@ -42,13 +42,21 @@ Use these sections, in this order. Omit a section that has no rows.
 
 Grouped by theme when there are enough rows (docs, CI/tooling, product, …).
 
+## Needs reply
+
+`needs_reply` — unaddressed review threads, review bodies, or PR comments.
+Includes approved PRs that still owe a reply. Not drafts, and not PRs whose
+CI or conflicts already put them in CI / conflicts.
+
 ## Waiting on review
 
-`waiting_on_review` — not draft, mergeable, CI green, not approved.
+`waiting_on_review` — not draft, mergeable, CI green, not approved, not owed.
 
 ## Approved, not merged
 
 `approved_not_merged` — already approved; may still be blocked from merging.
+An approved PR that still owes a reply is under Needs reply instead, unless
+CI or conflicts put it in CI / conflicts or keep it here with `blockers`.
 
 ## CI / conflicts (mine)
 
@@ -66,12 +74,16 @@ Use the JSON `url`, `title`, `additions`, `deletions`. If `additions` is null,
 omit the diff suffix. If `deletions` is null, write `+N` only. If `blockers` is
 a non-empty string, append ` — ` and that field after the diff (or after the
 title when there is no diff). Copy `blockers` verbatim. Do not invent blockers.
-Do not omit them. If `approved_by` is non-empty, append ` — approved by ` and
-that field. If `commented_by` is non-empty, append ` — comments: ` and that
-field. Copy both verbatim. Do not prefix logins with `@`. Every open section
-uses this, including Approved, not merged and CI / conflicts.
+Do not omit them. If `owed` is a non-empty string, append ` — ` and that field.
+Copy `owed` verbatim (e.g. `1 unresolved thread`). Do not invent owed text.
+Do not omit it.
+If `approved_by` is non-empty, append ` — approved by ` and that field. If
+`commented_by` is non-empty, append ` — comments: ` and that field. Copy both
+verbatim. Do not prefix logins with `@`. Every open section uses this,
+including Needs reply, Approved, not merged and CI / conflicts.
 No indented body. No file counts. Full GitHub URLs.
 
 Do not list drafts under Waiting on review. Do not list approved PRs there
-either. An approved PR that is conflicting or CI-red stays under Approved, not
+either. Do not list a `needs_reply` PR under Waiting on review or Approved.
+An approved PR that is conflicting or CI-red stays under Approved, not
 merged — its `blockers` field is what shows the catch.

@@ -2910,7 +2910,8 @@ stderr, so a failure can never be captured into ``GH_TOKEN``.
 
 ### pr/owed_feedback.py
 
-What a PR is owed an answer for — the one definition `pr comments` and `pr batch` share.
+What a PR is owed an answer for — the one definition `pr comments`, `pr batch`
+and standup share.
 
 Owed feedback is three things: review threads triage would still classify
 (not RESOLVED or ADDRESSED, and nobody has settled); review bodies from
@@ -2920,10 +2921,11 @@ that are not a bot's (`PRData.non_self_issue_comments`). The two top-level
 kinds are then filtered through the seen record a successful triage writes
 (`CommentsSummary.seen_*`), keyed on comment id *and* edit stamp.
 
-`pr comments` flags what triage may skip with `mark_seen`; `pr batch` plans
-its comments step from `owed_feedback`. Both read seen-ness through
-`is_seen`, so the planner cannot skip a review body that `pr comments` would
-decompose, nor plan a step for one it would drop.
+`pr comments` flags what triage may skip with `mark_seen`; `pr batch` and
+standup both call `comments_need` over a search node so they cannot disagree
+with `pr comments` about what is owed. Both read seen-ness through `is_seen`,
+so the planner cannot skip a review body that `pr comments` would decompose,
+nor plan a step for one it would drop.
 
 ### pr/permalinks.py
 
@@ -4648,8 +4650,8 @@ the comments need requires — review threads, the newest few comments on each,
 and the newest reviews and PR comments, each bounded and never paged. The
 per-PR connections cost a few points of the hourly GraphQL budget; the thread
 comments are priced per thread, about a point per hundred threads in the search,
-and are read only as far as `_THREAD_COMMENTS` — enough to see whether anyone
-spoke after a settlement.
+and are read only as far as `pr.owed_feedback.THREAD_COMMENTS` — enough to see
+whether anyone spoke after a settlement.
 
 A read (`pr batch plan` / `status` / `report`) must not take packed-refs.lock:
 a killed status that wrote refs left a stale 0-byte lock that blocked every
@@ -10284,6 +10286,9 @@ advertise the wrong command.
 ### cli/standup.py
 
 JSON inventory of the current user's PRs in one GitHub org.
+
+Open PRs that still owe a reply (`pr.owed_feedback.comments_need`) go in
+`needs_reply`. The classifier is the same one `pr batch` and `pr comments` use.
 
 ### cli/wiki.py
 

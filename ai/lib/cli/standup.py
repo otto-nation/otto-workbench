@@ -1,4 +1,8 @@
-"""JSON inventory of the current user's PRs in one GitHub org."""
+"""JSON inventory of the current user's PRs in one GitHub org.
+
+Open PRs that still owe a reply (`pr.owed_feedback.comments_need`) go in
+`needs_reply`. The classifier is the same one `pr batch` and `pr comments` use.
+"""
 
 # doc-group: cli
 
@@ -12,13 +16,15 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import gh.client
+import pr.owed_feedback
 
 WAITING = "waiting_on_review"
 APPROVED = "approved_not_merged"
 BLOCKED = "ci_or_conflicts"
 DRAFT = "still_draft"
 LANDED = "landed"
-BUCKETS = (LANDED, WAITING, APPROVED, BLOCKED, DRAFT)
+NEEDS_REPLY = "needs_reply"
+BUCKETS = (LANDED, NEEDS_REPLY, WAITING, APPROVED, BLOCKED, DRAFT)
 
 _FAIL = frozenset({"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED"})
 _PENDING = frozenset({"PENDING", "QUEUED", "IN_PROGRESS", "EXPECTED", "?"})
@@ -36,6 +42,27 @@ _SEARCH_MERGED_JSON = "number,title,url,repository,closedAt"
 _ROLLUP_JSON = "statusCheckRollup"
 _PENDING_ROLLUP = [{"name": "statusCheckRollup", "state": "PENDING"}]
 _CONFLICT_MERGEABLE = frozenset({"CONFLICTING", "DIRTY"})
+_OPEN_BUCKETS = frozenset({WAITING, APPROVED, BLOCKED, DRAFT, NEEDS_REPLY})
+
+# ceiling: standup has no checkout list, so comments_need runs with state=None
+# (no seen/settled record). Upgrade once standup is given checkouts the way
+# the board is, and pass pr.state like batch.plan does.
+_OWED_SEARCH = """
+query($q: String!, $after: String) {
+  viewer { login }
+  search(query: $q, type: ISSUE, first: %(page)d, after: $after) {
+    pageInfo { hasNextPage endCursor }
+    nodes { ... on PullRequest {
+      number
+      repository { nameWithOwner }
+      %(fields)s
+    } }
+  }
+}
+""" % {
+    "page": pr.owed_feedback.COMMENTS_SEARCH_PAGE,
+    "fields": pr.owed_feedback.COMMENTS_NODE_FIELDS,
+}
 
 
 class FetchError(Exception):
@@ -118,7 +145,7 @@ def format_people(logins: list[str]) -> str:
     return ", ".join(logins)
 
 
-def bucket_open(pr: dict[str, Any]) -> str:
+def bucket_open(pr: dict[str, Any], *, owed: bool = False) -> str:
     """Which standup section an open PR belongs in."""
     rollup = pr.get("statusCheckRollup")
     return _bucket_open(
@@ -127,6 +154,7 @@ def bucket_open(pr: dict[str, Any]) -> str:
         pr.get("mergeable") or "",
         ci_fail_names(rollup),
         ci_pending(rollup),
+        owed,
     )
 
 
@@ -136,19 +164,23 @@ def _bucket_open(
     mergeable: str,
     fail: list[str],
     pending: bool,
+    owed: bool = False,
 ) -> str:
     if is_draft:
         return DRAFT
+    blocked = mergeable in _CONFLICT_MERGEABLE or mergeable == "UNKNOWN" or fail or pending
+    if blocked:
+        return APPROVED if review == "APPROVED" else BLOCKED
+    if owed:
+        return NEEDS_REPLY
     if review == "APPROVED":
         return APPROVED
-    if mergeable in _CONFLICT_MERGEABLE or mergeable == "UNKNOWN":
-        return BLOCKED
-    if fail or pending:
-        return BLOCKED
     return WAITING
 
 
-def item_from_open(pr: dict[str, Any], repo: str) -> dict[str, Any]:
+def item_from_open(
+    pr: dict[str, Any], repo: str, owed: str = "",
+) -> dict[str, Any]:
     """JSON row for an open PR."""
     rollup = pr.get("statusCheckRollup")
     fail = ci_fail_names(rollup)
@@ -171,6 +203,7 @@ def item_from_open(pr: dict[str, Any], repo: str) -> dict[str, Any]:
         "blockers": format_blockers(
             mergeable, fail, pending, merge_state, pr.get("reviewDecision") or "",
         ),
+        "owed": owed,
         "approved_by": format_people(_approvers(pr)),
         "commented_by": format_people(_commenters(pr)),
         "bucket": _bucket_open(
@@ -179,6 +212,7 @@ def item_from_open(pr: dict[str, Any], repo: str) -> dict[str, Any]:
             mergeable,
             fail,
             pending,
+            bool(owed),
         ),
     }
 
@@ -318,6 +352,53 @@ def _fetched(payload: object, what: str) -> list[Any]:
     return payload
 
 
+def _graphql(query: str, variables: dict[str, Any]) -> dict[str, Any]:
+    result = gh.client.graphql(query, variables=variables)
+    if not result.ok:
+        detail = (result.stderr or result.stdout or "").strip() or "query failed"
+        raise FetchError(f"failed to search owed comments: {detail}")
+    payload = None
+    try:
+        payload = json.loads(result.stdout)
+        data = payload["data"]
+        if not isinstance(data, dict):
+            raise TypeError("data is not an object")
+        return data
+    except (json.JSONDecodeError, KeyError, TypeError) as exc:
+        raise FetchError("failed to search owed comments") from exc
+
+
+def _owed_by_pr(org: str) -> dict[tuple[str, int], str]:
+    """(repo, number) → `owed.describe()` for open PRs that still need a reply."""
+    viewer = ""
+    nodes: list[dict[str, Any]] = []
+    after = None
+    query = f"is:pr is:open author:@me archived:false org:{org}"
+    while True:
+        variables: dict[str, Any] = {"q": query}
+        if after:
+            variables["after"] = after
+        data = _graphql(_OWED_SEARCH, variables)
+        viewer = viewer or (data.get("viewer") or {}).get("login") or ""
+        found = data.get("search") or {}
+        nodes.extend(n for n in (found.get("nodes") or []) if isinstance(n, dict))
+        page = found.get("pageInfo") or {}
+        cursor = page.get("endCursor")
+        if not page.get("hasNextPage") or not cursor or cursor == after:
+            break
+        after = cursor
+    out: dict[tuple[str, int], str] = {}
+    for node in nodes:
+        number = node.get("number")
+        repo = ((node.get("repository") or {}).get("nameWithOwner") or "")
+        if not isinstance(number, int) or not isinstance(repo, str) or not repo:
+            continue
+        owed = pr.owed_feedback.comments_need(node, viewer, None)
+        if owed.owed:
+            out[(repo, number)] = owed.describe()
+    return out
+
+
 def _needs_ci(pr: dict[str, Any]) -> bool:
     if pr.get("isDraft"):
         return False
@@ -350,9 +431,10 @@ def _open_items(org: str, author: str) -> list[dict[str, Any]]:
         ),
         f"search open PRs in {org}",
     )
+    owed_by_pr = _owed_by_pr(org) if hits else {}
     rows: list[dict[str, Any]] = []
     for repo, numbers in sorted(_group_open_hits(hits).items()):
-        rows.extend(_list_open_repo(repo, author, set(numbers)))
+        rows.extend(_list_open_repo(repo, author, set(numbers), owed_by_pr))
     return rows
 
 
@@ -379,7 +461,10 @@ def _hit_repo_number(hit: object) -> tuple[str, int] | None:
     return repo, number
 
 
-def _list_open_repo(repo: str, author: str, want: set[int]) -> list[dict[str, Any]]:
+def _list_open_repo(
+    repo: str, author: str, want: set[int],
+    owed_by_pr: dict[tuple[str, int], str],
+) -> list[dict[str, Any]]:
     listed = _fetched(
         gh.client.json_out(
             "pr", "list",
@@ -393,18 +478,23 @@ def _list_open_repo(repo: str, author: str, want: set[int]) -> list[dict[str, An
         f"list open PRs in {repo}",
     )
     rows: list[dict[str, Any]] = []
-    for pr in listed:
-        row = _open_row(pr, repo, want)
+    for pull in listed:
+        row = _open_row(pull, repo, want, owed_by_pr)
         if row is not None:
             rows.append(row)
     return rows
 
 
-def _open_row(pr: object, repo: str, want: set[int]) -> dict[str, Any] | None:
-    if not isinstance(pr, dict) or pr.get("number") not in want:
+def _open_row(
+    pull: object, repo: str, want: set[int],
+    owed_by_pr: dict[tuple[str, int], str],
+) -> dict[str, Any] | None:
+    if not isinstance(pull, dict) or pull.get("number") not in want:
         return None
-    row = item_from_open(_with_rollup(pr, repo), repo)
-    if row["bucket"] not in {WAITING, APPROVED, BLOCKED, DRAFT}:
+    number = pull.get("number")
+    owed = owed_by_pr.get((repo, number), "") if isinstance(number, int) else ""
+    row = item_from_open(_with_rollup(pull, repo), repo, owed=owed)
+    if row["bucket"] not in _OPEN_BUCKETS:
         return None
     return row
 

@@ -5,8 +5,8 @@ the comments need requires — review threads, the newest few comments on each,
 and the newest reviews and PR comments, each bounded and never paged. The
 per-PR connections cost a few points of the hourly GraphQL budget; the thread
 comments are priced per thread, about a point per hundred threads in the search,
-and are read only as far as `_THREAD_COMMENTS` — enough to see whether anyone
-spoke after a settlement.
+and are read only as far as `pr.owed_feedback.THREAD_COMMENTS` — enough to see
+whether anyone spoke after a settlement.
 
 A read (`pr batch plan` / `status` / `report`) must not take packed-refs.lock:
 a killed status that wrote refs left a stale 0-byte lock that blocked every
@@ -35,7 +35,6 @@ import core.log
 import core.serde
 import core.session_lock
 import gh.client
-import gh.pr_pages
 import git.client
 import git.push
 import git.topology
@@ -43,7 +42,6 @@ import pr.ci_need
 import pr.context
 import pr.needs_person
 import pr.owed_feedback
-import pr.settlement
 import pr.state
 import pr.target
 import rebase.inspect
@@ -51,54 +49,24 @@ import rebase.need
 import review.currency
 import review.paths
 from batch.model import STEP_ORDER, RebaseWhen, Step
-from gh.pr_data import PRData
 from pr.comments_fix import CloseoutDebt
 
 PLAN_SCHEMA_VERSION = 1
 
-# The comments need reads the newest reviews and PR comments, at the page sizes
-# `pr comments`' own read uses. GitHub prices a nested connection by the count of
-# its parents, not its `last:`, so the size is free: each one adds about a point
-# to a search over 100 PRs, whatever its limit.
-# ceiling: a PR whose only unanswered feedback is older than its newest 100
-# reviews (or PR comments) plans no comments step; page them, as `pr comments`
-# does, once a PR carries that much top-level traffic.
-
-# The newest comments on each review thread, which is all `settlement.settled_ids`
-# reads: whether anyone spoke after a settlement was recorded. Unlike the two
-# connections above this one is nested under the threads, so its parents are
-# every thread on every PR in the search and it costs about a point per hundred
-# threads rather than one in total.
-# ceiling: a reply older than a thread's newest five comments, posted after the
-# thread was settled, leaves the PR planned with no comments step; raise this
-# once a thread is seen to carry that much traffic between two plans.
-_THREAD_COMMENTS = 5
-
 _PR_FIELDS = """
-  number title isDraft headRefName headRefOid
+  number title isDraft
   author { login }
-  baseRefName isCrossRepository
+  isCrossRepository
   repository { nameWithOwner }
-  reviewThreads(first: 100) {
-    nodes { id isResolved comments(last: %(thread_comments)d) {
-      nodes { createdAt lastEditedAt author { login } } } }
-  }
-  reviews(last: %(reviews)d) {
-    nodes { databaseId state body minimizedReason lastEditedAt author { login __typename } }
-  }
-  comments(last: %(comments)d) { nodes { databaseId lastEditedAt author { login __typename } } }
+""" + pr.owed_feedback.COMMENTS_NODE_FIELDS + """
   commits(last: 1) { nodes { commit { statusCheckRollup { state } } } }
-""" % {"reviews": gh.pr_pages.GQL_REVIEWS_LIMIT,
-       "comments": gh.pr_pages.GQL_ISSUE_COMMENTS_LIMIT,
-       "thread_comments": _THREAD_COMMENTS}
+"""
 
 # PRs per search page. GitHub answers a request that runs past about ten seconds
 # with a 502 or 504, and each PR's nested threads, reviews and comments cost about
 # a quarter of a second: 45 PRs in one request failed every time, 15 took four
 # seconds. Ten keeps a page well inside the limit on a busy repo.
-_SEARCH_PAGE = 10
-
-# ceiling: reviewThreads first:100 is unpaginated; page it if a PR has >100 threads.
+_SEARCH_PAGE = pr.owed_feedback.COMMENTS_SEARCH_PAGE
 _SEARCH = """
 query($q: String!, $after: String) {
   viewer { login }
@@ -529,20 +497,10 @@ def _drop_repo_refs(repo_dir: str, namespace: str) -> bool:
 def comments_need(node: dict, viewer: str, state: pr.state.PRState | None) -> StepNeed:
     """Whether `pr comments` would find feedback to answer on *node*'s PR.
 
-    The answer is `pr.owed_feedback`'s, read over the plan query's subset of
-    the PR — threads, the newest reviews and PR comments — so the planner and
-    `pr comments` cannot disagree about what is owed.
+    The answer is `pr.owed_feedback.comments_need`'s, so the planner, standup
+    and `pr comments` cannot disagree about what is owed.
     """
-    data = PRData(
-        viewer_login=viewer, head_sha=node.get("headRefOid", ""),
-        head_ref=node.get("headRefName", ""), base_ref=node.get("baseRefName") or "",
-        review_threads=(node.get("reviewThreads") or {}).get("nodes") or [],
-        reviews=(node.get("reviews") or {}).get("nodes") or [],
-        issue_comments=(node.get("comments") or {}).get("nodes") or [],
-    )
-    owed = pr.owed_feedback.owed_feedback(
-        data, _settled_from(state, data.review_threads, viewer),
-        state.comments if state is not None else None)
+    owed = pr.owed_feedback.comments_need(node, viewer, state)
     if not owed.owed:
         return StepNeed(False, "no unresolved threads or unanswered comments")
     return StepNeed(True, owed.describe())
@@ -576,19 +534,6 @@ def pr_state(repo_dir: str, branch: str) -> pr.state.PRState | None:
         return None
     key = pr.target.repo_key_from_origin(repo_dir)
     return pr.state.load_state(pr.target.target_dir(key, branch)) if key else None
-
-
-def _settled_from(
-    state: pr.state.PRState | None, threads: list[dict], viewer: str,
-) -> set[str]:
-    """The threads *state* settles, by the rule `pr comments` triages on."""
-    if state is None:
-        return set()
-    comments = {
-        t["id"]: (t.get("comments") or {}).get("nodes") or []
-        for t in threads if t.get("id")
-    }
-    return pr.settlement.settled_ids(state.fix.fix, comments, viewer)
 
 
 def closeout_debt(repo_dir: str, branch: str) -> CloseoutDebt:

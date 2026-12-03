@@ -19,9 +19,11 @@ as the ``self_review_gate`` decision (``otto-log query --script pr
 The order is the contract. Every refusal that costs nothing comes first
 (preflight, then the self-review gate), the nesting gate comes before
 anything leaves the machine, and the push comes before the AI call so a
-refused push never pays for one. ``--base`` is always passed to ``gh``
-(D5): the base the gate and the content measured is the base the PR
-targets.
+refused push never pays for one. A generation failure after that push
+still opens the PR with commit-derived title and body; ``--dry-run`` has
+not pushed, so the same failure still exits 1. ``--base`` is always
+passed to ``gh`` (D5): the base the gate and the content measured is the
+base the PR targets.
 
 Progress and ✗ lines go to stderr, like ``pr.branch_sync``'s; stdout carries
 only the answer — the PR URL, or the dry-run preview — so a caller can capture
@@ -52,7 +54,7 @@ from pr.self_review_gate import SelfReviewGate
 from pr.branch_sync import SyncOutcome
 from pr.close_refs import CloseRefError, normalise_all
 from pr.context import ResolvedContext
-from pr.create_content import ContentError, ContentRequest
+from pr.create_content import ContentError, ContentRequest, GenerationError
 
 # `git_remote` is a workbench-wide module, not an `ai/lib` one; see
 # `pr.branch_sync` for the path arithmetic, which is the same here.
@@ -367,6 +369,18 @@ def run_create(
     )
     try:
         content = pr.create_content.generate(wt, req, repo=ctx.repo, log=_say)
+    except GenerationError as exc:
+        if opts.dry_run:
+            _say(str(exc))
+            return 1
+        _say(
+            "⚠ Could not generate title/body — opening with commit-derived content"
+        )
+        try:
+            content = pr.create_content.fallback_content(wt, req)
+        except ContentError as inner:
+            _say(str(inner))
+            return 1
     except ContentError as exc:
         _say(str(exc))
         return 1

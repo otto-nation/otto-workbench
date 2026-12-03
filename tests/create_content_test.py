@@ -25,8 +25,8 @@ from agent.invoke import PromptResult  # noqa: E402
 from core.phases import Phase  # noqa: E402
 from core.pr_template import PRTemplate  # noqa: E402
 from pr.create_content import (  # noqa: E402
-    ContentError, ContentRequest, extract, generate, missing_sections,
-    resolve_issue, template_refusal,
+    ContentError, ContentRequest, GenerationError, extract, fallback_content,
+    generate, missing_sections, resolve_issue, template_refusal,
 )
 
 
@@ -460,9 +460,43 @@ def test_ai_failure_raises_the_d1_message(tmp_path, monkeypatch):
     _empty(wt, "feat: one")
     _empty(wt, "feat: two")
     _stub(monkeypatch, ok=False)
-    with pytest.raises(ContentError) as excinfo:
+    with pytest.raises(GenerationError) as excinfo:
         _generate(wt, _req())
     assert str(excinfo.value) == "✗ Could not generate the PR title and description"
+
+
+def test_fallback_content_uses_head_subject_and_lists_commits_and_files(tmp_path):
+    wt = _repo(tmp_path)
+    _feature(wt)
+    _file_commit(wt, "src/a.py", "x", "feat: one")
+    _empty(wt, "feat: two")
+    result = fallback_content(wt, _req())
+    assert result.title == "feat: two"
+    assert "feat: one" in result.body
+    assert "feat: two" in result.body
+    assert "src/a.py" in result.body
+
+
+def test_fallback_content_uses_the_template_when_present(tmp_path):
+    wt = _repo(tmp_path)
+    _write(wt, ".github/PULL_REQUEST_TEMPLATE.md", _WHAT_WHY)
+    _feature(wt)
+    _empty(wt, "feat: one")
+    _empty(wt, "feat: two")
+    result = fallback_content(wt, _req())
+    assert "## What" in result.body
+    assert "## Why" in result.body
+    assert "feat: two" in result.body
+
+
+def test_fallback_content_honours_title_and_body_overrides(tmp_path):
+    wt = _repo(tmp_path)
+    _write(wt, ".github/PULL_REQUEST_TEMPLATE.md", _WHAT_WHY)
+    _feature(wt)
+    _empty(wt, "feat: one")
+    result = fallback_content(wt, _req(title="fix: given", body=_ON_TEMPLATE))
+    assert result.title == "fix: given"
+    assert result.body == _ON_TEMPLATE
 
 
 def test_files_use_the_three_dot_range(tmp_path, monkeypatch):

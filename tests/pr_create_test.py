@@ -21,6 +21,8 @@ from pr_create_support import (  # noqa: E402
     AI_BODY, AI_TITLE, BRANCH, URL, Harness, h,  # noqa: F401
     _flag, _gh_argv, _gh_body, run_create,
 )
+import agent.invoke  # noqa: E402
+from agent.invoke import PromptResult  # noqa: E402
 from core.proc import CmdResult  # noqa: E402
 from pr.create import PR_URL_RE, CreateOptions  # noqa: E402
 import pr.gh_token  # noqa: E402
@@ -276,7 +278,51 @@ def test_a_new_branch_push_line_is_printed_once(h, capsys):
     assert capsys.readouterr().err.count("→ Pushing new branch to remote...") == 1
 
 
+def test_ai_failure_after_push_still_creates_with_commit_derived_content(
+        h, monkeypatch, capsys):
+    """Generation failure after a successful push still opens the PR."""
+    h.repo()
+
+    def run_prompt(phase, prompt, **kwargs):
+        h.event("ai")
+        return PromptResult("", 1, False)
+
+    monkeypatch.setattr(agent.invoke, "run_prompt", run_prompt)
+    assert run_create(h.ctx(), CreateOptions()) == 0
+    assert h.events == ["token", "nesting", "push", "ai", "gh"]
+    assert h.remote_has_branch()
+    assert _flag(_gh_argv(h), "--title") == "feat: change 2"
+    body = _gh_body(h)
+    assert "feat: change 1" in body
+    assert "feat: change 2" in body
+    assert "f1.txt" in body
+    assert "f2.txt" in body
+    out, err = capsys.readouterr()
+    assert out.strip() == URL
+    assert "⚠ Could not generate title/body — opening with commit-derived content" in err
+    assert "✓ Pull request created" in err
+
+
 # ── --dry-run ───────────────────────────────────────────────────────────────
+
+
+def test_dry_run_ai_failure_still_refuses(h, monkeypatch, capsys):
+    """--dry-run has not pushed, so a generation failure is still a failed ship."""
+    h.repo()
+
+    def run_prompt(phase, prompt, **kwargs):
+        h.event("ai")
+        return PromptResult("", 1, False)
+
+    monkeypatch.setattr(agent.invoke, "run_prompt", run_prompt)
+    assert run_create(h.ctx(), CreateOptions(dry_run=True)) == 1
+    out, err = capsys.readouterr()
+    assert h.events == ["ai"]
+    assert not h.remote_has_branch()
+    assert h.gh_calls == []
+    assert "✗ Could not generate the PR title and description" in err
+    assert "PR Title:" not in out
+    assert "commit-derived" not in err
 
 
 def test_dry_run_runs_no_gate_no_push_no_gh_and_prints_the_content(h, capsys):

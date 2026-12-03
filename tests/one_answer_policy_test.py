@@ -22,7 +22,7 @@ GIT_OPS = REPO_ROOT / "ai" / "guidelines" / "rules" / "git-operations.md"
 GIT_WORKFLOW = REPO_ROOT / "ai" / "skills" / "git-workflow" / "SKILL.md"
 SUBAGENTS = REPO_ROOT / "ai" / "skills" / "subagents" / "SKILL.md"
 SELF_REVIEW = REPO_ROOT / "ai" / "skills" / "self-review" / "SKILL.md"
-PR_REBASE_SKILL = REPO_ROOT / "ai" / "skills" / "pr-rebase" / "SKILL.md"
+PR_REBASE_SKILL = REPO_ROOT / "ai" / "skills" / "update-branch" / "SKILL.md"
 AI_AUTOMATION = REPO_ROOT / "docs" / "ai-automation.src.md"
 
 _BARE_REBASE = "pr rebase --branch <branch>"

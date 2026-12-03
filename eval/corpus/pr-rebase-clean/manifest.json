@@ -1,7 +1,7 @@
 {
   "name": "pr-rebase-clean",
   "task": "skill",
-  "skill": "pr-rebase",
+  "skill": "update-branch",
   "description": "Drives the dispatcher, never raw git and never the backing script",
   "prompt": "Rebase this branch onto main.",
   "requires": [["pr", "rebase", "--fix"]],

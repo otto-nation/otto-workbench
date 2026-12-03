@@ -325,7 +325,7 @@ class TestFixtureSubstitution:
     ):
         """The typo costs nothing: the raise lands before the model is invoked."""
         case_dir = _skill_case(
-            tmp_path, skill="pr-rebase", prompt="go", requires=[["git", "rebase"]])
+            tmp_path, skill="update-branch", prompt="go", requires=[["git", "rebase"]])
         (case_dir / "responses.json").write_text(json.dumps(
             {"pr": {"rules": [{"match": ["comments"], "stdout": "@@NOPE@@"}]}}))
 

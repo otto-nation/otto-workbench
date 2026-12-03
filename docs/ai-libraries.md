@@ -6155,7 +6155,7 @@ The skill eval task: drive a SKILL.md against a fixture, grade what it ran.
 
 A skill is a procedure a session follows, not a subprocess, so there is no
 artifact to diff. What there is, is the sequence of shell commands it issued —
-and both skills covered here, `pr-comments` and `pr-rebase`, state their
+and both skills covered here, `pr-comments` and `update-branch`, state their
 constraints as commands not to issue ("never pass `--post` before the user has
 seen the drafts", "never run raw `git push --force-with-lease`").
 
@@ -6210,7 +6210,7 @@ repo exists, and a group naming a placeholder would grade against the literal
 token.
 
 Two limits worth naming. The trace cannot see obligations that are text-only,
-such as `pr-rebase`'s instruction to report `files_stale` that remain after a
+such as `update-branch`'s instruction to report `files_stale` that remain after a
 completed rebase and tell the user to regenerate those files by hand. And each case drives a single *user* turn, with
 the user's side encoded in the scenario prompt — which covers both sides of the
 `pr-comments` approval gate as two cases, but does not exercise a real multi-turn

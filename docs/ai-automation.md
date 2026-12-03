@@ -40,7 +40,7 @@ component configures it and `wt-init` runs it.
 - `~/.claude/CLAUDE.md` — coding guidelines
 - `~/.claude/rules/` — language and tool-specific rules (symlinked)
 
-**Skills:** analyze-project, anatomy, architecture, ceiling-debt, ci-failures, diverge, dream, finishing-a-development-branch, git-workflow, host-load, issue-tracker, machine, pr-batch, pr-comments, pr-rebase, promote, reference, retro, self-review, self-review-fix, session-postmortem, standup, subagents, test-verification, using-git-worktrees, wiki, wiki-capture, writing-skills — see [Skill Reference](#skill-reference) for invocation, output, and lifecycle details.
+**Skills:** analyze-project, anatomy, architecture, ceiling-debt, ci-failures, diverge, dream, finishing-a-development-branch, git-workflow, host-load, issue-tracker, machine, pr-batch, pr-comments, promote, reference, retro, self-review, self-review-fix, session-postmortem, standup, subagents, test-verification, update-branch, using-git-worktrees, wiki, wiki-capture, writing-skills — see [Skill Reference](#skill-reference) for invocation, output, and lifecycle details.
 
 **Agents:**
 
@@ -196,13 +196,13 @@ Refresh the machine profile (~/.claude/machine/machine.md) — hardware, OS, run
 
 ### `/pr-batch`
 
-Sweep many open PRs with pr batch and turn the result into focused per-PR sessions. TRIGGER when: updating, rebasing, triaging or sweeping several open PRs, or running pr batch. SKIP: a single PR (use pr-rebase, pr-comments, ci-failures).
+Sweep many open PRs with pr batch and turn the result into focused per-PR sessions. TRIGGER when: updating, rebasing, triaging or sweeping several open PRs, or running pr batch. SKIP: a single PR (use update-branch, pr-comments, ci-failures).
 
 ```
 /pr-batch
 ```
 **Trigger:** Use when updating, rebasing, triaging or sweeping several open PRs, or running pr batch.
-**Skip:** Do not use for a single PR (use pr-rebase, pr-comments, or ci-failures instead).
+**Skip:** Do not use for a single PR (use update-branch, pr-comments, or ci-failures instead).
 
 ### `/pr-comments [<pr_number_or_branch>]`
 
@@ -213,17 +213,6 @@ Analyze and address PR review comments with lifecycle tracking: fetch, classify,
 ```
 **Trigger:** Use when user asks about PR comments, review comments, reviewer feedback, or addressing suggestions on a PR; user references a PR with review threads; user asks to analyze, fix, respond to, or resolve review comments.
 **Skip:** Do not use for initial code review requests (use code-review or pr review instead); do not use for self-review before PR creation (use self-review-fix instead).
-
-### `/pr-rebase [branch] [--fix] [--no-push] [--stop-on-conflict] [--force-landed] [--onto|--base <ref>] [--fork-point <ref>] [--no-verify]`
-
-Rebase onto the branch's base with generated-only conflict rebuild or abort; --fix for AI resolution. TRIGGER when: user asks to rebase a branch, update it onto its base, squash-and-rebase, resolve rebase conflicts, or says hand rebase / rebase by hand. SKIP: simple git pull --rebase with no conflicts; commit rewording.
-
-```
-/pr-rebase [branch] [--fix] [--no-push] [--stop-on-conflict] [--force-landed] [--onto|--base <ref>] [--fork-point <ref>] [--no-verify]
-```
-**Output schema:** `pr rebase --tool-schema`
-**Trigger:** Use when the user asks to rebase a branch, update it onto its base, squash-and-rebase, resolve rebase conflicts, or says hand rebase / rebase by hand.
-**Skip:** Do not use for simple git pull --rebase with no conflicts. Do not use for commit rewording.
 
 ### `/promote`
 
@@ -324,6 +313,16 @@ Proving a test holds its subject: the revert check, fixtures that mask a conditi
 ```
 **Trigger:** Use when writing, reviewing or verifying a test, running a revert check, or adding a regression test for a fix or behaviour change.
 **Skip:** Do not use for reading a suite result, which stays in testing.md, or for running a suite when no test was added or changed.
+
+### `/update-branch [branch]`
+
+Refresh a feature branch onto its base — squash first when the history is noise, then rebase or merge main. TRIGGER when: user asks to rebase a branch, update it onto its base, bring it up to date, catch up with main, merge main in, squash-and-rebase, resolve rebase or merge conflicts with main, says update <branch> and resolve conflicts, or says hand rebase / rebase by hand. SKIP: simple git pull --rebase with no conflicts; commit rewording; merge-queue or CI failures that are not git conflicts; sweeping several PRs (use pr-batch).
+
+```
+/update-branch [branch]
+```
+**Trigger:** Use when the user asks to rebase a branch, update it onto its base, bring it up to date, catch up with main, merge main in, squash-and-rebase, resolve conflicts with main, says update <branch> and resolve conflicts, or says hand rebase / rebase by hand.
+**Skip:** Do not use for simple git pull --rebase with no conflicts, commit rewording, merge-queue or CI failures that are not git conflicts, or sweeping several PRs (use pr-batch).
 
 ### `/using-git-worktrees`
 

@@ -8,6 +8,7 @@ import {
   formatSpend,
   isAutoModel,
   loadTiers,
+  mutatingBashTest,
   planFileTest,
   spendFromEntries,
 } from "./detect.ts";
@@ -56,6 +57,15 @@ export default function (pi: ExtensionAPI) {
     }
     return test;
   };
+  const mutatingTests = new Map<string, (command: string) => boolean>();
+  const isMutatingBashIn = (cwd: string) => {
+    let test = mutatingTests.get(cwd);
+    if (!test) {
+      test = mutatingBashTest(isPlanFileIn(cwd));
+      mutatingTests.set(cwd, test);
+    }
+    return test;
+  };
 
   pi.registerVirtualModel<RouterState>({
     provider: ROUTER_PROVIDER,
@@ -72,6 +82,7 @@ export default function (pi: ExtensionAPI) {
         hasPrevious: request.previous !== undefined,
         hasFailed: request.failed !== undefined,
         isPlanFile: isPlanFileIn(ctx.cwd),
+        isMutatingBash: isMutatingBashIn(ctx.cwd),
       });
       const kept = decision.keep === "failed" ? request.failed : decision.keep === "previous" ? request.previous : undefined;
       if (kept) {

@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # Tests for the model-router Pi extension: which tier a workbench/auto request goes to.
-# select-on: ai/pi/extensions/model-router/* ai/pi/extensions/_shared/workspace.ts ai/pi/extensions/_shared/spend.ts
+# select-on: ai/pi/extensions/model-router/* ai/pi/extensions/_shared/workspace.ts ai/pi/extensions/_shared/spend.ts ai/pi/extensions/_shared/statements.ts ai/pi/extensions/_shared/tokenize.ts ai/pi/extensions-cli/detect.ts
 
 bats_require_minimum_version 1.5.0
 
@@ -16,17 +16,20 @@ teardown() {
 }
 
 # _decide INPUT_JSON — decide() on INPUT_JSON, printed as JSON. `planFiles` lists
-# the paths the plan predicate answers yes for; route.ts imports nothing, so
+# the paths the plan predicate answers yes for; `mutatingCommands` the bash
+# commands the mutating predicate answers yes for. route.ts imports nothing, so
 # node loads it directly.
 _decide() {
   node --input-type=module -e "
     const { decide } = await import('$ROUTER/route.ts');
     const input = JSON.parse(process.argv[1]);
     const plans = new Set(input.planFiles ?? []);
+    const mutating = new Set(input.mutatingCommands ?? []);
     const decision = decide({
       reason: input.reason, state: input.state, messages: input.messages ?? [],
       hasPrevious: input.hasPrevious ?? false, hasFailed: input.hasFailed ?? false,
       isPlanFile: (path) => plans.has(path),
+      isMutatingBash: (command) => mutating.has(command),
     });
     console.log(JSON.stringify(decision));
   " "$1"
@@ -35,12 +38,19 @@ _decide() {
 # Message fixtures, in the shapes Pi sends.
 SKILL_COMMAND='{"role":"user","content":"<skill name=\"brainstorming\" location=\"/s/brainstorming/SKILL.md\">\nbody\n</skill>"}'
 SKILL_READ='{"role":"assistant","content":[{"type":"toolCall","id":"r1","name":"read","arguments":{"path":"/home/u/.agents/skills/writing-plans/SKILL.md"}}]}'
+DEBUGGER_SKILL='{"role":"user","content":"<skill name=\"debugger\" location=\"/s/debugger/SKILL.md\">\nbody\n</skill>"}'
 OTHER_SKILL='{"role":"user","content":"<skill name=\"pdf-tools\" location=\"/s/pdf-tools/SKILL.md\">x</skill>"}'
+CI_SKILL='{"role":"user","content":"<skill name=\"ci-failures\" location=\"/s/ci-failures/SKILL.md\">\ndiagnoses root causes\n</skill>"}'
+EXEC_SKILL_READ='{"role":"assistant","content":[{"type":"toolCall","id":"x1","name":"read","arguments":{"path":"/home/u/.agents/skills/executing-plans/SKILL.md"}}]}'
+TIED_SKILLS='{"role":"assistant","content":[{"type":"toolCall","id":"d1","name":"read","arguments":{"path":"/s/debugger/SKILL.md"}},{"type":"toolCall","id":"t1","name":"read","arguments":{"path":"/s/test-driven-development/SKILL.md"}}]}'
 EDIT_CODE='{"role":"assistant","content":[{"type":"toolCall","id":"e1","name":"edit","arguments":{"path":"src/app.py"}}]}'
 EDIT_CODE_OK='{"role":"toolResult","toolCallId":"e1","isError":false,"content":[]}'
 EDIT_CODE_FAILED='{"role":"toolResult","toolCallId":"e1","isError":true,"content":[]}'
 WRITE_PLAN='{"role":"assistant","content":[{"type":"toolCall","id":"w1","name":"write","arguments":{"path":"/ws/plans/p.md"}}]}'
 WRITE_PLAN_OK='{"role":"toolResult","toolCallId":"w1","isError":false,"content":[]}'
+BASH_SED='{"role":"assistant","content":[{"type":"toolCall","id":"b1","name":"bash","arguments":{"command":"sed -i src/app.py"}}]}'
+BASH_SED_OK='{"role":"toolResult","toolCallId":"b1","isError":false,"content":[]}'
+BASH_SED_FAIL='{"role":"toolResult","toolCallId":"b1","isError":true,"content":[]}'
 
 @test "a new session starts on the standard tier" {
   run _decide '{"reason":"user","messages":[{"role":"user","content":"hi"}]}'
@@ -48,14 +58,19 @@ WRITE_PLAN_OK='{"role":"toolResult","toolCallId":"w1","isError":false,"content":
   [ "$output" = '{"tier":"standard"}' ]
 }
 
-@test "a planning skill loaded with /skill: marks planning, still on standard" {
+@test "a planning skill loaded with /skill: marks planning, on deep" {
   run _decide "{\"reason\":\"user\",\"messages\":[$SKILL_COMMAND]}"
-  [ "$output" = '{"tier":"standard","state":{"phase":"planning"}}' ]
+  [ "$output" = '{"tier":"deep","state":{"phase":"planning"}}' ]
 }
 
-@test "a planning skill the model reads marks planning, still on standard" {
+@test "a planning skill the model reads marks planning, on deep" {
   run _decide "{\"reason\":\"continuation\",\"hasPrevious\":true,\"messages\":[$SKILL_READ]}"
-  [ "$output" = '{"tier":"standard","state":{"phase":"planning"}}' ]
+  [ "$output" = '{"tier":"deep","state":{"phase":"planning"}}' ]
+}
+
+@test "an investigation skill loaded with /skill: marks planning, on deep" {
+  run _decide "{\"reason\":\"user\",\"messages\":[$DEBUGGER_SKILL]}"
+  [ "$output" = '{"tier":"deep","state":{"phase":"planning"}}' ]
 }
 
 @test "any other skill leaves the session where it is" {
@@ -63,9 +78,9 @@ WRITE_PLAN_OK='{"role":"toolResult","toolCallId":"w1","isError":false,"content":
   [ "$output" = '{"tier":"standard"}' ]
 }
 
-@test "writing the plan itself keeps the session planning" {
+@test "writing the plan itself keeps the session planning, on deep" {
   run _decide "{\"reason\":\"continuation\",\"hasPrevious\":true,\"state\":{\"phase\":\"planning\"},\"planFiles\":[\"/ws/plans/p.md\"],\"messages\":[$SKILL_COMMAND,$WRITE_PLAN,$WRITE_PLAN_OK]}"
-  [ "$output" = '{"tier":"standard","keep":"previous"}' ]
+  [ "$output" = '{"tier":"deep","keep":"previous"}' ]
 }
 
 @test "the first edit outside the plans moves the session to building, on standard" {
@@ -75,13 +90,13 @@ WRITE_PLAN_OK='{"role":"toolResult","toolCallId":"w1","isError":false,"content":
 
 @test "an edit that failed changed nothing, so the session stays planning" {
   run _decide "{\"reason\":\"continuation\",\"hasPrevious\":true,\"state\":{\"phase\":\"planning\"},\"messages\":[$SKILL_COMMAND,$EDIT_CODE,$EDIT_CODE_FAILED]}"
-  [ "$output" = '{"tier":"standard","keep":"previous"}' ]
+  [ "$output" = '{"tier":"deep","keep":"previous"}' ]
 }
 
-@test "a planning skill loaded after the build marks planning again, still on standard" {
+@test "a planning skill loaded after the build marks planning again, on deep" {
   # A second feature in one session, after a small fix.
   run _decide "{\"reason\":\"user\",\"state\":{\"phase\":\"building\"},\"messages\":[$EDIT_CODE,$EDIT_CODE_OK,$SKILL_COMMAND]}"
-  [ "$output" = '{"tier":"standard","state":{"phase":"planning"}}' ]
+  [ "$output" = '{"tier":"deep","state":{"phase":"planning"}}' ]
 }
 
 @test "an edit after the planning skill leaves the old load behind" {
@@ -91,12 +106,12 @@ WRITE_PLAN_OK='{"role":"toolResult","toolCallId":"w1","isError":false,"content":
 
 @test "with both events compacted out of view the stored phase stands" {
   run _decide '{"reason":"user","state":{"phase":"planning"},"messages":[{"role":"user","content":"continue"}]}'
-  [ "$output" = '{"tier":"standard"}' ]
+  [ "$output" = '{"tier":"deep"}' ]
 }
 
 @test "a tool follow-up stays on the model that answered" {
   run _decide '{"reason":"continuation","hasPrevious":true,"state":{"phase":"planning"}}'
-  [ "$output" = '{"tier":"standard","keep":"previous"}' ]
+  [ "$output" = '{"tier":"deep","keep":"previous"}' ]
 }
 
 @test "a retry stays on the model that failed" {
@@ -106,12 +121,72 @@ WRITE_PLAN_OK='{"role":"toolResult","toolCallId":"w1","isError":false,"content":
 
 @test "a user turn routes to the phase's tier, not to whatever answered last" {
   run _decide '{"reason":"user","hasPrevious":true,"state":{"phase":"planning"}}'
-  [ "$output" = '{"tier":"standard"}' ]
+  [ "$output" = '{"tier":"deep"}' ]
 }
 
 @test "a request outside the agent loop goes to light and carries no state" {
   run _decide "{\"reason\":\"direct\",\"hasPrevious\":true,\"state\":{\"phase\":\"planning\"},\"messages\":[$EDIT_CODE,$EDIT_CODE_OK]}"
   [ "$output" = '{"tier":"light"}' ]
+}
+
+@test "an execution skill after planning moves the session to building" {
+  run _decide "{\"reason\":\"continuation\",\"hasPrevious\":true,\"state\":{\"phase\":\"planning\"},\"messages\":[$SKILL_COMMAND,$EXEC_SKILL_READ]}"
+  [ "$output" = '{"tier":"standard","state":{"phase":"building"}}' ]
+}
+
+@test "when a deep skill and an execution skill share a message, building wins" {
+  run _decide "{\"reason\":\"continuation\",\"hasPrevious\":true,\"state\":{\"phase\":\"planning\"},\"messages\":[$TIED_SKILLS]}"
+  [ "$output" = '{"tier":"standard","state":{"phase":"building"}}' ]
+}
+
+@test "a successful mutating bash after planning moves the session to building" {
+  run _decide "{\"reason\":\"continuation\",\"hasPrevious\":true,\"state\":{\"phase\":\"planning\"},\"mutatingCommands\":[\"sed -i src/app.py\"],\"messages\":[$SKILL_COMMAND,$BASH_SED,$BASH_SED_OK]}"
+  [ "$output" = '{"tier":"standard","state":{"phase":"building"}}' ]
+}
+
+@test "a mutating bash that failed changed nothing, so the session stays planning" {
+  run _decide "{\"reason\":\"continuation\",\"hasPrevious\":true,\"state\":{\"phase\":\"planning\"},\"mutatingCommands\":[\"sed -i src/app.py\"],\"messages\":[$SKILL_COMMAND,$BASH_SED,$BASH_SED_FAIL]}"
+  [ "$output" = '{"tier":"deep","keep":"previous"}' ]
+}
+
+@test "dig deeper on a user turn goes to deep without changing the stored phase" {
+  run _decide '{"reason":"user","messages":[{"role":"user","content":"dig deeper into auth"}]}'
+  [ "$output" = '{"tier":"deep"}' ]
+}
+
+@test "the next user turn after dig deeper is back on standard" {
+  run _decide '{"reason":"user","messages":[{"role":"user","content":"dig deeper into auth"},{"role":"assistant","content":"ok"},{"role":"user","content":"thanks"}]}'
+  [ "$output" = '{"tier":"standard"}' ]
+}
+
+@test "dig deeper while building goes to deep for that turn only" {
+  run _decide '{"reason":"user","state":{"phase":"building"},"messages":[{"role":"user","content":"find the root cause of this flake"}]}'
+  [ "$output" = '{"tier":"deep"}' ]
+}
+
+@test "bare investigate does not go to deep" {
+  run _decide '{"reason":"user","messages":[{"role":"user","content":"investigate the logs"}]}'
+  [ "$output" = '{"tier":"standard"}' ]
+}
+
+@test "root cause inside an expanded skill body does not go to deep" {
+  run _decide "{\"reason\":\"user\",\"messages\":[$CI_SKILL]}"
+  [ "$output" = '{"tier":"standard"}' ]
+}
+
+@test "a compaction summary mentioning dig deeper does not go to deep" {
+  run _decide '{"reason":"user","messages":[{"role":"user","content":"The conversation history before this point was compacted into the following summary:\ndig deeper"}]}'
+  [ "$output" = '{"tier":"standard"}' ]
+}
+
+@test "a quoted skill name in the middle of a message is not a load" {
+  run _decide '{"reason":"user","messages":[{"role":"user","content":"see <skill name=\"brainstorming\" location=\"/s/brainstorming/SKILL.md\">x</skill>"}]}'
+  [ "$output" = '{"tier":"standard"}' ]
+}
+
+@test "an unrecognized stored phase is treated as standard" {
+  run _decide '{"reason":"user","state":{"phase":"deep"},"messages":[{"role":"user","content":"hi"}]}'
+  [ "$output" = '{"tier":"standard"}' ]
 }
 
 # ── The tiers ─────────────────────────────────────────────────────────────────
@@ -200,6 +275,39 @@ _plan_test() {
   [ "$output" = "no" ]
 }
 
+# _mutating PLAN_JSON COMMAND... — mutatingBashTest on each COMMAND, one yes/no.
+_mutating() {
+  node --input-type=module -e "
+    const { mutatingBashTest } = await import('$ROUTER/detect.ts');
+    const plans = new Set(JSON.parse(process.argv[1]));
+    const test = mutatingBashTest((path) => plans.has(path));
+    for (const cmd of process.argv.slice(2)) console.log(test(cmd) ? 'yes' : 'no');
+  " "$@"
+}
+
+@test "mutating bash: sed -i and git apply leave; git fetch and scratch redirects do not" {
+  run _mutating '[]' 'sed -i src/app.py' 'git apply foo.patch' 'git fetch origin' \
+    'pytest tests/foo.py > /tmp/out.txt 2>&1' 'rg foo'
+  [ "$status" -eq 0 ]
+  [ "$output" = $'yes\nyes\nno\nno\nno' ]
+}
+
+@test "mutating bash: a redirect into a plan stays a plan write" {
+  run _mutating '["/ws/plans/p.md"]' 'cat > /ws/plans/p.md'
+  [ "$status" -eq 0 ]
+  [ "$output" = "no" ]
+}
+
+@test "scratch prefixes match the review-guard list" {
+  run node --input-type=module -e "
+    const router = await import('$ROUTER/detect.ts');
+    const review = await import('$REPO_ROOT/ai/pi/extensions-cli/detect.ts');
+    console.log(JSON.stringify(router.SCRATCH_PREFIXES) === JSON.stringify(review.SCRATCH_PREFIXES) ? 'yes' : 'no');
+  "
+  [ "$status" -eq 0 ]
+  [ "$output" = "yes" ]
+}
+
 # ── The registered model, end to end ─────────────────────────────────────────
 
 # _route REQUEST_JSON — loads index.ts with a stand-in `pi` and `ctx`, routes
@@ -235,6 +343,13 @@ _seed_tiers() {
   run _route '{"reason":"user"}'
   [ "$status" -eq 0 ]
   [ "$output" = "workbench/auto anthropic/claude-sonnet-5-5 low" ]
+}
+
+@test "a planning skill reaches the deep tier's model at its level" {
+  _seed_tiers anthropic/claude-opus-5-5:high anthropic/claude-sonnet-5-5:low openai/gpt-6-luna
+  run _route "{\"reason\":\"user\",\"messages\":[$SKILL_COMMAND]}"
+  [ "$status" -eq 0 ]
+  [ "$output" = "workbench/auto anthropic/claude-opus-5-5 high" ]
 }
 
 @test "a tier with no level runs at the level the session selected" {

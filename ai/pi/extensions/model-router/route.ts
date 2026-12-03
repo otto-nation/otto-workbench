@@ -5,39 +5,78 @@
  * only inside a Pi session, and a routing rule that quietly stopped matching
  * would read exactly like one with nothing to do.
  *
- * A session is in one of three phases. The driver is always standard:
+ * A session is in one of three phases:
  *
- *   standard  — where it starts: ordinary questions and small changes
- *   planning  — still standard, while the latest of the two events below is a
- *               planning skill loading. Deep is a poor long agentic loop, so
- *               Auto never becomes it for the whole turn.
- *   building  — standard, while the latest is a successful edit outside the
- *               workspace's plans and specs
+ *   standard  — where it starts: ordinary questions and small changes, on
+ *               the standard tier
+ *   planning  — deep, while the latest of a deep skill load and an
+ *               implementation action is the skill. Deep is a poor long
+ *               implementation loop, so the first implementation action
+ *               leaves it
+ *   building  — standard, while the latest is an implementation action
  *
- * So writing the plan keeps a session planning, the first code edit after it
- * moves it to building, and loading a planning skill again — a second feature
- * in one session — marks planning again, still on standard. The phase is
- * router state: it follows the session tree, and when compaction has removed
- * both events from view the stored phase stands. Within a phase a tool
- * follow-up stays on the model that answered and a retry on the model that
- * failed, which keeps the prompt cache and thinking signatures valid; a phase
- * change accepts one cache miss. Requests outside the agent loop — compaction
- * summaries, an extension's own model call — go to light and carry no state,
- * unless light cannot hold the conversation (index.ts).
+ * A deep skill is a planning skill (brainstorming, writing-plans, migrate) or
+ * an investigation skill (debugger, incident, systematic-debugging). Writing
+ * the plan keeps a session planning. The first successful edit or write
+ * outside the workspace's plans and specs, a successful mutating bash outside
+ * scratch and those plans, or an execution skill (executing-plans,
+ * subagent-driven-development, test-driven-development,
+ * finishing-a-development-branch) moves it to building. Loading a deep skill
+ * again — a second feature, or an investigation after a fix — brings deep
+ * back. The phase is router state: it follows the session tree, and when
+ * compaction has removed both events from view the stored phase stands.
  *
- * ceiling: an edit is an `edit` or `write` tool call, so a build done entirely
- * through `bash` (sed -i, git apply, a generator) stays planning. Planning and
- * building are the same tier today, so the miss is only the stored phase.
- * Upgrade to counting bash writes — `_shared/statements.ts` already tokenizes
- * commands — if planning is ever mapped off standard again.
+ * A user turn that says "dig deeper" or "find the root cause" goes to deep
+ * for that turn and its follow-ups, without changing the stored phase, so
+ * the next user turn is not stuck there after compaction. Bare "investigate"
+ * is not a trigger: it is common in skill bodies and in "don't investigate".
+ *
+ * Within a phase a tool follow-up stays on the model that answered and a
+ * retry on the model that failed, which keeps the prompt cache and thinking
+ * signatures valid; a phase change accepts one cache miss. Requests outside
+ * the agent loop — compaction summaries, an extension's own model call — go
+ * to light and carry no state, unless light cannot hold the conversation
+ * (index.ts).
+ *
+ * Mutating bash is an injected predicate (detect.ts): this file stays
+ * import-free. Scratch redirects (`> /tmp/...`) and writes into plans/specs
+ * do not count, so a debugger's `pytest > /tmp/out.txt` stays on deep.
  */
 
 /** Where the virtual model is listed. agent/harness_models.py spells the same two. */
 export const ROUTER_PROVIDER = "workbench";
 export const ROUTER_ID = "auto";
 
-/** Skills whose load means the session is designing, not building. */
-export const PLANNING_SKILLS: readonly string[] = ["brainstorming", "writing-plans"];
+/** Skills whose load means the session is designing or investigating. */
+export const DEEP_SKILLS: readonly string[] = [
+  "brainstorming",
+  "writing-plans",
+  "migrate",
+  "debugger",
+  "incident",
+  "systematic-debugging",
+];
+
+/** Skills whose load means implementation has started. */
+export const EXECUTION_SKILLS: readonly string[] = [
+  "executing-plans",
+  "subagent-driven-development",
+  "test-driven-development",
+  "finishing-a-development-branch",
+];
+
+/** User-turn phrases that send this turn to deep without storing planning. */
+const DEEP_PHRASES: readonly string[] = ["dig deeper", "find the root cause"];
+
+/**
+ * `convertToLlm` turns these into `role: "user"`. Matching a phrase in them
+ * would re-trigger deep after compaction or a `!` command.
+ */
+const SYNTHETIC_USER_PREFIXES: readonly string[] = [
+  "The conversation history before this point was compacted",
+  "The following is a summary of a branch",
+  "Ran `",
+];
 
 /** Tools whose successful result means a file was changed. */
 const EDIT_TOOLS = new Set(["edit", "write"]);
@@ -52,7 +91,7 @@ export interface RouterState {
 
 const PHASE_TIER: Record<Phase, Tier> = {
   standard: "standard",
-  planning: "standard",
+  planning: "deep",
   building: "standard",
 };
 
@@ -76,34 +115,55 @@ function blocks(message: RouteMessage): readonly Block[] {
   return typeof message.content === "string" ? [{ type: "text", text: message.content }] : (message.content ?? []);
 }
 
+function messageText(message: RouteMessage): string {
+  if (typeof message.content === "string") return message.content;
+  return blocks(message)
+    .filter((block) => block.type === "text" || block.type === undefined)
+    .map((block) => block.text ?? "")
+    .join("\n");
+}
+
 function pathArgument(block: Block): string {
   const path = block.arguments?.path;
   return typeof path === "string" ? path : "";
 }
 
-/** Whether PATH is the SKILL.md of a planning skill, on any install root. */
-function isPlanningSkillFile(path: string): boolean {
-  const parts = path.split("/");
-  return parts.at(-1) === "SKILL.md" && PLANNING_SKILLS.includes(parts.at(-2) ?? "");
+function commandArgument(block: Block): string {
+  const command = block.arguments?.command;
+  return typeof command === "string" ? command : "";
 }
 
-function loadsPlanningSkill(message: RouteMessage): boolean {
-  return blocks(message).some((block) => {
-    if (message.role === "user" && block.type === "text") {
-      const name = /<skill name="([^"]+)"/.exec(block.text ?? "")?.[1];
-      return name !== undefined && PLANNING_SKILLS.includes(name);
-    }
-    return block.type === "toolCall" && block.name === "read" && isPlanningSkillFile(pathArgument(block));
-  });
+function skillDirFromPath(path: string): string | undefined {
+  const parts = path.split("/");
+  return parts.at(-1) === "SKILL.md" ? parts.at(-2) : undefined;
+}
+
+function knownPhase(phase: unknown): Phase {
+  if (phase === "planning" || phase === "building" || phase === "standard") return phase;
+  return "standard";
+}
+
+function loadsNamedSkill(message: RouteMessage, names: readonly string[]): boolean {
+  if (message.role === "user") {
+    const name = /^<skill name="([^"]+)"/.exec(messageText(message))?.[1];
+    return name !== undefined && names.includes(name);
+  }
+  return blocks(message).some(
+    (block) => block.type === "toolCall" && block.name === "read" && names.includes(skillDirFromPath(pathArgument(block)) ?? ""),
+  );
 }
 
 /**
- * Where a planning skill last loaded, -1 for nowhere: expanded from
+ * Where a deep skill last loaded, -1 for nowhere: expanded from
  * `/skill:name`, which Pi sends as a user message opening `<skill name="…"`, or
  * read by the model, which is a `read` of its SKILL.md.
  */
-export function lastPlanningSkillAt(messages: readonly RouteMessage[]): number {
-  return messages.findLastIndex(loadsPlanningSkill);
+export function lastDeepSkillAt(messages: readonly RouteMessage[]): number {
+  return messages.findLastIndex((message) => loadsNamedSkill(message, DEEP_SKILLS));
+}
+
+export function lastExecutionSkillAt(messages: readonly RouteMessage[]): number {
+  return messages.findLastIndex((message) => loadsNamedSkill(message, EXECUTION_SKILLS));
 }
 
 /**
@@ -132,8 +192,48 @@ export function lastEditOutsidePlansAt(
 }
 
 /**
- * The phase MESSAGES put the session in: whichever of a planning skill and a
- * code edit came last, else PHASE when neither is in view.
+ * Where a mutating bash last succeeded, -1 for nowhere. Same call-id join as
+ * edits; the predicate is injected so this file stays import-free.
+ */
+export function lastMutatingBashAt(
+  messages: readonly RouteMessage[],
+  isMutatingBash: (command: string) => boolean,
+): number {
+  const commands = new Map<string, string>();
+  for (const message of messages) {
+    for (const block of blocks(message)) {
+      if (block.type === "toolCall" && block.name === "bash" && block.id) {
+        commands.set(block.id, commandArgument(block));
+      }
+    }
+  }
+  return messages.findLastIndex((message) => {
+    if (message.role !== "toolResult" || message.isError || !message.toolCallId) return false;
+    const command = commands.get(message.toolCallId);
+    return command !== undefined && isMutatingBash(command);
+  });
+}
+
+function lastUserPrompt(messages: readonly RouteMessage[]): string {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role !== "user") continue;
+    const text = messageText(messages[i]);
+    if (SYNTHETIC_USER_PREFIXES.some((prefix) => text.startsWith(prefix))) continue;
+    return text.replace(/^<skill name="[^"]+"[^>]*>[\s\S]*?<\/skill>/, "").trim();
+  }
+  return "";
+}
+
+function matchesDeepPhrase(messages: readonly RouteMessage[]): boolean {
+  const text = lastUserPrompt(messages).toLowerCase();
+  return DEEP_PHRASES.some((phrase) => text.includes(phrase));
+}
+
+/**
+ * The phase MESSAGES put the session in: whichever of a deep skill and an
+ * implementation action came last, else PHASE when neither is in view. When
+ * both land on the same message, the action wins so a parallel read of
+ * debugger and TDD cannot stay on deep.
  *
  * ceiling: scans every message on every request. It is an in-memory pass over
  * objects Pi already holds, and plan verdicts are memoised per path
@@ -144,11 +244,16 @@ export function nextPhase(
   phase: Phase,
   messages: readonly RouteMessage[],
   isPlanFile: (path: string) => boolean,
+  isMutatingBash: (command: string) => boolean,
 ): Phase {
-  const skill = lastPlanningSkillAt(messages);
-  const edit = lastEditOutsidePlansAt(messages, isPlanFile);
-  if (skill > edit) return "planning";
-  if (edit > skill) return "building";
+  const enter = lastDeepSkillAt(messages);
+  const exit = Math.max(
+    lastEditOutsidePlansAt(messages, isPlanFile),
+    lastMutatingBashAt(messages, isMutatingBash),
+    lastExecutionSkillAt(messages),
+  );
+  if (exit !== -1 && exit >= enter) return "building";
+  if (enter > exit) return "planning";
   return phase;
 }
 
@@ -168,14 +273,19 @@ export interface RouteInput {
   hasPrevious: boolean;
   hasFailed: boolean;
   isPlanFile: (path: string) => boolean;
+  /** Whether a bash command writes outside scratch and plans. Optional for callers that never pass bash. */
+  isMutatingBash?: (command: string) => boolean;
 }
 
 /** Where one request goes. */
 export function decide(input: RouteInput): Decision {
   if (input.reason === "direct") return { tier: "light" };
-  const current = input.state?.phase ?? "standard";
-  const phase = nextPhase(current, input.messages, input.isPlanFile);
-  const tier = PHASE_TIER[phase];
+  const current = knownPhase(input.state?.phase);
+  const phase = nextPhase(current, input.messages, input.isPlanFile, input.isMutatingBash ?? (() => false));
+  let tier: Tier = PHASE_TIER[phase];
+  if (input.reason === "user" && phase !== "planning" && matchesDeepPhrase(input.messages)) {
+    tier = "deep";
+  }
   if (phase !== current) return { tier, state: { phase } };
   if (input.reason === "retry" && input.hasFailed) return { tier, keep: "failed" };
   if (input.reason === "continuation" && input.hasPrevious) return { tier, keep: "previous" };

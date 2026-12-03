@@ -1,7 +1,5 @@
 import { innerToolCall } from '../ai/herdr/app/mods/_lib/board_data.js';
 
-export { innerToolCall };
-
 export function peel(cmd, args) {
   let inner = innerToolCall(cmd, args);
   const dash = inner.args.indexOf('--');

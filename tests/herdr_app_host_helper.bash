@@ -17,7 +17,7 @@
 #      and any herdr function to override (H.exec, H.watchFolder, …). H.onSleep(ms), when set, runs
 #      on each cx.sleep — where a test makes herdr list a terminal it was slow to hear of
 #   calls        every exec call: {label, cwd, on, checkout}
-#   label(c, a)  classifies an already peeled call (pr:<phase>… | tools | hc:<sub>…)
+#   label(c, a)  peels then classifies (pr:<phase>… | tools | hc:<sub>…)
 #   peel(cmd, args)  peels the workbench-env wrap so a custom H.exec can peel before label
 #   fakePr(doc, answer?) an exec answering the tools check, hc ls and `pr board` from `doc`;
 #                answer(label, opts) may return {code, stdout, stderr} (or a promise of one) first
@@ -65,6 +65,7 @@ const H = (globalThis.__herdr = {
 });
 const calls = [];
 const label = (cmd, args) => {
+  ({ cmd, args } = peel(cmd, args));
   if (cmd === "sh") return "tools";
   if (cmd === "hc") return "hc:" + args[0] + (args.includes("--label") ? ":label" : "");
   if (cmd === "pr") {

@@ -12,7 +12,7 @@ teardown() { common_teardown; }
 _peel() {
   run node --input-type=module -e "
     import { peel } from '$REPO_ROOT/tests/herdr_peel.mjs';
-    import { toolCall, REMOTE_ISOLATE_PREAMBLE } from '$REPO_ROOT/ai/herdr/app/mods/_lib/board_data.js';
+    import { toolCall } from '$REPO_ROOT/ai/herdr/app/mods/_lib/board_data.js';
     const out = (v) => process.stdout.write(JSON.stringify(v));
     $1
   "

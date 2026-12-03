@@ -122,16 +122,21 @@ teardown() {
   grep -qF 'export function backButton(' "$MODS/_ui/ui.js"
   grep -qF 'backButton("batch-back", onBack)' "$MODS/prs/batch_page.js"
   grep -qF 'backButton("diff-back", onBack, "Files")' "$MODS/prs/files_view.js"
+  grep -qF 'backButton("review-back", onBack)' "$MODS/prs/detail.js"
   run grep -nF 'button("batch-back"' "$MODS/prs/batch_page.js"
   [ "$status" -eq 1 ]
   run grep -nF 'button("diff-back"' "$MODS/prs/files_view.js"
   [ "$status" -eq 1 ]
+  run grep -nF 'button("review-back"' "$MODS/prs/detail.js"
+  [ "$status" -eq 1 ]
 }
 
-@test "pane headers use crumbs to Workbench; detail has no Back" {
+@test "pane headers use crumbs to Workbench; review reading has Back left of crumbs" {
   grep -qF 'export function crumbs(' "$MODS/_ui/ui.js"
   grep -qF 'crumb-hub' "$MODS/prs/detail.js"
+  grep -qF 'crumb-review' "$MODS/prs/detail.js"
   grep -qF 'prTrail' "$MODS/prs/board_view.js"
+  grep -qF 'backButton("review-back", onBack)' "$MODS/prs/detail.js"
   run grep -nF 'backButton("detail-back"' "$MODS/prs/detail.js"
   [ "$status" -eq 1 ]
 }

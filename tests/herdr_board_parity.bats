@@ -138,9 +138,14 @@ LANE_EXEMPT='/prs/batch_page.js:|/web/public/batch_page.js:'
   [ "$status" -ne 0 ]
 }
 
-@test "parity: both views default-open the latest run through openRunKey, never a truthiness test on the open key" {
-  grep -q 'openRunKey' "$MODS/prs/main.js"
-  grep -q 'openRunKey' "$WEB/public/app.js"
+@test "parity: both views list cards through listRows and open a run only through readingKeyOf" {
+  grep -qF 'listRows(rows, historyOpen)' "$MODS/prs/detail.js"
+  grep -qF 'Boolean(openKey) && rows.length > 0' "$MODS/prs/detail.js"
+  grep -qF 'listRows(rows, state.historyOpen)' "$WEB/public/detail_view.js"
+  grep -qF 'readingKeyOf(rows, this.openKey)' "$MODS/prs/main.js"
+  grep -qF 'readingKeyOf(rows, S.detail.openKey)' "$WEB/public/app.js"
+  run grep -nF 'openRunKey' "$MODS/prs/main.js" "$WEB/public/app.js"
+  [ "$status" -eq 1 ]
   run grep -nE 'if \(this\.openStamp\)|!S\.detail\.openStamp|if \(this\.openKey\)|!S\.detail\.openKey' \
     "$MODS/prs/main.js" "$WEB/public/app.js"
   [ "$status" -eq 1 ]

@@ -10,7 +10,7 @@ teardown() { common_teardown; }
 _js() {
   run node --input-type=module -e "
     const m = await import('$REPO_ROOT/ai/herdr/app/mods/_lib/history.js');
-    const { historyRows, relativeTime, formatTokens, runKey, toggleOpen, toggleHistory, primaryRun, openRunKey } = m;
+    const { historyRows, relativeTime, formatTokens, runKey, toggleOpen, toggleHistory, primaryRun, listRows, readingKeyOf } = m;
     const now = Date.parse('2026-08-18T14:00:00Z');
     const iso = (ms) => new Date(ms).toISOString();
     const run = (over={}) => ({
@@ -102,7 +102,23 @@ _js() {
   jq -e '.a=="new" and .b==null and .c==null and .d==null' <<<"$output"
 }
 
-@test "openRunKey keeps a live History pick only while that key is still a row" {
+@test "listRows: History off is the latest card; History on is the stack; empty stays empty" {
+  _js '(() => {
+    const old = run({stamp:"old",reviewed_at:"2026-08-18T10:00:00Z"});
+    const neu = run({stamp:"new",reviewed_at:"2026-08-18T13:00:00Z"});
+    const rows = historyRows([old, neu], now);
+    return {
+      off: listRows(rows, false).map(r => r.stamp),
+      on: listRows(rows, true).map(r => r.stamp),
+      empty: listRows([], false),
+      none: listRows(null, true),
+    };
+  })()'
+  [ "$status" -eq 0 ]
+  jq -e '.off==["new"] and .on==["new","old"] and .empty==[] and .none==[]' <<<"$output"
+}
+
+@test "readingKeyOf keeps a live pick only while that key is still a row; missing pick stays closed" {
   _js '(() => {
     const old = run({stamp:"old",reviewed_at:"2026-08-18T10:00:00Z"});
     const live = run({stamp:"",reviewed_at:"2026-08-18T13:00:00Z"});
@@ -111,13 +127,13 @@ _js() {
     const afterRerun = historyRows([old, archived], now);
     const liveKey = runKey(live);
     return {
-      keep: openRunKey(withLive, liveKey),
-      stale: openRunKey(afterRerun, liveKey),
-      primary: openRunKey(afterRerun, null),
-      empty: openRunKey([], "s1"),
-      none: openRunKey(null, null),
+      keep: readingKeyOf(withLive, liveKey),
+      stale: readingKeyOf(afterRerun, liveKey),
+      closed: readingKeyOf(afterRerun, null),
+      empty: readingKeyOf([], "s1"),
+      none: readingKeyOf(null, null),
     };
   })()'
   [ "$status" -eq 0 ]
-  jq -e '.keep=="live@2026-08-18T13:00:00Z" and .stale=="s1" and .primary=="s1" and .empty==null and .none==null' <<<"$output"
+  jq -e '.keep=="live@2026-08-18T13:00:00Z" and .stale==null and .closed==null and .empty==null and .none==null' <<<"$output"
 }

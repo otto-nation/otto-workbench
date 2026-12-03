@@ -22,12 +22,12 @@ const table = (terminals) => [
 const phaseOf = (args) => args[args.indexOf("--phase") + 1];
 // answer(phase, opts) may return a whole exec result ({code, …}) or document fields to lay over the default.
 const withPr = (rows, slugOf = () => "acme/box", extra = {}, answer = () => null) => async (cmd, args, opts = {}) => {
-  ({ cmd, args } = innerToolCall(cmd, args));
-  if (cmd === "pr" && args[0] === "board") {
-    calls.push({ cmd, args: [...args], cwd: opts.cwd ?? null, on: opts.on ?? null, timeout: opts.timeout ?? null });
-    const over = await answer(phaseOf(args), opts);
+  const inner = peel(cmd, args);
+  if (inner.cmd === "pr" && inner.args[0] === "board") {
+    calls.push({ cmd: inner.cmd, args: [...inner.args], cwd: opts.cwd ?? null, on: opts.on ?? null, timeout: opts.timeout ?? null });
+    const over = await answer(phaseOf(inner.args), opts);
     if (over && "code" in over) return over;
-    return { code: 0, stdout: JSON.stringify({ ...docAs(slugOf(opts.cwd), phaseOf(args), extra), ...(over ?? {}) }), stderr: "" };
+    return { code: 0, stdout: JSON.stringify({ ...docAs(slugOf(opts.cwd), phaseOf(inner.args), extra), ...(over ?? {}) }), stderr: "" };
   }
   return fakeExec(rows)(cmd, args, opts);
 };'
@@ -191,7 +191,7 @@ const withPr = (rows, slugOf = () => "acme/box", extra = {}, answer = () => null
         let failHc = false;
         const inner = withPr(table([{ address: 't1', cwd: '/w/box' }]));
         const exec = async (cmd, args, o) => {
-          const call = innerToolCall(cmd, args);
+          const call = peel(cmd, args);
           if (failHc && call.cmd === 'hc' && call.args.length === 2) return { code: 1, stdout: '', stderr: 'core not running' };
           return inner(cmd, args, o);
         };
@@ -212,7 +212,7 @@ const withPr = (rows, slugOf = () => "acme/box", extra = {}, answer = () => null
         const inner = withPr(table([{ address: 't1', cwd: '/w/box' }]));
         let t = 5;
         const exec = async (cmd, args, o) => {
-          if (failPr && innerToolCall(cmd, args).cmd === 'pr') return { code: 1, stdout: '', stderr: 'boom' };
+          if (failPr && peel(cmd, args).cmd === 'pr') return { code: 1, stdout: '', stderr: 'boom' };
           return inner(cmd, args, o);
         };
         const b = createBoard({ exec, name: 'srv', version: 'v1', now: () => t });

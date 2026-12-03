@@ -247,6 +247,12 @@ def test_a_delegate_reports_its_own_output_contract(command):
     assert doc["output_schema"]["properties"], "an empty contract is not a contract"
 
 
+# Spawning `ai/bin/pr` pays interpreter start-up. QUICK is a hang detector for
+# a file read; a loaded pre-push pool stretches this past 5s. LAUNCH is the
+# tier for that (ai/lib/core/timeouts.py).
+_PR_SPAWN_TIMEOUT = core.timeouts.LAUNCH
+
+
 def test_a_named_subcommand_answers_the_flag_for_itself(tmp_path):
     """`pr ci --tool-schema` is the string the skill docs tell a reader to run.
 
@@ -256,7 +262,7 @@ def test_a_named_subcommand_answers_the_flag_for_itself(tmp_path):
     """
     out = subprocess.run(
         [str(BIN_DIR / "pr"), "ci", "--tool-schema"],
-        capture_output=True, text=True, timeout=core.timeouts.QUICK, check=True,
+        capture_output=True, text=True, timeout=_PR_SPAWN_TIMEOUT, check=True,
     )
     doc = json.loads(out.stdout)
     assert doc["name"] == "pr ci"
@@ -267,7 +273,7 @@ def test_the_bare_flag_still_answers_for_the_whole_command(tmp_path):
     """MCP discovery reads this one, and a subcommand must not shadow it."""
     out = subprocess.run(
         [str(BIN_DIR / "pr"), "--tool-schema"],
-        capture_output=True, text=True, timeout=core.timeouts.QUICK, check=True,
+        capture_output=True, text=True, timeout=_PR_SPAWN_TIMEOUT, check=True,
     )
     doc = json.loads(out.stdout)
     assert doc["name"] == "pr"
@@ -284,7 +290,7 @@ def test_a_command_with_no_contract_falls_back_to_the_union():
     """
     out = subprocess.run(
         [str(BIN_DIR / "pr"), "status", "--tool-schema"],
-        capture_output=True, text=True, timeout=core.timeouts.QUICK, check=True,
+        capture_output=True, text=True, timeout=_PR_SPAWN_TIMEOUT, check=True,
     )
     assert json.loads(out.stdout)["name"] == "pr"
 
@@ -524,7 +530,7 @@ def test_pr_help_imports_no_delegate():
     )
     out = subprocess.run(
         [sys.executable, "-c", probe.replace('sys.argv[0]', repr(str(BIN_DIR / "pr")))],
-        capture_output=True, text=True, timeout=core.timeouts.QUICK, check=True,
+        capture_output=True, text=True, timeout=_PR_SPAWN_TIMEOUT, check=True,
     )
     cli_line, _, heavy_line = out.stdout.partition("|")
     loaded = {m for m in cli_line.strip().split(",") if m}

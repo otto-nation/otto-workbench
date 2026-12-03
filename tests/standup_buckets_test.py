@@ -99,7 +99,16 @@ def test_item_from_open_blockers_conflicts():
 
 def test_item_from_open_blockers_unknown_mergeable():
     row = item_from_open(_pr(mergeable="UNKNOWN"), "o/r")
-    assert row["blockers"] == "conflicts"
+    assert row["blockers"] == "mergeability unknown"
+
+
+def test_item_from_open_blockers_unknown_mergeable_keeps_ci():
+    row = item_from_open(_pr(
+        mergeable="UNKNOWN",
+        statusCheckRollup=[{"name": "Lint", "conclusion": "FAILURE"}],
+    ), "o/r")
+    assert row["fail"] == ["Lint"]
+    assert row["blockers"] == "mergeability unknown, Lint"
 
 
 def test_item_from_open_blockers_pending():
@@ -114,6 +123,30 @@ def test_item_from_open_blockers_behind():
     row = item_from_open(_pr(mergeStateStatus="BEHIND"), "o/r")
     assert row["mergeStateStatus"] == "BEHIND"
     assert row["blockers"] == "behind"
+
+
+def test_item_from_open_approved_blocked_merge_state():
+    row = item_from_open(_pr(
+        reviewDecision="APPROVED",
+        mergeStateStatus="BLOCKED",
+    ), "o/r")
+    assert row["bucket"] == APPROVED
+    assert row["blockers"] == "blocked"
+
+
+def test_item_from_open_unapproved_blocked_merge_state_has_empty_blockers():
+    row = item_from_open(_pr(mergeStateStatus="BLOCKED"), "o/r")
+    assert row["bucket"] == WAITING
+    assert row["blockers"] == ""
+
+
+def test_item_from_open_approved_blocked_does_not_duplicate_other_blockers():
+    row = item_from_open(_pr(
+        reviewDecision="APPROVED",
+        mergeStateStatus="BLOCKED",
+        mergeable="CONFLICTING",
+    ), "o/r")
+    assert row["blockers"] == "conflicts"
 
 
 def test_item_from_open_blockers_combines_in_order():

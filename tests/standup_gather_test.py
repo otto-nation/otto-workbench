@@ -290,6 +290,41 @@ def test_gather_skips_pr_view_when_ci_not_needed(monkeypatch):
     assert payload["buckets"]["ci_or_conflicts"][0]["blockers"] == "conflicts"
 
 
+def test_gather_fetches_ci_when_mergeable_unknown(monkeypatch):
+    views = 0
+
+    def fake_json_out(*args, **_kw):
+        nonlocal views
+        if args[:2] == ("search", "prs") and "--merged" in args:
+            return []
+        if args[:2] == ("search", "prs"):
+            return [{"number": 1, "repository": {"nameWithOwner": "acme/r"}}]
+        if args[:2] == ("pr", "list"):
+            return [{
+                "number": 1,
+                "title": "unknown merge",
+                "url": "https://github.com/acme/r/pull/1",
+                "isDraft": False,
+                "mergeable": "UNKNOWN",
+                "reviewDecision": "APPROVED",
+                "additions": 1,
+                "deletions": 0,
+            }]
+        if args[:2] == ("pr", "view"):
+            views += 1
+            return {
+                "statusCheckRollup": [{"name": "Lint", "conclusion": "FAILURE"}],
+            }
+        return []
+
+    monkeypatch.setattr(gh.client, "json_out", fake_json_out)
+    payload = gather("acme", "ada", 7, now=_NOW)
+    assert views == 1
+    rows = payload["buckets"]["approved_not_merged"]
+    assert rows[0]["fail"] == ["Lint"]
+    assert rows[0]["blockers"] == "mergeability unknown, Lint"
+
+
 def test_gather_fetches_rollup_for_approved(monkeypatch):
     seen: list[tuple] = []
 

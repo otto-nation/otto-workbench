@@ -582,3 +582,81 @@ def test_main_fails_when_owed_search_fails(monkeypatch, capsys):
     )
     assert main([]) == 2
     assert "owed" in capsys.readouterr().err.lower()
+
+
+def test_main_fails_when_owed_search_payload_has_errors(monkeypatch, capsys):
+    monkeypatch.setattr("cli.standup.resolve_org", lambda *_a, **_k: "acme")
+    monkeypatch.setattr("cli.standup.resolve_author", lambda: "ada")
+    monkeypatch.setattr(gh.client, "json_out", _open_green_json_out)
+    payload = json.dumps({
+        "data": {"viewer": None, "search": None},
+        "errors": [{"message": "partial search failed"}],
+    })
+    monkeypatch.setattr(
+        gh.client, "graphql",
+        lambda *a, **k: CmdResult(stdout=payload),
+    )
+    assert main([]) == 2
+    assert "partial search failed" in capsys.readouterr().err
+
+
+def test_gather_owed_search_pages_until_done(monkeypatch):
+    calls = []
+
+    def fake_graphql(query, **kwargs):
+        variables = kwargs.get("variables") or {}
+        calls.append(variables.get("after"))
+        if variables.get("after") is None:
+            return _gql_search(
+                [_thread_node(number=1)], has_next=True, cursor="c1",
+            )
+        return _gql_search([_thread_node(number=2)])
+
+    def fake_json_out(*args, **_kw):
+        if args[:2] == ("search", "prs") and "--merged" in args:
+            return []
+        if args[:2] == ("search", "prs"):
+            return [
+                {"number": 1, "repository": {"nameWithOwner": "acme/r"}},
+                {"number": 2, "repository": {"nameWithOwner": "acme/r"}},
+            ]
+        if args[:2] == ("pr", "list"):
+            return [
+                {
+                    "number": n,
+                    "title": f"open {n}",
+                    "url": f"https://github.com/acme/r/pull/{n}",
+                    "isDraft": False,
+                    "mergeable": "MERGEABLE",
+                    "reviewDecision": "REVIEW_REQUIRED",
+                    "additions": 1,
+                    "deletions": 0,
+                }
+                for n in (1, 2)
+            ]
+        if args[:2] == ("pr", "view"):
+            return {"statusCheckRollup": [{"name": "Unit", "conclusion": "SUCCESS"}]}
+        return []
+
+    monkeypatch.setattr(gh.client, "json_out", fake_json_out)
+    monkeypatch.setattr(gh.client, "graphql", fake_graphql)
+    payload = gather("acme", "ada", 7, now=_NOW)
+    assert calls == [None, "c1"]
+    assert [r["number"] for r in payload["buckets"]["needs_reply"]] == [1, 2]
+
+
+def test_gather_owed_search_stops_on_stuck_cursor(monkeypatch):
+    calls = []
+
+    def fake_graphql(query, **kwargs):
+        variables = kwargs.get("variables") or {}
+        calls.append(variables.get("after"))
+        return _gql_search(
+            [_thread_node()], has_next=True, cursor="c1",
+        )
+
+    monkeypatch.setattr(gh.client, "json_out", _open_green_json_out)
+    monkeypatch.setattr(gh.client, "graphql", fake_graphql)
+    payload = gather("acme", "ada", 7, now=_NOW)
+    assert calls == [None, "c1"]
+    assert [r["number"] for r in payload["buckets"]["needs_reply"]] == [1]

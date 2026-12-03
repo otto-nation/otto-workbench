@@ -42,7 +42,7 @@ def test_fix_adapters_do_not_require_tests(adapter):
     "rel",
     [
         "ai/lib/gh/pr_data.py",
-        "ai/lib/batch/plan.py",
+        "ai/lib/pr/owed_feedback.py",
         "ai/lib/gh/pr_pages.py",
     ],
 )

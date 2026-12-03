@@ -51,6 +51,12 @@ _peel() {
   [ "$output" = '{"cmd":"sh","args":["-c","command -v pr; command -v gh; command -v wt; true"]}' ]
 }
 
+@test "peel: trailing -- is left as-is" {
+  _peel 'out(peel("git", ["check-attr", "--"]));'
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"cmd":"git","args":["check-attr","--"]}' ]
+}
+
 @test "peel: launched argv after -- is peeled" {
   _peel '
     const launched = toolCall({ on: null }, "pr", ["board"]);

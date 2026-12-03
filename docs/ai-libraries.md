@@ -2864,9 +2864,11 @@ as the ``self_review_gate`` decision (``otto-log query --script pr
 The order is the contract. Every refusal that costs nothing comes first
 (preflight, then the self-review gate), the nesting gate comes before
 anything leaves the machine, and the push comes before the AI call so a
-refused push never pays for one. ``--base`` is always passed to ``gh``
-(D5): the base the gate and the content measured is the base the PR
-targets.
+refused push never pays for one. A generation failure after that push
+still opens the PR with commit-derived title and body; ``--dry-run`` has
+not pushed, so the same failure still exits 1. ``--base`` is always
+passed to ``gh`` (D5): the base the gate and the content measured is the
+base the PR targets.
 
 Progress and ✗ lines go to stderr, like ``pr.branch_sync``'s; stdout carries
 only the answer — the PR URL, or the dry-run preview — so a caller can capture
@@ -2879,7 +2881,8 @@ Generate a new PR's title and body.
 Resolves the repo template, gathers branch facts, and either fills from
 overrides, the single commit, or an AI call on ``Phase.CREATE``. Marker
 extraction is the only parse of the model answer — nothing outside
-``<<<TITLE>>>`` / ``<<<DESCRIPTION>>>`` is kept.
+``<<<TITLE>>>`` / ``<<<DESCRIPTION>>>`` is kept. ``fallback_content``
+builds the same fields from the branch with no AI call.
 
 ### pr/gh_token.py
 

@@ -3,7 +3,8 @@
 Resolves the repo template, gathers branch facts, and either fills from
 overrides, the single commit, or an AI call on ``Phase.CREATE``. Marker
 extraction is the only parse of the model answer — nothing outside
-``<<<TITLE>>>`` / ``<<<DESCRIPTION>>>`` is kept.
+``<<<TITLE>>>`` / ``<<<DESCRIPTION>>>`` is kept. ``fallback_content``
+builds the same fields from the branch with no AI call.
 """
 
 # doc-group: publishing
@@ -39,6 +40,13 @@ _ISSUE = re.compile(r"[A-Z]+-[0-9]+")
 
 class ContentError(Exception):
     """A user-facing ✗ message. The string is what the caller prints."""
+
+
+class GenerationError(ContentError):
+    """The AI call did not produce a title and body."""
+
+
+_GENERATE_FAILED = "✗ Could not generate the PR title and description"
 
 
 @dataclass(frozen=True)
@@ -189,6 +197,39 @@ def generate(
     return _finish(title, body, req.closes)
 
 
+def fallback_content(wt: Path, req: ContentRequest) -> PRContent:
+    """Title and body from the branch, with no AI call.
+
+    Used after a successful push when ``generate`` raised GenerationError so
+    the PR still opens.
+    """
+    template = _load_template(wt)
+    facts = branch_facts(wt, req.base)
+    title = req.title or facts.head_subject
+    if req.body:
+        body = _checked_body(template, req.body)
+    else:
+        body = _derived_body(template, facts)
+    return _finish(title, body, req.closes)
+
+
+def _derived_body(template: PRTemplate, facts: BranchFacts) -> str:
+    files = "\n".join(f"- {name}" for name in facts.files.splitlines() if name)
+    commits = "\n".join(f"- {line}" for line in facts.commits.splitlines() if line)
+    extra_parts: list[str] = []
+    if facts.count == 1 and facts.head_body:
+        extra_parts.append(facts.head_body.rstrip())
+    extra_parts.extend(part for part in (commits, files) if part)
+    extra = "\n\n".join(extra_parts).strip()
+    if template.found:
+        prefix = template.text.rstrip()
+        if prefix:
+            return f"{prefix}\n\n{extra}\n" if extra else f"{prefix}\n"
+        return f"{extra}\n" if extra else "\n"
+    summary = "\n\n".join(p for p in (facts.head_body.rstrip() if facts.count == 1 and facts.head_body else "", commits) if p)
+    return f"## Summary\n\n{summary}\n\n## Changes\n\n{files}\n\n## Testing\n"
+
+
 def _git(wt: Path, *args: str) -> str:
     # ``GIT_DIR`` is read ahead of directory discovery, so under a hook that
     # exports it ``--show-toplevel`` would answer the cwd, not the repo root.
@@ -241,7 +282,7 @@ def _ask(
         cwd=wt, usable=usable, task="pr-create", repo=repo, pr=None,
     )
     if not result.ok:
-        raise ContentError("✗ Could not generate the PR title and description")
+        raise GenerationError(_GENERATE_FAILED)
     return result.text
 
 
@@ -277,7 +318,7 @@ def _single(
         text = _ask(wt, prompt, _usable_description, repo)
         body = extract(text, "DESCRIPTION")
         if body is None:
-            raise ContentError("✗ Could not generate the PR title and description")
+            raise GenerationError(_GENERATE_FAILED)
         return title, body
 
     log("→ Single commit — skipping AI, using commit message directly")
@@ -324,5 +365,5 @@ def _multi(
     title = extract(text, "TITLE")
     body = extract(text, "DESCRIPTION")
     if title is None or body is None:
-        raise ContentError("✗ Could not generate the PR title and description")
+        raise GenerationError(_GENERATE_FAILED)
     return title, body

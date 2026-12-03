@@ -472,9 +472,15 @@ def test_fallback_content_uses_head_subject_and_lists_commits_and_files(tmp_path
     _empty(wt, "feat: two")
     result = fallback_content(wt, _req())
     assert result.title == "feat: two"
-    assert "feat: one" in result.body
-    assert "feat: two" in result.body
-    assert "src/a.py" in result.body
+    summary, rest = result.body.split("## Changes", 1)
+    changes, testing = rest.split("## Testing", 1)
+    assert summary.startswith("## Summary\n")
+    assert "- " in summary and "feat: one" in summary
+    assert "feat: two" in summary
+    assert "src/a.py" not in summary
+    assert "- src/a.py" in changes
+    assert "feat: one" not in changes
+    assert testing.strip() == ""
 
 
 def test_fallback_content_uses_the_template_when_present(tmp_path):
@@ -487,6 +493,29 @@ def test_fallback_content_uses_the_template_when_present(tmp_path):
     assert "## What" in result.body
     assert "## Why" in result.body
     assert "feat: two" in result.body
+
+
+def test_fallback_content_keeps_head_body_on_a_single_commit_with_template(tmp_path):
+    wt = _repo(tmp_path)
+    _write(wt, ".github/PULL_REQUEST_TEMPLATE.md", _WHAT_WHY)
+    _feature(wt)
+    git_in(
+        wt, "commit", "-q", "--allow-empty", "--no-verify",
+        "-m", "feat: one", "-m", "the why of the change",
+    )
+    result = fallback_content(wt, _req())
+    assert "the why of the change" in result.body
+    assert "## What" in result.body
+
+
+def test_fallback_content_empty_template_does_not_lead_with_blank_lines(tmp_path):
+    wt = _repo(tmp_path)
+    _write(wt, ".github/pull_request_template.md", "")
+    _feature(wt)
+    _file_commit(wt, "src/a.py", "x", "feat: one")
+    result = fallback_content(wt, _req())
+    assert not result.body.startswith("\n")
+    assert result.body.lstrip("\n") == result.body
 
 
 def test_fallback_content_honours_title_and_body_overrides(tmp_path):

@@ -80,7 +80,10 @@ CONTRACT = core.command_contract.CommandContract(
             "unfetched; no commits ahead of the base; a --closes the tracker "
             "refuses), no checkout, the self-review gate (no self-review covers "
             "HEAD), the publishing token, the nesting gate, the push (including "
-            "behind/diverged), content generation, or gh pr create",
+            "behind/diverged), content generation on --dry-run, a non-generation "
+            "content error (template refusal or git failure), or gh pr create. After "
+            "a successful push, an AI generation failure warns and opens the PR with "
+            "commit-derived content (exit 0)",
         ),
         core.command_contract.ExitOutcome(
             ExitCode.USAGE,

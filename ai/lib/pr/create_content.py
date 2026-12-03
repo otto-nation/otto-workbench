@@ -215,10 +215,19 @@ def fallback_content(wt: Path, req: ContentRequest) -> PRContent:
 
 def _derived_body(template: PRTemplate, facts: BranchFacts) -> str:
     files = "\n".join(f"- {name}" for name in facts.files.splitlines() if name)
-    extra = f"{facts.commits}\n\n{files}".strip()
+    commits = "\n".join(f"- {line}" for line in facts.commits.splitlines() if line)
+    extra_parts: list[str] = []
+    if facts.count == 1 and facts.head_body:
+        extra_parts.append(facts.head_body.rstrip())
+    extra_parts.extend(part for part in (commits, files) if part)
+    extra = "\n\n".join(extra_parts).strip()
     if template.found:
-        return f"{template.text.rstrip()}\n\n{extra}\n"
-    return f"## Summary\n\n## Changes\n\n{files}\n\n## Testing\n\n{facts.commits}\n"
+        prefix = template.text.rstrip()
+        if prefix:
+            return f"{prefix}\n\n{extra}\n" if extra else f"{prefix}\n"
+        return f"{extra}\n" if extra else "\n"
+    summary = "\n\n".join(p for p in (facts.head_body.rstrip() if facts.count == 1 and facts.head_body else "", commits) if p)
+    return f"## Summary\n\n{summary}\n\n## Changes\n\n{files}\n\n## Testing\n"
 
 
 def _git(wt: Path, *args: str) -> str:

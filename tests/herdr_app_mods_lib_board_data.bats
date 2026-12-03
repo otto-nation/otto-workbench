@@ -16,6 +16,7 @@ teardown() {
 _rr() {
   run node --input-type=module -e "
     import * as m from '$REPO_ROOT/ai/herdr/app/mods/_lib/board_data.js';
+    import { peel } from '$REPO_ROOT/tests/herdr_peel.mjs';
     $1
   "
 }
@@ -24,10 +25,11 @@ _rr() {
 _bd() {
   run node --input-type=module -e "
     import * as m from '$REPO_ROOT/ai/herdr/app/mods/_lib/board_data.js';
+    import { peel } from '$REPO_ROOT/tests/herdr_peel.mjs';
     const calls = [];
     let exec = async (cmd, args, opts) => {
       // The table speaks of the inner command; toolCall wraps local and remote alike.
-      ({ cmd, args } = m.innerToolCall(cmd, args));
+      ({ cmd, args } = peel(cmd, args));
       calls.push({ cmd, args: [...args], cwd: opts && opts.cwd, on: opts && opts.on, timeout: opts && opts.timeout });
       const key = cmd + ' ' + args.join(' ');
       for (const row of table) {
@@ -449,7 +451,7 @@ _bd() {
   _rr '
     const seen = [];
     const exec = async (cmd, args, opts) => {
-      const inner = cmd === "sh" && args[0] === "-c" ? args[3] : cmd;
+      const inner = peel(cmd, args).cmd;
       seen.push({ inner, cwd: opts.cwd ?? null });
       return { code: 0, stdout: "{}", stderr: "" };
     };

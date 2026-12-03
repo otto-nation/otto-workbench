@@ -6,21 +6,12 @@
 #   fakeExec(table) an exec answering from rows {prefix, code, stdout, stderr, reject}, matched by
 #                   prefix against "cmd arg1 arg2…"; unmatched calls answer code 1 "unexpected …"
 #   calls  every call fakeExec saw: {cmd, args, cwd, on, timeout}
-#   innerToolCall(cmd, args)  peels the workbench-env wrap so a custom exec can match on pr/hc
+#   peel(cmd, args)  peels the workbench-env wrap (and launched argv after --) so a custom exec can match on pr/hc
 # The JS goes through a node_body file (tests/test_helper.bash), never interpolated, so it
 # needs no shell escaping, and never as a long command-line argument (see node_body).
 
 WEB_FAKE_EXEC='
 const calls = [];
-const peel = (cmd, args) => {
-  let inner = innerToolCall(cmd, args);
-  const dash = inner.args.indexOf("--");
-  if (dash >= 0) {
-    const launched = innerToolCall(inner.args[dash + 1], inner.args.slice(dash + 2));
-    inner = { cmd: inner.cmd, args: [...inner.args.slice(0, dash + 1), launched.cmd, ...launched.args] };
-  }
-  return inner;
-};
 const fakeExec = (table) => async (cmd, args, opts = {}) => {
   ({ cmd, args } = peel(cmd, args));
   calls.push({ cmd, args: [...args], cwd: opts.cwd ?? null, on: opts.on ?? null, timeout: opts.timeout ?? null });
@@ -39,10 +30,10 @@ _web() {
     const W = '$REPO_ROOT/ai/herdr/web';
     const L = '$REPO_ROOT/ai/herdr/app/mods/_lib';
     const T = '$BATS_TEST_TMPDIR';
-    const { innerToolCall } = await import(L + '/board_data.js');
+    const { peel } = await import('$REPO_ROOT/tests/herdr_peel.mjs');
     const out = (v) => process.stdout.write(JSON.stringify(v));
     $WEB_FAKE_EXEC
-    const body = new (async () => {}).constructor('W', 'L', 'T', 'out', 'fakeExec', 'calls', 'innerToolCall', $(node_body_read 1));
-    await body(W, L, T, out, fakeExec, calls, innerToolCall);
+    const body = new (async () => {}).constructor('W', 'L', 'T', 'out', 'fakeExec', 'calls', 'peel', $(node_body_read 1));
+    await body(W, L, T, out, fakeExec, calls, peel);
   " -- "$(node_body "$1")"
 }

@@ -17,7 +17,8 @@
 #      and any herdr function to override (H.exec, H.watchFolder, …). H.onSleep(ms), when set, runs
 #      on each cx.sleep — where a test makes herdr list a terminal it was slow to hear of
 #   calls        every exec call: {label, cwd, on, checkout}
-#   label(c, a)  pr:<phase>[:offline][:stamp] | tools | hc:<sub>[:label] — a remote call is unwrapped
+#   label(c, a)  peels then classifies (pr:<phase>… | tools | hc:<sub>…)
+#   peel(cmd, args)  peels the workbench-env wrap and launched argv after -- so a custom H.exec can inspect cmd/args directly
 #   fakePr(doc, answer?) an exec answering the tools check, hc ls and `pr board` from `doc`;
 #                answer(label, opts) may return {code, stdout, stderr} (or a promise of one) first
 #   fakeCx()     {cx, timers, settle()} — cx.timer.every/after record, cx.spawn runs and is awaited by settle,
@@ -64,21 +65,23 @@ const H = (globalThis.__herdr = {
 });
 const calls = [];
 const label = (cmd, args) => {
-  let c = cmd, a = args;
-  // Remote wrap: preamble is `sh -c SCRIPT sh CMD ...`; isolate inserts seconds, MemoryMax, scope|plain before CMD.
-  if (c === "sh" && a[2] === "sh") {
-    if (a[5] === "scope" || a[5] === "plain") { c = a[6]; a = a.slice(7); }
-    else { c = a[3]; a = a.slice(4); }
+  ({ cmd, args } = peel(cmd, args));
+  if (cmd === "sh") return "tools";
+  if (cmd === "hc") return "hc:" + args[0] + (args.includes("--label") ? ":label" : "");
+  if (cmd === "pr") {
+    return "pr:" + args[args.indexOf("--phase") + 1]
+      + (args.includes("--offline") ? ":offline" : "")
+      + (args.includes("--if-changed") ? ":stamp" : "");
   }
-  if (c === "sh") return "tools";
-  if (c === "hc") return "hc:" + a[0] + (a.includes("--label") ? ":label" : "");
-  if (c === "pr") return "pr:" + a[a.indexOf("--phase") + 1] + (a.includes("--offline") ? ":offline" : "") + (a.includes("--if-changed") ? ":stamp" : "");
-  return [c, ...a].join(" ");
+  return [cmd, ...args].join(" ");
 };
 const fakePr = (doc, answer = () => null) => async (cmd, args, opts = {}) => {
+  ({ cmd, args } = peel(cmd, args));
   // The timers read machine load (_lib/load_backoff.js); a host that cannot say lets every tick run,
   // and the probe is not a board call, so it is answered before it is recorded.
-  if (cmd === "nproc" || (cmd === "cat" && args[0] === "/proc/loadavg")) return { code: 1, stdout: "", stderr: "no load" };
+  if (cmd === "nproc" || (cmd === "cat" && args[0] === "/proc/loadavg")) {
+    return { code: 1, stdout: "", stderr: "no load" };
+  }
   const l = label(cmd, args);
   const i = args.indexOf("--checkout");
   const checkout = i >= 0 ? args[i + 1] : null;
@@ -87,7 +90,10 @@ const fakePr = (doc, answer = () => null) => async (cmd, args, opts = {}) => {
   if (custom) return custom;
   if (l === "tools") return { code: 0, stdout: "/b/pr\n/b/gh\n/b/wt\n", stderr: "" };
   if (l.startsWith("hc:ls")) return { code: 0, stdout: "{\"terminals\":[]}", stderr: "" };
-  if (l.startsWith("pr:")) { const phase = l.split(":")[1]; return { code: 0, stdout: JSON.stringify({ ...doc, phase, stamp: "st-" + phase }), stderr: "" }; }
+  if (l.startsWith("pr:")) {
+    const phase = l.split(":")[1];
+    return { code: 0, stdout: JSON.stringify({ ...doc, phase, stamp: "st-" + phase }), stderr: "" };
+  }
   return { code: 1, stdout: "", stderr: "unexpected " + l };
 };
 const fakeCx = () => {
@@ -125,13 +131,14 @@ _host() {
   # runner file is the equivalent of that -e script. --no-deprecation: node 26 prints
   # DEP0205 for module.register on stderr, and bats run merges stderr into $output.
   {
+    printf 'import { peel } from %s;\n' "$(node --no-deprecation -p 'JSON.stringify(process.argv[1])' "$REPO_ROOT/tests/herdr_peel.mjs")"
     printf 'const M = %s;\n' "$(node --no-deprecation -p 'JSON.stringify(process.argv[1])' "$HOST_MOD")"
     printf 'const FIX = %s;\n' "$(node --no-deprecation -p 'JSON.stringify(process.argv[1])' "$REPO_ROOT/tests/fixtures/board_document.json")"
     printf '%s\n' 'const out = (v) => process.stdout.write(JSON.stringify(v));'
     cat "$HOST_DIR/prelude.js"
     printf '%s\n' \
-      "const body = new (async () => {}).constructor('M', 'FIX', 'out', 'H', 'calls', 'label', 'fakePr', 'fakeCx', $(node_body_read 2));" \
-      "await body(M, FIX, out, H, calls, label, fakePr, fakeCx);"
+      "const body = new (async () => {}).constructor('M', 'FIX', 'out', 'H', 'calls', 'label', 'fakePr', 'fakeCx', 'peel', $(node_body_read 2));" \
+      "await body(M, FIX, out, H, calls, label, fakePr, fakeCx, peel);"
   } > "$HOST_DIR/run.mjs"
   run node --no-deprecation --import "file://$HOST_DIR/register.mjs" "$HOST_DIR/run.mjs" "$(node_body "$1")"
 }

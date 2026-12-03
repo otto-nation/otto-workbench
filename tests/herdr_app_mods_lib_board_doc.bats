@@ -22,6 +22,7 @@ _js() {
     const d = await import('$LIB/board_doc.js');
     const p = await import('$LIB/board_pull.js');
     const b = await import('$LIB/board_data.js');
+    const { peel } = await import('$REPO_ROOT/tests/herdr_peel.mjs');
     const doc = JSON.parse(fs.readFileSync('$FIX', 'utf8'));
     $1
   "
@@ -149,7 +150,7 @@ _js() {
   _js '
     const calls = [];
     const exec = async (cmd, args, o) => {
-      ({ cmd, args } = b.innerToolCall(cmd, args));
+      ({ cmd, args } = peel(cmd, args));
       calls.push([args.slice(0, 6).join(" "), o.timeout]);
       return { code: 0, stdout: JSON.stringify(doc), stderr: "" };
     };
@@ -167,7 +168,7 @@ _pull() {
   _js "
     const calls = [];
     const exec = async (cmd, args) => {
-      ({ cmd, args } = b.innerToolCall(cmd, args));
+      ({ cmd, args } = peel(cmd, args));
       if (cmd === 'hc') return { code: 0, stdout: '[]', stderr: '' };
       const phase = args[args.indexOf('--phase') + 1];
       calls.push(phase + (args.includes('--offline') ? ':offline' : '') + (args.includes('--if-changed') ? ':stamp' : ''));

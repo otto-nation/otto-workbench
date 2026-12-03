@@ -18,7 +18,7 @@
 #      on each cx.sleep — where a test makes herdr list a terminal it was slow to hear of
 #   calls        every exec call: {label, cwd, on, checkout}
 #   label(c, a)  peels then classifies (pr:<phase>… | tools | hc:<sub>…)
-#   peel(cmd, args)  peels the workbench-env wrap so a custom H.exec can peel before label
+#   peel(cmd, args)  peels the workbench-env wrap and launched argv after -- so a custom H.exec can inspect cmd/args directly
 #   fakePr(doc, answer?) an exec answering the tools check, hc ls and `pr board` from `doc`;
 #                answer(label, opts) may return {code, stdout, stderr} (or a promise of one) first
 #   fakeCx()     {cx, timers, settle()} — cx.timer.every/after record, cx.spawn runs and is awaited by settle,

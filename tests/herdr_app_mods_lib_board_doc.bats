@@ -148,7 +148,11 @@ _js() {
 @test "loadBoard: asks for the phase with its timeout, and refuses a document that is not that phase" {
   _js '
     const calls = [];
-    const exec = async (cmd, args, o) => { calls.push([args.slice(0, 6).join(" "), o.timeout]); return { code: 0, stdout: JSON.stringify(doc), stderr: "" }; };
+    const exec = async (cmd, args, o) => {
+      ({ cmd, args } = b.innerToolCall(cmd, args));
+      calls.push([args.slice(0, 6).join(" "), o.timeout]);
+      return { code: 0, stdout: JSON.stringify(doc), stderr: "" };
+    };
     const ok = await b.loadBoard(exec, { cwd: "/w", on: null }, "status");
     const wrong = await b.loadBoard(exec, { cwd: "/w", on: null }, "listing");
     const nopres = await b.loadBoard(async () => ({ code: 0, stdout: JSON.stringify({ ...doc, rows: [{ number: 1 }] }), stderr: "" }), { cwd: "/w", on: null }, "status");
@@ -163,6 +167,7 @@ _pull() {
   _js "
     const calls = [];
     const exec = async (cmd, args) => {
+      ({ cmd, args } = b.innerToolCall(cmd, args));
       if (cmd === 'hc') return { code: 0, stdout: '[]', stderr: '' };
       const phase = args[args.indexOf('--phase') + 1];
       calls.push(phase + (args.includes('--offline') ? ':offline' : '') + (args.includes('--if-changed') ? ':stamp' : ''));

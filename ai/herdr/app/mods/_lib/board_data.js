@@ -131,6 +131,14 @@ export function toolCall(ctx, cmd, args, opts = {}) {
   return { cmd: 'sh', args: ['-c', REMOTE_PREAMBLE, 'sh', cmd, ...args] };
 }
 
+// Peel one workbench-env wrap so a test or classifier can talk about the inner command.
+export function innerToolCall(cmd, args) {
+  if (cmd !== 'sh' || args[0] !== '-c' || args[2] !== 'sh') return { cmd, args };
+  if (args[1] === REMOTE_ISOLATE_PREAMBLE) return { cmd: args[6], args: args.slice(7) };
+  if (args[1] === REMOTE_PREAMBLE) return { cmd: args[3], args: args.slice(4) };
+  return { cmd, args };
+}
+
 // An isolated child killed with SIGKILL: past the deadline's grace (`timeout -k`) or at MemoryMax.
 function killedError(isolate, result) {
   return {

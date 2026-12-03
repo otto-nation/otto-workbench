@@ -26,12 +26,8 @@ _bd() {
     import * as m from '$REPO_ROOT/ai/herdr/app/mods/_lib/board_data.js';
     const calls = [];
     let exec = async (cmd, args, opts) => {
-      // Remote calls are wrapped to load the workbench env; isolate inserts seconds, MemoryMax, scope|plain.
-      // The table speaks of the inner command.
-      if (cmd === 'sh' && args[0] === '-c' && args[2] === 'sh') {
-        if (args[1] === m.REMOTE_ISOLATE_PREAMBLE) [cmd, args] = [args[6], args.slice(7)];
-        else if (args[1] === m.REMOTE_PREAMBLE) [cmd, args] = [args[3], args.slice(4)];
-      }
+      // The table speaks of the inner command; toolCall wraps local and remote alike.
+      ({ cmd, args } = m.innerToolCall(cmd, args));
       calls.push({ cmd, args: [...args], cwd: opts && opts.cwd, on: opts && opts.on, timeout: opts && opts.timeout });
       const key = cmd + ' ' + args.join(' ');
       for (const row of table) {
@@ -190,6 +186,15 @@ _bd() {
   [ "$status" -eq 0 ]
   [[ "$output" == *'"kind":"exec"'* ]]
   [[ "$output" == *'"kind":"failed"'* ]]
+}
+
+@test "innerToolCall peels the workbench env wrap" {
+  _bd '
+    const wrapped = m.toolCall({ on: null }, "pr", ["board"]);
+    process.stdout.write(JSON.stringify(m.innerToolCall(wrapped.cmd, wrapped.args)));
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"cmd":"pr","args":["board"]}' ]
 }
 
 @test "toolCall wraps local and remote calls in the workbench env preamble" {

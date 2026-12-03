@@ -18,6 +18,7 @@ teardown() {
 _js() {
   run node --input-type=module -e "
     import * as s from '$REPO_ROOT/ai/herdr/app/mods/_lib/sessions.js';
+    import * as d from '$REPO_ROOT/ai/herdr/app/mods/_lib/board_data.js';
     const out = (v) => process.stdout.write(JSON.stringify(v));
     const NOW = Date.parse('2026-11-17T12:00:00Z');
     const sess = (over = {}) => Object.assign({ id: 'abcdef123456', file: '/s/x.jsonl', cwd: '/w/a', started: 't',
@@ -42,7 +43,7 @@ _js() {
 @test "loadSessions: runs pi-sessions and parses; a missing tool reads as outdated" {
   _js '
     const seen = [];
-    const ok = async (cmd, args) => { seen.push([cmd].concat(args)); return { code: 0, stdout: JSON.stringify({ schema: 1, sessions: [] }), stderr: "" }; };
+    const ok = async (cmd, args) => { ({ cmd, args } = d.innerToolCall(cmd, args)); seen.push([cmd].concat(args)); return { code: 0, stdout: JSON.stringify({ schema: 1, sessions: [] }), stderr: "" }; };
     const missing = async () => ({ code: 127, stdout: "", stderr: "pi-sessions: command not found" });
     const garbled = async () => ({ code: 0, stdout: "nope", stderr: "" });
     const a = await s.loadSessions(ok, { on: null, cwd: null }, 18);

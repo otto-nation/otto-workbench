@@ -305,7 +305,7 @@ const TARGET_RECIPE = JSON.stringify({ schema_version: 1, session_id: "target-ab
     const res = await m.openSession(deps, "target", { on: null, cwd: "/w/box", branch: "feat/x", repo: "o/n", features: ["target-session"] });
     out({ res, seen, ran });'
   [ "$status" -eq 0 ]
-  [ "$output" = '{"res":{"ok":true,"opened":"started"},"seen":[{"line":"pr --branch feat/x target session --json","on":null},{"line":"hc ls --json --label otto.session=target-abc","on":null},{"line":"hc run --bg --json --cwd /w/x --label otto.repo=o/n --label otto.action=session --label otto.app=pr --label otto.session=target-abc -- pr target session","on":null}],"ran":[["terminal.keep",{"terminal":"t9"}]]}' ]
+  [ "$output" = '{"res":{"ok":true,"opened":"started"},"seen":[{"line":"pr --branch feat/x target session --json","on":null},{"line":"hc ls --json --label otto.session=target-abc","on":null},{"line":"hc run --bg --json --cwd /w/x --label otto.repo=o/n --label otto.action=session --label otto.app=pr --label otto.session=target-abc -- sh -c <P> sh pr target session","on":null}],"ran":[["terminal.keep",{"terminal":"t9"}]]}' ]
 }
 
 @test "openSession: a labelled live terminal wins over a matching agent pane" {
@@ -369,7 +369,7 @@ const TARGET_RECIPE = JSON.stringify({ schema_version: 1, session_id: "target-ab
     const res = await m.openSession(deps, "target", { on: null, cwd: "/w/box", branch: "feat/x", repo: "o/n", features: ["target-session"] });
     out({ res, seen, ran });'
   [ "$status" -eq 0 ]
-  [ "$output" = '{"res":{"ok":true,"opened":"started"},"seen":[{"line":"pr --branch feat/x target session --json","on":null},{"line":"hc ls --json --label otto.session=target-abc","on":null},{"line":"hc run --bg --json --cwd /w/x --label otto.repo=o/n --label otto.action=session --label otto.app=pr --label otto.session=target-abc -- pr target session","on":null}],"ran":[["terminal.keep",{"terminal":"t9"}]]}' ]
+  [ "$output" = '{"res":{"ok":true,"opened":"started"},"seen":[{"line":"pr --branch feat/x target session --json","on":null},{"line":"hc ls --json --label otto.session=target-abc","on":null},{"line":"hc run --bg --json --cwd /w/x --label otto.repo=o/n --label otto.action=session --label otto.app=pr --label otto.session=target-abc -- sh -c <P> sh pr target session","on":null}],"ran":[["terminal.keep",{"terminal":"t9"}]]}' ]
 }
 
 @test "openSession: a started session is kept only once herdr lists its terminal" {

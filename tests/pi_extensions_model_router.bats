@@ -40,7 +40,7 @@ SKILL_COMMAND='{"role":"user","content":"<skill name=\"brainstorming\" location=
 SKILL_READ='{"role":"assistant","content":[{"type":"toolCall","id":"r1","name":"read","arguments":{"path":"/home/u/.agents/skills/writing-plans/SKILL.md"}}]}'
 DEBUGGER_SKILL='{"role":"user","content":"<skill name=\"debugger\" location=\"/s/debugger/SKILL.md\">\nbody\n</skill>"}'
 OTHER_SKILL='{"role":"user","content":"<skill name=\"pdf-tools\" location=\"/s/pdf-tools/SKILL.md\">x</skill>"}'
-CI_SKILL='{"role":"user","content":"<skill name=\"ci-failures\" location=\"/s/ci-failures/SKILL.md\">\ndiagnoses root causes\n</skill>"}'
+CI_SKILL='{"role":"user","content":"<skill name=\"ci-failures\" location=\"/s/ci-failures/SKILL.md\">\nfind the root cause\n</skill>"}'
 EXEC_SKILL_READ='{"role":"assistant","content":[{"type":"toolCall","id":"x1","name":"read","arguments":{"path":"/home/u/.agents/skills/executing-plans/SKILL.md"}}]}'
 TIED_SKILLS='{"role":"assistant","content":[{"type":"toolCall","id":"d1","name":"read","arguments":{"path":"/s/debugger/SKILL.md"}},{"type":"toolCall","id":"t1","name":"read","arguments":{"path":"/s/test-driven-development/SKILL.md"}}]}'
 EDIT_CODE='{"role":"assistant","content":[{"type":"toolCall","id":"e1","name":"edit","arguments":{"path":"src/app.py"}}]}'
@@ -174,6 +174,11 @@ BASH_SED_FAIL='{"role":"toolResult","toolCallId":"b1","isError":true,"content":[
   [ "$output" = '{"tier":"standard"}' ]
 }
 
+@test "root cause after an expanded skill still goes to deep" {
+  run _decide "{\"reason\":\"user\",\"messages\":[{\"role\":\"user\",\"content\":\"<skill name=\\\"ci-failures\\\" location=\\\"/s/ci-failures/SKILL.md\\\">\\nbody\\n</skill>\\nfind the root cause\"}]}"
+  [ "$output" = '{"tier":"deep"}' ]
+}
+
 @test "a compaction summary mentioning dig deeper does not go to deep" {
   run _decide '{"reason":"user","messages":[{"role":"user","content":"The conversation history before this point was compacted into the following summary:\ndig deeper"}]}'
   [ "$output" = '{"tier":"standard"}' ]
@@ -290,6 +295,32 @@ _mutating() {
     'pytest tests/foo.py > /tmp/out.txt 2>&1' 'rg foo'
   [ "$status" -eq 0 ]
   [ "$output" = $'yes\nyes\nno\nno\nno' ]
+}
+
+@test "mutating bash: tee with a redirect fd is not a destination, env-prefixed apply is" {
+  run _mutating '[]' \
+    'pytest tests/foo.py | tee /tmp/out.txt 2>&1' \
+    'echo hi | tee /ws/plans/p.md 2>/dev/null' \
+    'FOO=1 git apply foo.patch' \
+    'LANG=C sed -i s/a/b/ src/app.py'
+  [ "$status" -eq 0 ]
+  [ "$output" = $'no\nyes\nyes\nyes' ]
+}
+
+@test "mutating bash: sed -i script and BSD suffix are not file operands" {
+  run _mutating '["/ws/plans/p.md"]' \
+    'sed -i s/foo/bar/ /ws/plans/p.md' \
+    'sed -i "" s/foo/bar/ /ws/plans/p.md' \
+    'sed -i s/foo/bar/ /tmp/out.txt' \
+    'sed --in-place s/foo/bar/ src/app.py'
+  [ "$status" -eq 0 ]
+  [ "$output" = $'no\nno\nno\nyes' ]
+}
+
+@test "mutating bash: git apply dry-run flags do not mutate" {
+  run _mutating '[]' 'git apply --check foo.patch' 'git apply --stat foo.patch' 'git apply foo.patch'
+  [ "$status" -eq 0 ]
+  [ "$output" = $'no\nno\nyes' ]
 }
 
 @test "mutating bash: a redirect into a plan stays a plan write" {

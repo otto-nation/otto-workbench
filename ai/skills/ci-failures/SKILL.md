@@ -83,7 +83,8 @@ The script outputs:
 
 **Incremental mode (with `--wait`):** Process each `---`-delimited JSON chunk as it arrives. For `"type": "partial"` chunks, classify and begin diagnosing the failures immediately — more may arrive. When `"type": "final"` arrives, present the complete classification table and summarize any already-diagnosed failures.
 
-From the JSON report, present failures grouped by kind in priority order:
+Read `in_diff` on each failure. `false` is main/flake, not this PR — do not
+diagnose or fix it. Group the rest by kind in priority order:
 
 1. **Regressed** — failures that were fixed but came back (urgent)
 2. **Persisting** — failures from prior run that survived a fix attempt
@@ -107,7 +108,7 @@ to override classifications at any point (e.g. "that test failure is flaky").
 
 ### 4. Diagnose
 
-For each non-infra, non-flaky, non-external failure group:
+For each non-infra, non-flaky, non-external failure with `in_diff: true`:
 
 - **lint:** The annotation usually contains the exact fix. Read the file to confirm context.
 - **test:** Read both the test file and the code under test. Identify the mismatch — is the test wrong, or is the code wrong?

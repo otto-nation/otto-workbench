@@ -338,3 +338,61 @@ def test_a_conclusion_with_nothing_under_it_is_not_reported_as_a_pass():
 
 def test_a_clean_run_still_says_all_checks_passed():
     assert "All checks passed." in render_dashboard(_run_with(), {})
+
+
+# ── in_diff (three-dot ownership) ──────────────────────────────────────────
+
+def test_a_failure_whose_file_is_in_the_three_dot_diff_reports_in_diff_true():
+    group = FailureGroup(
+        job="pytest", kind=FailureKind.TEST,
+        items=(_make_item("owned", file="tests/auth.py"),),
+    )
+    rows = serialize_failures(
+        {"pytest": group},
+        changed_paths=frozenset({"tests/auth.py", "ai/lib/pr/ci_report.py"}),
+    )
+    assert rows[0]["in_diff"] is True
+
+
+def test_a_failure_whose_file_is_not_in_the_three_dot_diff_reports_in_diff_false():
+    group = FailureGroup(
+        job="pytest", kind=FailureKind.TEST,
+        items=(_make_item("unowned", file="tests/test_pi_guard.py"),),
+    )
+    rows = serialize_failures(
+        {"pytest": group},
+        changed_paths=frozenset({"ai/lib/pr/ci_report.py"}),
+    )
+    assert rows[0]["in_diff"] is False
+
+
+def test_a_package_failure_intersects_a_changed_file_under_that_package():
+    group = FailureGroup(
+        job="go-test", kind=FailureKind.TEST,
+        items=(_make_item("pkg", file="github.com/otto/svc-payment/internal/ach"),),
+    )
+    rows = serialize_failures(
+        {"go-test": group},
+        changed_paths=frozenset({"internal/ach/attach.go"}),
+    )
+    assert rows[0]["in_diff"] is True
+
+
+def test_unowned_dashboard_rows_print_as_main_flake_not_this_pr():
+    owned = _make_item(
+        "a", file="tests/auth.py", headline="tests/auth.py AssertionError",
+    )
+    flake = _make_item(
+        "b", file="tests/test_pi_guard.py",
+        headline="tests/test_pi_guard.py SIGTERM",
+    )
+    group = FailureGroup(job="pytest", kind=FailureKind.TEST, items=(owned, flake))
+    run = _make_run(failures={"pytest": group})
+    dashboard = render_dashboard(
+        run, {"a": Outcome.NEW, "b": Outcome.NEW},
+        changed_paths=frozenset({"tests/auth.py"}),
+    )
+    owned_line = next(ln for ln in dashboard.splitlines() if "AssertionError" in ln)
+    flake_line = next(ln for ln in dashboard.splitlines() if "SIGTERM" in ln)
+    assert "main/flake" not in owned_line
+    assert "main/flake" in flake_line

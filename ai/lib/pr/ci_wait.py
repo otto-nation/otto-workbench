@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import sys
 import time
+from collections.abc import Collection
 from dataclasses import dataclass
+from pathlib import Path
 
 import core.report
 import gh.run_reads
@@ -49,7 +51,8 @@ class PollResult:
 
 
 def emit_partial(repo: str, merged: dict, new_failed_jobs: list[dict],
-                 reported_job_ids: set[int], trail) -> None:
+                 reported_job_ids: set[int], trail,
+                 changed_paths: Collection[str] | None = None) -> None:
     """Report the jobs that have failed since the last poll, and mark them reported.
 
     Only the new jobs are parsed: a partial report says what just broke, and a
@@ -62,7 +65,9 @@ def emit_partial(repo: str, merged: dict, new_failed_jobs: list[dict],
 
     counts = pr.ci_runs.count_job_states(merged)
 
-    failures = pr.ci_report.serialize_failures(partial_run.failures)
+    failures = pr.ci_report.serialize_failures(
+        partial_run.failures, changed_paths=changed_paths,
+    )
     if not failures:
         return
 
@@ -92,6 +97,7 @@ def _print_status(counts: pr.ci_runs.JobCounts) -> None:
 def poll_until_complete(
     repo: str, branch: str, *, run_id: int | None,
     timeout: int, interval: int, trail, head_sha: str = "",
+    cwd: str | Path | None = None,
 ) -> PollResult:
     """Poll until every job has finished, or until `timeout` seconds have passed.
 
@@ -107,6 +113,7 @@ def poll_until_complete(
     settled = pr.ci_runs.PollCache()
     start_time = time.monotonic()
     incomplete_passes = 0
+    changed_paths = pr.ci_report.three_dot_paths(cwd)
 
     while True:
         elapsed = time.monotonic() - start_time
@@ -147,7 +154,10 @@ def poll_until_complete(
             if j.get("databaseId", 0) not in reported_job_ids
         ]
         if new_failed_jobs:
-            emit_partial(repo, merged, new_failed_jobs, reported_job_ids, trail)
+            emit_partial(
+                repo, merged, new_failed_jobs, reported_job_ids, trail,
+                changed_paths=changed_paths,
+            )
 
         counts = pr.ci_runs.count_job_states(merged)
         _print_status(counts)

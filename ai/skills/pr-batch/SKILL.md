@@ -1,10 +1,10 @@
 ---
 name: pr-batch
-description: "Sweep many open PRs with pr batch and turn the result into focused per-PR sessions. TRIGGER when: updating, rebasing, triaging or sweeping several open PRs, or running pr batch. SKIP: a single PR (use pr-rebase, pr-comments, ci-failures)."
+description: "Sweep many open PRs with pr batch and turn the result into focused per-PR sessions. TRIGGER when: updating, rebasing, triaging or sweeping several open PRs, or running pr batch. SKIP: a single PR (use update-branch, pr-comments, ci-failures)."
 source: otto-workbench/ai/skills/pr-batch/SKILL.md
 invocation: "/pr-batch"
 trigger: "Use when updating, rebasing, triaging or sweeping several open PRs, or running pr batch."
-skip: "Do not use for a single PR (use pr-rebase, pr-comments, or ci-failures instead)."
+skip: "Do not use for a single PR (use update-branch, pr-comments, or ci-failures instead)."
 ---
 
 # PR Batch
@@ -24,7 +24,7 @@ Run with `/pr-batch`.
 ## When to use
 
 Several open PRs need updating, rebasing, CI, or comments in one pass. For one
-PR, use `pr-rebase`, `pr-comments`, or `ci-failures` instead.
+PR, use `update-branch`, `pr-comments`, or `ci-failures` instead.
 
 ---
 

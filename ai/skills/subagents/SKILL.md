@@ -165,7 +165,7 @@ and test specifics live with their owners (pointers below).
 - An AI-resolved merge is a claim, not a result. `pr rebase --fix` reports
   `files_one_sided` and `one_sided_regions` when it kept one side of a conflict;
   the other side's change is gone. What to do with that output is the
-  `pr-rebase` skill's to say (see `ai/skills/pr-rebase/SKILL.md`). In this
+  `update-branch` skill's to say (see `ai/skills/update-branch/SKILL.md`). In this
   session it dropped three upstream behaviours and kept the first commit's
   message for 19 squashed commits
 - A subagent's "revert check" that edits the expected value instead of the code
@@ -192,7 +192,7 @@ and test specifics live with their owners (pointers below).
 
 - Rebase and conflict policy: `git-workflow/SKILL.md` § Rebase, Cherry-Pick, Merge Conflicts
 - Push policy: `git-operations.md` § Pushing
-- Rebase output meaning: the `pr-rebase` skill
+- Rebase output meaning: the `update-branch` skill
 - Fix-pass claims: `self-review/SKILL.md` § The Summary Is a Claim About the Tree
 - Test strength: `test-verification/SKILL.md` § A Test Must Fail When Its Subject Breaks
 - Suite result reading: `testing.md` § Reading a Suite Result

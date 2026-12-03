@@ -1,47 +1,35 @@
 ---
-name: pr-rebase
-description: "Rebase onto the branch's base with generated-only conflict rebuild or abort; --fix for AI resolution. TRIGGER when: user asks to rebase a branch, update it onto its base, squash-and-rebase, resolve rebase conflicts, or says hand rebase / rebase by hand. SKIP: simple git pull --rebase with no conflicts; commit rewording."
-source: otto-workbench/ai/skills/pr-rebase/SKILL.md
-invocation: "/pr-rebase [branch] [--fix] [--no-push] [--stop-on-conflict] [--force-landed] [--onto|--base <ref>] [--fork-point <ref>] [--no-verify]"
-trigger: "Use when the user asks to rebase a branch, update it onto its base, squash-and-rebase, resolve rebase conflicts, or says hand rebase / rebase by hand."
-skip: "Do not use for simple git pull --rebase with no conflicts. Do not use for commit rewording."
-output_schema:
-  tool: pr rebase
+name: update-branch
+description: "Refresh a feature branch onto its base — squash first when the history is noise, then rebase or merge main. TRIGGER when: user asks to rebase a branch, update it onto its base, bring it up to date, catch up with main, merge main in, squash-and-rebase, resolve rebase or merge conflicts with main, says update <branch> and resolve conflicts, or says hand rebase / rebase by hand. SKIP: simple git pull --rebase with no conflicts; commit rewording; merge-queue or CI failures that are not git conflicts; sweeping several PRs (use pr-batch)."
+source: otto-workbench/ai/skills/update-branch/SKILL.md
+invocation: "/update-branch [branch]"
+trigger: "Use when the user asks to rebase a branch, update it onto its base, bring it up to date, catch up with main, merge main in, squash-and-rebase, resolve conflicts with main, says update <branch> and resolve conflicts, or says hand rebase / rebase by hand."
+skip: "Do not use for simple git pull --rebase with no conflicts, commit rewording, merge-queue or CI failures that are not git conflicts, or sweeping several PRs (use pr-batch)."
 ---
 
-# PR Rebase
+# Update Branch
 
-Rebases a feature branch onto its base. The `pr rebase` script handles
-fetch, rebase, conflict handling, and force-push. Default mode rebuilds
-attributed or declared generated files and lockfiles, then **aborts to a clean tree**
-(exit 3) on any other conflict. Pass `--fix` for AI resolution. Pass
-`--stop-on-conflict` to keep today's paused tree instead of aborting.
-There is no `--no-fix` flag.
+Refresh a feature branch onto its base: squash first when the history is noise,
+then either rebase or merge the base in. Named "rebase" is still a rebase.
+"Update the branch", "catch up with main", "merge main in", and "update … and
+resolve conflicts" are this skill choosing.
 
-The base is resolved per run, most authoritative source first: `--onto` (or
-`--base`) when given, then the branch's PR base branch as GitHub reports it,
-then the branch this one is stacked on per local ancestry, then the repo's
-default branch. A stacked or release-branch PR is replayed onto its own base, a
-stack whose parent has no PR yet onto that parent, and a repo whose trunk is not
-`main` onto its own trunk.
+A rebase, once chosen, is `pr rebase` even when delegated —
+`git-workflow/SKILL.md` § Rebase, Cherry-Pick, Merge Conflicts.
 
-`--onto` is taken verbatim, so it may name any ref — `upstream/trunk`, a tag, a
-SHA. The rungs below it yield a branch name that is resolved as
-`origin/<name>`.
-
-A rebase request is this CLI even when delegated — `git-workflow/SKILL.md` § Rebase, Cherry-Pick, Merge Conflicts.
-
-Run with `/pr-rebase` or `/pr-rebase <branch>`.
+Run with `/update-branch` or `/update-branch <branch>`.
 
 ## Finish without asking
 
-When a requested rebase is finished, and when to push, is `git-operations.md` § Pushing.
-This skill owns the exits and what "clean" looks like in `pr rebase`
-output. Drive every outcome below to a finished run — `--fix` from the start
-unless the user asked for no AI, resolve what the AI could not, fix a failing
-pre-push check, then step 3 — and report what you did. Do not stop to ask
-whether to continue or whether to use AI.
-What each flag writes, the lease it pushes under, and every exit's next step: `pr rebase --help`.
+When a requested refresh is finished, and when to push, is `git-operations.md` § Pushing.
+Drive every outcome below to a finished run — merge-main through to `pr push`,
+rebase with `--fix` from the start unless the user asked for no AI, resolve what
+the AI could not, fix a failing pre-push check, then the rebase's step 3 — and
+report what you did. Do not stop to ask whether to continue, whether to use AI,
+or whether to merge rather than rebase.
+On the rebase path, this skill owns the exits and what "clean" looks like in
+`pr rebase` output. What each flag writes, the lease it pushes under, and every
+exit's next step: `pr rebase --help`.
 
 Stop and hand back only where the next move is a decision the tooling exists to
 leave to a person, and say exactly which one it is:
@@ -57,14 +45,140 @@ leave to a person, and say exactly which one it is:
 
 ---
 
+## Choose the refresh
+
+Do this before `pr rebase` or `git merge`. It is the one look this skill takes.
+Do not preflight landed / conflict-budget / the CLI's automatic squash — those
+stay `pr rebase`'s once rebase is the path.
+
+Target the branch's worktree. `wt switch <branch>` creates one if it has none;
+it does not change later tool-call cwd. Qualify every git/gh/`pr` command with
+`-C <worktree>`, `--repo-dir <worktree>`, or `--branch <branch>` — never a
+bare command after `wt switch`. `git-operations.md` § Cross-Worktree Safety.
+
+Fetch first, then read (stale `origin/<base>` folds base commits into a squash):
+
+```bash
+git -C <worktree> fetch origin
+```
+
+1. PR state — `gh pr view --json isDraft,reviewDecision,reviews,reviewRequests,state,baseRefName,url`
+   (no PR is a valid answer). Review activity means `reviews` or `reviewRequests`
+   are present or the PR is ready for review (`isDraft` false), not merely that a
+   draft exists. `reviewDecision` stays empty on drafts and `COMMENTED` reviews.
+2. Authors, subjects, merge commits —
+   `git -C <worktree> log --format=%ae origin/<base>..HEAD`,
+   `git -C <worktree> log --oneline origin/<base>..HEAD`,
+   `git -C <worktree> log --merges --oneline origin/<base>..HEAD`
+3. Stacked — the PR base is another feature branch, or local ancestry shows a
+   parent that is not trunk
+
+`<base>` is the PR's `baseRefName`, else the repo's default branch.
+If `state` is `MERGED` or `CLOSED`, stop: report that and do not merge or push.
+`pr rebase` refuses those with exit 4; do not take the merge-main path instead.
+
+### Squash first?
+
+Squash when all of these hold:
+
+- one author
+- two or more commits that are not the story (`fixup!`, `squash!`, `wip`/`WIP`,
+  "address review", "typo", or the same files in two or more commits)
+- not a stacked parent whose children still sit on these commits
+- no review activity on an open PR, unless the user asked to squash
+
+How: require a clean tree (`git -C <worktree> status --porcelain` empty) or
+stash first. Then `git -C <worktree> reset --soft "$(git -C <worktree> merge-base HEAD origin/<base>)"` then one
+conventional commit whose header describes the whole change (never `--amend`).
+Then the refresh below. After a squash, **rebase** is the refresh — one commit
+to replay.
+
+Skip squash when the commits are the story (a rebase-merge repo with an
+intentional `feat:`/`fix:` sequence), when there are multiple authors, when
+the user said to keep history, or when they asked only to report conflicts
+(`--stop-on-conflict` / "just tell me what conflicts"). A squash the user asked
+for is this same reset, even if the bullets above would skip it.
+
+### Merge main vs rebase
+
+Rank in this order; stop at the first that applies:
+
+1. They said **rebase** — rebase.
+2. They said **merge main** (or merge the base in) — merge main, even on a
+   draft, a local branch, or a branch with no PR.
+3. The branch already has merge commits from trunk — merge main (do not replay
+   across those merges).
+4. Stacked, or we just squashed to one commit — rebase.
+5. Open PR (`state` OPEN) with review activity or ready for review — merge main.
+6. No PR, or a draft with no reviewers (`reviews` and `reviewRequests` empty) —
+   rebase.
+7. They said update / catch up / bring up to date, without saying rebase or
+   merge main, and none of the above decided — merge main only for an **open**
+   PR. If there is no PR, rebase. Never merge or push a `MERGED`/`CLOSED` PR.
+
+**Rebase** is `pr rebase --fix` unless they asked for no AI. Then go to *Rebase*
+below. Do not repeat this look.
+
+**Merge main** (do it, do not ask) goes to *Merge main* below.
+
+## Merge main
+
+Fetch, then merge the base:
+
+```bash
+git -C <worktree> fetch origin
+git -C <worktree> merge --no-verify origin/<base>
+```
+
+On conflicts, resolve hunk by hunk with Bash (`git-workflow/SKILL.md` § Rebase, Cherry-Pick, Merge Conflicts). During a merge `--ours` is the feature branch and
+`--theirs` is the base — still never take a side whole in a hand-written file.
+Check the file still parses, `git -C <worktree> add` it, then `git -C <worktree> commit --no-verify` only
+while `MERGE_HEAD` exists. If the merge completed cleanly, `git merge --no-verify`
+already made the commit.
+
+Publish with:
+
+```bash
+pr push --branch <branch> --expect <sha> --no-verify
+```
+
+`<sha>` is the full 40-char remote tip **before** this push (what the lease must
+match), never the merge commit. Resolve it with
+`git ls-remote origin refs/heads/<branch>` (or `git rev-parse origin/<branch>`
+after fetch). Never a raw `git push --no-verify`. `--no-push` withholds this
+push; report that the merge is local.
+`pr push` exits 1 if `origin/<branch>` does not exist or moved off `<sha>` —
+report stderr and stop; do not retry or fall back to `git push`.
+
+This path is done when that push has run, or when the user asked to withhold it.
+
+## Rebase
+
+The `pr rebase` script handles fetch, rebase, conflict handling, and force-push.
+Default mode rebuilds attributed or declared generated files and lockfiles, then
+**aborts to a clean tree** (exit 3) on any other conflict. Pass `--fix` for AI
+resolution. Pass `--stop-on-conflict` to keep today's paused tree instead of
+aborting. There is no `--no-fix` flag.
+
+The base is resolved per run, most authoritative source first: `--onto` (or
+`--base`) when given, then the branch's PR base branch as GitHub reports it,
+then the branch this one is stacked on per local ancestry, then the repo's
+default branch. A stacked or release-branch PR is replayed onto its own base, a
+stack whose parent has no PR yet onto that parent, and a repo whose trunk is not
+`main` onto its own trunk.
+
+`--onto` is taken verbatim, so it may name any ref — `upstream/trunk`, a tag, a
+SHA. The rungs below it yield a branch name that is resolved as
+`origin/<name>`.
+
 ## Arguments
 
-- `branch` (optional): Target branch to rebase. Passed as `--branch` to
+- `branch` (optional): Target branch. On the rebase path, passed as `--branch` to
   `pr rebase`, which resolves the worktree automatically — and creates one with
-  `wt switch` from any checkout when the branch has none, so there is no need
-  to make it first. `--abort` and `--push-only` never create a worktree: they
-  continue work that must already be in a checkout. When omitted, the current
-  branch is used.
+  `wt switch` from any checkout when the branch has none. `--abort` and `--push-only` never create a worktree: they
+  continue work that must already be in a checkout. On the merge-main path, pass
+  `--branch` to `pr push` and `-C <worktree>` to git; `wt switch` does not persist
+  cwd. When omitted, the current branch is used.
 - `--fix` (optional): Resolve conflicts with AI and rebase (force-pushes
   unless `--no-push`). Pass it on the first run unless the user asked for no AI:
   it calls the AI only for a conflict default mode would have aborted on, so a
@@ -107,18 +221,17 @@ leave to a person, and say exactly which one it is:
 
 ## Steps
 
-### 0. Do not preflight
+### 0. Do not preflight the rebase CLI
 
-Go straight to step 1. `pr rebase` fetches, resolves its own base, detects an
-in-progress rebase, and refuses the branches step 2's exit 4 describes — and it
-records each of those decisions with its reason, so the answers arrive in the
-trail rather than costing a turn each up front. When conflicts are expected to
-repeat on the same files, it may squash the replay itself (`rebase.squash`);
-do not preflight the CLI's automatic squash, count commits, or inspect merge settings first. A squash the user asked for is `git-workflow/SKILL.md` § Rebase, Cherry-Pick, Merge Conflicts.
-Running `git fetch`,
-`rev-list --count`, or `gh pr view` before it asks the script's own questions in
-a worse form: the answer you get is from a second fetch, a moment earlier, with
-no bearing on what the run then decides.
+The chooser above already ran. Go straight to step 1. `pr rebase` fetches,
+resolves its own base, detects an in-progress rebase, and refuses the branches
+step 2's exit 4 describes — and it records each of those decisions with its
+reason. When conflicts are expected to repeat on the same files, it may squash
+the replay itself (`rebase.squash`); do not preflight *that* squash, count
+commits again, or inspect merge settings for the CLI. A squash this skill did
+not already take, that the user asked for, is *Squash first?* above.
+Do not run `git fetch`, `rev-list --count`, or `gh pr view` *for the CLI's*
+questions — those answers arrive in the trail.
 
 ### 1. Run pr rebase
 
@@ -499,18 +612,19 @@ they then ask for the branch to be pushed.
   (`> ignore/rebase.json`). The job facility returns stdout on completion and
   `otto-log show` holds the detail; files written for the agent's own benefit are
   litter, which is why `pr` stopped writing its trail into working trees
-- Never preflight with `git fetch`, `rev-list`, or `gh pr view` — see step 0.
-  The CLI may squash on its own when conflicts would repeat; the skill does no
-  squash preflight either
+- Never preflight the rebase CLI with a second `git fetch`, `rev-list`, or
+  `gh pr view` — see *Choose the refresh* and step 0. The chooser is the one
+  look; the CLI may still squash on its own when conflicts would repeat
 - `rebase.squash` is `auto` (default), `always`, or `never`. `auto` squashes
   only in a squash-merge-only repo when the replay would conflict repeatedly
   on the same files and the branch has one author. Opt out with
   `otto-workbench config set rebase.squash never --project`.
   Auto does not fire for a rename-then-pointer series, or a stacked PR whose
-  own commits re-conflict on paths the parent did not change. After that kind
-  of replay, squash the branch's own commits and rebase once:
+  own commits re-conflict on paths the parent did not change. Squash-first in
+  *Choose the refresh* covers those before the replay. If a rebase already
+  conflicted commit-after-commit on the same paths, squash then rebase once:
   `git reset --soft "$(git merge-base HEAD origin/<base>)"` then
-  `pr rebase --fix`. Do not preflight that squash.
+  `pr rebase --fix`.
 - Never resolve a conflict in a hand-written file with a whole-file
   `git checkout --ours`/`--theirs`, or by copying either side's file in. It
   replaces every hunk, including the ones git merged cleanly, and the branch's

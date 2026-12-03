@@ -248,9 +248,9 @@ class TestLoadTrace:
 class TestSkillBody:
     def test_frontmatter_is_stripped(self):
         """The trigger/skip metadata is routing config, not instructions."""
-        body = eval.scoring_skill.skill_body("pr-rebase")
+        body = eval.scoring_skill.skill_body("update-branch")
         assert not body.startswith("---")
-        assert "# PR Rebase" in body
+        assert "# Update Branch" in body
 
     def test_an_unknown_skill_names_itself(self):
         with pytest.raises(FileNotFoundError) as exc:
@@ -339,7 +339,7 @@ class TestRunValidatesManifest:
             eval.scoring_skill.SkillTask().run(case_dir, RunOptions())
 
     def test_a_missing_prompt_field_names_the_case(self, tmp_path):
-        case_dir = _skill_case(tmp_path, skill="pr-rebase")
+        case_dir = _skill_case(tmp_path, skill="update-branch")
         with pytest.raises(ValueError, match=re.escape(str(case_dir))):
             eval.scoring_skill.SkillTask().run(case_dir, RunOptions())
 
@@ -347,7 +347,7 @@ class TestRunValidatesManifest:
     def test_a_single_nested_group_fails_the_case_at_load(self, tmp_path, field):
         """Before a paid run, not after one graded against a dead group."""
         case_dir = _skill_case(
-            tmp_path, skill="pr-rebase", prompt="go", **{field: ["--post"]})
+            tmp_path, skill="update-branch", prompt="go", **{field: ["--post"]})
         with pytest.raises(ValueError, match=re.escape(str(case_dir))):
             eval.scoring_skill.SkillTask().run(case_dir, RunOptions())
 
@@ -355,7 +355,7 @@ class TestRunValidatesManifest:
 class TestRunCleansUpOnFailure:
     def test_a_malformed_responses_file_leaves_no_temp_dirs(self, monkeypatch, tmp_path):
         """A raise after the temp repo and work dir exist must not leak either."""
-        case_dir = _skill_case(tmp_path, skill="pr-rebase", prompt="go")
+        case_dir = _skill_case(tmp_path, skill="update-branch", prompt="go")
         (case_dir / "responses.json").write_text(json.dumps(
             {"gh": {"rules": [{"stdout": "ok"}]}}  # missing "match"
         ))
@@ -394,7 +394,7 @@ class TestRunWiring:
     def test_env_prompt_and_temp_dirs_are_wired_correctly(self, monkeypatch, tmp_path):
         case_dir = _skill_case(
             tmp_path,
-            skill="pr-rebase",
+            skill="update-branch",
             prompt="rebase the branch",
             requires=[["git", "rebase"]],
             forbids=[["push", "--force"]],
@@ -418,7 +418,7 @@ class TestRunWiring:
         try:
             inv = captured["invocation"]
             bin_dir = captured["bin_dir"]
-            assert "# PR Rebase" in inv.prompt
+            assert "# Update Branch" in inv.prompt
             assert "rebase the branch" in inv.prompt
             assert artifacts.temp_dirs == [inv.cwd, str(bin_dir.parent)]
             assert [m.matched for m in artifacts.data["matches"]] == [True]
@@ -430,7 +430,7 @@ class TestRunWiring:
     def test_empty_model_resolves_through_the_phase_before_invoke_fix(
             self, monkeypatch, tmp_path):
         case_dir = _skill_case(
-            tmp_path, skill="pr-rebase", prompt="go",
+            tmp_path, skill="update-branch", prompt="go",
             requires=[["git", "rebase"]],
         )
         captured = {}
@@ -475,7 +475,7 @@ class TestRunWiring:
         about.
         """
         case_dir = _skill_case(
-            tmp_path, skill="pr-rebase", prompt="go", requires=[["git", "rebase"]])
+            tmp_path, skill="update-branch", prompt="go", requires=[["git", "rebase"]])
         (case_dir / "responses.json").write_text(json.dumps(
             {"pr": {"rules": [
                 {"match": ["comments"], "stdout": "@@HEAD_SHORT@@"},
@@ -513,7 +513,7 @@ class TestSkillOutcome:
 
     def test_a_backend_failure_that_spent_nothing_never_ran(self, monkeypatch, tmp_path):
         case_dir = _skill_case(
-            tmp_path, skill="pr-rebase", prompt="rebase",
+            tmp_path, skill="update-branch", prompt="rebase",
             requires=[["git", "rebase"]], forbids=[["push", "--force"]],
         )
         monkeypatch.setattr(agent.backend, "invoke_fix", lambda inv: 1)

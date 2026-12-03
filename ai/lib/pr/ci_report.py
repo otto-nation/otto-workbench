@@ -14,22 +14,135 @@ absent on the single-shot one rather than being reported as zero.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import asdict, dataclass, field
+from pathlib import Path, PurePosixPath
 
 import git.client
+import git.topology
 import pr.ci_failures
 import pr.ci_runs
+
+# ── Three-dot ownership ────────────────────────────────────────────────────
+
+
+def failure_in_diff(
+    failure_path: str | None, changed_paths: Collection[str] | None,
+) -> bool:
+    """Whether *failure_path* (a file or a package) intersects *changed_paths*.
+
+    `changed_paths is None` means the three-dot diff was not read: fail open
+    so a git error does not hide every failure as a flake. An empty path or a
+    `.github` workflow anchor is also unknown — fail open rather than tagging
+    unlocated build/log-fallback failures as main/flake.
+    """
+    if changed_paths is None:
+        return True
+    if not failure_path or not failure_path.strip():
+        return True
+    fail = _norm_path(failure_path)
+    if not fail.parts:
+        return True
+    if fail.parts[0] == ".github":
+        return True
+    for raw in changed_paths:
+        changed = _norm_path(raw)
+        if not changed.parts:
+            continue
+        if fail == changed:
+            return True
+        if _is_under(changed, fail):
+            return True
+        if not fail.suffix and _package_hits(fail.parts, changed.parts):
+            return True
+    return False
+
+
+def three_dot_paths(
+    cwd: str | Path | None,
+    *,
+    base: str | None = None,
+    head: str = "HEAD",
+) -> frozenset[str] | None:
+    """Files in `git diff --name-only origin/<base>...<head>`.
+
+    *base* is a bare branch name (the PR base when known); default is the
+    repo's default branch. *head* is a commit or ref, defaulting to HEAD.
+    None when there is no checkout or git could not answer — callers then
+    fail open (`in_diff: true`) rather than marking every failure a flake.
+    """
+    if not cwd:
+        return None
+    root = Path(cwd)
+    if not root.is_dir():
+        return None
+    try:
+        default = base or git.topology.default_branch(root)
+        result = git.client.run(
+            "diff", "--name-only", f"origin/{default}...{head}", cwd=root,
+        )
+    except FileNotFoundError:
+        return None
+    if not result.ok:
+        return None
+    return frozenset(line for line in result.stdout.splitlines() if line)
+
+
+def _norm_path(raw: str) -> PurePosixPath:
+    text = raw.strip().replace("\\", "/")
+    while text.startswith("./"):
+        text = text[2:]
+    return PurePosixPath(text.lstrip("/"))
+
+
+def _is_under(path: PurePosixPath, parent: PurePosixPath) -> bool:
+    try:
+        path.relative_to(parent)
+    except ValueError:
+        return False
+    return path != parent
+
+
+def _package_hits(package: tuple[str, ...], changed_parts: tuple[str, ...]) -> bool:
+    """True when a suffix of *package* is a directory prefix of *changed_parts*.
+
+    A Go import path (`github.com/org/repo/internal/ach`) intersects a
+    repo-relative file (`internal/ach/attach.go`) this way. Matching is by
+    path parts, never substrings, so `handler` does not hit `myhandler.go`.
+    """
+    dirs = (
+        changed_parts[:-1]
+        if changed_parts and "." in changed_parts[-1]
+        else changed_parts
+    )
+    if not dirs:
+        # Root-level file (`main.go`): only a module-root import path
+        # (`github.com/org/repo`, three segments) owns it.
+        return len(package) == 3
+    for start in range(len(package)):
+        needle = package[start:]
+        if len(needle) < 2:
+            continue
+        if dirs[:len(needle)] == needle:
+            return True
+    return False
+
 
 # ── Failure serialization ──────────────────────────────────────────────────
 
 
 def serialize_failures(
-    failures: dict[str, pr.ci_failures.FailureGroup], progression: dict[str, pr.ci_failures.Outcome] | None = None,
+    failures: dict[str, pr.ci_failures.FailureGroup],
+    progression: dict[str, pr.ci_failures.Outcome] | None = None,
+    *,
+    changed_paths: Collection[str] | None = None,
 ) -> list[dict]:
     """Flatten failure groups into the per-item dicts the report carries.
 
     A group's `job`, `kind` and `failed_step` are repeated onto each of its
     items: a consumer reads one flat list and never has to hold the grouping.
+    `in_diff` is whether the item's path or package intersects the three-dot
+    changed files; False is main/flake, not this PR.
     """
     result = []
     for group in failures.values():
@@ -50,6 +163,7 @@ def serialize_failures(
                 "source_run_id": item.source_run_id,
                 "context": item.context,
                 "log_file": item.log_file,
+                "in_diff": failure_in_diff(item.file, changed_paths),
             })
     return result
 
@@ -87,6 +201,9 @@ class CIReport:
     # less directly, and the skill was reading `failures` alone.
     unread: tuple[str, ...] = ()
     status: str = ""
+    # Files in origin/<default>...HEAD. None when the diff was not read;
+    # serialize then fail-opens `in_diff` rather than calling every failure a flake.
+    changed_paths: frozenset[str] | None = None
 
     @classmethod
     def build(
@@ -101,6 +218,7 @@ class CIReport:
         run_ids: list[int],
         behind_main: int,
         counts: pr.ci_runs.JobCounts | None = None,
+        changed_paths: frozenset[str] | None = None,
     ) -> "CIReport":
         """Assemble the report for a parsed run.
 
@@ -108,7 +226,8 @@ class CIReport:
         read from it is which of its failures are gone — an id the prior run
         carried and this one does not is one the branch fixed. `counts` is the
         job tally when the caller polled for the run and `None` when it read a
-        finished one.
+        finished one. `changed_paths` is the three-dot file list, or None when
+        it could not be read.
         """
         resolved = []
         if prior_run:
@@ -134,6 +253,7 @@ class CIReport:
             resolved_since_prior=resolved,
             completed=counts.completed if counts else None,
             total=counts.total if counts else None,
+            changed_paths=changed_paths,
         )
 
     def to_json(self) -> dict:
@@ -150,7 +270,9 @@ class CIReport:
             "status": self.status,
             "unread": list(self.unread),
             "behind_main": self.behind_main,
-            "failures": serialize_failures(self.failures, self.progression),
+            "failures": serialize_failures(
+                self.failures, self.progression, changed_paths=self.changed_paths,
+            ),
             "progression": {k: v.value for k, v in self.progression.items()},
             "resolved_since_prior": self.resolved_since_prior,
         }
@@ -194,13 +316,29 @@ _MAX_DASHBOARD_HEADLINES = 5
 _MAX_DASHBOARD_ANNOTATION = 120
 
 
+def _dashboard_headline(
+    item: pr.ci_failures.FailureItem,
+    changed_paths: Collection[str] | None,
+) -> str:
+    text = item.headline or item.annotation[:_MAX_DASHBOARD_ANNOTATION]
+    if failure_in_diff(item.file, changed_paths):
+        return text
+    return f"{text} [main/flake]"
+
+
 def render_dashboard(
     run: pr.ci_failures.RunState,
     progression: dict[str, pr.ci_failures.Outcome],
     run_ids: list[int] | None = None,
     show_status: bool = False,
+    *,
+    changed_paths: Collection[str] | None = None,
 ) -> str:
-    """Render a human-readable dashboard string for stderr output."""
+    """Render a human-readable dashboard string for stderr output.
+
+    A failure whose path is not in *changed_paths* is tagged `[main/flake]`
+    so it does not read as this PR's.
+    """
     # A commit can be checked by something that never ran a workflow, and there
     # is then no run to number. `Run #0` would name one that does not exist.
     header = (f"## CI Run #{run.run_number} " if run.run_number else "## CI Checks ") \
@@ -254,7 +392,7 @@ def render_dashboard(
     for group in run.failures.values():
         group_headlines: dict[str, int] = {}
         for item in group.items:
-            text = item.headline or item.annotation[:_MAX_DASHBOARD_ANNOTATION]
+            text = _dashboard_headline(item, changed_paths)
             group_headlines[text] = group_headlines.get(text, 0) + 1
 
         if not group_headlines:

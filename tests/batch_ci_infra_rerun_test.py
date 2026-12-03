@@ -339,3 +339,18 @@ def test_a_rerun_wait_that_finished_rebuilds_the_report():
     rebuilt, report_run = _rereport(_poll("completed"))
     assert rebuilt is not None
     report_run.assert_called_once()
+
+
+def test_rereport_after_rerun_passes_worktree_cwd():
+    import pr.ci_check
+    poll = _poll("completed")
+    report_run = MagicMock(return_value=_report({}))
+    with patch.object(pr.ci_wait, "poll_until_complete", return_value=poll) as wait, \
+         patch.object(pr.ci_check, "report_run", report_run):
+        ctx = make_ctx()
+        rebase.ci_fix._rereport_after_rerun(
+            MagicMock(), _report({}), ctx, wait_timeout=900, wait_interval=30,
+        )
+    assert wait.call_args.kwargs.get("cwd") == (
+        str(ctx.worktree_root) if ctx.worktree_root else None
+    )

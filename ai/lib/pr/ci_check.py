@@ -29,7 +29,8 @@ import pr.state
 SCRIPT = "ci-check"
 
 
-def report_run(trail, ctx, merged, run_ids, counts=None, show_status=False) -> pr.ci_report.CIReport:
+def report_run(trail, ctx, merged, run_ids, counts=None, show_status=False,
+               changed_paths=None) -> pr.ci_report.CIReport:
     """Turn a merged run payload into the report, and record it against the branch.
 
     Both paths end here: a single-shot run and the last poll of a `--wait` run
@@ -74,21 +75,31 @@ def report_run(trail, ctx, merged, run_ids, counts=None, show_status=False) -> p
 
     trail.info("sync_state", f"state synced, {len(ci_domain.runs)} runs retained")
 
+    worktree = str(ctx.worktree_root) if ctx.worktree_root else None
+    if changed_paths is None:
+        changed_paths = pr.ci_report.three_dot_paths(
+            worktree,
+            base=ctx.base or None,
+            head=run_state.head_sha or "HEAD",
+        )
+
     dashboard = pr.ci_report.render_dashboard(
         run_state, progression, run_ids=run_ids, show_status=show_status,
+        changed_paths=changed_paths,
     )
     print(dashboard, file=sys.stderr)
 
     # Check how far behind origin/main the branch is — runs on every invocation
     # (not just --fix) because the JSON report includes behind_main for SKILL.md consumers
     behind_main = gh.run_reads.commits_behind_main(
-        repo, branch, str(ctx.worktree_root) if ctx.worktree_root else None,
+        repo, branch, worktree,
     )
 
     report = pr.ci_report.CIReport.build(
         repo=repo, branch=branch, pr_number=ctx.pr_number,
         run_state=run_state, progression=progression, prior_run=prior_run,
         run_ids=run_ids, behind_main=behind_main, counts=counts,
+        changed_paths=changed_paths,
     )
 
     try:
@@ -156,10 +167,12 @@ def run_ci_wait(trail, args, ctx) -> pr.ci_report.CIReport:
     poll = pr.ci_wait.poll_until_complete(
         ctx.repo, ctx.branch, run_id=args.run, head_sha=args.head_sha or ctx.head_sha,
         timeout=args.wait_timeout, interval=args.wait_interval, trail=trail,
+        cwd=str(ctx.worktree_root) if ctx.worktree_root else None,
     )
 
     report = report_run(
         trail, ctx, poll.merged, poll.run_ids, counts=poll.counts, show_status=True,
+        changed_paths=poll.changed_paths,
     )
     core.report.emit_stream_json(report.to_json(), pr.ci_report.FINAL_REPORT_TYPE)
 

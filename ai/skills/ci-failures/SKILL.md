@@ -83,7 +83,12 @@ The script outputs:
 
 **Incremental mode (with `--wait`):** Process each `---`-delimited JSON chunk as it arrives. For `"type": "partial"` chunks, classify and begin diagnosing the failures immediately — more may arrive. When `"type": "final"` arrives, present the complete classification table and summarize any already-diagnosed failures.
 
-From the JSON report, present failures grouped by kind in priority order:
+Read `in_diff` on each failure. `false` is a triage signal, not a skip: the
+failing file is outside the three-dot diff, which is often a flake or a main
+failure, but a PR that edits a library routinely breaks an unmodified test or
+caller. Deprioritise those items; diagnose them when the failing file (or its
+package) depends on changed code. Group `in_diff: true` first, then the rest,
+by kind in priority order:
 
 1. **Regressed** — failures that were fixed but came back (urgent)
 2. **Persisting** — failures from prior run that survived a fix attempt
@@ -107,7 +112,9 @@ to override classifications at any point (e.g. "that test failure is flaky").
 
 ### 4. Diagnose
 
-For each non-infra, non-flaky, non-external failure group:
+For each non-infra, non-flaky, non-external failure. Prefer `in_diff: true`.
+For `in_diff: false`, check whether the failing file or package depends on
+changed code before treating it as main/flake:
 
 - **lint:** The annotation usually contains the exact fix. Read the file to confirm context.
 - **test:** Read both the test file and the code under test. Identify the mismatch — is the test wrong, or is the code wrong?

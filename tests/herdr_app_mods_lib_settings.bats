@@ -18,7 +18,7 @@ teardown() {
 _js() {
   run node --input-type=module -e "
     import * as s from '$REPO_ROOT/ai/herdr/app/mods/_lib/settings.js';
-    import * as d from '$REPO_ROOT/ai/herdr/app/mods/_lib/board_data.js';
+    import { peel } from '$REPO_ROOT/tests/herdr_peel.mjs';
     const out = (v) => process.stdout.write(JSON.stringify(v));
     $1
   "
@@ -158,7 +158,7 @@ _js() {
   _js '
     const calls = [];
     const exec = async (cmd, args, opts) => {
-      ({ cmd, args } = d.innerToolCall(cmd, args));
+      ({ cmd, args } = peel(cmd, args));
       calls.push([cmd, args, opts.on ?? null]);
       if (args[0] === "config" && args[1] === "models") {
         return { code: 0, stdout: JSON.stringify({ claude: { env: {} }, pi: {}, tiers: {} }), stderr: "" };

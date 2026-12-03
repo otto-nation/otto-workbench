@@ -31,12 +31,12 @@ const ANSWERS = [
   [(l) => l.startsWith("hc ls "), json({ terminals: [] })],
   [(l) => l.startsWith("hc run "), json({ address: "t9" })],
 ];
-const unwrap = (cmd, args) => (cmd === "sh" && args[2] === "sh" ? [args[3], ...args.slice(4)] : [cmd, ...args]);
 let unlisted = [];
 H.shows = true;
 H.onSleep = () => { H.terminalsList.push(...unlisted); unlisted = []; };
 H.exec = async (cmd, args, opts = {}) => {
-  const line = unwrap(cmd, args).join(" ");
+  ({ cmd, args } = peel(cmd, args));
+  const line = [cmd, ...args].join(" ");
   seen.push({ line, on: opts.on ?? null });
   const hit = ANSWERS.find(([match]) => match(line));
   const shown = hit && line.startsWith("hc run ") && H.shows;
@@ -166,7 +166,8 @@ RUNS_JS
         const load = opts.on === 'hot' ? '20.0' : '0.1';
         return cmd === 'nproc' ? { code: 0, stdout: '4\\n' } : { code: 0, stdout: load + ' 1 1 1/1 1' };
       }
-      const line = (cmd === 'sh' && args[2] === 'sh' ? [args[3], ...args.slice(4)] : [cmd, ...args]).join(' ');
+      ({ cmd, args } = peel(cmd, args));
+      const line = [cmd, ...args].join(' ');
       seen.push(line);
       if (line.includes('batch status --list')) return { code: 0, stdout: JSON.stringify({ runs: [] }), stderr: '' };
       return { code: 1, stdout: '', stderr: 'unexpected ' + line };

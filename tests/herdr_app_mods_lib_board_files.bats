@@ -15,12 +15,11 @@ teardown() {
 _bd() {
   run node --input-type=module -e "
     import * as m from '$REPO_ROOT/ai/herdr/app/mods/_lib/board_data.js';
+    import { peel } from '$REPO_ROOT/tests/herdr_peel.mjs';
     const calls = [];
     let exec = async (cmd, args, opts) => {
       // Remote calls are wrapped to put ~/.local/bin on PATH; the table speaks of the inner command.
-      if (cmd === 'sh' && args[0] === '-c' && args[1].includes('exec \"\$@\"') && args[2] === 'sh') {
-        [cmd, args] = [args[3], args.slice(4)];
-      }
+      ({ cmd, args } = peel(cmd, args));
       calls.push({ cmd, args: [...args], cwd: opts && opts.cwd, on: opts && opts.on, timeout: opts && opts.timeout });
       const key = cmd + ' ' + args.join(' ');
       for (const row of table) {
@@ -90,16 +89,12 @@ _bd() {
 
 @test "loadFilesIncremental updates with page 1 before later pages resolve, then all pages in order" {
   _bd '
-    function unwrap(cmd, args) {
-      if (cmd === "sh" && args[0] === "-c" && args[2] === "sh") return [args[3], args.slice(4)];
-      return [cmd, args];
-    }
     function stdoutOf(names) {
       return JSON.stringify(names.map((name) => ({filename: name, status: "modified", additions: 1, deletions: 0})));
     }
     const starts = [];
     exec = async (cmd, args) => {
-      [cmd, args] = unwrap(cmd, args);
+      ({ cmd, args } = peel(cmd, args));
       const rec = { cmd, url: args[1], resolved: false };
       starts.push(rec);
       return await new Promise((resolve) => {
@@ -139,16 +134,12 @@ _bd() {
 
 @test "loadFilesIncremental requests pages 2..N without waiting for each other" {
   _bd '
-    function unwrap(cmd, args) {
-      if (cmd === "sh" && args[0] === "-c" && args[2] === "sh") return [args[3], args.slice(4)];
-      return [cmd, args];
-    }
     function stdoutOf(names) {
       return JSON.stringify(names.map((name) => ({filename: name, status: "modified", additions: 1, deletions: 0})));
     }
     const starts = [];
     exec = async (cmd, args) => {
-      [cmd, args] = unwrap(cmd, args);
+      ({ cmd, args } = peel(cmd, args));
       const rec = { cmd, url: args[1], resolved: false };
       starts.push(rec);
       return await new Promise((resolve) => {
@@ -184,16 +175,12 @@ _bd() {
 
 @test "loadFilesIncremental keeps page 1 files when page 2 fails" {
   _bd '
-    function unwrap(cmd, args) {
-      if (cmd === "sh" && args[0] === "-c" && args[2] === "sh") return [args[3], args.slice(4)];
-      return [cmd, args];
-    }
     function stdoutOf(names) {
       return JSON.stringify(names.map((name) => ({filename: name, status: "modified", additions: 1, deletions: 0})));
     }
     const starts = [];
     exec = async (cmd, args) => {
-      [cmd, args] = unwrap(cmd, args);
+      ({ cmd, args } = peel(cmd, args));
       const rec = { cmd, url: args[1], resolved: false };
       starts.push(rec);
       return await new Promise((resolve) => {
@@ -223,13 +210,9 @@ _bd() {
 
 @test "loadFilesIncremental marks generated in a later update, not the first" {
   _bd '
-    function unwrap(cmd, args) {
-      if (cmd === "sh" && args[0] === "-c" && args[2] === "sh") return [args[3], args.slice(4)];
-      return [cmd, args];
-    }
     const starts = [];
     exec = async (cmd, args) => {
-      [cmd, args] = unwrap(cmd, args);
+      ({ cmd, args } = peel(cmd, args));
       const rec = { cmd, args: [...args], resolved: false };
       starts.push(rec);
       return await new Promise((resolve) => {

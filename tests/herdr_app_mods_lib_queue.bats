@@ -17,6 +17,7 @@ _q() {
   run node --input-type=module -e "
     import * as q from '$REPO_ROOT/ai/herdr/app/mods/_lib/queue.js';
     import * as d from '$REPO_ROOT/ai/herdr/app/mods/_lib/board_data.js';
+    import { peel } from '$REPO_ROOT/tests/herdr_peel.mjs';
     $1
   "
 }
@@ -321,7 +322,7 @@ _q() {
   _q '
     const calls = [];
     const exec = async (cmd, args) => {
-      ({ cmd, args } = d.innerToolCall(cmd, args));
+      ({ cmd, args } = peel(cmd, args));
       calls.push({ cmd, args: [...args] });
       if (args.includes("--slots")) {
         return {
@@ -344,7 +345,7 @@ _q() {
   _q '
     const calls = [];
     const exec = async (cmd, args) => {
-      ({ cmd, args } = d.innerToolCall(cmd, args));
+      ({ cmd, args } = peel(cmd, args));
       calls.push([...args]);
       return { code: 1, stdout: "", stderr: "otto-queue: ledger locked" };
     };

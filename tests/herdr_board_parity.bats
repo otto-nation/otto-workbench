@@ -140,6 +140,7 @@ LANE_EXEMPT='/prs/batch_page.js:|/web/public/batch_page.js:'
 
 @test "parity: both views list cards through listRows and open a run only through readingKeyOf" {
   grep -qF 'listRows(rows, historyOpen)' "$MODS/prs/detail.js"
+  grep -qF 'Boolean(openKey) && rows.length > 0' "$MODS/prs/detail.js"
   grep -qF 'listRows(rows, state.historyOpen)' "$WEB/public/detail_view.js"
   grep -qF 'readingKeyOf(rows, this.openKey)' "$MODS/prs/main.js"
   grep -qF 'readingKeyOf(rows, S.detail.openKey)' "$WEB/public/app.js"

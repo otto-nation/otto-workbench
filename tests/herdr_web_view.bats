@@ -284,9 +284,22 @@ DETAIL_FIX='const presentation = {
         const { renderDetail } = await import(W + '/public/detail_view.js');
         const bodies = new Map([[runKey(runB), { ok: true, text: '# Review' }]]);
         renderDetail(el, pr, state({ openKey: runKey(runB), historyOpen: true, bodies }), handlers);
-        out({ cards: cards().length, insets: insets().length, history: texts().includes('History'), files: texts().includes('Files') });"
+        out({ cards: cards().length, insets: insets().length, history: texts().includes('History'), files: texts().includes('Files'), reviews: texts().includes('← Reviews') });"
   [ "$status" -eq 0 ]
-  [ "$output" = '{"cards":0,"insets":1,"history":false,"files":false}' ]
+  [ "$output" = '{"cards":0,"insets":1,"history":false,"files":false,"reviews":true}' ]
+}
+
+@test "view: reading pane has a desktop-visible ← Reviews back control, not only mback" {
+  _web "$FAKE_DOM $DETAIL_FIX
+        const { runKey } = await import(L + '/history.js');
+        const { renderDetail } = await import(W + '/public/detail_view.js');
+        const bodies = new Map([[runKey(runB), { ok: true, text: '# Review' }]]);
+        renderDetail(el, pr, state({ openKey: runKey(runB), historyOpen: true, bodies }), handlers);
+        const reviews = texts().includes('← Reviews');
+        const mback = texts().includes('‹ Back');
+        out({ reviews, mback, history: texts().includes('History') });"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"reviews":true,"mback":true,"history":false}' ]
 }
 
 @test "view: history rows and files are buttons; History and Files are outline controls" {

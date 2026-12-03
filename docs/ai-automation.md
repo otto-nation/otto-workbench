@@ -1086,7 +1086,7 @@ Create a pull request for the current branch, or preview it with --dry-run. Push
 | Code | Meaning | Next |
 |---|---|---|
 | `0` | PR created (its URL on stdout), or the --dry-run preview printed |  |
-| `1` | refused in preflight (a PR already exists for the branch — use pr describe; run from the default branch; origin/<base> missing or unfetched; no commits ahead of the base; a --closes the tracker refuses), no checkout, the self-review gate (no self-review covers HEAD), the publishing token, the nesting gate, the push (including behind/diverged), content generation, or gh pr create |  |
+| `1` | refused in preflight (a PR already exists for the branch — use pr describe; run from the default branch; origin/<base> missing or unfetched; no commits ahead of the base; a --closes the tracker refuses), no checkout, the self-review gate (no self-review covers HEAD), the publishing token, the nesting gate, the push (including behind/diverged), content generation on --dry-run, a non-generation content error (template refusal or git failure), or gh pr create. After a successful push, an AI generation failure warns and opens the PR with commit-derived content (exit 0) |  |
 | `2` | bad flags, unreadable --body-file, empty --skip-review reason |  |
 | `75` | another pr run holds this branch or checkout, or no otto-queue slot came in time; retry once it finishes |  |
 | `130` | waiting for an otto-queue slot was cancelled |  |

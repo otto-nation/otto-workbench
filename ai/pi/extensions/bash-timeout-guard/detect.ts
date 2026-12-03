@@ -34,9 +34,13 @@ export const MAX_SECONDS = 3600;
 /**
  * The shortest tool bound allowed on a command that writes git state or runs a
  * suite, in seconds. Below it the bound is a guess at how long the work takes,
- * and a guess that comes in short is a SIGKILL mid-write.
+ * and a guess that comes in short is a SIGKILL mid-write. The guard strips that
+ * timeout rather than blocking the call.
  */
 export const MIN_SECONDS_FOR_WRITERS = 300;
+
+/** Session custom-entry type for a stripped short writer timeout. */
+export const DROP_ENTRY_TYPE = "bash-timeout-drop";
 
 /**
  * The commands that write git state or run a suite, matched on the last path
@@ -122,14 +126,15 @@ function unboundedWriter(statement: string, timeout: number): string {
 }
 
 /**
- * Why a bash call's `timeout` is refused. A const object rather than an
+ * Why a bash call's `timeout` is a problem. A const object rather than an
  * `enum`: node's type stripping, which the bats suite loads this under, does
  * not support enums.
  */
 export const TimeoutProblem = {
-  // Over MAX_SECONDS: almost always milliseconds passed as seconds.
+  // Over MAX_SECONDS: almost always milliseconds passed as seconds. Still blocked.
   TooLong: "too_long",
   // Under MIN_SECONDS_FOR_WRITERS on a command that writes git state or runs a suite.
+  // Stripped from the call rather than blocked.
   ShortOnWriter: "short_on_writer",
 } as const;
 
@@ -154,4 +159,44 @@ export function timeoutFinding(command: string, timeout: number | undefined): Ti
     if (writer !== "") return { problem: TimeoutProblem.ShortOnWriter, writer };
   }
   return null;
+}
+
+export interface BashTimeoutInput {
+  command: string;
+  timeout?: number;
+}
+
+export type TimeoutAction =
+  | { kind: "pass" }
+  | { kind: "block"; reason: string }
+  | { kind: "strip"; writer: string; dropped: number };
+
+/** The TooLong block reason, kept here so index.ts only dispatches. */
+export function tooLongReason(timeout: number): string {
+  return (
+    `The bash tool's \`timeout\` is in seconds, so ${timeout} is ` +
+    `${(timeout / 3600).toFixed(1)} hours — a millisecond value passed as seconds, ` +
+    `or a bound past ${MAX_SECONDS}s that belongs in job_start (which reports its ` +
+    `own completion). Pass seconds, or drop the timeout.`
+  );
+}
+
+/** What a later session greps for when a short writer timeout was dropped. */
+export function stripLogLine(writer: string, timeout: number): string {
+  return `bash-timeout-guard: dropped ${timeout}s timeout on \`${writer}\`; ran with no tool timeout`;
+}
+
+/**
+ * Decide whether *input* may run as-is, must be blocked, or should lose its
+ * tool `timeout`. ShortOnWriter mutates *input* in place by deleting `timeout`.
+ */
+export function applyTimeoutGuard(input: BashTimeoutInput): TimeoutAction {
+  const finding = timeoutFinding(input.command, input.timeout);
+  if (finding === null) return { kind: "pass" };
+  if (finding.problem === TimeoutProblem.TooLong) {
+    return { kind: "block", reason: tooLongReason(input.timeout!) };
+  }
+  const dropped = input.timeout!;
+  delete input.timeout;
+  return { kind: "strip", writer: finding.writer, dropped };
 }

@@ -233,7 +233,7 @@ _trail() {
 @test "trailArgv id to argv, null empty whitespace to null, machine via launch convention" {
   _trail 'm.trailArgv({trailRoot:"03e519c6e72a",cwd:"/w",repo:"o/n"})'
   [ "$status" -eq 0 ]
-  [ "$output" = '["run","--bg","--json","--cwd","/w","--label","otto.repo=o/n","--label","otto.action=batch","--label","otto.app=pr","--","sh","-c","<TRAIL>","sh","03e519c6e72a"]' ]
+  [ "$output" = '["run","--bg","--json","--cwd","/w","--label","otto.repo=o/n","--label","otto.action=batch","--label","otto.app=pr","--","sh","-c","<PREAMBLE>","sh","sh","-c","<TRAIL>","sh","03e519c6e72a"]' ]
   _trail 'm.trailArgv({trailRoot:"03e519c6e72a",cwd:"/w",on:"homelab",repo:"o/n"})'
   [ "$output" = '["run","--bg","--json","--cwd","/w","--on","homelab","--label","otto.repo=o/n","--label","otto.action=batch","--label","otto.app=pr","--","sh","-c","<PREAMBLE>","sh","sh","-c","<TRAIL>","sh","03e519c6e72a"]' ]
   _trail 'm.trailArgv({trailRoot:null,cwd:"/w",on:"homelab",repo:"o/n"})'

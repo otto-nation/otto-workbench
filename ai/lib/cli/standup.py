@@ -24,8 +24,12 @@ _FAIL = frozenset({"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED"})
 _PENDING = frozenset({"PENDING", "QUEUED", "IN_PROGRESS", "EXPECTED", "?"})
 _OPEN_JSON = (
     "number,title,isDraft,mergeable,mergeStateStatus,"
-    "reviewDecision,url,additions,deletions"
+    "reviewDecision,url,additions,deletions,"
+    "author,latestReviews,comments"
 )
+_BOT_LOGINS = frozenset({"linear", "gemini-code-assist", "github-actions"})
+_APPROVED_REVIEW = frozenset({"APPROVED"})
+_COMMENT_REVIEW = frozenset({"COMMENTED", "CHANGES_REQUESTED"})
 _SEARCH_OPEN_JSON = "number,repository"
 # gh search prs has no additions field; asking for it fails the whole search.
 _SEARCH_MERGED_JSON = "number,title,url,repository,closedAt"
@@ -109,6 +113,11 @@ def format_blockers(
     return ", ".join(parts)
 
 
+def format_people(logins: list[str]) -> str:
+    """Comma-separated logins; empty when nobody human spoke."""
+    return ", ".join(logins)
+
+
 def bucket_open(pr: dict[str, Any]) -> str:
     """Which standup section an open PR belongs in."""
     rollup = pr.get("statusCheckRollup")
@@ -162,6 +171,8 @@ def item_from_open(pr: dict[str, Any], repo: str) -> dict[str, Any]:
         "blockers": format_blockers(
             mergeable, fail, pending, merge_state, pr.get("reviewDecision") or "",
         ),
+        "approved_by": format_people(_approvers(pr)),
+        "commented_by": format_people(_commenters(pr)),
         "bucket": _bucket_open(
             bool(pr.get("isDraft")),
             pr.get("reviewDecision") or "",
@@ -219,6 +230,60 @@ def main(argv: list[str] | None = None) -> int:
     json.dump(payload, sys.stdout, indent=2)
     sys.stdout.write("\n")
     return 0
+
+
+def _approvers(pr: dict[str, Any]) -> list[str]:
+    skip = _skip_logins(pr)
+    return _logins(pr.get("latestReviews"), skip, _APPROVED_REVIEW)
+
+
+def _commenters(pr: dict[str, Any]) -> list[str]:
+    skip = _skip_logins(pr)
+    skip.update(login.lower() for login in _approvers(pr))
+    comments = _logins(pr.get("comments"), skip, None)
+    skip.update(login.lower() for login in comments)
+    comments.extend(_logins(pr.get("latestReviews"), skip, _COMMENT_REVIEW))
+    return comments
+
+
+def _skip_logins(pr: dict[str, Any]) -> set[str]:
+    author = _author_login(pr.get("author"))
+    return {author.lower()} if author else set()
+
+
+def _logins(
+    entries: object,
+    skip: set[str],
+    states: frozenset[str] | None,
+) -> list[str]:
+    if not isinstance(entries, list):
+        return []
+    out: list[str] = []
+    seen = set(skip)
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        if states is not None and (entry.get("state") or "") not in states:
+            continue
+        login = _author_login(entry.get("author"))
+        key = login.lower()
+        if not login or key in seen or _is_bot(login):
+            continue
+        seen.add(key)
+        out.append(login)
+    return out
+
+
+def _author_login(author: object) -> str:
+    if isinstance(author, dict):
+        login = author.get("login") or ""
+        return login if isinstance(login, str) else ""
+    return author if isinstance(author, str) else ""
+
+
+def _is_bot(login: str) -> bool:
+    lower = login.lower()
+    return lower.endswith("[bot]") or lower in _BOT_LOGINS
 
 
 def _fail_name(check: dict[str, Any]) -> str | None:

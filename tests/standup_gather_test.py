@@ -392,3 +392,46 @@ def test_gather_pr_list_includes_merge_state_status(monkeypatch):
     assert list_calls
     for args in list_calls:
         assert "mergeStateStatus" in _json_fields(args).split(",")
+
+
+def test_gather_pr_list_includes_reviews_and_comments(monkeypatch):
+    seen: list[tuple] = []
+
+    def fake_json_out(*args, **_kw):
+        seen.append(args)
+        if args[:2] == ("search", "prs") and "--merged" in args:
+            return []
+        if args[:2] == ("search", "prs"):
+            return [{"number": 1, "repository": {"nameWithOwner": "acme/r"}}]
+        if args[:2] == ("pr", "list"):
+            return [{
+                "number": 1,
+                "title": "open one",
+                "url": "https://github.com/acme/r/pull/1",
+                "isDraft": False,
+                "mergeable": "MERGEABLE",
+                "reviewDecision": "REVIEW_REQUIRED",
+                "additions": 8,
+                "deletions": 1,
+                "author": {"login": "ada"},
+                "latestReviews": [
+                    {"author": {"login": "alice"}, "state": "APPROVED"},
+                ],
+                "comments": [{"author": {"login": "carol"}}],
+            }]
+        if args[:2] == ("pr", "view"):
+            return {"statusCheckRollup": [{"name": "Unit", "conclusion": "SUCCESS"}]}
+        return []
+
+    monkeypatch.setattr(gh.client, "json_out", fake_json_out)
+    payload = gather("acme", "ada", 7, now=_NOW)
+    list_calls = [a for a in seen if a[:2] == ("pr", "list")]
+    assert list_calls
+    for args in list_calls:
+        fields = _json_fields(args).split(",")
+        assert "latestReviews" in fields
+        assert "comments" in fields
+        assert "author" in fields
+    row = payload["buckets"]["waiting_on_review"][0]
+    assert row["approved_by"] == "alice"
+    assert row["commented_by"] == "carol"

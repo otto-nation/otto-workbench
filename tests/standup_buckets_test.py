@@ -90,6 +90,8 @@ def test_item_from_open_waiting_has_empty_blockers():
     row = item_from_open(_pr(), "o/r")
     assert row["bucket"] == WAITING
     assert row["blockers"] == ""
+    assert row["approved_by"] == ""
+    assert row["commented_by"] == ""
 
 
 def test_item_from_open_blockers_conflicts():
@@ -177,6 +179,73 @@ def test_item_from_open_approved_conflicts_blockers():
     ), "o/r")
     assert row["bucket"] == APPROVED
     assert row["blockers"] == "conflicts"
+
+
+def test_item_from_open_approved_by_from_latest_reviews():
+    row = item_from_open(_pr(
+        reviewDecision="APPROVED",
+        latestReviews=[
+            {"author": {"login": "alice"}, "state": "APPROVED"},
+            {"author": {"login": "bob"}, "state": "APPROVED"},
+        ],
+    ), "o/r")
+    assert row["approved_by"] == "alice, bob"
+    assert "@" not in row["approved_by"]
+
+
+def test_item_from_open_commenters_from_comments_and_reviews():
+    row = item_from_open(_pr(
+        comments=[{"author": {"login": "carol"}}],
+        latestReviews=[
+            {"author": {"login": "dave"}, "state": "CHANGES_REQUESTED"},
+            {"author": {"login": "erin"}, "state": "COMMENTED"},
+        ],
+    ), "o/r")
+    assert row["commented_by"] == "carol, dave, erin"
+    assert row["approved_by"] == ""
+
+
+def test_item_from_open_drops_bots_and_author():
+    row = item_from_open(_pr(
+        author={"login": "ada"},
+        comments=[
+            {"author": {"login": "ada"}},
+            {"author": {"login": "linear"}},
+            {"author": {"login": "dependabot[bot]"}},
+            {"author": {"login": "gemini-code-assist"}},
+            {"author": {"login": "github-actions"}},
+            {"author": {"login": "zoe"}},
+        ],
+        latestReviews=[
+            {"author": {"login": "copilot[bot]"}, "state": "APPROVED"},
+            {"author": {"login": "alice"}, "state": "APPROVED"},
+        ],
+    ), "o/r")
+    assert row["approved_by"] == "alice"
+    assert row["commented_by"] == "zoe"
+
+
+def test_item_from_open_commenters_exclude_approvers():
+    row = item_from_open(_pr(
+        comments=[{"author": {"login": "alice"}}],
+        latestReviews=[
+            {"author": {"login": "alice"}, "state": "APPROVED"},
+            {"author": {"login": "bob"}, "state": "COMMENTED"},
+        ],
+    ), "o/r")
+    assert row["approved_by"] == "alice"
+    assert row["commented_by"] == "bob"
+
+
+def test_item_from_open_ci_red_still_shows_approvers():
+    row = item_from_open(_pr(
+        mergeable="CONFLICTING",
+        statusCheckRollup=[{"name": "Lint", "conclusion": "FAILURE"}],
+        latestReviews=[{"author": {"login": "alice"}, "state": "APPROVED"}],
+    ), "o/r")
+    assert row["bucket"] == BLOCKED
+    assert row["approved_by"] == "alice"
+    assert row["blockers"] == "conflicts, Lint"
 
 
 def test_item_from_merged_reads_search_repo():

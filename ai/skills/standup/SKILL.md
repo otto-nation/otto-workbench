@@ -66,7 +66,10 @@ Use the JSON `url`, `title`, `additions`, `deletions`. If `additions` is null,
 omit the diff suffix. If `deletions` is null, write `+N` only. If `blockers` is
 a non-empty string, append ` — ` and that field after the diff (or after the
 title when there is no diff). Copy `blockers` verbatim. Do not invent blockers.
-Do not omit them. Every open section uses this, including Approved, not merged.
+Do not omit them. If `approved_by` is non-empty, append ` — approved by ` and
+that field. If `commented_by` is non-empty, append ` — comments: ` and that
+field. Copy both verbatim. Do not prefix logins with `@`. Every open section
+uses this, including Approved, not merged and CI / conflicts.
 No indented body. No file counts. Full GitHub URLs.
 
 Do not list drafts under Waiting on review. Do not list approved PRs there

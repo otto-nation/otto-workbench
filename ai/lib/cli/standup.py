@@ -23,14 +23,19 @@ BUCKETS = (LANDED, WAITING, APPROVED, BLOCKED, DRAFT)
 _FAIL = frozenset({"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED"})
 _PENDING = frozenset({"PENDING", "QUEUED", "IN_PROGRESS", "EXPECTED", "?"})
 _OPEN_JSON = (
-    "number,title,isDraft,mergeable,reviewDecision,url,additions,deletions"
+    "number,title,isDraft,mergeable,mergeStateStatus,"
+    "reviewDecision,url,additions,deletions,"
+    "author,latestReviews,comments"
 )
+_BOT_LOGINS = frozenset({"linear", "gemini-code-assist", "github-actions"})
+_APPROVED_REVIEW = frozenset({"APPROVED"})
+_COMMENT_REVIEW = frozenset({"COMMENTED", "CHANGES_REQUESTED"})
 _SEARCH_OPEN_JSON = "number,repository"
 # gh search prs has no additions field; asking for it fails the whole search.
 _SEARCH_MERGED_JSON = "number,title,url,repository,closedAt"
 _ROLLUP_JSON = "statusCheckRollup"
 _PENDING_ROLLUP = [{"name": "statusCheckRollup", "state": "PENDING"}]
-_BLOCKED_MERGEABLE = frozenset({"CONFLICTING", "UNKNOWN", "DIRTY"})
+_CONFLICT_MERGEABLE = frozenset({"CONFLICTING", "DIRTY"})
 
 
 class FetchError(Exception):
@@ -81,17 +86,64 @@ def ci_pending(rollup: object) -> bool:
     return any(_conclusion(check) in _PENDING for check in _checks(rollup))
 
 
+def format_blockers(
+    mergeable: str,
+    fail: list[str],
+    pending: bool,
+    merge_state: str,
+    review: str = "",
+) -> str:
+    """Standup suffix for an open PR; empty when nothing blocks merge."""
+    parts: list[str] = []
+    if mergeable in _CONFLICT_MERGEABLE:
+        parts.append("conflicts")
+    elif mergeable == "UNKNOWN":
+        parts.append("mergeability unknown")
+    parts.extend(fail)
+    if pending:
+        parts.append("pending")
+    if merge_state == "BEHIND":
+        parts.append("behind")
+    elif (
+        merge_state == "BLOCKED"
+        and review == "APPROVED"
+        and not parts
+    ):
+        parts.append("blocked")
+    return ", ".join(parts)
+
+
+def format_people(logins: list[str]) -> str:
+    """Comma-separated logins; empty when nobody human spoke."""
+    return ", ".join(logins)
+
+
 def bucket_open(pr: dict[str, Any]) -> str:
     """Which standup section an open PR belongs in."""
-    if pr.get("isDraft"):
-        return DRAFT
-    if pr.get("reviewDecision") == "APPROVED":
-        return APPROVED
-    mergeable = pr.get("mergeable") or ""
-    if mergeable in _BLOCKED_MERGEABLE:
-        return BLOCKED
     rollup = pr.get("statusCheckRollup")
-    if ci_fail_names(rollup) or ci_pending(rollup):
+    return _bucket_open(
+        bool(pr.get("isDraft")),
+        pr.get("reviewDecision") or "",
+        pr.get("mergeable") or "",
+        ci_fail_names(rollup),
+        ci_pending(rollup),
+    )
+
+
+def _bucket_open(
+    is_draft: bool,
+    review: str,
+    mergeable: str,
+    fail: list[str],
+    pending: bool,
+) -> str:
+    if is_draft:
+        return DRAFT
+    if review == "APPROVED":
+        return APPROVED
+    if mergeable in _CONFLICT_MERGEABLE or mergeable == "UNKNOWN":
+        return BLOCKED
+    if fail or pending:
         return BLOCKED
     return WAITING
 
@@ -99,6 +151,10 @@ def bucket_open(pr: dict[str, Any]) -> str:
 def item_from_open(pr: dict[str, Any], repo: str) -> dict[str, Any]:
     """JSON row for an open PR."""
     rollup = pr.get("statusCheckRollup")
+    fail = ci_fail_names(rollup)
+    pending = ci_pending(rollup)
+    mergeable = pr.get("mergeable") or ""
+    merge_state = pr.get("mergeStateStatus") or ""
     return {
         "number": pr.get("number"),
         "title": pr.get("title") or "",
@@ -107,11 +163,23 @@ def item_from_open(pr: dict[str, Any], repo: str) -> dict[str, Any]:
         "additions": pr.get("additions") or 0,
         "deletions": pr.get("deletions") or 0,
         "isDraft": bool(pr.get("isDraft")),
-        "mergeable": pr.get("mergeable") or "",
+        "mergeable": mergeable,
+        "mergeStateStatus": merge_state,
         "reviewDecision": pr.get("reviewDecision") or "",
-        "fail": ci_fail_names(rollup),
-        "pending": ci_pending(rollup),
-        "bucket": bucket_open(pr),
+        "fail": fail,
+        "pending": pending,
+        "blockers": format_blockers(
+            mergeable, fail, pending, merge_state, pr.get("reviewDecision") or "",
+        ),
+        "approved_by": format_people(_approvers(pr)),
+        "commented_by": format_people(_commenters(pr)),
+        "bucket": _bucket_open(
+            bool(pr.get("isDraft")),
+            pr.get("reviewDecision") or "",
+            mergeable,
+            fail,
+            pending,
+        ),
     }
 
 
@@ -164,6 +232,60 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
+def _approvers(pr: dict[str, Any]) -> list[str]:
+    skip = _skip_logins(pr)
+    return _logins(pr.get("latestReviews"), skip, _APPROVED_REVIEW)
+
+
+def _commenters(pr: dict[str, Any]) -> list[str]:
+    skip = _skip_logins(pr)
+    skip.update(login.lower() for login in _approvers(pr))
+    comments = _logins(pr.get("comments"), skip, None)
+    skip.update(login.lower() for login in comments)
+    comments.extend(_logins(pr.get("latestReviews"), skip, _COMMENT_REVIEW))
+    return comments
+
+
+def _skip_logins(pr: dict[str, Any]) -> set[str]:
+    author = _author_login(pr.get("author"))
+    return {author.lower()} if author else set()
+
+
+def _logins(
+    entries: object,
+    skip: set[str],
+    states: frozenset[str] | None,
+) -> list[str]:
+    if not isinstance(entries, list):
+        return []
+    out: list[str] = []
+    seen = set(skip)
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        if states is not None and (entry.get("state") or "") not in states:
+            continue
+        login = _author_login(entry.get("author"))
+        key = login.lower()
+        if not login or key in seen or _is_bot(login):
+            continue
+        seen.add(key)
+        out.append(login)
+    return out
+
+
+def _author_login(author: object) -> str:
+    if isinstance(author, dict):
+        login = author.get("login") or ""
+        return login if isinstance(login, str) else ""
+    return author if isinstance(author, str) else ""
+
+
+def _is_bot(login: str) -> bool:
+    lower = login.lower()
+    return lower.endswith("[bot]") or lower in _BOT_LOGINS
+
+
 def _fail_name(check: dict[str, Any]) -> str | None:
     if _conclusion(check) not in _FAIL:
         return None
@@ -199,10 +321,8 @@ def _fetched(payload: object, what: str) -> list[Any]:
 def _needs_ci(pr: dict[str, Any]) -> bool:
     if pr.get("isDraft"):
         return False
-    if pr.get("reviewDecision") == "APPROVED":
-        return False
     mergeable = pr.get("mergeable") or ""
-    return mergeable not in _BLOCKED_MERGEABLE
+    return mergeable not in _CONFLICT_MERGEABLE
 
 
 def _with_rollup(pr: dict[str, Any], repo: str) -> dict[str, Any]:

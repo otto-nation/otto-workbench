@@ -131,7 +131,7 @@ teardown() {
   [ "$status" -eq 1 ]
 }
 
-@test "pane headers use crumbs to Workbench; review reading has Back left of crumbs" {
+@test "pane headers use crumbs to Workbench; review reading uses Back only when the trail is hidden" {
   grep -qF 'export function crumbs(' "$MODS/_ui/ui.js"
   grep -qF 'crumb-hub' "$MODS/prs/detail.js"
   grep -qF 'crumb-review' "$MODS/prs/detail.js"

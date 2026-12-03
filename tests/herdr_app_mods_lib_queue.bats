@@ -321,9 +321,7 @@ _q() {
   _q '
     const calls = [];
     const exec = async (cmd, args) => {
-      if (cmd === "sh" && args[0] === "-c" && args[2] === "sh") {
-        cmd = args[3]; args = args.slice(4);
-      }
+      ({ cmd, args } = d.innerToolCall(cmd, args));
       calls.push({ cmd, args: [...args] });
       if (args.includes("--slots")) {
         return {
@@ -346,7 +344,7 @@ _q() {
   _q '
     const calls = [];
     const exec = async (cmd, args) => {
-      if (cmd === "sh" && args[0] === "-c" && args[2] === "sh") args = args.slice(4);
+      ({ cmd, args } = d.innerToolCall(cmd, args));
       calls.push([...args]);
       return { code: 1, stdout: "", stderr: "otto-queue: ledger locked" };
     };

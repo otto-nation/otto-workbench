@@ -123,7 +123,7 @@ export function renderDetailHeader(d, { onClose, onHub, onOpenUrl, onReview, rev
   const marks = [p.ci, p.decision, ...p.detail_issues, p.review, p.busy].filter(Boolean);
   return paneBar().p(SP.lg)
     .child(h_flex().items_center().gap(SP.sm).min_w(0)
-      .when(reading, (e) => e.child(backButton("review-back", onBack)))
+      .when(reading && !showTrail, (e) => e.child(backButton("review-back", onBack)))
       .when(showTrail, (e) => e.child(div().flex_1().min_w(0).child(crumbs([
         { id: "crumb-hub", label: "Workbench", onClick: onHub },
         { id: "crumb-prs", label: "PRs", onClick: onClose },

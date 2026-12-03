@@ -87,6 +87,10 @@ export default class PrsBoard extends View {
       cx.timer.every(1000, (cx) => {
         const s = fullscreenState(layout());
         if (s !== this.fsState) {
+          if (this.fsState === "on" && s !== "on") {
+            this.prExpanded = false;
+            this.expandedEnteredFs = false;
+          }
           this.fsState = s;
           cx.notify();
         }

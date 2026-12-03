@@ -20,11 +20,13 @@ _store() {
   {
     printf 'import fs from "node:fs";\n'
     printf 'const s = await import(%s);\n' "$(node --no-deprecation -p 'JSON.stringify(process.argv[1])' "$LIB/board_store.js")"
+    printf 'const { innerToolCall } = await import(%s);\n' "$(node --no-deprecation -p 'JSON.stringify(process.argv[1])' "$LIB/board_data.js")"
     printf 'const doc = JSON.parse(fs.readFileSync(%s, "utf8"));\n' "$(node --no-deprecation -p 'JSON.stringify(process.argv[1])' "$FIX")"
     printf '%s\n' \
       'const calls = [];' \
       'const docAs = (slug, phase, extra = {}) => ({ code: 0, stdout: JSON.stringify({ ...doc, phase, stamp: "st-" + phase, repos: [{ ...doc.repos[0], slug }], ...extra }), stderr: "" });' \
       'const fake = (answer = () => null) => async (cmd, args, opts = {}) => {' \
+      '  ({ cmd, args } = innerToolCall(cmd, args));' \
       '  const l = cmd === "sh" ? "tools" : cmd === "hc" ? "hc" : "pr:" + args[args.indexOf("--phase") + 1] + (args.includes("--offline") ? ":offline" : "") + (args.includes("--if-changed") ? ":stamp" : "");' \
       '  const i = args.indexOf("--checkout");' \
       '  const checkout = i >= 0 ? args[i + 1] : null;' \

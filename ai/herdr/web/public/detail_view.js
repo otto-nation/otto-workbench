@@ -53,7 +53,12 @@ function historyCards(rows, { onToggleRun }) {
 function reviewPane(pr, state, handlers) {
   const rows = historyRows((pr.reviewRuns ?? []).map((r) => r.run), state.now);
   if (!rows.length) return [h('div', { class: 'none' }, 'No reviews yet')];
-  if (state.openKey) return [reviewBody(state.bodies.get(state.openKey))];
+  if (state.openKey) {
+    return [
+      h('div', { class: 'row' }, h('button', { class: 'btn', onclick: handlers.onCloseReading }, '← Reviews')),
+      reviewBody(state.bodies.get(state.openKey)),
+    ];
+  }
   return historyCards(listRows(rows, state.historyOpen), handlers);
 }
 

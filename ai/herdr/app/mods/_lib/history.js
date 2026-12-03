@@ -103,11 +103,6 @@ export function listRows(rows, historyOpen) {
   return first ? [first] : [];
 }
 
-// Keep the History pick while it is still a row; otherwise the latest run.
-export function openRunKey(rows, currentKey) {
-  return readingKeyOf(rows, currentKey) ?? primaryRun(rows)?.key ?? null;
-}
-
 // Keep a reading pick only while that key is still a row; otherwise leave the list.
 export function readingKeyOf(rows, currentKey) {
   if (currentKey != null && (rows ?? []).some((r) => r.key === currentKey)) return currentKey;

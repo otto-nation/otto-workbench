@@ -172,7 +172,7 @@ export function renderDetail(d, {
   const rows = historyRows(d.runs ?? [], nowMs);
   const filesOn = tab === "files";
   const batchOn = tab === "batch";
-  const reading = !filesOn && !batchOn && Boolean(openKey);
+  const reading = !filesOn && !batchOn && Boolean(openKey) && rows.length > 0;
   return pane("prs-detail")
     .child(renderDetailHeader(d, { onClose, onHub, onOpenUrl, onReview, reviewState, targetSession, copied, onCopy, headerTrailing, onBack, reading }))
     .child(actionBar)

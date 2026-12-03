@@ -115,7 +115,6 @@ export default class PrsBoard extends Board {
     const next = readingKeyOf(rows, this.openKey);
     if (next === this.openKey) return;
     this.openKey = next;
-    if (next != null) this.loadReview(next);
   }
 
   loadReview(key) {

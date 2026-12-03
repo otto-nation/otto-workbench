@@ -48,11 +48,11 @@ Grouped by theme when there are enough rows (docs, CI/tooling, product, …).
 
 ## Approved, not merged
 
-`approved_not_merged`
+`approved_not_merged` — already approved; may still be blocked from merging.
 
 ## CI / conflicts (mine)
 
-`ci_or_conflicts` — append the fail names or `conflicts` after the diff.
+`ci_or_conflicts` — not approved, and conflicting or CI not green.
 
 ## Still draft (not ready)
 
@@ -63,8 +63,12 @@ Each row is one line:
 `url — title — +N/−M`
 
 Use the JSON `url`, `title`, `additions`, `deletions`. If `additions` is null,
-omit the diff suffix. If `deletions` is null, write `+N` only. No indented
-body. No file counts. Full GitHub URLs.
+omit the diff suffix. If `deletions` is null, write `+N` only. If `blockers` is
+a non-empty string, append ` — ` and that field after the diff (or after the
+title when there is no diff). Copy `blockers` verbatim. Do not invent blockers.
+Do not omit them. Every open section uses this, including Approved, not merged.
+No indented body. No file counts. Full GitHub URLs.
 
 Do not list drafts under Waiting on review. Do not list approved PRs there
-either.
+either. An approved PR that is conflicting or CI-red stays under Approved, not
+merged — its `blockers` field is what shows the catch.

@@ -82,7 +82,68 @@ def test_item_from_open_carries_bucket_and_fail():
     ), "o/r")
     assert row["bucket"] == BLOCKED
     assert row["fail"] == ["Lint"]
+    assert row["blockers"] == "Lint"
     assert row["repo"] == "o/r"
+
+
+def test_item_from_open_waiting_has_empty_blockers():
+    row = item_from_open(_pr(), "o/r")
+    assert row["bucket"] == WAITING
+    assert row["blockers"] == ""
+
+
+def test_item_from_open_blockers_conflicts():
+    row = item_from_open(_pr(mergeable="CONFLICTING"), "o/r")
+    assert row["blockers"] == "conflicts"
+
+
+def test_item_from_open_blockers_unknown_mergeable():
+    row = item_from_open(_pr(mergeable="UNKNOWN"), "o/r")
+    assert row["blockers"] == "conflicts"
+
+
+def test_item_from_open_blockers_pending():
+    row = item_from_open(_pr(
+        statusCheckRollup=[{"name": "Unit", "state": "IN_PROGRESS"}],
+    ), "o/r")
+    assert row["pending"] is True
+    assert row["blockers"] == "pending"
+
+
+def test_item_from_open_blockers_behind():
+    row = item_from_open(_pr(mergeStateStatus="BEHIND"), "o/r")
+    assert row["mergeStateStatus"] == "BEHIND"
+    assert row["blockers"] == "behind"
+
+
+def test_item_from_open_blockers_combines_in_order():
+    row = item_from_open(_pr(
+        mergeable="CONFLICTING",
+        mergeStateStatus="BEHIND",
+        statusCheckRollup=[
+            {"name": "Lint", "conclusion": "FAILURE"},
+            {"name": "Unit", "state": "IN_PROGRESS"},
+        ],
+    ), "o/r")
+    assert row["blockers"] == "conflicts, Lint, pending, behind"
+
+
+def test_item_from_open_approved_ci_red_stays_approved_with_blockers():
+    row = item_from_open(_pr(
+        reviewDecision="APPROVED",
+        statusCheckRollup=[{"name": "Unit", "conclusion": "FAILURE"}],
+    ), "o/r")
+    assert row["bucket"] == APPROVED
+    assert row["blockers"] == "Unit"
+
+
+def test_item_from_open_approved_conflicts_blockers():
+    row = item_from_open(_pr(
+        reviewDecision="APPROVED",
+        mergeable="CONFLICTING",
+    ), "o/r")
+    assert row["bucket"] == APPROVED
+    assert row["blockers"] == "conflicts"
 
 
 def test_item_from_merged_reads_search_repo():

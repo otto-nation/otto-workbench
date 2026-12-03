@@ -23,7 +23,8 @@ BUCKETS = (LANDED, WAITING, APPROVED, BLOCKED, DRAFT)
 _FAIL = frozenset({"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED"})
 _PENDING = frozenset({"PENDING", "QUEUED", "IN_PROGRESS", "EXPECTED", "?"})
 _OPEN_JSON = (
-    "number,title,isDraft,mergeable,reviewDecision,url,additions,deletions"
+    "number,title,isDraft,mergeable,mergeStateStatus,"
+    "reviewDecision,url,additions,deletions"
 )
 _SEARCH_OPEN_JSON = "number,repository"
 # gh search prs has no additions field; asking for it fails the whole search.
@@ -81,6 +82,24 @@ def ci_pending(rollup: object) -> bool:
     return any(_conclusion(check) in _PENDING for check in _checks(rollup))
 
 
+def format_blockers(
+    mergeable: str,
+    fail: list[str],
+    pending: bool,
+    merge_state: str,
+) -> str:
+    """Standup suffix for an open PR; empty when nothing blocks merge."""
+    parts: list[str] = []
+    if mergeable in _BLOCKED_MERGEABLE:
+        parts.append("conflicts")
+    parts.extend(fail)
+    if pending:
+        parts.append("pending")
+    if merge_state == "BEHIND":
+        parts.append("behind")
+    return ", ".join(parts)
+
+
 def bucket_open(pr: dict[str, Any]) -> str:
     """Which standup section an open PR belongs in."""
     if pr.get("isDraft"):
@@ -99,6 +118,10 @@ def bucket_open(pr: dict[str, Any]) -> str:
 def item_from_open(pr: dict[str, Any], repo: str) -> dict[str, Any]:
     """JSON row for an open PR."""
     rollup = pr.get("statusCheckRollup")
+    fail = ci_fail_names(rollup)
+    pending = ci_pending(rollup)
+    mergeable = pr.get("mergeable") or ""
+    merge_state = pr.get("mergeStateStatus") or ""
     return {
         "number": pr.get("number"),
         "title": pr.get("title") or "",
@@ -107,10 +130,12 @@ def item_from_open(pr: dict[str, Any], repo: str) -> dict[str, Any]:
         "additions": pr.get("additions") or 0,
         "deletions": pr.get("deletions") or 0,
         "isDraft": bool(pr.get("isDraft")),
-        "mergeable": pr.get("mergeable") or "",
+        "mergeable": mergeable,
+        "mergeStateStatus": merge_state,
         "reviewDecision": pr.get("reviewDecision") or "",
-        "fail": ci_fail_names(rollup),
-        "pending": ci_pending(rollup),
+        "fail": fail,
+        "pending": pending,
+        "blockers": format_blockers(mergeable, fail, pending, merge_state),
         "bucket": bucket_open(pr),
     }
 
@@ -198,8 +223,6 @@ def _fetched(payload: object, what: str) -> list[Any]:
 
 def _needs_ci(pr: dict[str, Any]) -> bool:
     if pr.get("isDraft"):
-        return False
-    if pr.get("reviewDecision") == "APPROVED":
         return False
     mergeable = pr.get("mergeable") or ""
     return mergeable not in _BLOCKED_MERGEABLE

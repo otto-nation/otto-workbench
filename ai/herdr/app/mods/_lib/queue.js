@@ -1,6 +1,6 @@
 /**
  * otto-queue status, cancel and log tails through `exec`. Pure: argv, parse, labels, loaders.
- * A null `on` is this machine. Remote calls go through `invoke` with no isolate so PATH gets ~/.local/bin.
+ * A null `on` is this machine. Calls go through `invoke` so PATH gets ~/.local/bin.
  *
  * loadStatus shapes:
  *   {ok:true, busy:true, rows:[], slots:null}  otto-queue exited 75 (ledger busy; retry next poll)

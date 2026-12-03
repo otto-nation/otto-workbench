@@ -66,8 +66,8 @@ export function classifyCode(result) {
   ) {
     return { kind: 'auth', message: stderr };
   }
-  // coreutils' `pr` answers the workbench's flags this way: it is first on PATH, not the workbench's.
-  if (/^pr: unrecognized option/m.test(stderr)) {
+  // coreutils' `pr` (GNU: unrecognized option; BSD: cannot open the flags as files).
+  if (/^pr: unrecognized option/m.test(stderr) || /^pr: cannot open /m.test(stderr)) {
     return {
       kind: 'failed',
       message: "a different `pr` is first on PATH, not the workbench's (try `otto-workbench sync`)",
@@ -81,15 +81,15 @@ export function classifyCode(result) {
   return null;
 }
 
-// A command exec'd on another machine is started by its herdr core with the system PATH, not by a
-// login shell, so it lacks everything the shell's startup files provide: ~/.local/bin (without it
+// herdr-core serve (local --hc-launchd and remote) starts with the system PATH, not a login
+// shell, so it lacks everything the shell's startup files provide: ~/.local/bin (without it
 // `pr` resolves to coreutils' pagination tool of the same name), mise's shims (`wt`, go, node on a
 // host without Homebrew), and ~/.env.local (GOOGLE_CLOUD_PROJECT and the like, without which pi
 // never registers its Vertex provider). The workbench's zsh/env.sh is the one definition of that
 // environment, deployed to a HOME-fixed path (ZSH_ENV_DST in lib/constants.sh;
 // tests/workbench_env.bats holds the two together); `workbench_env` loads it and never ends this
 // shell. A machine that has not synced since env.sh existed has no copy, and fails here, loudly,
-// rather than running coreutils' `pr` or a half-set environment. Local calls keep the app's own PATH.
+// rather than running coreutils' `pr` or a half-set environment.
 export const REMOTE_ENV_FILE = '.config/zsh/env.sh';
 export const REMOTE_ENV_MISSING = 'workbench env (~/' + REMOTE_ENV_FILE + ') is missing on this machine '
   + '— run otto-workbench sync there';
@@ -119,8 +119,8 @@ export const REMOTE_ISOLATE_PREAMBLE = REMOTE_ENV
 const SCOPE_FAILED_RE = /^Failed to (connect to (user )?bus|create bus connection|start transient scope unit)/m;
 
 export function toolCall(ctx, cmd, args, opts = {}) {
-  if (ctx.on == null || ctx.on === '') return { cmd, args };
-  if (opts.isolate != null) {
+  const remote = ctx.on != null && ctx.on !== '';
+  if (remote && opts.isolate != null) {
     const { seconds, memoryMax, scope = true } = opts.isolate;
     return {
       cmd: 'sh',
@@ -129,6 +129,14 @@ export function toolCall(ctx, cmd, args, opts = {}) {
     };
   }
   return { cmd: 'sh', args: ['-c', REMOTE_PREAMBLE, 'sh', cmd, ...args] };
+}
+
+// Peel one workbench-env wrap so a test or classifier can talk about the inner command.
+export function innerToolCall(cmd, args) {
+  if (cmd !== 'sh' || args[0] !== '-c' || args[2] !== 'sh') return { cmd, args };
+  if (args[1] === REMOTE_ISOLATE_PREAMBLE) return { cmd: args[6], args: args.slice(7) };
+  if (args[1] === REMOTE_PREAMBLE) return { cmd: args[3], args: args.slice(4) };
+  return { cmd, args };
 }
 
 // An isolated child killed with SIGKILL: past the deadline's grace (`timeout -k`) or at MemoryMax.

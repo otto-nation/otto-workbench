@@ -18,6 +18,7 @@ teardown() {
 _js() {
   run node --input-type=module -e "
     import * as o from '$REPO_ROOT/ai/herdr/app/mods/_lib/sessions_open.js';
+    import * as bd from '$REPO_ROOT/ai/herdr/app/mods/_lib/board_data.js';
     const out = (v) => process.stdout.write(JSON.stringify(v));
     const row = (over = {}) => Object.assign({ id: 's1', file: '/s/x_s1.jsonl', cwd: '/w/a', on: null, live: false, pid: null }, over);
     const fake = ({ ls = { code: 0, stdout: '[]', stderr: '' }, close = { code: 0, stdout: '', stderr: '' } } = {}) => {
@@ -25,6 +26,12 @@ _js() {
       const runReply = { code: 0, stdout: JSON.stringify({ address: 'T1' }), stderr: '' };
       const d = {
         exec: async (cmd, args) => {
+          ({ cmd, args } = bd.innerToolCall(cmd, args));
+          const dash = args.indexOf('--');
+          if (dash >= 0) {
+            const launched = bd.innerToolCall(args[dash + 1], args.slice(dash + 2));
+            args = [...args.slice(0, dash + 1), launched.cmd, ...launched.args];
+          }
           calls.exec.push([cmd].concat(args));
           if (cmd === 'hc' && args[0] === 'ls') return ls;
           if (cmd === 'hc') return runReply;

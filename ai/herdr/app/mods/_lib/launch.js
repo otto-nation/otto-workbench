@@ -44,7 +44,7 @@ export function machineOf(id) {
 
 function hcLaunchArgv({ cwd, on, argv, labels }) {
   const args = ['run', '--bg', '--json', '--cwd', cwd];
-  // A terminal started on another machine has no login PATH either, so `pr` would be coreutils'.
+  // herdr-core's PATH is the system one, locally and on another machine, so `pr` would be coreutils'.
   const run = toolCall({ on }, argv[0], argv.slice(1));
   if (on) {
     args.push('--on', on);

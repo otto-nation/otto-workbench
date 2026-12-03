@@ -44,7 +44,7 @@ _js() {
 @test "hcRunArgv local exact" {
   _js 'm.hcRunArgv({repo:"o/n",number:7,action:"review",cwd:"/w",argv:["pr","review"]})'
   [ "$status" -eq 0 ]
-  [ "$output" = '["run","--bg","--json","--cwd","/w","--label","otto.pr=o/n#7","--label","otto.action=review","--label","otto.app=pr","--","pr","review"]' ]
+  [ "$output" = '["run","--bg","--json","--cwd","/w","--label","otto.pr=o/n#7","--label","otto.action=review","--label","otto.app=pr","--","sh","-c","<PREAMBLE>","sh","pr","review"]' ]
 }
 
 @test "hcRunArgv with on places --on right after --cwd value, labels have no prefix, and the command runs inside the workbench env preamble" {
@@ -56,7 +56,7 @@ _js() {
 @test "hcBatchArgv local exact" {
   _js 'm.hcBatchArgv({repo:"o/n",cwd:"/w",argv:["pr","batch","run"]})'
   [ "$status" -eq 0 ]
-  [ "$output" = '["run","--bg","--json","--cwd","/w","--label","otto.repo=o/n","--label","otto.action=batch","--label","otto.app=pr","--","pr","batch","run"]' ]
+  [ "$output" = '["run","--bg","--json","--cwd","/w","--label","otto.repo=o/n","--label","otto.action=batch","--label","otto.app=pr","--","sh","-c","<PREAMBLE>","sh","pr","batch","run"]' ]
 }
 
 @test "hcBatchArgv with on places --on right after --cwd value, labels have no prefix, and the command runs inside the workbench env preamble" {
@@ -92,7 +92,7 @@ _js() {
 @test "hcSessionArgv local runs pr target session in the checkout with the session label" {
   _js 'm.hcSessionArgv({repo:"o/n",argv:["pr","target","session"],sessionId:"target-abc",cwd:"/w/n"})'
   [ "$status" -eq 0 ]
-  [ "$output" = '["run","--bg","--json","--cwd","/w/n","--label","otto.repo=o/n","--label","otto.action=session","--label","otto.app=pr","--label","otto.session=target-abc","--","pr","target","session"]' ]
+  [ "$output" = '["run","--bg","--json","--cwd","/w/n","--label","otto.repo=o/n","--label","otto.action=session","--label","otto.app=pr","--label","otto.session=target-abc","--","sh","-c","<PREAMBLE>","sh","pr","target","session"]' ]
 }
 
 @test "hcSessionArgv remote puts --on after --cwd and runs pr inside the workbench env preamble" {

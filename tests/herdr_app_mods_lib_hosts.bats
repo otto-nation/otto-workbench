@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # Tests for the herdr board's host health model (pure: severity, gauges, staleness, loadHealth).
 bats_require_minimum_version 1.5.0
-# select-on: ai/herdr/app/mods/_lib/hosts.js ai/herdr/app/mods/_lib/hosts_load.js ai/herdr/app/mods/_lib/load_backoff.js ai/herdr/app/mods/_lib/queue_lanes.js
+# select-on: ai/herdr/app/mods/_lib/hosts.js ai/herdr/app/mods/_lib/hosts_load.js ai/herdr/app/mods/_lib/load_backoff.js ai/herdr/app/mods/_lib/queue_lanes.js ai/herdr/app/mods/_lib/board_data.js
 
 setup() {
   load 'test_helper'
@@ -18,6 +18,7 @@ _js() {
     import * as h from '$REPO_ROOT/ai/herdr/app/mods/_lib/hosts.js';
     import * as l from '$REPO_ROOT/ai/herdr/app/mods/_lib/hosts_load.js';
     import * as g from '$REPO_ROOT/ai/herdr/app/mods/_lib/load_backoff.js';
+    import { innerToolCall } from '$REPO_ROOT/ai/herdr/app/mods/_lib/board_data.js';
     const out = (v) => process.stdout.write(JSON.stringify(v));
     const health = (over = {}) => {
       const nest = (key, def) => {
@@ -377,6 +378,7 @@ _js() {
   _js 'const runWith = async (stdout, code = 0, stderr = "") => {
          const calls = [];
          const exec = async (cmd, args) => {
+           ({ cmd, args } = innerToolCall(cmd, args));
            calls.push({ cmd, args: [...args] });
            return { code, stdout, stderr };
          };

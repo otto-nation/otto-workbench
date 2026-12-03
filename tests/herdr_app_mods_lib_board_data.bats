@@ -26,12 +26,8 @@ _bd() {
     import * as m from '$REPO_ROOT/ai/herdr/app/mods/_lib/board_data.js';
     const calls = [];
     let exec = async (cmd, args, opts) => {
-      // Remote calls are wrapped to load the workbench env; isolate inserts seconds, MemoryMax, scope|plain.
-      // The table speaks of the inner command.
-      if (cmd === 'sh' && args[0] === '-c' && args[2] === 'sh') {
-        if (args[1] === m.REMOTE_ISOLATE_PREAMBLE) [cmd, args] = [args[6], args.slice(7)];
-        else if (args[1] === m.REMOTE_PREAMBLE) [cmd, args] = [args[3], args.slice(4)];
-      }
+      // The table speaks of the inner command; toolCall wraps local and remote alike.
+      ({ cmd, args } = m.innerToolCall(cmd, args));
       calls.push({ cmd, args: [...args], cwd: opts && opts.cwd, on: opts && opts.on, timeout: opts && opts.timeout });
       const key = cmd + ' ' + args.join(' ');
       for (const row of table) {
@@ -192,7 +188,16 @@ _bd() {
   [[ "$output" == *'"kind":"failed"'* ]]
 }
 
-@test "toolCall leaves local calls alone and wraps remote ones in the workbench env preamble" {
+@test "innerToolCall peels the workbench env wrap" {
+  _bd '
+    const wrapped = m.toolCall({ on: null }, "pr", ["board"]);
+    process.stdout.write(JSON.stringify(m.innerToolCall(wrapped.cmd, wrapped.args)));
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"cmd":"pr","args":["board"]}' ]
+}
+
+@test "toolCall wraps local and remote calls in the workbench env preamble" {
   _bd '
     process.stdout.write(JSON.stringify([
       m.toolCall({ on: null }, "pr", ["review", "--list"]),
@@ -202,7 +207,7 @@ _bd() {
     ]).replaceAll(JSON.stringify(m.REMOTE_PREAMBLE), "\"<PREAMBLE>\""));
   '
   [ "$status" -eq 0 ]
-  [ "$output" = '[{"cmd":"pr","args":["review","--list"]},{"cmd":"gh","args":["api"]},{"cmd":"sh","args":["-c","<PREAMBLE>","sh","pr","review","--list"]},true]' ]
+  [ "$output" = '[{"cmd":"sh","args":["-c","<PREAMBLE>","sh","pr","review","--list"]},{"cmd":"sh","args":["-c","<PREAMBLE>","sh","gh","api"]},{"cmd":"sh","args":["-c","<PREAMBLE>","sh","pr","review","--list"]},true]' ]
 }
 
 
@@ -216,6 +221,18 @@ _bd() {
   [[ "$output" == *'"ok":false'* ]]
   [[ "$output" == *"a different \`pr\` is first on PATH"* ]]
   [[ "$output" != *"unrecognized option"* ]]
+}
+
+@test "a local pr that is BSD pr is named as the wrong pr, not shown as cannot open" {
+  _bd '
+    const table = [{ prefix: "pr board", code: 1, stderr: "pr: cannot open board, No such file or directory\npr: cannot open --schema-version, No such file or directory\n" }];
+    const r = await m.loadBoard(exec, { cwd: "/w", on: null }, "listing");
+    process.stdout.write(JSON.stringify(r));
+  '
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"ok":false'* ]]
+  [[ "$output" == *"a different \`pr\` is first on PATH"* ]]
+  [[ "$output" != *"cannot open"* ]]
 }
 
 @test "readReview times out a hung readTextFile with rejecting exec within the deadline" {
@@ -330,11 +347,18 @@ _bd() {
   [ "$output" = '[{"cmd":"sh","dashc":"-c","preamble":true,"dollar0":"sh","seconds":"55","memory":"768M","mode":"scope","inner":["pr","board","--schema-version","1","--checkout","/w","--phase"],"phase":"listing","timeout":60000,"isolateInExec":false},{"cmd":"sh","dashc":"-c","preamble":true,"dollar0":"sh","seconds":"175","memory":"768M","mode":"scope","inner":["pr","board","--schema-version","1","--checkout","/w","--phase"],"phase":"status","timeout":180000,"isolateInExec":false},{"cmd":"sh","dashc":"-c","preamble":true,"dollar0":"sh","seconds":"115","memory":"768M","mode":"scope","inner":["pr","board","--schema-version","1","--checkout","/w","--phase"],"phase":"owed","timeout":120000,"isolateInExec":false}]' ]
 }
 
-@test "local loadBoard argv is unchanged and has no isolation wrapper" {
+@test "local loadBoard argv loads the workbench env and has no isolation wrapper" {
   _rr '
     const calls = [];
     const exec = async (cmd, args, opts) => {
-      calls.push({ cmd, args: [...args], timeout: opts.timeout });
+      calls.push({
+        cmd,
+        dashc: args[0],
+        preamble: args[1] === m.REMOTE_PREAMBLE,
+        isolate: args[1] === m.REMOTE_ISOLATE_PREAMBLE,
+        inner: args.slice(2),
+        timeout: opts.timeout,
+      });
       return { code: 1, stdout: "", stderr: "skip" };
     };
     await m.loadBoard(exec, { cwd: "/w", on: null }, "listing");
@@ -342,7 +366,7 @@ _bd() {
     process.stdout.write(JSON.stringify(calls));
   '
   [ "$status" -eq 0 ]
-  [ "$output" = '[{"cmd":"pr","args":["board","--schema-version","1","--checkout","/w","--phase","listing"],"timeout":60000},{"cmd":"pr","args":["board","--schema-version","1","--checkout","/w","--phase","status"],"timeout":180000}]' ]
+  [ "$output" = '[{"cmd":"sh","dashc":"-c","preamble":true,"isolate":false,"inner":["sh","pr","board","--schema-version","1","--checkout","/w","--phase","listing"],"timeout":60000},{"cmd":"sh","dashc":"-c","preamble":true,"isolate":false,"inner":["sh","pr","board","--schema-version","1","--checkout","/w","--phase","status"],"timeout":180000}]' ]
 }
 
 @test "toolCall without isolate is unchanged for remote" {

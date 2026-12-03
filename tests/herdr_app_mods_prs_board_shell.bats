@@ -12,7 +12,7 @@ setup() {
 }
 teardown() { common_teardown; }
 
-@test "render: panel detail is prs-detail without prs; fullscreen and tab wrap prs-detail in prs" {
+@test "render: panel detail is prs-detail without prs; fullscreen and tab wrap it; expanded fullscreen is prs-detail alone" {
   _host "
     const { pane } = await import(M + '/_ui/ui.js');
     const { default: PrsBoard } = await import(M + '/board_view.js');
@@ -24,7 +24,7 @@ teardown() { common_teardown; }
         { id: 'panel', children: [{ id: 'panel-body', active: 'prs-panel' }] },
       ],
     };
-    const shot = (props, layoutRoot) => {
+    const shot = (props, layoutRoot, expanded = false) => {
       H.props = () => props;
       H.layout = () => layoutRoot;
       const b = new PrsBoard();
@@ -33,6 +33,7 @@ teardown() { common_teardown; }
       b.size = { width: 800, height: 800 };
       b.selectedId = 'pr-a/b#1';
       b.selectedPr = pr;
+      b.prExpanded = expanded;
       b.stateView = () => ({
         prs: [pr], repoStates: [], repos: 1, errors: [], loading: false, me: '',
         slug: 'a/b', repoSlugs: ['a/b'],
@@ -48,7 +49,97 @@ teardown() { common_teardown; }
       panel: shot({ placement: 'panel' }, {}),
       fullscreen: shot({ placement: 'panel' }, fsOn),
       tab: shot({}, {}),
+      expanded: shot({ placement: 'panel' }, fsOn, true),
     });"
   [ "$status" -eq 0 ]
-  [ "$output" = '{"panel":{"prs":false,"detail":true},"fullscreen":{"prs":true,"detail":true},"tab":{"prs":true,"detail":true}}' ]
+  [ "$output" = '{"panel":{"prs":false,"detail":true},"fullscreen":{"prs":true,"detail":true},"tab":{"prs":true,"detail":true},"expanded":{"prs":false,"detail":true}}' ]
+}
+
+@test "toggleDetailExpand: panel enters fullscreen as expanded; collapse exits" {
+  _host "
+    const { default: PrsBoard } = await import(M + '/board_view.js');
+    const runs = [];
+    H.run = (command, args) => runs.push(command);
+    H.props = () => ({ placement: 'panel' });
+    H.layout = () => ({});
+    const b = new PrsBoard();
+    b.init({}, fakeCx().cx);
+    b.toggleDetailExpand();
+    const afterOpen = { expanded: b.prExpanded, entered: b.expandedEnteredFs, runs: [...runs] };
+    runs.length = 0;
+    b.toggleDetailExpand();
+    out({ afterOpen, afterClose: { expanded: b.prExpanded, entered: b.expandedEnteredFs, runs: [...runs] } });"
+  [ "$status" -eq 0 ]
+  jq -e '.afterOpen.expanded == true and .afterOpen.entered == true and (.afterOpen.runs | index("layout.hide")) != null and .afterClose.expanded == false and .afterClose.entered == false and (.afterClose.runs | index("layout.show")) != null' <<<"$output"
+}
+
+@test "toggleDetailExpand: already fullscreen expands without enter or exit" {
+  _host "
+    const { default: PrsBoard } = await import(M + '/board_view.js');
+    const runs = [];
+    H.run = (command) => runs.push(command);
+    H.props = () => ({ placement: 'panel' });
+    H.layout = () => ({
+      id: 'root',
+      children: [
+        { id: 'main', hidden: true },
+        { id: 'panel', children: [{ id: 'panel-body', active: 'prs-panel' }] },
+      ],
+    });
+    const b = new PrsBoard();
+    b.init({}, fakeCx().cx);
+    b.toggleDetailExpand();
+    const afterOpen = { expanded: b.prExpanded, entered: b.expandedEnteredFs, runs: [...runs] };
+    runs.length = 0;
+    b.toggleDetailExpand();
+    out({ afterOpen, afterClose: { expanded: b.prExpanded, entered: b.expandedEnteredFs, runs: [...runs] } });"
+  [ "$status" -eq 0 ]
+  jq -e '.afterOpen.expanded == true and .afterOpen.entered == false and (.afterOpen.runs | length) == 0 and .afterClose.expanded == false and (.afterClose.runs | length) == 0' <<<"$output"
+}
+
+@test "closeDetail: expanded-from-panel exits fullscreen; already-fullscreen does not" {
+  _host "
+    const { default: PrsBoard } = await import(M + '/board_view.js');
+    const runs = [];
+    H.run = (command) => runs.push(command);
+    H.props = () => ({ placement: 'panel' });
+    H.layout = () => ({});
+    const b = new PrsBoard();
+    b.init({}, fakeCx().cx);
+    b.selectedId = 'pr-a/b#1';
+    b.selectedPr = { repoSlug: 'a/b', number: 1 };
+    b.prExpanded = true;
+    b.expandedEnteredFs = true;
+    b.closeDetail();
+    const fromPanel = { id: b.selectedId, expanded: b.prExpanded, entered: b.expandedEnteredFs, runs: [...runs] };
+    runs.length = 0;
+    b.selectedId = 'pr-a/b#1';
+    b.selectedPr = { repoSlug: 'a/b', number: 1 };
+    b.prExpanded = true;
+    b.expandedEnteredFs = false;
+    b.closeDetail();
+    out({ fromPanel, fromSplit: { id: b.selectedId, expanded: b.prExpanded, entered: b.expandedEnteredFs, runs: [...runs] } });"
+  [ "$status" -eq 0 ]
+  jq -e '.fromPanel.id == null and .fromPanel.expanded == false and .fromPanel.entered == false and (.fromPanel.runs | index("layout.show")) != null and .fromSplit.id == null and .fromSplit.expanded == false and (.fromSplit.runs | length) == 0' <<<"$output"
+}
+
+@test "crumbs back carrot clicks the parent ancestor" {
+  _host "
+    const { crumbs } = await import(M + '/_ui/ui.js');
+    const { CONTROL } = await import(M + '/_lib/tokens.js');
+    const hits = [];
+    globalThis.__gpuiRecord = [];
+    crumbs([
+      { id: 'crumb-hub', label: 'Workbench', onClick: () => hits.push('hub') },
+      { id: 'crumb-prs', label: 'PRs', onClick: () => hits.push('prs') },
+      { id: 'crumb-pr', label: 'a/b#1' },
+    ]);
+    const back = globalThis.__gpuiRecord.find((e) => e.id === 'crumb-back');
+    back?.click?.();
+    globalThis.__gpuiRecord = [];
+    crumbs([{ id: 'crumb-prs', label: 'PRs' }]);
+    const lonely = globalThis.__gpuiRecord.some((e) => e.id === 'crumb-back');
+    out({ hasBack: Boolean(back?.click), hits, lonely, backW: back?.w, h: CONTROL.h });"
+  [ "$status" -eq 0 ]
+  jq -e '.hasBack == true and .hits == ["prs"] and .lonely == false and .backW == .h' <<<"$output"
 }

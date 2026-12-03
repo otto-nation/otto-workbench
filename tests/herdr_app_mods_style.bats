@@ -131,7 +131,7 @@ teardown() {
   [ "$status" -eq 1 ]
 }
 
-@test "pane headers use crumbs to Workbench; review reading has Back left of crumbs" {
+@test "pane headers use crumbs to Workbench; review reading uses Back only when the trail is hidden" {
   grep -qF 'export function crumbs(' "$MODS/_ui/ui.js"
   grep -qF 'crumb-hub' "$MODS/prs/detail.js"
   grep -qF 'crumb-review' "$MODS/prs/detail.js"
@@ -139,6 +139,31 @@ teardown() {
   grep -qF 'backButton("review-back", onBack)' "$MODS/prs/detail.js"
   run grep -nF 'backButton("detail-back"' "$MODS/prs/detail.js"
   [ "$status" -eq 1 ]
+}
+
+@test "crumbs lead with a back carrot on the parent" {
+  grep -qF 'link("crumb-back"' "$MODS/_ui/ui.js"
+  grep -qF '"‹"' "$MODS/_ui/ui.js"
+  awk '/^export function crumbs/,/^export function paneBar/' "$MODS/_ui/ui.js" | grep -qF 'w(CONTROL.h)'
+}
+
+@test "PR detail trailing is expand and close iconButtons, not the board fullscreen toggle" {
+  grep -qF 'iconButton("detail-expand"' "$MODS/prs/board_view.js"
+  grep -qF 'iconButton("detail-close"' "$MODS/prs/board_view.js"
+  grep -qF 'mods/prs/close.svg' "$MODS/prs/board_view.js"
+  grep -qF 'headerTrailing: this.detailChrome()' "$MODS/prs/main.js"
+  run grep -nF 'headerTrailing: this.inPanel ? this.fullscreenButton()' "$MODS/prs/main.js"
+  [ "$status" -eq 1 ]
+}
+
+@test "split detail has a hair divider; crumbs show when the PR is the only view" {
+  awk '/^function splitBody/,/^}/' "$MODS/prs/board_view.js" | grep -qF 'w(SP.hair)'
+  awk '/^function splitBody/,/^}/' "$MODS/prs/board_view.js" | grep -qF 'theme().border'
+  run grep -nF 'border_l_1()' "$MODS/prs/board_view.js"
+  [ "$status" -eq 1 ]
+  grep -qF 'showTrail' "$MODS/prs/detail.js"
+  grep -qF 'this.prExpanded || !fullscreen' "$MODS/prs/board_view.js"
+  grep -qF 'showTrail: this.detailShowTrail()' "$MODS/prs/main.js"
 }
 
 @test "mods never use TextView.scrollable: a self-scrolling TextView lays out at zero in an auto-height parent" {

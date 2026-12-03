@@ -319,23 +319,38 @@ export function backButton(id, onBack, label = "Back") {
   return button(id, `← ${label}`, onBack);
 }
 
-// Trail of muted links then the current title. A segment with onClick is an ancestor; the last
-// without one is here. Separator is ›.
+// DESIGN.md crumbs: leading ‹ (same hop as back, square control-height) then muted ancestors
+// › current title. A segment with onClick is an ancestor; the last without one is here.
 export function crumbs(items) {
   const t = theme();
+  const list = items ?? [];
+  const hop = (item) => Boolean(item.onClick);
+  const parent = [...list].reverse().find(hop);
+  const here = list.reduce((last, item, i) => (hop(item) ? last : i), -1);
+  const link = (id, label, onClick, { square = false } = {}) => {
+    let el = type(h_flex().id(id).flex_none().h(CONTROL.h).items_center().justify_center().rounded(RADIUS.control), "label")
+      .text_color(t.muted).cursor_pointer()
+      .hover((s) => s.bg(t.hover))
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+      .on_click(onClick);
+    el = square ? el.w(CONTROL.h) : el.px(SP.xs);
+    return el.child(label);
+  };
   const kids = [];
-  (items ?? []).forEach((item, i) => {
+  if (parent) {
+    kids.push(link("crumb-back", "‹", parent.onClick, { square: true }).tooltip("Back").accessibility_label("Back"));
+  }
+  list.forEach((item, i) => {
     if (i > 0) kids.push(text("meta", "›", t.muted).flex_none());
-    if (item.onClick) {
-      kids.push(type(h_flex().id(item.id).flex_none().h(CONTROL.h).px(SP.xs).items_center().rounded(RADIUS.control), "label")
-        .text_color(t.muted).cursor_pointer()
-        .hover((s) => s.bg(t.hover))
-        .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-        .on_click(item.onClick)
-        .child(item.label));
+    if (hop(item)) {
+      kids.push(link(item.id, item.label, item.onClick));
       return;
     }
-    kids.push(type(div().id(item.id).min_w(0).truncate(), "title").text_color(t.foreground).child(item.label));
+    if (i === here) {
+      kids.push(type(div().id(item.id).min_w(0).truncate(), "title").text_color(t.foreground).child(item.label));
+      return;
+    }
+    kids.push(type(div().id(item.id).flex_none(), "label").text_color(t.muted).child(item.label));
   });
   return h_flex().gap(SP.xs).items_center().min_w(0).children(kids);
 }

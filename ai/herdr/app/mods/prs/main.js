@@ -10,7 +10,7 @@ import { MONO, LAYOUT } from "./_lib/tokens.js";
 import { actionBarWarn, actionsFor, prArgv } from "./_lib/actions.js";
 import { overlayAfter, overlayActionForExit } from "./_lib/board_overlay.js";
 import { fixesFor } from "./_lib/pr_fixes.js";
-import { readReview, loadFilesIncremental, loadPatch } from "./_lib/board_data.js";
+import { readReview, loadFilesIncremental, loadPatch, toolCall } from "./_lib/board_data.js";
 import { patchRows, summarize } from "./_lib/diff.js";
 import { COPIED_MS } from "./_lib/pr_link.js";
 import { switchArgv, parseSwitch, openForReviewState, spaceFor } from "./_lib/worktree.js";
@@ -392,7 +392,8 @@ export default class PrsBoard extends Board {
     this.acx.spawn(async (cx) => {
       let note = null;
       try {
-        const ran = await exec("wt", switchArgv(d.number), { cwd: d.cwd });
+        const call = toolCall({ cwd: d.cwd }, "wt", switchArgv(d.number));
+        const ran = await exec(call.cmd, call.args, { cwd: d.cwd });
         const got = ran.code === 0
           ? parseSwitch(ran.stdout ?? "")
           : { ok: false, message: (ran.stderr ?? "").trim().split("\n").pop() || "wt failed" };
@@ -505,7 +506,8 @@ export default class PrsBoard extends Board {
       onCopy: (field) => this.copyField(field),
       onClose: () => this.closeDetail(cx),
       onHub: () => this.goHub(),
-      headerTrailing: this.inPanel ? this.fullscreenButton() : null,
+      headerTrailing: this.detailChrome(),
+      showTrail: this.detailShowTrail(),
       // The browser is on this Mac even when the PR's repo is on a remote machine.
       onOpenUrl: (url) => exec("open", [url]),
     });

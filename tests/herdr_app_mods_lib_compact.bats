@@ -35,6 +35,12 @@ _js() {
   jq -e '.a=="rail" and .b=="detail" and .c=="board" and .d=="detail" and .e=="rail" and .f=="board-split" and .g=="board" and .h=="detail"' <<<"$output"
 }
 
+@test "shellOf: expanded fullscreen is detail, not a split" {
+  _js '({a:shellOf(900,true,{fullscreen:true,expanded:true}),b:shellOf(400,true,{fullscreen:true,expanded:true}),c:shellOf(900,true,{fullscreen:true,expanded:false}),d:shellOf(400,false,{fullscreen:true,expanded:true})})'
+  [ "$status" -eq 0 ]
+  jq -e '.a=="detail" and .b=="detail" and .c=="board-split" and .d=="rail"' <<<"$output"
+}
+
 @test "compactSections: drops empty groups" {
   _js 'compactSections([{key:"open",label:"Open",items:[{n:1}]},{key:"landed",label:"Landed",items:[]}])'
   [ "$status" -eq 0 ]

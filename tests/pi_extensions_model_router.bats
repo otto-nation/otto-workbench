@@ -39,6 +39,10 @@ _decide() {
 SKILL_COMMAND='{"role":"user","content":"<skill name=\"brainstorming\" location=\"/s/brainstorming/SKILL.md\">\nbody\n</skill>"}'
 SKILL_READ='{"role":"assistant","content":[{"type":"toolCall","id":"r1","name":"read","arguments":{"path":"/home/u/.agents/skills/writing-plans/SKILL.md"}}]}'
 DEBUGGER_SKILL='{"role":"user","content":"<skill name=\"debugger\" location=\"/s/debugger/SKILL.md\">\nbody\n</skill>"}'
+POSTMORTEM_SKILL='{"role":"user","content":"<skill name=\"session-postmortem\" location=\"/s/session-postmortem/SKILL.md\">\nbody\n</skill>"}'
+IRM_POSTMORTEM_SKILL='{"role":"user","content":"<skill name=\"postmortem\" location=\"/s/postmortem/SKILL.md\">\nbody\n</skill>"}'
+WRITE_POSTMORTEM='{"role":"assistant","content":[{"type":"toolCall","id":"pm1","name":"write","arguments":{"path":"/state/sessions/abc/POSTMORTEM.md"}}]}'
+WRITE_POSTMORTEM_OK='{"role":"toolResult","toolCallId":"pm1","isError":false,"content":[]}'
 OTHER_SKILL='{"role":"user","content":"<skill name=\"pdf-tools\" location=\"/s/pdf-tools/SKILL.md\">x</skill>"}'
 CI_SKILL='{"role":"user","content":"<skill name=\"ci-failures\" location=\"/s/ci-failures/SKILL.md\">\nfind the root cause\n</skill>"}'
 EXEC_SKILL_READ='{"role":"assistant","content":[{"type":"toolCall","id":"x1","name":"read","arguments":{"path":"/home/u/.agents/skills/executing-plans/SKILL.md"}}]}'
@@ -71,6 +75,21 @@ BASH_SED_FAIL='{"role":"toolResult","toolCallId":"b1","isError":true,"content":[
 @test "an investigation skill loaded with /skill: marks planning, on deep" {
   run _decide "{\"reason\":\"user\",\"messages\":[$DEBUGGER_SKILL]}"
   [ "$output" = '{"tier":"deep","state":{"phase":"planning"}}' ]
+}
+
+@test "session-postmortem loaded with /skill: marks planning, on deep" {
+  run _decide "{\"reason\":\"user\",\"messages\":[$POSTMORTEM_SKILL]}"
+  [ "$output" = '{"tier":"deep","state":{"phase":"planning"}}' ]
+}
+
+@test "postmortem loaded with /skill: marks planning, on deep" {
+  run _decide "{\"reason\":\"user\",\"messages\":[$IRM_POSTMORTEM_SKILL]}"
+  [ "$output" = '{"tier":"deep","state":{"phase":"planning"}}' ]
+}
+
+@test "writing a session POSTMORTEM.md keeps the session planning, on deep" {
+  run _decide "{\"reason\":\"continuation\",\"hasPrevious\":true,\"state\":{\"phase\":\"planning\"},\"planFiles\":[\"/state/sessions/abc/POSTMORTEM.md\"],\"messages\":[$SKILL_COMMAND,$WRITE_POSTMORTEM,$WRITE_POSTMORTEM_OK]}"
+  [ "$output" = '{"tier":"deep","keep":"previous"}' ]
 }
 
 @test "any other skill leaves the session where it is" {
@@ -280,6 +299,25 @@ _plan_test() {
   [ "$output" = "no" ]
 }
 
+@test "a session POSTMORTEM.md under the state dir stays a plan" {
+  local state
+  state="$BATS_TEST_TMPDIR/state"
+  mkdir -p "$state/sessions/abc-123" "$state/reviews" "$BATS_TEST_TMPDIR/sessions/abc-123"
+  printf 'x\n' > "$state/sessions/abc-123/POSTMORTEM.md"
+  printf 'x\n' > "$state/sessions/abc-123/NOTES.md"
+  printf 'x\n' > "$state/reviews/POSTMORTEM.md"
+  printf 'x\n' > "$BATS_TEST_TMPDIR/sessions/abc-123/POSTMORTEM.md"
+  export WORKBENCH_STATE_DIR="$state"
+  unset XDG_STATE_HOME || true
+  run _plan_test "$BATS_TEST_TMPDIR" \
+    "$state/sessions/abc-123/POSTMORTEM.md" \
+    "$state/sessions/abc-123/NOTES.md" \
+    "$state/reviews/POSTMORTEM.md" \
+    "$BATS_TEST_TMPDIR/sessions/abc-123/POSTMORTEM.md"
+  [ "$status" -eq 0 ]
+  [ "$output" = $'yes\nno\nno\nno' ]
+}
+
 # _mutating PLAN_JSON COMMAND... — mutatingBashTest on each COMMAND, one yes/no.
 _mutating() {
   node --input-type=module -e "
@@ -476,7 +514,7 @@ print(','.join(Thinking))
     }));
   ' -- "$ROUTER/index.ts"
   [ "$status" -eq 0 ]
-  [ "$output" = '{"events":["agent_end","model_select","session_start","turn_end"],"start":["spend","opus $1.50"],"refreshed":["spend","opus $1.50"],"settled":["spend","opus $1.50"],"cleared":["spend",null]}' ]
+  [ "$output" = '{"events":["agent_end","before_provider_request","model_select","session_start","turn_end"],"start":["spend","opus $1.50"],"refreshed":["spend","opus $1.50"],"settled":["spend","opus $1.50"],"cleared":["spend",null]}' ]
 }
 
 @test "spend status on turn_end sees entries appended after message_end" {
@@ -497,5 +535,68 @@ print(','.join(Thinking))
     console.log(JSON.stringify({ events: Object.keys(handlers).sort(), beforeAppend, afterTurnEnd: calls[calls.length - 1] }));
   ' -- "$ROUTER/index.ts"
   [ "$status" -eq 0 ]
-  [ "$output" = '{"events":["agent_end","model_select","session_start","turn_end"],"beforeAppend":["spend","$0.00"],"afterTurnEnd":["spend","opus $1.50"]}' ]
+  [ "$output" = '{"events":["agent_end","before_provider_request","model_select","session_start","turn_end"],"beforeAppend":["spend","$0.00"],"afterTurnEnd":["spend","opus $1.50"]}' ]
+}
+
+# ── Gemini 4 thought signatures ───────────────────────────────────────────────
+
+_inject() {
+  node --input-type=module -e "
+    const { injectThoughtSignatures, SKIP_THOUGHT_SIGNATURE } = await import('$ROUTER/thought.ts');
+    const payload = JSON.parse(process.argv[1]);
+    const result = injectThoughtSignatures(payload);
+    console.log(JSON.stringify({ skip: SKIP_THOUGHT_SIGNATURE, result: result ?? null }));
+  " "$1"
+}
+
+@test "gemini-4 unsigned first functionCall gets the skip sentinel" {
+  run _inject '{"model":"gemini-4-neon","contents":[{"role":"user","parts":[{"text":"hi"}]},{"role":"model","parts":[{"functionCall":{"name":"read","args":{"path":"a"}}},{"functionCall":{"name":"bash","args":{"command":"ls"}}}]}]}'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"skip":"skip_thought_signature_validator"'* ]]
+  [[ "$output" == *'"thoughtSignature":"skip_thought_signature_validator"'* ]]
+  # Parallel sibling stays unsigned: the second functionCall has no thoughtSignature key.
+  [[ "$output" == *'{"functionCall":{"name":"bash","args":{"command":"ls"}}}'* ]]
+}
+
+@test "gemini-4 parallel sibling of a signed first call stays unsigned" {
+  run _inject '{"model":"gemini-4-neon","contents":[{"role":"model","parts":[{"functionCall":{"name":"read","args":{}},"thoughtSignature":"native-sig===="},{"functionCall":{"name":"bash","args":{}}}]}]}'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"result":null'* ]]
+}
+
+@test "gemini-4 native thoughtSignature is left alone" {
+  run _inject '{"model":"gemini-4-neon","contents":[{"role":"model","parts":[{"functionCall":{"name":"read","args":{}},"thoughtSignature":"native-sig===="}]}]}'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"result":null'* ]]
+}
+
+@test "gemini-3 unsigned functionCall is left alone" {
+  run _inject '{"model":"gemini-3.1-pro-preview","contents":[{"role":"model","parts":[{"functionCall":{"name":"read","args":{}}}]}]}'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"result":null'* ]]
+}
+
+@test "a non-gemini payload is left alone" {
+  run _inject '{"model":"grok-4.6","contents":[{"role":"model","parts":[{"functionCall":{"name":"read","args":{}}}]}]}'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"result":null'* ]]
+}
+
+@test "a prefixed gemini-4 model id still gets the sentinel" {
+  run _inject '{"model":"publishers/google/gemini-4-neon","contents":[{"role":"model","parts":[{"functionCall":{"name":"read","args":{}}}]}]}'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"thoughtSignature":"skip_thought_signature_validator"'* ]]
+}
+
+@test "before_provider_request injects the sentinel on a gemini-4 payload" {
+  run node --input-type=module -e '
+    const { default: register } = await import(process.argv[1]);
+    const handlers = {};
+    register({ registerVirtualModel() {}, on(event, fn) { handlers[event] = fn; } });
+    const payload = { model: "gemini-4-neon", contents: [{ role: "model", parts: [{ functionCall: { name: "read", args: {} } }] }] };
+    const result = await handlers.before_provider_request({ type: "before_provider_request", payload }, {});
+    console.log(JSON.stringify(result?.contents?.[0]?.parts?.[0]?.thoughtSignature ?? null));
+  ' -- "$ROUTER/index.ts"
+  [ "$status" -eq 0 ]
+  [ "$output" = '"skip_thought_signature_validator"' ]
 }

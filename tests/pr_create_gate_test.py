@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 import pytest
 from unittest.mock import MagicMock
 
@@ -11,6 +14,19 @@ from pr_create_support import (  # noqa: E402
 )
 import git.client  # noqa: E402
 from pr.create import CreateOptions  # noqa: E402
+from pr.self_review_gate import coverage_required  # noqa: E402
+
+
+def test_coverage_required_is_strict_for_excepted_owners_and_empty_repo():
+    assert coverage_required("", ["usemaximum"]) is True
+    assert coverage_required("usemaximum", ["usemaximum"]) is True
+    assert coverage_required("usemaximum/maximum", ["usemaximum"]) is True
+    assert coverage_required("otto-nation/otto-workbench", ["usemaximum"]) is False
+    assert coverage_required("???/repo", ["usemaximum"]) is True
+    assert coverage_required("ghe.corp/acme/app", ["ghe.corp/acme"]) is True
+    assert coverage_required("ghe.corp/acme/app", ["acme"]) is False
+    assert coverage_required("acme/app", ["ghe.corp/acme"]) is False
+    assert coverage_required("otto-nation/otto-workbench", ["@usemaximum"]) is True
 
 
 def test_uncovered_refuses_before_token_nesting_push_ai_gh(h, capsys):
@@ -21,7 +37,7 @@ def test_uncovered_refuses_before_token_nesting_push_ai_gh(h, capsys):
     assert "no self-review yet" in err
     assert "pr review --self --fix" in err
     assert "→ Review file: /reviews/missing.md" in err
-    assert 'pr create --draft --skip-review "<their reason>"' in err
+    assert 'pr create --draft --skip-review "<reason>"' in err
     assert h.events == []
     assert not h.remote_has_branch()
 
@@ -111,11 +127,21 @@ def test_skip_review_when_already_covered(h, capsys):
 
 def test_stale_review_refusal_does_not_hint_skip_review(h, capsys):
     h.repo()
-    assert run_create_ungated(h.ctx(), CreateOptions(), self_review=STALE) == 1
+    assert run_create_ungated(
+        h.ctx(repo="usemaximum/maximum"), CreateOptions(), self_review=STALE,
+    ) == 1
     err = capsys.readouterr().err
     assert "✗ No self-review covers HEAD" in err
     assert "pr review --self --fix" in err
     assert "--skip-review" not in err
+
+
+def test_stale_review_outside_once_except_hints_skip_review(h, capsys):
+    h.repo()
+    assert run_create_ungated(h.ctx(), CreateOptions(), self_review=STALE) == 1
+    err = capsys.readouterr().err
+    assert "✗ No self-review covers HEAD" in err
+    assert 'pr create --draft --skip-review "one self review per PR only"' in err
 
 
 def test_skip_review_refuses_when_coverage_sha_is_not_head(h, capsys):
@@ -123,7 +149,7 @@ def test_skip_review_refuses_when_coverage_sha_is_not_head(h, capsys):
     trail = MagicMock()
     opts = CreateOptions(skip_review="one self review for a pr")
     assert run_create_ungated(
-        h.ctx(), opts, self_review=STALE, trail=trail,
+        h.ctx(repo="usemaximum/maximum"), opts, self_review=STALE, trail=trail,
     ) == 1
     err = capsys.readouterr().err
     assert "✗ --skip-review refused" in err
@@ -144,13 +170,51 @@ def test_skip_review_refuses_when_covered_sha_is_empty_and_a_review_exists(
     h.repo()
     opts = CreateOptions(skip_review="one self review for a pr")
     assert run_create_ungated(
-        h.ctx(), opts, self_review=EMPTY_COVERAGE,
+        h.ctx(repo="usemaximum/maximum"), opts, self_review=EMPTY_COVERAGE,
     ) == 1
     err = capsys.readouterr().err
     assert "✗ --skip-review refused" in err
     assert "does not cover HEAD" in err
     assert h.events == []
     assert not h.remote_has_branch()
+
+
+def test_skip_review_of_stale_review_uses_config_yml_once_except(h, capsys):
+    import config.workbench_config
+    import config.workbench_config_write
+    cfg_dir = Path(os.environ["WORKBENCH_CONFIG_DIR"])
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    (cfg_dir / config.workbench_config.CONFIG_NAME).write_text(
+        "review:\n  once_except: [otto-nation]\n",
+    )
+    h.repo()
+    opts = CreateOptions(skip_review="one self review per PR only")
+    assert run_create_ungated(
+        h.ctx(repo="otto-nation/otto-workbench"), opts, self_review=STALE,
+    ) == 1
+    assert run_create_ungated(
+        h.ctx(repo="acme/app"), opts, self_review=STALE,
+    ) == 0
+    with pytest.raises(config.workbench_config.ConfigScopeError):
+        config.workbench_config_write.set_project_value(
+            config.workbench_config.REVIEW_ONCE_EXCEPT_KEY, "[acme]", h.wt,
+        )
+
+
+def test_skip_review_of_stale_review_outside_once_except(h, capsys):
+    h.repo()
+    trail = MagicMock()
+    opts = CreateOptions(skip_review="one self review per PR only")
+    assert run_create_ungated(
+        h.ctx(), opts, self_review=STALE, trail=trail,
+    ) == 0
+    err = capsys.readouterr().err
+    assert "⚠ Self-review skipped: one self review per PR only" in err
+    assert "review does not cover HEAD" in err
+    assert h.events == ["token", "nesting", "push", "ai", "gh"]
+    _, kwargs = _decision(trail)
+    assert kwargs["data"]["outcome"] == "skipped"
+    assert kwargs["data"]["coverage_required"] is False
 
 
 def test_refusal_is_recorded_on_the_trail(h):

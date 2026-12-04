@@ -52,7 +52,7 @@ When running from a different directory than the target repo, use `--repo-dir`:
 `pr review --self --fix --repo-dir /path/to/worktree` — the flag is `--repo-dir`, not
 `--repo`.
 
-Skip only when the user explicitly asks ("skip the review", "just create the PR"). A task that lists steps ending in `pr create` without a review step is not a skip request — run the review, or ask. `pr create` enforces this (refuses when no self-review covers HEAD — § The Review Covers One Commit) and proceeds only with `pr create --draft --skip-review "<their reason>"` when there is no review at all, or when one already covers HEAD. `--skip-review` is refused when a self-review exists whose `reviewed_through` (`covered_sha or head_sha`) is empty or differs from HEAD (a review happened, then `--fix` moved HEAD). The reason is required, recorded on the trail; quote the user's words, never pass it on your own judgement. `--dry-run` reports without refusing an uncovered HEAD, but still refuses a stale `--skip-review`. `--no-verify` does not skip it.
+Skip only when the user explicitly asks ("skip the review", "just create the PR"), or when one self-review already ran and this owner is outside `review.once_except` (default `usemaximum`) — then `pr create --draft --skip-review "one self review per PR only"`. A task that lists steps ending in `pr create` without a review step is not a skip request — run the review, or ask. `pr create` enforces this (refuses when no self-review covers HEAD — § The Review Covers One Commit) and proceeds with `pr create --draft --skip-review "<reason>"` when there is no review at all, when one already covers HEAD, or when a review exists and this owner is outside `review.once_except`. `--skip-review` of a stale review is refused only for owners in `review.once_except`. The reason is required, recorded on the trail; quote the user's words, except for the once-per-PR phrase above. `--dry-run` reports without refusing an uncovered HEAD, but still refuses a stale `--skip-review` for owners in `review.once_except`. `--no-verify` does not skip it.
 
 ## The Summary Is a Claim About the Tree
 
@@ -221,18 +221,21 @@ pushed after a passing review are two commits that reached the merge unreviewed,
 green the review file looks.
 
 1. Before creating a PR, check the review's `head_sha` — or its `<!-- covered_sha: -->`
-   when the header carries one — against `git rev-parse HEAD`. If HEAD
-   has moved, re-run the review with `--fix` — do not open the PR on the strength of a
-   review of an earlier commit. `pr create` makes this check itself and refuses on a mismatch
+   when the header carries one — against `git rev-parse HEAD`. If HEAD has moved and this
+   owner is in `review.once_except`, re-run the review with `--fix` — do not open the PR on
+   the strength of a review of an earlier commit. `pr create` makes this check itself and
+   refuses on a mismatch for those owners. Outside `review.once_except`, one self-review per
+   PR is enough: `pr create --draft --skip-review "one self review per PR only"`
 2. A fix pass's own commit is covered when the pass qualified it, and the header then
    names it as `<!-- covered_sha: -->`. It qualifies only when the commit landed on the
    reviewed commit, the repo's checks were green over it, the verify gate verified every
    fix it claims, and it touches nothing but the fixed findings' files and their tests —
    never the file of a finding the pass left unfixed. A later fix pass that lands on a
    covered fix commit is covered in turn. When the header carries no `covered_sha`, or
-   HEAD has moved past it, the fixes are unreviewed: re-run with `--fix` before creating
-   the PR. A commit you make by hand is never covered, and neither is a fix commit with
-   a hand commit beneath it
+   HEAD has moved past it, the fixes are unreviewed for owners in `review.once_except`:
+   re-run with `--fix` before creating the PR. For other owners use the once-per-PR
+   `--skip-review` path. A commit you make by hand is never covered, and neither is a
+   fix commit with a hand commit beneath it
 3. If the branch already has an open PR and you have pushed to it, re-run the review with
    `--fix --push` (see Before PR Creation above). A push you made by hand needs a PR comment
    saying what changed; the review's own push does not. See
@@ -252,4 +255,4 @@ Check `~/.local/state/workbench/reviews/` for a self-review matching the current
 1. Read it and check `<!-- covered_sha: -->` when present, else `<!-- head_sha: -->`,
    against current HEAD (`git rev-parse HEAD`)
 2. If HEAD matches: present unresolved findings summary (count of open `- [ ]` items by severity)
-3. If HEAD has moved: note the review may be stale and offer to re-run with `--fix`
+3. If HEAD has moved: note the review may be stale. For owners in `review.once_except`, offer to re-run with `--fix`; otherwise the once-per-PR `--skip-review` path applies

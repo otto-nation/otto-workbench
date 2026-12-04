@@ -78,6 +78,32 @@ def test_review_needed_when_head_moved(tmp_path):
     assert n.needed is True and "1111111" in n.reason
 
 
+def test_review_not_needed_when_head_moved_outside_once_except(tmp_path):
+    f = tmp_path / "review.md"
+    store_record(f, record(), ReviewMeta(head_sha="1111111"))
+    n = batch.plan.review_need(
+        f, "2222222aaaa", repo="otto-nation/otto-workbench",
+    )
+    assert n.needed is False and "already ran" in n.reason
+
+
+def test_review_needed_when_head_moved_inside_once_except(tmp_path):
+    f = tmp_path / "review.md"
+    store_record(f, record(), ReviewMeta(head_sha="1111111"))
+    n = batch.plan.review_need(f, "2222222aaaa", repo="usemaximum/maximum")
+    assert n.needed is True and "1111111" in n.reason
+
+
+def test_review_need_uses_passed_once_except(tmp_path):
+    f = tmp_path / "review.md"
+    store_record(f, record(), ReviewMeta(head_sha="1111111"))
+    n = batch.plan.review_need(
+        f, "2222222aaaa", repo="otto-nation/otto-workbench",
+        once_except=["otto-nation"],
+    )
+    assert n.needed is True and "1111111" in n.reason
+
+
 def test_review_not_needed_at_same_head_even_abbreviated(tmp_path):
     f = tmp_path / "review.md"
     store_record(f, record(), ReviewMeta(head_sha="abcdef0"))
@@ -218,7 +244,11 @@ def test_rows_from_search_judges_review_against_the_branch_worktree_head(monkeyp
     monkeypatch.setattr(batch.plan, "pr_state", lambda repo_dir, branch: None)
     monkeypatch.setattr(batch.plan, "_review_file", lambda repo, branch: review)
     monkeypatch.setattr(batch.plan, "_local_heads", lambda repo_dir: {"b": "local22"})
-    rows = batch.plan.rows_from_search({"search": {"nodes": [_node()]}}, {"o/a": "/repos/a"})
+    node = dict(_node(), repository={"nameWithOwner": "usemaximum/maximum"})
+    rows = batch.plan.rows_from_search(
+        {"search": {"nodes": [node]}},
+        {"usemaximum/maximum": "/repos/a"},
+    )
     assert rows[0].local_head == "local22"
     assert rows[0].needs[Step.REVIEW].needed is True
 
@@ -238,7 +268,10 @@ def test_replan_judges_review_against_the_rows_local_head(monkeypatch, tmp_path)
     monkeypatch.setattr(batch.plan, "_review_file", lambda repo, branch: review)
     node = dict(_node(), state="OPEN")
     monkeypatch.setattr(batch.plan, "_graphql", lambda q, v: {"repository": {"pullRequest": node}})
-    row = batch.plan.PlanRow("o/a", "/r", 7, "t", "b", "remote1", False, {}, local_head="local22")
+    row = batch.plan.PlanRow(
+        "usemaximum/maximum", "/r", 7, "t", "b", "remote1", False, {},
+        local_head="local22",
+    )
     fresh = batch.plan.replan_row(row)
     assert fresh.local_head == "local22"
     assert fresh.needs[Step.REVIEW].needed is True

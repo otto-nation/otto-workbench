@@ -79,7 +79,8 @@ CONTRACT = core.command_contract.CommandContract(
             "describe; run from the default branch; origin/<base> missing or "
             "unfetched; no commits ahead of the base; a --closes the tracker "
             "refuses), no checkout, the self-review gate (no self-review covers "
-            "HEAD, or --skip-review when a review's coverage SHA is not HEAD), "
+            "HEAD, or --skip-review of a stale review for an owner in "
+            "review.once_except), "
             "the publishing token, the nesting gate, the push (including "
             "behind/diverged), content generation on --dry-run, a non-generation "
             "content error (template refusal or git failure), or gh pr create. After "
@@ -108,8 +109,8 @@ CONTRACT = core.command_contract.CommandContract(
             "print title and body; push nothing, create nothing"),
         core.command_contract.Example(
             'pr create --draft --skip-review "user asked to skip"',
-            "skip the self-review gate when none exists or it covers HEAD; "
-            "refused when a review's coverage SHA is not HEAD"),
+            "skip the self-review gate when none exists, it covers HEAD, or "
+            "a review exists and this owner is outside review.once_except"),
     ),
     notes=(
         cli.contract_notes.QUEUED,
@@ -149,7 +150,8 @@ def build_parser() -> ToolParser:
                         help="Issue to close on merge (repeatable)")
     parser.add_argument(
         "--skip-review", default=None, metavar="REASON",
-        help="Skip the self-review gate when none exists or it covers HEAD; "
+        help="Skip the self-review gate when none exists, it covers HEAD, or "
+             "a review exists and this owner is outside review.once_except; "
              "REASON is recorded on the trail",
     )
     return parser

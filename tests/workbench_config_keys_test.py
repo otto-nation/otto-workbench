@@ -178,6 +178,13 @@ def test_rebase_squash_refuses_a_value_outside_the_enum(roots):
 # any of them, which is what every key did before the rules existed.
 
 
+def test_once_except_is_refused_at_project_scope(roots):
+    _, project = roots
+    with pytest.raises(config.workbench_config.ConfigScopeError):
+        config.workbench_config_write.set_project_value(
+            config.workbench_config.REVIEW_ONCE_EXCEPT_KEY, "[acme]", project)
+
+
 def test_a_global_only_key_is_refused_at_project_scope(roots):
     """An absolute machine path in a committed file is meaningless elsewhere."""
     _, project = roots

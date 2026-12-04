@@ -226,6 +226,12 @@
         },
         "archive_keep": {
           "type": "integer"
+        },
+        "once_except": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },

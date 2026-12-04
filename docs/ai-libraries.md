@@ -2857,9 +2857,10 @@ prints it. It runs no nesting gate, pushes nothing and never reaches
 The gate compares the worktree HEAD to the self-review's ``covered_sha``,
 else its ``head_sha`` (``review.document.covers``), in the review file
 ``review.paths.self_review_file_path`` names. ``--skip-review "<reason>"``
-proceeds when there is no self-review yet, or when one already covers HEAD.
-It refuses when a self-review exists whose ``reviewed_through``
-(``covered_sha or head_sha``) is empty or differs from HEAD. The reason must be non-empty and is
+proceeds when there is no self-review yet, when one already covers HEAD, or
+when a review exists but does not cover HEAD and this repo's owner is not in
+``review.once_except`` (default ``usemaximum``). It refuses a stale review
+only for those excepted owners. The reason must be non-empty and is
 recorded on the trail as the ``self_review_gate`` decision (``otto-log
 query --script pr --event-type decision``).
 

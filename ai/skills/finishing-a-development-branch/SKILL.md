@@ -99,13 +99,16 @@ Step 4 (`self-review/SKILL.md` § Before PR Creation).
 Read the review from `~/.local/state/workbench/reviews/`, present what the fix
 pass did, and work through whatever it left open as your human partner directs
 (`self-review/SKILL.md` § Before PR Creation). Before opening the PR, check
-`git rev-parse HEAD` against the review's `covered_sha`, else its `head_sha`;
-if it is neither, re-run (`self-review/SKILL.md` § The Review Covers One Commit).
+`git rev-parse HEAD` against the review's `covered_sha`, else its `head_sha`.
+If it is neither and this owner is in `review.once_except` (default
+`usemaximum`), re-run (`self-review/SKILL.md` § The Review Covers One Commit).
+Otherwise one self-review is enough: open with
+`pr create --draft --skip-review "one self review per PR only"`.
 
-Skip only if your human partner explicitly says to. Then pass their words to
-`pr create --draft --skip-review "<their reason>"` in step 4; `pr create`
-refuses an unreviewed HEAD otherwise, and refuses `--skip-review` when a
-self-review exists whose coverage SHA is not HEAD.
+Skip only if your human partner explicitly says to, or under that once-per-PR
+rule. Then pass the reason to `pr create --draft --skip-review "<reason>"`
+in step 4. `pr create` refuses an unreviewed HEAD otherwise, and refuses
+`--skip-review` of a stale review only for owners in `review.once_except`.
 
 ## Step 4: Open the PR
 
@@ -165,7 +168,7 @@ and the push owes `pr review --self --fix --push`
 | Branch targets something other than `main` | Substitute it, and pass `--base` in Step 4 |
 | Detached HEAD | `git switch -c` a branch first — `pr create` has nothing to push otherwise |
 | Review findings open after the fix pass | Work through them, then re-run the review |
-| HEAD moved past the review's `covered_sha`/`head_sha` | Re-run `pr review --self --fix` before the PR |
+| HEAD moved past the review's `covered_sha`/`head_sha` | Owner in `review.once_except`: re-run `pr review --self --fix`. Otherwise `pr create --draft --skip-review "one self review per PR only"` |
 | Ready to ship | `pr create --draft` |
 | Human partner named a next step | Do that directly |
 | PR open, more work needed | Follow-up PR by default; if pushing by hand, comment first |
@@ -181,8 +184,8 @@ and the push owes `pr review --self --fix --push`
 | "It's a small change — merge it into main locally" | Every change reaches `main` through a merged PR, no exceptions. |
 | "I'll open it ready, it's finished" | `--draft`. Ready is the reviewer's signal, not yours. |
 | "`gh pr create` is right here" | `pr create` applies the template, issue linking, and assignee rules. |
-| "The review passed earlier" | It covered one SHA and, at most, the fix commit it qualified. If HEAD moved past both — a hand commit included — re-run. |
-| "`pr create` refused: no self-review covers HEAD" | Run `pr review --self --fix`; never `--skip-review` on your own. |
+| "The review passed earlier" | It covered one SHA and, at most, the fix commit it qualified. If HEAD moved past both on an owner in `review.once_except`, re-run; otherwise skip-review with "one self review per PR only". |
+| "`pr create` refused: no self-review covers HEAD" | No review yet: run `pr review --self --fix`. A stale review outside `review.once_except`: `pr create --draft --skip-review "one self review per PR only"`. |
 | "I'll review first and fix what it finds myself" | That is the churn `--fix` exists to remove. Run it with the flag. |
 | "I'll push the last fix quietly by hand" | A branch with an open PR is shared. Say what changed. |
 | "They said drop it, so I'll delete the branch" | Show what would be lost and get the word `discard` back. It exists nowhere else. |

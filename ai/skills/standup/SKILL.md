@@ -1,6 +1,6 @@
 ---
 name: standup
-description: "Inventory the current user's PRs in this GitHub org and format a standup update (landed, ready for review, ready for re-review, comments needing to be addressed, conflicts, CI failures, conflicts and CI failures, approved, drafts). TRIGGER when: user asks for a standup, standup update, or what landed vs what they are working on. SKIP: reviewing a single PR (use code-review or pr-comments); sweeping many PRs with pr batch; filing or pushing."
+description: "Inventory the current user's PRs in this GitHub org and format a standup update (landed, ready for review, ready for re-review, comments needing to be addressed, conflicts, CI failures, conflicts and CI failures, approved, drafts). TRIGGER when: user asks for a standup, standup update, or what landed vs what they are working on. SKIP: reviewing a single PR (use reviewer or pr-comments); sweeping many PRs with pr batch; filing or pushing."
 source: otto-workbench/ai/skills/standup/SKILL.md
 invocation: "/standup"
 trigger: "Use when the user asks for a standup, standup update, or a landed vs working-on breakdown of their PRs."

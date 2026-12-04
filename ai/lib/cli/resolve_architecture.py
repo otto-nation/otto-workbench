@@ -29,13 +29,17 @@ from pathlib import Path
 
 import core.project_context
 import core.version
+from core.exit_codes import ExitCode
 from core.project_context import ArchitectureMode
 
 SCRIPT = "resolve-architecture"
 
-EXIT_FOUND = 0
-EXIT_UNAVAILABLE = 1
-EXIT_NOT_FOUND = 2
+# CLI contract names; the numbers are ExitCode's. EXIT_UNAVAILABLE is 1
+# (FAILURE), not ExitCode.UNAVAILABLE (69). EXIT_NOT_FOUND is 2 (USAGE),
+# matching argparse and the documented not-found exit.
+EXIT_FOUND = ExitCode.OK
+EXIT_UNAVAILABLE = ExitCode.FAILURE
+EXIT_NOT_FOUND = ExitCode.USAGE
 
 
 def build_parser() -> argparse.ArgumentParser:

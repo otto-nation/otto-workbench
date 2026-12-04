@@ -897,6 +897,11 @@
               "name": "failure"
             },
             {
+              "code": 2,
+              "meaning": "unknown flag or invalid --strategy",
+              "name": "usage"
+            },
+            {
               "code": 3,
               "meaning": "merge or rebase conflicts; JSON names files",
               "name": "conflicts"
@@ -910,6 +915,11 @@
               "code": 75,
               "meaning": "another pr run holds this branch or checkout",
               "name": "tempfail"
+            },
+            {
+              "code": 130,
+              "meaning": "waiting for an otto-queue slot was cancelled",
+              "name": "cancelled"
             }
           ],
           "ok_exit_codes": [
@@ -926,7 +936,7 @@
               "writes": "refs/heads/<branch> := rebased or merged HEAD"
             },
             {
-              "how": "prints the frozen plan as JSON; no fetch-side effect beyond git fetch and gh pr view",
+              "how": "prints the frozen plan as JSON; git fetch is skipped; gh pr view still runs",
               "on_refusal": "none",
               "trigger": "--plan",
               "where": "none",

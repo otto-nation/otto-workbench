@@ -1,6 +1,6 @@
 ---
 name: update-branch
-description: "Refresh a feature branch onto its base — squash first when the history is noise, then rebase or merge main. TRIGGER when: user asks to rebase a branch, update it onto its base, bring it up to date, catch up with main, merge main in, squash-and-rebase, resolve rebase or merge conflicts with main, says update <branch> and resolve conflicts, or says hand rebase / rebase by hand. SKIP: simple git pull --rebase with no conflicts; commit rewording; merge-queue or CI failures that are not git conflicts; sweeping several PRs (use pr-batch)."
+description: "Refresh a feature branch onto its base with pr update (rebase or merge-main). TRIGGER when: user asks to rebase a branch, update it onto its base, bring it up to date, catch up with main, merge main in, squash-and-rebase, resolve rebase or merge conflicts with main, says update <branch> and resolve conflicts, or says hand rebase / rebase by hand. SKIP: simple git pull --rebase with no conflicts; commit rewording; merge-queue or CI failures that are not git conflicts; sweeping several PRs (use pr-batch)."
 source: otto-workbench/ai/skills/update-branch/SKILL.md
 invocation: "/update-branch [branch]"
 trigger: "Use when the user asks to rebase a branch, update it onto its base, bring it up to date, catch up with main, merge main in, squash-and-rebase, resolve conflicts with main, says update <branch> and resolve conflicts, or says hand rebase / rebase by hand."
@@ -30,7 +30,7 @@ pr update --branch <branch>
 - They said **rebase** — `pr update --strategy rebase --branch <branch>`
 - They said **merge main** (or merge the base in) — `pr update --strategy merge --branch <branch>`
 - `--no-push` withholds the push
-- `--stop-on-conflict` when they asked only to see conflicts, or for no AI
+- `--stop-on-conflict --no-push` when they asked only to see conflicts, or for no AI
 - Background a run that may rebase through the harness job facility with
   `timeout_minutes` 0 — never a bare coreutils `timeout`, and never a
   `job_start` timeout other than 0. `general.md` § Waiting on Background Work
@@ -54,7 +54,8 @@ step. In short:
   (`git-workflow/SKILL.md` § Rebase, Cherry-Pick, Merge Conflicts); never take
   a side whole in a hand-written file. Merge: `--ours` is the feature branch,
   `--theirs` is the base; `git add` then `git commit --no-verify` only while
-  `MERGE_HEAD` exists; then `pr push --expect <expected_sha>` from the JSON.
+  `MERGE_HEAD` exists; then `pr push --expect <remote_sha> --no-verify` from
+  the JSON.
   Rebase: follow `pr rebase --help`; after `git rebase --continue`,
   `pr rebase --push-only --branch <branch>`.
 - **4** — hold. Read `reason` in the JSON. Do not merge or rebase around it.

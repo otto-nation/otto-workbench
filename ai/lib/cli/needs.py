@@ -339,6 +339,16 @@ def git_pushes(command: str, argv: Sequence[str]) -> bool:
     return False
 
 
+def _strategy_is_merge(argv: Sequence[str]) -> bool:
+    """Whether argv sets ``--strategy merge`` (value-taking, not a bare flag)."""
+    for i, arg in enumerate(argv):
+        if arg == "--strategy" and i + 1 < len(argv):
+            return argv[i + 1] == "merge"
+        if arg.startswith("--strategy="):
+            return arg.split("=", 1)[1] == "merge"
+    return False
+
+
 def runs_agent(
     command: str, argv: Sequence[str],
     review_modes_table: Mapping[str, ReviewMode],
@@ -346,6 +356,10 @@ def runs_agent(
     """Whether this argv runs a long coding agent."""
     if command == "fix" or has_flag(argv, "--fix"):
         return True
+    if command == "update":
+        if has_flag(argv, "--plan") or has_flag(argv, "--stop-on-conflict"):
+            return False
+        return not _strategy_is_merge(argv)
     if command != "review":
         return False
     found = review_modes(argv, review_modes_table)

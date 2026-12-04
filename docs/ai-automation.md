@@ -316,7 +316,7 @@ Proving a test holds its subject: the revert check, fixtures that mask a conditi
 
 ### `/update-branch [branch]`
 
-Refresh a feature branch onto its base — squash first when the history is noise, then rebase or merge main. TRIGGER when: user asks to rebase a branch, update it onto its base, bring it up to date, catch up with main, merge main in, squash-and-rebase, resolve rebase or merge conflicts with main, says update <branch> and resolve conflicts, or says hand rebase / rebase by hand. SKIP: simple git pull --rebase with no conflicts; commit rewording; merge-queue or CI failures that are not git conflicts; sweeping several PRs (use pr-batch).
+Refresh a feature branch onto its base with pr update (rebase or merge-main). TRIGGER when: user asks to rebase a branch, update it onto its base, bring it up to date, catch up with main, merge main in, squash-and-rebase, resolve rebase or merge conflicts with main, says update <branch> and resolve conflicts, or says hand rebase / rebase by hand. SKIP: simple git pull --rebase with no conflicts; commit rewording; merge-queue or CI failures that are not git conflicts; sweeping several PRs (use pr-batch).
 
 ```
 /update-branch [branch]
@@ -1058,7 +1058,7 @@ is spent). The error names the owning command; retry once that run finishes.
 
 ### pr and the otto-queue
 
-Locked `pr` subcommands wait for an otto-queue slot before they take any lock, so a waiting `pr` holds nothing. The class is `cli.needs.ticket_class` (no locks → none; agent or hook-on git-push → heavy; else light). `pr rebase --push-only`, `pr push`, plain `pr rebase`, `pr update`, and `pr create` are heavy; `--no-verify` on those is light (the hook is the 1.5 GiB claim). `--no-push` and `--abort` are light, as are plain `pr ci` (including `--wait` polling), `comments --finish`, `review --post` and `gc`; `pr update --plan` takes no ticket. These held no ticket before. The wait shows as a labelled ticket (`pr comments --fix · repo#123`); `pr batch` supplies its own label. `--no-queue` or `WORKBENCH_PR_NO_QUEUE=1` skips the wait. A process that already holds `OTTO_QUEUE_ENTRY` (nested under another ticket) runs in place. Exit 75 means no slot came in time; 130 means the wait was cancelled (`otto-queue cancel`, the Herdr queue panel, or Ctrl-C). `ci-check` and `review` run bare queue the same way; `pr ci` / `pr review` / `pr fix` calling them in-process do not queue again.
+Locked `pr` subcommands wait for an otto-queue slot before they take any lock, so a waiting `pr` holds nothing. The class is `cli.needs.ticket_class` (no locks → none; agent or hook-on git-push → heavy; else light). `pr rebase --push-only`, `pr push`, plain `pr rebase`, `pr update`, and `pr create` are heavy; `--no-verify` on those is light (the hook is the 1.5 GiB claim) except `pr update`, which stays heavy because the rebase path runs `--fix`. `--no-push` and `--abort` are light, as are plain `pr ci` (including `--wait` polling), `comments --finish`, `review --post` and `gc`; `pr update --plan` takes no ticket. These held no ticket before. The wait shows as a labelled ticket (`pr comments --fix · repo#123`); `pr batch` supplies its own label. `--no-queue` or `WORKBENCH_PR_NO_QUEUE=1` skips the wait. A process that already holds `OTTO_QUEUE_ENTRY` (nested under another ticket) runs in place. Exit 75 means no slot came in time; 130 means the wait was cancelled (`otto-queue cancel`, the Herdr queue panel, or Ctrl-C). `ci-check` and `review` run bare queue the same way; `pr ci` / `pr review` / `pr fix` calling them in-process do not queue again.
 
 ### pr command contracts
 
@@ -1342,7 +1342,7 @@ Catch the branch up with its base: rebase or merge-main, chosen mechanically. Ne
 | Trigger | Writes | Where | How | If refused |
 |---|---|---|---|---|
 | `(bare invocation)` | refs/heads/<branch> := rebased or merged HEAD | origin | rebase path: pr rebase --fix. merge path: git merge --no-verify origin/<base> then pr push --expect <pre-merge origin tip> --no-verify | UNKNOWN / MERGED / CLOSED / ambiguous base: nothing written, exit 4 |
-| `--plan` | nothing | none | prints the frozen plan as JSON; no fetch-side effect beyond git fetch and gh pr view | none |
+| `--plan` | nothing | none | prints the frozen plan as JSON; git fetch is skipped; gh pr view still runs | none |
 | `--no-push` | local rebase or merge only | none | skips the push after a clean replay or merge | none |
 
 **Exit codes**
@@ -1351,9 +1351,11 @@ Catch the branch up with its base: rebase or merge-main, chosen mechanically. Ne
 |---|---|---|
 | `0` | updated and pushed, or --plan printed |  |
 | `1` | git error, or merge/rebase failed without conflicts |  |
+| `2` | unknown flag or invalid --strategy |  |
 | `3` | merge or rebase conflicts; JSON names files |  |
-| `4` | hold: unknown PR, merged/closed, or ambiguous base | `read reason in the JSON` → `unknown_pr: fix gh/auth/network and retry` → `ambiguous_base: pr update --strategy rebase\|merge --branch {branch}` |
+| `4` | hold: unknown PR, merged/closed, or ambiguous base | `read reason in the JSON` → `unknown_pr: fix gh/auth/network and retry` → `ambiguous_base: pr update --strategy rebase --branch {branch} or pr update --strategy merge --branch {branch}` |
 | `75` | another pr run holds this branch or checkout |  |
+| `130` | waiting for an otto-queue slot was cancelled |  |
 
 **Examples**
 
@@ -1361,6 +1363,7 @@ Catch the branch up with its base: rebase or merge-main, chosen mechanically. Ne
 - `pr update --plan` — print the decision, change nothing
 - `pr update --strategy merge --branch feat/x` — merge origin/<base> even on a draft
 
+> AI work waits for an otto-queue slot first (exit 75 if none came in time, 130 if cancelled); --no-queue or WORKBENCH_PR_NO_QUEUE=1 skips it.
 > Slow or hung? A push that prints '⏱ still pushing <branch>' every minute is slow, not hung: git is waiting on the pre-push hook or the transfer, and the workbench never kills a push (WORKBENCH_PUSH_HEARTBEAT_SECS sets the interval). This repo's own hook bounds each captured step (WORKBENCH_PREPUSH_STEP_TIMEOUT) and names the step it killed. Use --no-verify only for a hook failure already understood (a flake, or a check the branch did not cause), or when pushing a merge commit — never because a push is slow.
 
 #### pr push contract

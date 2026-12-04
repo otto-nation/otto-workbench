@@ -43,6 +43,7 @@ class UpdateFacts:
     default_branch: str
     merge_commits_from_trunk: bool
     remote_sha: str = ""
+    resolved_base: str = ""
 
 
 @dataclass(frozen=True)
@@ -76,9 +77,14 @@ class UpdatePlan:
 
 
 def choose(facts: UpdateFacts, strategy: Strategy = Strategy.AUTO) -> UpdatePlan:
-    """Pick rebase, merge, or hold. Never infers NO_PR from a failed lookup."""
+    """Pick rebase, merge, or hold. Never infers NO_PR from a failed lookup.
+
+    A non-default PR base with review activity HOLDs ``ambiguous_base``:
+    that is either a stack (rebase onto the parent) or a release branch
+    (merge-main), and the command will not guess.
+    """
     snap = facts.snapshot
-    base = snap.base_ref or facts.default_branch
+    base = facts.resolved_base or snap.base_ref or facts.default_branch
     common = dict(base=base, remote_sha=facts.remote_sha, lookup=snap.lookup,
                   pr_number=snap.number, pr_url=snap.url)
 
@@ -113,12 +119,17 @@ def choose(facts: UpdateFacts, strategy: Strategy = Strategy.AUTO) -> UpdatePlan
     return UpdatePlan(action=Action.REBASE, **common)
 
 
-def gather(cwd: str, ctx: pr.context.ResolvedContext) -> UpdateFacts:
-    """One snapshot read plus the git facts the chooser needs."""
-    git.client.run("fetch", "origin", cwd=cwd)
+def gather(cwd: str, ctx: pr.context.ResolvedContext, *,
+           fetch: bool = True) -> UpdateFacts:
+    """One snapshot read plus the git facts the chooser needs.
+
+    ``fetch=False`` is ``--plan``: existing origin refs, no remote-tracking write.
+    """
+    if fetch:
+        git.client.run("fetch", "origin", cwd=cwd)
     snapshot = rebase_pr_snapshot.fetch(cwd, ctx)
     default = git.topology.default_branch(cwd)
-    base = snapshot.base_ref or default
+    base = pr.context.base_branch(ctx, known=snapshot.base_ref or "", cwd=cwd)
     target = f"origin/{base}"
     merges = git.client.lines(
         "log", "--merges", "--format=%H", f"{target}..HEAD", cwd=cwd,
@@ -129,4 +140,5 @@ def gather(cwd: str, ctx: pr.context.ResolvedContext) -> UpdateFacts:
         default_branch=default,
         merge_commits_from_trunk=bool(merges),
         remote_sha=remote_sha,
+        resolved_base=base,
     )

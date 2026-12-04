@@ -93,10 +93,10 @@ def test_merge_conflicts_exit_conflicts(capsys):
     assert rc == int(ExitCode.CONFLICTS)
     payload = json.loads(capsys.readouterr().out.strip().splitlines()[0])
     assert payload["files"] == ["a.py"]
-    assert payload["expected_sha"] == "abc" * 8
+    assert payload["remote_sha"] == "abc" * 8
 
 
-def test_merge_pushes_under_the_pre_merge_tip():
+def test_merge_pushes_under_the_pre_merge_tip(capsys):
     expect = "d" * 40
     plan = UpdatePlan(action=Action.MERGE, base="main", lookup=LookupStatus.FOUND,
                       pr_number=7, remote_sha=expect)
@@ -106,3 +106,20 @@ def test_merge_pushes_under_the_pre_merge_tip():
         rc = _run([], plan)
     assert rc == 0
     assert push.call_args.kwargs["expect"] == expect
+    assert push.call_args.kwargs["verify"] is False
+    payload = json.loads(capsys.readouterr().out.strip().splitlines()[0])
+    assert payload["status"] == "merge"
+    assert payload["pushed"] is True
+    assert payload["remote_sha"] == expect
+
+
+def test_merge_without_a_remote_tip_skips_the_push(capsys):
+    plan = UpdatePlan(action=Action.MERGE, base="main", lookup=LookupStatus.NO_PR)
+    with mock.patch.object(git.client, "run", return_value=mock.Mock(ok=True)), \
+         mock.patch("core.publishing.run"), \
+         mock.patch.object(rebase.commands, "cmd_push_head") as push:
+        rc = _run([], plan)
+    assert rc == 0
+    push.assert_not_called()
+    payload = json.loads(capsys.readouterr().out.strip().splitlines()[0])
+    assert payload["pushed"] is False

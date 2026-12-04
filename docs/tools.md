@@ -1099,7 +1099,7 @@ Exit codes: `0` ok · `1` failure · `2` usage · `3` conflicts · `4` refused �
 | `--no-push` | Rebase or merge locally and do not push. |
 | `--no-verify` | Skip the pre-push hook. |
 
-Exit codes: `0` ok · `1` failure · `3` conflicts · `4` refused · `75` tempfail — writes remotely; [contract](ai-automation.md#pr-update-contract)
+Exit codes: `0` ok · `1` failure · `2` usage · `3` conflicts · `4` refused · `75` tempfail · `130` cancelled — writes remotely; [contract](ai-automation.md#pr-update-contract)
 
 **`pr push`** — Push HEAD with a lease on the remote head you expect
 

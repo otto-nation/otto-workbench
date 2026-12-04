@@ -352,6 +352,12 @@ def test_runs_agent():
     assert runs_agent("review", ["--self", "--track", "--fix"], MODES)
     assert not runs_agent("comments", ["--triage"], MODES)
     assert not runs_agent("create", [], MODES)
+    assert runs_agent("update", [], MODES)
+    assert runs_agent("update", ["--no-verify"], MODES)
+    assert runs_agent("update", ["--no-push"], MODES)
+    assert not runs_agent("update", ["--plan"], MODES)
+    assert not runs_agent("update", ["--stop-on-conflict"], MODES)
+    assert not runs_agent("update", ["--strategy", "merge"], MODES)
 
 
 def test_ticket_class_skips_when_no_locks():
@@ -365,7 +371,9 @@ def test_ticket_class_heavy_for_agent_or_push():
     target = Need(REMOTE, update=False, locks=TARGET_ONLY)
     assert ticket_class(locked, "rebase", ["--push-only"], MODES) is EntryClass.HEAVY
     assert ticket_class(locked, "update", [], MODES) is EntryClass.HEAVY
-    assert ticket_class(locked, "update", ["--no-verify"], MODES) is EntryClass.LIGHT
+    assert ticket_class(locked, "update", ["--no-verify"], MODES) is EntryClass.HEAVY
+    assert ticket_class(locked, "update", ["--strategy", "merge", "--no-verify"],
+                        MODES) is EntryClass.LIGHT
     assert ticket_class(locked, "push", [], MODES) is EntryClass.HEAVY
     assert ticket_class(locked, "rebase", ["--fix", "--no-verify"], MODES) is EntryClass.HEAVY
     assert ticket_class(locked, "rebase", [], MODES) is EntryClass.HEAVY

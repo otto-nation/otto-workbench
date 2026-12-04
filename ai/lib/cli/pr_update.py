@@ -42,8 +42,7 @@ CONTRACT = core.command_contract.CommandContract(
             "UNKNOWN / MERGED / CLOSED / ambiguous base: nothing written, exit 4"),
         core.command_contract.RemoteEffect(
             "--plan", "nothing", "none",
-            "prints the frozen plan as JSON; no fetch-side effect beyond git fetch "
-            "and gh pr view",
+            "prints the frozen plan as JSON; git fetch is skipped; gh pr view still runs",
             "none"),
         core.command_contract.RemoteEffect(
             "--no-push", "local rebase or merge only", "none",
@@ -56,17 +55,22 @@ CONTRACT = core.command_contract.CommandContract(
         core.command_contract.ExitOutcome(
             ExitCode.FAILURE, "git error, or merge/rebase failed without conflicts"),
         core.command_contract.ExitOutcome(
+            ExitCode.USAGE, "unknown flag or invalid --strategy"),
+        core.command_contract.ExitOutcome(
             ExitCode.CONFLICTS, "merge or rebase conflicts; JSON names files"),
         core.command_contract.ExitOutcome(
             ExitCode.REFUSED, "hold: unknown PR, merged/closed, or ambiguous base", (
             core.command_contract.NextStep("", (
                 "read reason in the JSON",
                 "unknown_pr: fix gh/auth/network and retry",
-                "ambiguous_base: pr update --strategy rebase|merge --branch {branch}",
+                "ambiguous_base: pr update --strategy rebase --branch {branch} "
+                "or pr update --strategy merge --branch {branch}",
             )),
         )),
         core.command_contract.ExitOutcome(
             ExitCode.TEMPFAIL, "another pr run holds this branch or checkout"),
+        core.command_contract.ExitOutcome(
+            ExitCode.CANCELLED, "waiting for an otto-queue slot was cancelled"),
     ),
     examples=(
         core.command_contract.Example("pr update", "choose and run"),
@@ -75,7 +79,7 @@ CONTRACT = core.command_contract.CommandContract(
             "pr update --strategy merge --branch feat/x",
             "merge origin/<base> even on a draft"),
     ),
-    notes=(cli.contract_notes.PUSH_WAIT,),
+    notes=(cli.contract_notes.QUEUED, cli.contract_notes.PUSH_WAIT),
 )
 
 
@@ -121,43 +125,45 @@ def main(argv: list[str] | None = None) -> int:
                         context={"repo": ctx.repo, "pr": ctx.pr_number, "branch": ctx.branch},
                         debug=args.debug)
     try:
-        facts = rebase.update.gather(cwd, ctx)
-        plan = rebase.update.choose(facts, Strategy(args.strategy))
-        if args.plan or plan.action is Action.HOLD:
-            print(json.dumps(plan.as_json()), flush=True)
-            rc = int(ExitCode.OK if args.plan else ExitCode.REFUSED)
-            core.command_contract.print_next(CONTRACT, rc, branch=ctx.branch, worktree=cwd)
-            return rc
-        if plan.action is Action.REBASE:
-            rc = _rebase(cwd, ctx, no_push=args.no_push, no_verify=args.no_verify,
-                         stop_on_conflict=args.stop_on_conflict)
-        else:
-            with core.publishing.run(post=True):
-                rc = _merge(cwd, ctx, plan, no_push=args.no_push,
-                            no_verify=args.no_verify, trail=trail)
-        core.command_contract.print_next(CONTRACT, rc, branch=ctx.branch, worktree=cwd)
-        return rc
+        return _execute(args, ctx, cwd, trail)
     except Exception as exc:
         cli.boundary.reraise(trail, exc)
     finally:
         trail.finish()
 
 
+def _execute(args, ctx: pr.context.ResolvedContext, cwd: str, trail: Trail) -> int:
+    """Choose, then rebase, merge, hold, or print the plan."""
+    facts = rebase.update.gather(cwd, ctx, fetch=not args.plan)
+    plan = rebase.update.choose(facts, Strategy(args.strategy))
+    if args.plan or plan.action is Action.HOLD:
+        print(json.dumps(plan.as_json()), flush=True)
+        rc = int(ExitCode.OK if args.plan else ExitCode.REFUSED)
+        core.command_contract.print_next(CONTRACT, rc, branch=ctx.branch, worktree=cwd)
+        return rc
+    if plan.action is Action.REBASE:
+        return _rebase(cwd, ctx, no_push=args.no_push, no_verify=args.no_verify,
+                       stop_on_conflict=args.stop_on_conflict)
+    with core.publishing.run(post=True):
+        rc = _merge(cwd, ctx, plan, no_push=args.no_push, trail=trail)
+    core.command_contract.print_next(CONTRACT, rc, branch=ctx.branch, worktree=cwd)
+    return rc
+
+
 def _rebase(cwd: str, ctx: pr.context.ResolvedContext, *, no_push: bool,
             no_verify: bool, stop_on_conflict: bool) -> int:
     """Hand the rebase path to `pr rebase --fix` (or `--stop-on-conflict`)."""
-    import cli.pr_rebase
     argv = ["--repo-dir", cwd, "--branch", ctx.branch]
     argv.append("--stop-on-conflict" if stop_on_conflict else "--fix")
     if no_push:
         argv.append("--no-push")
     if no_verify:
         argv.append("--no-verify")
-    return cli.pr_rebase.main(argv)
+    return core.publishing.call_entry_point("cli.pr_rebase:main", argv)
 
 
 def _merge(cwd: str, ctx: pr.context.ResolvedContext, plan: rebase.update.UpdatePlan,
-           *, no_push: bool, no_verify: bool, trail: Trail) -> int:
+           *, no_push: bool, trail: Trail) -> int:
     """Merge origin/<base> and push under a lease on the pre-merge remote tip."""
     target = f"origin/{plan.base}"
     result = git.client.run("merge", "--no-verify", target, cwd=cwd)
@@ -166,15 +172,30 @@ def _merge(cwd: str, ctx: pr.context.ResolvedContext, plan: rebase.update.Update
             "diff", "--name-only", "--diff-filter=U", cwd=cwd,
         )
         if files:
-            print(json.dumps({"status": "conflicts", "strategy": "merge",
-                              "files": files, "expected_sha": plan.remote_sha}),
-                  flush=True)
+            _print_merge(plan, files=files)
             return int(ExitCode.CONFLICTS)
         return int(ExitCode.FAILURE)
-    if no_push:
+    if no_push or not plan.remote_sha:
+        _print_merge(plan, pushed=False)
         return int(ExitCode.OK)
-    if not plan.remote_sha:
-        return int(ExitCode.FAILURE)
-    return rebase.commands.cmd_push_head(
-        cwd, ctx, expect=plan.remote_sha, verify=not no_verify, trail=trail,
+    rc = rebase.commands.cmd_push_head(
+        cwd, ctx, expect=plan.remote_sha, verify=False, trail=trail,
     )
+    if rc == int(ExitCode.OK):
+        _print_merge(plan, pushed=True)
+    return rc
+
+
+def _print_merge(plan: rebase.update.UpdatePlan, *, files: list[str] | None = None,
+                 pushed: bool = False) -> None:
+    payload: dict[str, object] = {
+        "status": "conflicts" if files else "merge",
+        "strategy": "merge",
+        "base": plan.base,
+        "remote_sha": plan.remote_sha,
+    }
+    if files:
+        payload["files"] = files
+    else:
+        payload["pushed"] = pushed
+    print(json.dumps(payload), flush=True)

@@ -217,9 +217,14 @@ scaffold_project_claude() {
   for s in "${DETECTED_STACKS[@]}"; do
     local arch_tmpl="$CLAUDE_TEMPLATES_DIR/architecture/${s}.md"
     [[ -f "$arch_tmpl" ]] || continue
-    local existing_arch=""
-    if [[ ! -f .agents/architecture.md ]]; then
-      existing_arch="$("$WORKBENCH_DIR/ai/bin/resolve-architecture" . 2>/dev/null)" || existing_arch=""
+    local existing_arch="" resolve_status=0
+    # Always ask the resolver — including when .agents/architecture.md exists — so
+    # --force cannot overwrite committed while a private copy is also present, and
+    # so a resolver crash is not treated as "no file".
+    existing_arch="$("$WORKBENCH_DIR/ai/bin/resolve-architecture" .)" || resolve_status=$?
+    if [[ $resolve_status -ne 0 && $resolve_status -ne 2 ]]; then
+      warn "resolve-architecture failed (exit $resolve_status); skipping .agents/architecture.md"
+      break
     fi
     if [[ -n "$existing_arch" ]]; then
       warn "Existing architecture.md at $existing_arch; skipping .agents/architecture.md (to avoid two copies)"

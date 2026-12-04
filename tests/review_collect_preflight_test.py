@@ -290,7 +290,7 @@ class TestCollectPreflightData:
             data = review.collect.collect_preflight_data(job)
         assert data is not None
         assert "## Private Constraints" in data.architecture_md
-        assert data.architecture_path == "architecture.md (private)"
+        assert data.architecture_label == "architecture.md (private)"
         assert "#### architecture.md (private)" in review.collect.build_project_context(data)
 
     def test_architecture_committed_beats_private_in_preflight(
@@ -315,7 +315,13 @@ class TestCollectPreflightData:
             data = review.collect.collect_preflight_data(job)
         assert data is not None
         assert "## Committed" in data.architecture_md
-        assert data.architecture_path == ".agents/architecture.md"
+        assert "## Private" not in data.architecture_md
+        assert data.architecture_label == ".agents/architecture.md"
+        assert data.architecture_conflict is True
+        heading = review.collect.build_project_context(data)
+        assert "conflict" in heading
+        assert "private" in heading.lower()
+        assert "## Private" not in heading
 
     def test_architecture_ignores_claude_architecture_md(self, tmp_path):
         repo = tmp_path / "repo"
@@ -337,7 +343,7 @@ class TestCollectPreflightData:
             data = review.collect.collect_preflight_data(job)
         assert data is not None
         assert data.architecture_md == ""
-        assert data.architecture_path == ""
+        assert data.architecture_label == ""
 
     def test_agents_md_is_read_and_a_shadowing_claude_md_is_not(self, tmp_path):
         # The name belongs to core.project_context; what this pins is that the

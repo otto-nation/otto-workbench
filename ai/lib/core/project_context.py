@@ -240,7 +240,7 @@ def resolve_architecture(start: Path) -> ArchitectureContext:
     if layout.worktree is not None:
         tree_root: Path | None = layout.worktree
     elif layout.container is None:
-        tree_root = start
+        tree_root = start.resolve()
     else:
         tree_root = None
 

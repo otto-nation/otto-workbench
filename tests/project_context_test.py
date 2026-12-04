@@ -171,6 +171,15 @@ def test_architecture_finds_agents_in_non_git_directory(tmp_path):
     assert path.read_text() == "arch\n"
 
 
+def test_resolve_architecture_non_git_relative_start_is_absolute(tmp_path, monkeypatch):
+    _write(tmp_path, ".agents/architecture.md", "arch\n")
+    monkeypatch.chdir(tmp_path)
+    ctx = core.project_context.resolve_architecture(Path("."))
+    assert ctx.path is not None
+    assert ctx.path.is_absolute()
+    assert ctx.path == (tmp_path / ".agents" / "architecture.md").resolve()
+
+
 def test_architecture_ignores_claude_architecture_md(tmp_path):
     _write(tmp_path, ".claude/architecture.md", "old\n")
     ctx = core.project_context.resolve_architecture(tmp_path)

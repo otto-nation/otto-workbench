@@ -779,7 +779,8 @@ def _collect_project_context(wt: Path) -> _ProjectContext:
         instructions_md=instructions_md,
         instructions_path=instructions.path,
         architecture_md=architecture_md,
-        architecture_path=arch.label,
+        architecture_label=arch.label,
+        architecture_conflict=arch.conflict,
         review_checklists=review_checklists,
         profiles=profiles,
     )
@@ -927,7 +928,8 @@ def collect_preflight_data(job: ReviewJob) -> PreflightData:
         instructions_md=project_ctx.instructions_md,
         instructions_path=project_ctx.instructions_path,
         architecture_md=project_ctx.architecture_md,
-        architecture_path=project_ctx.architecture_path,
+        architecture_label=project_ctx.architecture_label,
+        architecture_conflict=project_ctx.architecture_conflict,
         review_checklists=project_ctx.review_checklists,
         review_profiles=project_ctx.profiles,
         omitted_files=fit.omitted,
@@ -1008,6 +1010,16 @@ def _format_file_contents(
     return parts
 
 
+def _architecture_heading(data: PreflightData) -> str:
+    label = data.architecture_label or core.project_context.ARCHITECTURE_FILE
+    if data.architecture_conflict:
+        return (
+            f"{label} (conflict: committed copy inlined; "
+            f"private {core.project_context.PRIVATE_ARCHITECTURE_FILE} also exists)"
+        )
+    return label
+
+
 def build_project_context(
     data: PreflightData,
     file_filter: list[str] | None = None,
@@ -1029,7 +1041,7 @@ def build_project_context(
     if data.architecture_md:
         parts += [
             "",
-            f"#### {data.architecture_path or core.project_context.ARCHITECTURE_FILE}",
+            f"#### {_architecture_heading(data)}",
             "",
             data.architecture_md,
         ]

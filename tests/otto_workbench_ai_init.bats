@@ -139,6 +139,19 @@ _run_in() {
   [[ "$output" == *"Existing architecture.md"* ]]
 }
 
+@test "ai init --force does not overwrite committed architecture when a private copy also exists" {
+  local container="$TMPDIR/c"
+  make_worktree_container "$container" "$SEED"
+  mkdir -p "$container/main/ansible" "$container/main/.agents"
+  printf '# Committed\n' > "$container/main/.agents/architecture.md"
+  printf '# Private\n' > "$container/architecture.md"
+
+  run _run_in "$container" ai init --force
+  [ "$status" -eq 0 ]
+  [ "$(cat "$container/main/.agents/architecture.md")" = "# Committed" ]
+  [[ "$output" == *"Existing architecture.md"* ]]
+}
+
 @test "ai init scaffolds .agents/architecture.md for ansible when no architecture.md exists" {
   local container="$TMPDIR/c"
   make_worktree_container "$container" "$SEED"

@@ -672,8 +672,11 @@ class PreflightData:
     # Repo-relative path of the file instructions_md was read from (AGENTS.md).
     instructions_path: str = ""
     # Display label of the file architecture_md was read from (.agents/architecture.md
-    # or architecture.md (private)).
-    architecture_path: str = ""
+    # or architecture.md (private)). Not a filesystem path — the private copy
+    # lives at <container>/architecture.md.
+    architecture_label: str = ""
+    # True when both a committed and a private architecture.md exist.
+    architecture_conflict: bool = False
     review_profiles: list = field(default_factory=list)
     omitted_files: list[str] = field(default_factory=list)
     # Every collected file's byte size, kept or dropped. The contents of a
@@ -722,7 +725,8 @@ class _ProjectContext:
     instructions_md: str
     instructions_path: str
     architecture_md: str
-    architecture_path: str
+    architecture_label: str
+    architecture_conflict: bool
     review_checklists: dict[str, str]
     profiles: list
 

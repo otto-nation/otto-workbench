@@ -216,7 +216,7 @@ class TestFormatPreflightData:
         assert "Security checks" in result
         assert "abc123 fix bug" in result
 
-    def test_uses_architecture_path_heading_when_provided(self):
+    def test_uses_architecture_label_heading_when_provided(self):
         data = PreflightData(
             diff="",
             commit_log="",
@@ -224,7 +224,7 @@ class TestFormatPreflightData:
             file_permissions={},
             instructions_md="",
             architecture_md="## Private Constraints",
-            architecture_path="architecture.md (private)",
+            architecture_label="architecture.md (private)",
         )
         result = review.collect.build_project_context(data)
         assert "#### architecture.md (private)" in result

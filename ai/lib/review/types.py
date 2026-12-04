@@ -671,6 +671,9 @@ class PreflightData:
     review_checklists: dict[str, str] = field(default_factory=dict)
     # Repo-relative path of the file instructions_md was read from (AGENTS.md).
     instructions_path: str = ""
+    # Display label of the file architecture_md was read from (.agents/architecture.md
+    # or architecture.md (private)).
+    architecture_path: str = ""
     review_profiles: list = field(default_factory=list)
     omitted_files: list[str] = field(default_factory=list)
     # Every collected file's byte size, kept or dropped. The contents of a

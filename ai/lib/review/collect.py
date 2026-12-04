@@ -758,18 +758,24 @@ def _collect_git_data(
     return diff, commit_log
 
 
-def _collect_project_context(
-    wt: Path,
-) -> tuple[str, str, dict[str, str], list]:
+@dataclass(frozen=True)
+class _ProjectContext:
+    instructions_md: str
+    instructions_path: str
+    architecture_md: str
+    architecture_path: str
+    review_checklists: dict[str, str]
+    profiles: list
+
+
+def _collect_project_context(wt: Path) -> _ProjectContext:
     # AGENTS.md is the only instructions file; core.project_context owns that
-    # for every reader of it.
+    # and architecture.md placement for every reader.
     instructions = core.project_context.resolve(wt)
     instructions_md = _read_file_safe(wt / instructions.path) if instructions.found else ""
 
-    architecture_md = ""
-    arch_path = core.project_context.architecture_path(wt)
-    if arch_path is not None:
-        architecture_md = _read_file_safe(arch_path)
+    arch = core.project_context.resolve_architecture(wt)
+    architecture_md = _read_file_safe(arch.path) if arch.path is not None else ""
 
     review_checklists: dict[str, str] = {}
     review_dir = wt / ".claude" / "review"
@@ -779,7 +785,14 @@ def _collect_project_context(
 
     profiles = load_profiles(str(wt))
 
-    return instructions_md, architecture_md, review_checklists, profiles
+    return _ProjectContext(
+        instructions_md=instructions_md,
+        instructions_path=instructions.path,
+        architecture_md=architecture_md,
+        architecture_path=arch.label,
+        review_checklists=review_checklists,
+        profiles=profiles,
+    )
 
 
 def _collect_file_data(
@@ -896,13 +909,16 @@ def collect_preflight_data(job: ReviewJob) -> PreflightData:
         job.wt_path, base, job.pr.files, include_worktree=job.mode == Mode.SELF,
         head=_delta_head(job),
     )
-    instructions_md, architecture_md, review_checklists, profiles = _collect_project_context(wt)
+    project_ctx = _collect_project_context(wt)
     all_contents, all_permissions, file_changes = _collect_file_data(wt, job.pr.files)
 
     base_size = (
         len(diff.encode())
         + fixed_preflight_bytes(
-            instructions_md, architecture_md, review_checklists, profiles,
+            project_ctx.instructions_md,
+            project_ctx.architecture_md,
+            project_ctx.review_checklists,
+            project_ctx.profiles,
         )
         + TEMPLATE_OVERHEAD_BYTES
     )
@@ -918,11 +934,12 @@ def collect_preflight_data(job: ReviewJob) -> PreflightData:
         commit_log=commit_log,
         file_contents=fit.included,
         file_permissions=fit.permissions,
-        instructions_md=instructions_md,
-        instructions_path=core.project_context.resolve(wt).path,
-        architecture_md=architecture_md,
-        review_checklists=review_checklists,
-        review_profiles=profiles,
+        instructions_md=project_ctx.instructions_md,
+        instructions_path=project_ctx.instructions_path,
+        architecture_md=project_ctx.architecture_md,
+        architecture_path=project_ctx.architecture_path,
+        review_checklists=project_ctx.review_checklists,
+        review_profiles=project_ctx.profiles,
         omitted_files=fit.omitted,
         file_sizes={p: len(c.encode()) for p, c in all_contents.items()},
         delta_diff=delta.diff,
@@ -1007,7 +1024,7 @@ def build_project_context(
 ) -> str:
     """The repository's own review guidance, scoped to ``file_filter``.
 
-    The repo's instructions file (AGENTS.md), `.agents/architecture.md`,
+    The repo's instructions file (AGENTS.md), `architecture.md` (committed or private),
     the review checklists, and the review
     profiles whose globs the filtered files match. An unfiltered call falls back
     to every profile rather than none, since a whole-review prompt has no group
@@ -1020,7 +1037,12 @@ def build_project_context(
     if data.instructions_md:
         parts += ["", f"#### {data.instructions_path or core.project_context.AGENTS_FILE}", "", data.instructions_md]
     if data.architecture_md:
-        parts += ["", "#### .agents/architecture.md", "", data.architecture_md]
+        parts += [
+            "",
+            f"#### {data.architecture_path or core.project_context.ARCHITECTURE_FILE}",
+            "",
+            data.architecture_md,
+        ]
     if data.review_checklists:
         parts.append("\n#### Review checklists")
         for name, content in data.review_checklists.items():

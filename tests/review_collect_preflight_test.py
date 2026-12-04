@@ -8,7 +8,7 @@ import sys
 from dataclasses import replace
 from pathlib import Path
 
-from conftest import add_self_origin, commit_all, git_out, init_repo
+from conftest import add_self_origin, add_worktree, commit_all, git_out, init_repo
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LIB_DIR = REPO_ROOT / "ai" / "lib"
@@ -270,12 +270,47 @@ class TestCollectPreflightData:
         assert len(data.commit_log) > 0
         assert data.omitted_files == []
 
-    def test_architecture_legacy_claude_path_is_still_read(self, tmp_path):
+    def test_architecture_private_container_path_is_collected(self, tmp_path, container):
+        (container / "architecture.md").write_text("## Private Constraints\n")
+        feat = add_worktree(container, "feat")
+        (feat / "main.go").write_text("package main\nfunc hello() {}\n")
+        commit_all(feat, "add hello")
+
+        job = _job(
+            tmp_path, [{"path": "main.go", "additions": 1, "deletions": 0}],
+            wt_path=str(feat),
+        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            data = review.collect.collect_preflight_data(job)
+        assert data is not None
+        assert "## Private Constraints" in data.architecture_md
+        assert data.architecture_path == "architecture.md (private)"
+        assert "#### architecture.md (private)" in review.collect.build_project_context(data)
+
+    def test_architecture_committed_beats_private_in_preflight(self, tmp_path, container):
+        (container / "architecture.md").write_text("## Private\n")
+        feat = add_worktree(container, "feat")
+        (feat / ".agents").mkdir()
+        (feat / ".agents" / "architecture.md").write_text("## Committed\n")
+        (feat / "main.go").write_text("package main\nfunc hello() {}\n")
+        commit_all(feat, "add committed architecture")
+
+        job = _job(
+            tmp_path, [{"path": "main.go", "additions": 1, "deletions": 0}],
+            wt_path=str(feat),
+        )
+        with contextlib.redirect_stdout(io.StringIO()):
+            data = review.collect.collect_preflight_data(job)
+        assert data is not None
+        assert "## Committed" in data.architecture_md
+        assert data.architecture_path == ".agents/architecture.md"
+
+    def test_architecture_ignores_claude_architecture_md(self, tmp_path):
         repo = tmp_path / "repo"
         init_repo(repo)
         (repo / "main.go").write_text("package main\n")
         (repo / ".claude").mkdir()
-        (repo / ".claude" / "architecture.md").write_text("## Legacy\n")
+        (repo / ".claude" / "architecture.md").write_text("## Ignored\n")
         commit_all(repo, "init")
         add_self_origin(repo)
         git_out(repo, "checkout", "-b", "feat", "-q")
@@ -289,7 +324,8 @@ class TestCollectPreflightData:
         with contextlib.redirect_stdout(io.StringIO()):
             data = review.collect.collect_preflight_data(job)
         assert data is not None
-        assert "## Legacy" in data.architecture_md
+        assert data.architecture_md == ""
+        assert data.architecture_path == ""
 
     def test_agents_md_is_read_and_a_shadowing_claude_md_is_not(self, tmp_path):
         # The name belongs to core.project_context; what this pins is that the

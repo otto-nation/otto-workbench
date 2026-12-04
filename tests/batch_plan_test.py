@@ -94,6 +94,16 @@ def test_review_needed_when_head_moved_inside_once_except(tmp_path):
     assert n.needed is True and "1111111" in n.reason
 
 
+def test_review_need_uses_passed_once_except(tmp_path):
+    f = tmp_path / "review.md"
+    store_record(f, record(), ReviewMeta(head_sha="1111111"))
+    n = batch.plan.review_need(
+        f, "2222222aaaa", repo="otto-nation/otto-workbench",
+        once_except=["otto-nation"],
+    )
+    assert n.needed is True and "1111111" in n.reason
+
+
 def test_review_not_needed_at_same_head_even_abbreviated(tmp_path):
     f = tmp_path / "review.md"
     store_record(f, record(), ReviewMeta(head_sha="abcdef0"))

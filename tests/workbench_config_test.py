@@ -87,7 +87,8 @@ def test_self_effort_is_on_the_key_surface():
 
 
 def test_once_except_is_on_the_key_surface():
-    assert config.workbench_config.defines_key("review.once_except")
+    assert config.workbench_config.defines_key(
+        config.workbench_config.REVIEW_ONCE_EXCEPT_KEY)
 
 
 def test_once_except_defaults_to_usemaximum(roots):
@@ -103,6 +104,13 @@ def test_once_except_loads_as_a_list(roots):
     assert config.workbench_config.load_config(project).review.once_except == [
         "acme",
     ]
+
+
+def test_once_except_refuses_a_malformed_owner(roots):
+    config_root, project = roots
+    _write(config_root / "config.yml", "review:\n  once_except: ['@usemaximum']\n")
+    with pytest.raises(config.workbench_config.ConfigError):
+        config.workbench_config.load_config(project)
 
 
 def test_self_effort_loads_as_effort(roots):

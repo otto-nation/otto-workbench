@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import os
+from pathlib import Path
+
 import pytest
 from unittest.mock import MagicMock
 
@@ -16,9 +19,14 @@ from pr.self_review_gate import coverage_required  # noqa: E402
 
 def test_coverage_required_is_strict_for_excepted_owners_and_empty_repo():
     assert coverage_required("", ["usemaximum"]) is True
+    assert coverage_required("usemaximum", ["usemaximum"]) is True
     assert coverage_required("usemaximum/maximum", ["usemaximum"]) is True
     assert coverage_required("otto-nation/otto-workbench", ["usemaximum"]) is False
     assert coverage_required("???/repo", ["usemaximum"]) is True
+    assert coverage_required("ghe.corp/acme/app", ["ghe.corp/acme"]) is True
+    assert coverage_required("ghe.corp/acme/app", ["acme"]) is False
+    assert coverage_required("acme/app", ["ghe.corp/acme"]) is False
+    assert coverage_required("otto-nation/otto-workbench", ["@usemaximum"]) is True
 
 
 def test_uncovered_refuses_before_token_nesting_push_ai_gh(h, capsys):
@@ -169,6 +177,24 @@ def test_skip_review_refuses_when_covered_sha_is_empty_and_a_review_exists(
     assert "does not cover HEAD" in err
     assert h.events == []
     assert not h.remote_has_branch()
+
+
+def test_skip_review_of_stale_review_uses_config_yml_once_except(h, capsys):
+    import config.workbench_config as wc
+    import config.workbench_config_write as ww
+    cfg_dir = Path(os.environ["WORKBENCH_CONFIG_DIR"])
+    cfg_dir.mkdir(parents=True, exist_ok=True)
+    (cfg_dir / wc.CONFIG_NAME).write_text("review:\n  once_except: [otto-nation]\n")
+    h.repo()
+    opts = CreateOptions(skip_review="one self review per PR only")
+    assert run_create_ungated(
+        h.ctx(repo="otto-nation/otto-workbench"), opts, self_review=STALE,
+    ) == 1
+    assert run_create_ungated(
+        h.ctx(repo="acme/app"), opts, self_review=STALE,
+    ) == 0
+    with pytest.raises(wc.ConfigScopeError):
+        ww.set_project_value(wc.REVIEW_ONCE_EXCEPT_KEY, "[acme]", h.wt)
 
 
 def test_skip_review_of_stale_review_outside_once_except(h, capsys):

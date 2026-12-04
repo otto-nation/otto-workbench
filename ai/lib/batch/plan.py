@@ -25,7 +25,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -509,7 +509,8 @@ def comments_need(node: dict, viewer: str, state: pr.state.PRState | None) -> St
 
 
 def review_need(review_file: Path, head_sha: str, *, local_head: str = "",
-                repo: str = "") -> StepNeed:
+                repo: str = "",
+                once_except: Sequence[str] | None = None) -> StepNeed:
     """Whether the self-review covers the commit a review would publish.
 
     That commit is the local worktree's HEAD when there is one — it carries any
@@ -517,13 +518,16 @@ def review_need(review_file: Path, head_sha: str, *, local_head: str = "",
     A fix commit the review counts as reviewed (`ReviewMeta.covered_sha`) covers
     the subject too. Owners outside ``review.once_except`` need only one
     self-review: a later HEAD move does not re-queue the step.
+    *once_except* is loaded from the global config when omitted, so a caller
+    walking many PRs can pass the list once.
     """
     subject = local_head or head_sha
     v = review.currency.self_review_verdict(review_file, subject)
     if v.covered:
         return StepNeed(False, "self-review is current")
     if v.review_exists and repo:
-        once_except = config.workbench_config.load_config_or_default().review.once_except
+        if once_except is None:
+            once_except = config.workbench_config.load_config_or_default().review.once_except
         if not pr.self_review_gate.coverage_required(repo, once_except):
             return StepNeed(False, "self-review already ran")
     of = v.reason
@@ -585,7 +589,8 @@ def _local_heads(repo_dir: str) -> dict[str, str]:
 def _row(node: dict, repo_dir: str, repo: str, local_head: str = "",
          ref_namespace: str = "", viewer: str = "",
          remote_heads: dict[str, str] | None = None, repo_key: str = "",
-         steps: frozenset[Step] | None = None) -> PlanRow:
+         steps: frozenset[Step] | None = None,
+         once_except: Sequence[str] | None = None) -> PlanRow:
     """One plan row; *steps* limits which needs are judged (None is every step).
 
     A rebase need left out is never computed, so a plan that does not ask for
@@ -624,7 +629,8 @@ def _row(node: dict, repo_dir: str, repo: str, local_head: str = "",
             (Step.CI, lambda: FORK_NEED if fork else ci_step_need(ci_state)),
             (Step.COMMENTS, lambda: comments_need(node, viewer, state)),
             (Step.REVIEW, lambda: review_need(_review_file(repo, branch), head,
-                                              local_head=local_head, repo=repo)),
+                                              local_head=local_head, repo=repo,
+                                              once_except=once_except)),
         ) if step in wanted},
         local_head=local_head, base_ref=base, is_fork=fork, ci_state=ci_state,
         ref_namespace=ref_namespace,
@@ -668,6 +674,7 @@ def rows_from_search(data: dict, repo_dirs: dict[str, str],
     viewer = (data.get("viewer") or {}).get("login", "")
     heads: dict[str, dict[str, str]] = {}
     keys: dict[str, str] = {}
+    once_except = config.workbench_config.load_config_or_default().review.once_except
     rows = []
     for n in (data.get("search") or {}).get("nodes") or []:
         name = (n.get("repository") or {}).get("nameWithOwner") or ""
@@ -681,7 +688,8 @@ def rows_from_search(data: dict, repo_dirs: dict[str, str],
         rows.append(_row(
             n, repo_dir, slug, heads[repo_dir].get(n.get("headRefName", ""), ""),
             (namespaces or {}).get(repo_dir, ""), viewer,
-            (remote_heads or {}).get(repo_dir), repo_key=keys[repo_dir], steps=steps))
+            (remote_heads or {}).get(repo_dir), repo_key=keys[repo_dir], steps=steps,
+            once_except=once_except))
     return sorted(rows, key=lambda r: (r.repo, r.pr))
 
 

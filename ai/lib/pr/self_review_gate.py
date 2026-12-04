@@ -38,13 +38,18 @@ SelfReviewGate = Callable[[str], SelfReviewVerdict]
 def coverage_required(repo: str, once_except: Sequence[str]) -> bool:
     """True when this repo still requires a covering self-review SHA.
 
-    *repo* is ``owner/name``. Owners listed in *once_except* keep the
-    covering-SHA gate; everywhere else one self-review per PR is enough.
-    An empty or unparsable *repo* is strict, so a caller that did not name
-    the owner cannot skip.
+    *repo* is ``owner/name`` or ``host/owner/name``. Owners listed in
+    *once_except* keep the covering-SHA gate; everywhere else one
+    self-review per PR is enough. An empty or unparsable *repo* is
+    strict, so a caller that did not name the owner cannot skip. A
+    malformed *once_except* entry is strict too (fail closed).
     """
-    owner_spec = (repo or "").split("/", 1)[0]
-    if not owner_spec:
+    parts = [p for p in (repo or "").split("/") if p]
+    if len(parts) == 2:
+        owner_spec = parts[0]
+    elif len(parts) == 3:
+        owner_spec = f"{parts[0]}/{parts[1]}"
+    else:
         return True
     try:
         parsed = parse_owner(owner_spec)
@@ -55,5 +60,5 @@ def coverage_required(repo: str, once_except: Sequence[str]) -> bool:
         try:
             excepted.append(parse_owner(spec))
         except ConfigValueError:
-            continue
+            return True
     return parsed in excepted

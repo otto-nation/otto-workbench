@@ -457,6 +457,10 @@ class ReviewConfig:
         # on the next re-review, and a negative slice keeps a surprising subset.
         if self.archive_keep < 1:
             raise ValueError(f"review.archive_keep must be at least 1, not {self.archive_keep}")
+        # Lazy: github_owners imports ConfigValueError from this module.
+        from config.github_owners import parse_owner
+        for spec in self.once_except:
+            parse_owner(spec)
 
 
 @dataclass(frozen=True)

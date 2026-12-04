@@ -351,6 +351,8 @@ class TestNameTheOpenPR:
         err = capsys.readouterr().err
         assert "https://gh/1358" in err
         assert "ready for review" in err
+        assert "say on the PR" not in err
+        assert "timeline" in err
 
     def test_it_falls_back_to_the_number_when_there_is_no_url(self, capsys):
         rebase.pr_snapshot.name_the_open_pr(

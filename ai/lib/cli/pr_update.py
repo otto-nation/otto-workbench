@@ -15,7 +15,9 @@ import cli.contract_notes
 import cli.needs
 import core.command_contract
 import core.publishing
+from core.errors import OperatorError
 from core.exit_codes import ExitCode
+import core.proc
 from core.tool_parser import ToolParser
 from core.trail import Trail, add_trail_args
 import git.client
@@ -134,7 +136,11 @@ def main(argv: list[str] | None = None) -> int:
 
 def _execute(args, ctx: pr.context.ResolvedContext, cwd: str, trail: Trail) -> int:
     """Choose, then rebase, merge, hold, or print the plan."""
-    facts = rebase.update.gather(cwd, ctx, fetch=not args.plan)
+    try:
+        facts = rebase.update.gather(cwd, ctx, fetch=not args.plan)
+    except OperatorError as exc:
+        print(json.dumps({"status": "error", "detail": str(exc)}), flush=True)
+        return int(ExitCode.FAILURE)
     plan = rebase.update.choose(facts, Strategy(args.strategy))
     if args.plan or plan.action is Action.HOLD:
         print(json.dumps(plan.as_json()), flush=True)
@@ -174,6 +180,10 @@ def _merge(cwd: str, ctx: pr.context.ResolvedContext, plan: rebase.update.Update
         if files:
             _print_merge(plan, files=files)
             return int(ExitCode.CONFLICTS)
+        print(json.dumps({
+            "status": "error", "strategy": "merge",
+            "detail": core.proc.failure_message("git merge failed", result),
+        }), flush=True)
         return int(ExitCode.FAILURE)
     if no_push or not plan.remote_sha:
         _print_merge(plan, pushed=False)

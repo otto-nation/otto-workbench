@@ -11,6 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
+import core.proc
+from core.errors import OperatorError
 import git.client
 import git.topology
 import pr.context
@@ -126,7 +128,10 @@ def gather(cwd: str, ctx: pr.context.ResolvedContext, *,
     ``fetch=False`` is ``--plan``: existing origin refs, no remote-tracking write.
     """
     if fetch:
-        git.client.run("fetch", "origin", cwd=cwd)
+        fetched = git.client.run("fetch", "origin", cwd=cwd)
+        if not fetched.ok:
+            raise OperatorError(core.proc.failure_message(
+                "git fetch origin failed", fetched))
     snapshot = rebase_pr_snapshot.fetch(cwd, ctx)
     default = git.topology.default_branch(cwd)
     base = pr.context.base_branch(ctx, known=snapshot.base_ref or "", cwd=cwd)

@@ -2,14 +2,20 @@
 
 import sys
 from pathlib import Path
+from unittest import mock
+
+import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LIB_DIR = REPO_ROOT / "ai" / "lib"
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
-from rebase.pr_snapshot import LookupStatus, PRSnapshot
-from rebase.update import Action, Strategy, UpdateFacts, choose
+from core.errors import OperatorError  # noqa: E402
+from core.proc import CmdResult  # noqa: E402
+import git.client  # noqa: E402
+from rebase.pr_snapshot import LookupStatus, PRSnapshot  # noqa: E402
+from rebase.update import Action, Strategy, UpdateFacts, choose, gather  # noqa: E402
 
 
 def _facts(*, snapshot, merges=False, default="main", remote_sha="abc"):
@@ -95,3 +101,25 @@ class TestStackedVsRelease:
         plan = choose(_facts(snapshot=_open(is_draft=False, base_ref="release/2")))
         assert plan.action is Action.HOLD
         assert plan.hold_reason == "ambiguous_base"
+
+
+class TestGatherFetch:
+    def test_a_failed_fetch_is_not_swallowed(self):
+        ctx = mock.Mock(branch="feat", pr_number=0)
+        failed = CmdResult(returncode=128, stderr="could not read")
+        with mock.patch.object(git.client, "run", return_value=failed):
+            with pytest.raises(OperatorError, match="git fetch origin failed: could not read"):
+                gather("/wt", ctx, fetch=True)
+
+    def test_plan_skips_fetch(self):
+        ctx = mock.Mock(branch="feat", pr_number=0)
+        with mock.patch.object(git.client, "run") as run, \
+             mock.patch("rebase.pr_snapshot.fetch",
+                        return_value=PRSnapshot(lookup=LookupStatus.NO_PR)), \
+             mock.patch("git.topology.default_branch", return_value="main"), \
+             mock.patch("pr.context.base_branch", return_value="main"), \
+             mock.patch.object(git.client, "lines", return_value=[]), \
+             mock.patch.object(git.client, "out", return_value=""):
+            facts = gather("/wt", ctx, fetch=False)
+        run.assert_not_called()
+        assert facts.default_branch == "main"

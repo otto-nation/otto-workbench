@@ -157,8 +157,8 @@ def name_the_open_pr(
         return
     where = snapshot.url or f"#{snapshot.number}"
     core.log.warn(f"This branch has an open PR, marked ready for review: {where}")
-    core.log.dim("Force-pushing rewrites what a reviewer may be reading — say on the "
-            "PR what this push changed.")
+    core.log.dim("Force-pushing rewrites what a reviewer may be reading — GitHub "
+            "records the rewrite on the PR timeline.")
     tinfo(trail, "ready_pr_push", "force-pushing a branch with a ready PR",
           data={"pr": snapshot.number, "url": snapshot.url,
                 "review_decision": snapshot.review_decision})

@@ -267,7 +267,7 @@ _warn_if_pr_is_open() {
 
   warn "This branch has an open PR: $url"
   if [[ "$is_draft" == "false" ]]; then
-    warn "  Marked ready for review — say on the PR what this push changes."
+    warn "  Marked ready for review — GitHub records the push on the PR timeline."
   fi
   return 0
 }

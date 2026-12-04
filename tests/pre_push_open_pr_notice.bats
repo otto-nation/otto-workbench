@@ -70,6 +70,9 @@ stub_gh_empty() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"open PR"* ]]
   [[ "$output" == *"ready for review"* ]]
+  [[ "$output" != *"say on the PR"* ]]
+  [[ "$output" == *"records the push on the PR timeline"* ]]
+  [[ "$output" != *"the rewrite"* ]]
 }
 
 @test "an open draft is reported without the ready line" {

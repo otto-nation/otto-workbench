@@ -12,6 +12,7 @@ if str(LIB_DIR) not in sys.path:
 
 import cli.pr_update  # noqa: E402
 from core.exit_codes import ExitCode  # noqa: E402
+from core.proc import CmdResult  # noqa: E402
 import git.client  # noqa: E402
 import pr.context  # noqa: E402
 import rebase.commands  # noqa: E402
@@ -116,7 +117,7 @@ def test_merge_pushes_under_the_pre_merge_tip(capsys):
 def test_merge_non_conflict_failure_prints_error_json(capsys):
     plan = UpdatePlan(action=Action.MERGE, base="main", lookup=LookupStatus.FOUND,
                       pr_number=7, remote_sha="abc" * 8)
-    failed = mock.Mock(ok=False, detail="not something we can merge")
+    failed = CmdResult(returncode=1, stderr="not something we can merge")
     with mock.patch.object(git.client, "run", return_value=failed), \
          mock.patch.object(git.client, "lines", return_value=[]), \
          mock.patch("core.publishing.run"):
@@ -125,7 +126,21 @@ def test_merge_non_conflict_failure_prints_error_json(capsys):
     payload = json.loads(capsys.readouterr().out.strip().splitlines()[0])
     assert payload["status"] == "error"
     assert payload["strategy"] == "merge"
-    assert payload["detail"] == "not something we can merge"
+    assert payload["detail"] == "git merge failed: not something we can merge"
+
+
+def test_fetch_failure_prints_error_json(capsys):
+    ctx = _ctx()
+    trail = mock.Mock()
+    failed = CmdResult(returncode=128, stderr="could not read")
+    with mock.patch.object(pr.context, "resolve", return_value=ctx), \
+         mock.patch.object(git.client, "run", return_value=failed), \
+         mock.patch.object(cli.pr_update.Trail, "start", return_value=trail):
+        rc = cli.pr_update.main([])
+    assert rc == int(ExitCode.FAILURE)
+    payload = json.loads(capsys.readouterr().out.strip().splitlines()[0])
+    assert payload["status"] == "error"
+    assert payload["detail"] == "git fetch origin failed: could not read"
 
 
 def test_merge_without_a_remote_tip_skips_the_push(capsys):

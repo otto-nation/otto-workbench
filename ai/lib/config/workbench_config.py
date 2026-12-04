@@ -293,7 +293,10 @@ class ModelsConfig:
     standard otherwise), and Pi runs ``workbench/auto``, which sends planning
     and investigation turns to deep, implementation to standard, compaction
     summaries to light, and a user turn that asks to dig deeper to deep for
-    that turn only. It needs all three tiers set, each naming its provider.
+    that turn only. A Pi ``subagent`` dispatch that names ``opus`` / ``grok`` /
+    ``gemini`` (or a Superpowers tier word) is rewritten onto the matching key
+    unless the user named that alias on this turn. Auto needs all three tiers
+    set, each naming its provider.
     """
 
     deep: str | None = None

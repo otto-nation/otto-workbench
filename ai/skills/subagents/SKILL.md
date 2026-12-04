@@ -11,8 +11,11 @@ skip: "Do not use when doing the work directly in this session with no agent dis
 # Delegating to Subagents
 
 The central rule for briefing, running, concurrently running, and reviewing AI
-agents. Routing between models is the harness's job. Rebase-output, fix-pass,
-and test specifics live with their owners (pointers below).
+agents. Routing between models is the harness's job: pass a workbench tier
+(`deep`, `standard`, `light`) as `model` on the subagent tool, never opus, grok,
+gemini, or a `provider/id`, unless the user named that model on this turn.
+Rebase-output, fix-pass, and test specifics live with their owners (pointers
+below).
 
 ## Implementation
 
@@ -105,14 +108,14 @@ and test specifics live with their owners (pointers below).
   mechanical regeneration task spent turns exploring the tree instead of running
   the command.
 - In a multi-PR orchestrator session, delegate codebase inspections of unfamiliar
-  modules to a read-only `gemini` subagent (`thinking: low`,
+  modules to a read-only `light` subagent (`thinking: low`,
   `tools: ["read", "grep", "find", "ls"]`) so file reads do not accumulate in the
   orchestrator's context window (observed 2026-11 through Pi's `subagent` tool).
-- The `gemini` shortcut is Flash — bulk extraction, `thinking: low`, read-only
+- The `light` tier is volume/rote — bulk extraction, `thinking: low`, read-only
   tools. Contested or architectural judgement is a separate pass: one read-only
-  `google-vertex/gemini-4-neon` dispatch at `thinking: high`, not a 3-model
-  fan-out. Observed 2026-11 through Pi's `subagent` / `consult` tools. Revisit
-  when the session router or those tools change.
+  `deep` dispatch at `thinking: high`, not a 3-model fan-out. Observed 2026-11
+  through Pi's `subagent` / `consult` tools. Revisit when the session router or
+  those tools change.
 
 ## Concurrency
 
@@ -178,8 +181,8 @@ and test specifics live with their owners (pointers below).
   2026-11 (opus plan, grok implementers): citations were off by 1 to 10 lines in
   three of the six tasks implemented, and one pointed at a comment that did not say what the
   plan claimed. Implementers that re-checked and reported the drift lost nothing
-- Have a read-only opus pass plan before implementers start, and treat its
-  spec-issues list as a gate. Observed 2026-11 (opus through pi's `subagent`
+- Have a read-only `deep` pass over the plan before implementers start, and treat
+  its spec-issues list as a gate. Observed 2026-11 (deep through pi's `subagent`
   tool, writing only the plan file): handed an approved design, it returned 12
   issues before any code — the step the design extended ran from a directory with
   no worktrees and so removed nothing on any machine, the tool never removes the

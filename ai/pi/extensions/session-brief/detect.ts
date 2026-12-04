@@ -1,14 +1,15 @@
 /**
  * The session brief's pure half: when a brief is due, what the model is shown and
  * asked, how its answer is read, whether the session title may change, and the
- * `pi-sessions` command lines. Node built-ins and `_shared/spend.ts` only, so
+ * `pi-sessions` command lines. Node built-ins, `_shared/spend.ts` and
+ * `_shared/tiers.ts` only, so
  * tests/pi_extensions_session_brief.bats loads it under plain `node`; wire.ts
  * holds the handlers.
  */
 
-import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import type { SpendItem } from "../_shared/spend.ts";
+import { parsePartialTiers, readTiersText as readTiersJson } from "../_shared/tiers.ts";
 
 export { spendFromEntries } from "../_shared/spend.ts";
 
@@ -22,8 +23,6 @@ const COMMAND_CHARS = 200;
 
 /** The checkout's ai/bin/pi-sessions: this file is loaded from its real path, not the install symlink. */
 export const PI_SESSIONS = fileURLToPath(new URL("../../../bin/pi-sessions", import.meta.url));
-/** lib/config_cli.py, the one reader of config.yml — the source model-router reads its tiers from. */
-const CONFIG_CLI = fileURLToPath(new URL("../../../../lib/config_cli.py", import.meta.url));
 
 export interface PrRef { repo: string; number: number; url: string; title: string }
 export interface Facts { worktrees: string[]; prs: PrRef[] }
@@ -157,14 +156,8 @@ export function parseBrief(text: string): Brief | null {
 
 /** The light tier from `config models` output TEXT; null when it is missing or unreadable. */
 export function lightTierRef(text: string | null): TierRef | null {
-  if (!text) return null;
-  try {
-    const light = JSON.parse(text)?.tiers?.light;
-    if (!light || typeof light.id !== "string" || !light.id) return null;
-    return { provider: typeof light.provider === "string" && light.provider ? light.provider : null, id: light.id };
-  } catch {
-    return null;
-  }
+  const light = parsePartialTiers(text).light;
+  return light ? { provider: light.provider, id: light.id } : null;
 }
 
 /**
@@ -172,16 +165,7 @@ export function lightTierRef(text: string | null): TierRef | null {
  * a brief is minutes apart, and a tier changed in config.yml reaches the next one.
  */
 export function readTiersText(): string | null {
-  try {
-    return execFileSync("python3", [CONFIG_CLI, "models"], {
-      encoding: "utf8",
-      stdio: ["ignore", "pipe", "ignore"],
-      env: { ...process.env, NO_COLOR: "1" },
-      timeout: 10_000,
-    });
-  } catch {
-    return null;
-  }
+  return readTiersJson();
 }
 
 interface ModelLike { provider: string; id: string }

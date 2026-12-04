@@ -24,16 +24,19 @@ bash ~/.agents/skills/anatomy/generate-anatomy.sh
 ```
 
 The generator is idempotent — repeated runs at the same git HEAD are instant no-ops.
-On large repositories (tens of thousands of tracked files) it takes ~30 seconds;
-start it as a background job rather than blocking.
+On large repositories (tens of thousands of tracked files) it takes ~30 seconds.
+Run it in the foreground and wait for it to finish before Step 2: it writes a
+temp file and only atomically moves that to `.claude/anatomy.md` when done, so a
+backgrounded run leaves Step 2 reading a stale index or none at all. Do not
+start it as a background job in a one-shot or subagent session.
 
 2. **Report the result**
 
-Read the header comment of `.claude/anatomy.md` at the repo root and report the
-commit SHA, tracked file count, detailed vs. indexed directories, and estimated
-tokens. If `.claude/anatomy.md` was not created, state why — the generator skips
-when there is no working tree (such as a bare-repo container) or no `.claude/`
-directory.
+After the generator command has exited, read the header comment of
+`.claude/anatomy.md` at the repo root and report the commit SHA, tracked file
+count, detailed vs. indexed directories, and estimated tokens. If
+`.claude/anatomy.md` was not created, state why — the generator skips when there
+is no working tree (such as a bare-repo container) or no `.claude/` directory.
 
 ## When to use
 

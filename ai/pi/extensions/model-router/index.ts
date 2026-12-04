@@ -12,6 +12,7 @@ import {
   planFileTest,
   spendFromEntries,
 } from "./detect.ts";
+import { injectThoughtSignatures } from "./thought.ts";
 
 // setStatus adds a line under Pi's footer. setFooter would replace cwd and tokens.
 function bindSpendStatus(pi: ExtensionAPI): void {
@@ -46,6 +47,7 @@ function bindSpendStatus(pi: ExtensionAPI): void {
  */
 export default function (pi: ExtensionAPI) {
   bindSpendStatus(pi);
+  pi.on("before_provider_request", (event) => injectThoughtSignatures(event.payload));
   // One predicate per working directory: resolving the workspace spawns git and
   // resolve-workspace, and a session asks on every request.
   const planTests = new Map<string, (path: string) => boolean>();

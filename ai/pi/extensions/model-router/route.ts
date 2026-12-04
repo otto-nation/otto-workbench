@@ -16,11 +16,12 @@
  *   building  — standard, while the latest is an implementation action
  *
  * A deep skill is a planning skill (brainstorming, writing-plans, migrate) or
- * an investigation skill (debugger, incident, systematic-debugging). Writing
- * the plan keeps a session planning. The first successful edit or write
- * outside the workspace's plans and specs, a successful mutating bash outside
- * scratch and those plans, or an execution skill (executing-plans,
- * subagent-driven-development, test-driven-development,
+ * an investigation skill (debugger, incident, systematic-debugging,
+ * session-postmortem, postmortem). Writing the plan keeps a session planning,
+ * as does writing a session POSTMORTEM.md under the state dir (detect.ts).
+ * The first successful edit or write outside those paths, a successful
+ * mutating bash outside scratch and those paths, or an execution skill
+ * (executing-plans, subagent-driven-development, test-driven-development,
  * finishing-a-development-branch) moves it to building. Loading a deep skill
  * again — a second feature, or an investigation after a fix — brings deep
  * back. The phase is router state: it follows the session tree, and when
@@ -55,6 +56,8 @@ export const DEEP_SKILLS: readonly string[] = [
   "debugger",
   "incident",
   "systematic-debugging",
+  "session-postmortem",
+  "postmortem",
 ];
 
 /** Skills whose load means implementation has started. */

@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
-import { isAbsolute, relative, resolve } from "node:path";
+import { homedir } from "node:os";
+import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { statements } from "../_shared/statements.ts";
 import { tokenize, type Token } from "../_shared/tokenize.ts";
@@ -109,7 +110,7 @@ function failureLine(error: unknown): string {
 export function planFileTest(cwd: string): (path: string) => boolean {
   const verdicts = new Map<string, boolean>();
   return (path: string) => {
-    const full = isAbsolute(path) ? path : resolve(cwd, path);
+    const full = expandToolPath(path, cwd);
     let verdict = verdicts.get(full);
     if (verdict === undefined) {
       verdict = isPlanFile(full);
@@ -119,7 +120,46 @@ export function planFileTest(cwd: string): (path: string) => boolean {
   };
 }
 
+/**
+ * Tool paths as Pi stores them: a leading `@` stripped, `~/` expanded against
+ * HOME, then relative paths resolved from CWD. Matches Pi's resolveToCwd.
+ */
+function expandToolPath(path: string, cwd: string): string {
+  let p = path.startsWith("@") ? path.slice(1) : path;
+  if (p === "~" || p.startsWith("~/")) {
+    p = resolve(envValue("HOME") ?? homedir(), p.slice(2));
+  }
+  return isAbsolute(p) ? p : resolve(cwd, p);
+}
+
+function envValue(name: string): string | undefined {
+  const value = process.env[name];
+  return value ? value : undefined;
+}
+
+/** One state root, matching lib/roots.sh `_wb_root` for WORKBENCH_STATE_DIR. */
+function stateDir(): string {
+  const xdg = envValue("XDG_STATE_HOME");
+  return (
+    envValue("WORKBENCH_STATE_DIR") ??
+    (xdg ? `${xdg}/workbench` : undefined) ??
+    `${envValue("HOME") ?? ""}/.local/state/workbench`
+  );
+}
+
+/** `$STATE/sessions/<id>/POSTMORTEM.md` — a planning artifact, not code. */
+function isSessionPostmortem(full: string): boolean {
+  const roots = [stateDir(), canonical(stateDir())];
+  return [full, canonical(full)].some((path) => {
+    if (basename(path) !== "POSTMORTEM.md") return false;
+    const sessions = dirname(dirname(path));
+    if (basename(sessions) !== "sessions") return false;
+    return roots.includes(dirname(sessions));
+  });
+}
+
 function isPlanFile(full: string): boolean {
+  if (isSessionPostmortem(full)) return true;
   const workspace = workspaceFor(nearestExistingDir(full));
   if (!workspace) return false;
   // Both spellings of each side: macOS reports /var as /private/var to anything

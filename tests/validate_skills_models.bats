@@ -72,6 +72,15 @@ teardown() {
   [[ "$output" == *"concrete model as a dispatch target"* ]]
 }
 
+@test "an Observed grok in a later list item does not flag an earlier dispatch bullet" {
+  _make_skill plan-review
+  printf '\n- One item per dispatch for implementers.\n- Observed 2026-11 (grok through pi'\''s subagent tool).\n' \
+    >> "$FAKE_WORKBENCH/ai/skills/plan-review/SKILL.md"
+
+  _run_validate --quiet
+  [ "$status" -eq 0 ]
+}
+
 @test "a dispatch that also says revisit when still fails" {
   _make_skill plan-review
   printf '\nDispatch a read-only `opus` subagent. Revisit when the stall timeout changes.\n' \

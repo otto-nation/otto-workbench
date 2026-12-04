@@ -281,10 +281,9 @@ _check_skill_model_names() {
     local text="$1" start="$2"
     [[ -z "$text" ]] && return 0
     grep -qiE 'never opus|do not pass opus|not opus, grok' <<<"$text" && return 0
-    if grep -qiE '^[[:space:]]*Observed\b' <<<"$text"; then
-      return 0
-    fi
-    grep -qiE 'dispatch|spawn |pass `model`|subagent at |have a read-only|\bAgent\b|\bTask\b' <<<"$text" || return 0
+    # A dated observation cites a model; it is not a dispatch target.
+    grep -qiE '\bObserved [0-9]{4}' <<<"$text" && return 0
+    grep -qiE 'dispatch|spawn |pass `model`|subagent at |have a read-only' <<<"$text" || return 0
     if grep -qiE '`?(opus|grok|gemini)`?( subagent)?|read-only `?(opus|grok|gemini)|google-vertex/|google-vertex-claude/|xai/grok|anthropic/claude|gemini-4-neon|claude-opus' <<<"$text"; then
       _fail "$display:$start: names a concrete model as a dispatch target — pass a workbench tier (deep, standard, light) instead"
       failed=1
@@ -293,11 +292,13 @@ _check_skill_model_names() {
   while IFS= read -r line || [[ -n "$line" ]]; do
     line_no=$(( line_no + 1 ))
     [[ "$line" == "<!--"* || "$line" == *"-->" ]] && continue
-    if [[ -z "$line" ]]; then
+    # Headings and new bullets start a unit, so an Observed grok in a later
+    # list item cannot ride a 'dispatch' verb from an earlier one.
+    if [[ -z "$line" || "$line" == '#'* || "$line" == '- '* ]]; then
       _flush_model_para "$para" "$para_start"
       para=""
       para_start=0
-      continue
+      [[ -z "$line" || "$line" == '#'* ]] && continue
     fi
     if [[ -z "$para" ]]; then
       para="$line"

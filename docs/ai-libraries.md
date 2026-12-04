@@ -10065,6 +10065,27 @@ by path, so the field is the declaration of which `ai/bin` name that is. The
 command/domain/phase join in `tests/cli_join_test.py` is what keeps it from
 going stale now that no `pr` code path would notice if it did.
 
+### cli/resolve_architecture.py
+
+Locate a repository's architecture.md or compute its write path.
+
+An ``architecture.md`` lives in one of two places, chosen by the user on first
+run: committed in the working tree (``<worktree>/.agents/architecture.md``) or
+private at the bare-repo container (``<container>/architecture.md``).
+
+```
+resolve-architecture [DIR]
+resolve-architecture --target committed|private [DIR]
+resolve-architecture --json [DIR]
+```
+
+Exit codes:
+  0  resolved; path (or JSON with ``--json``) is on stdout
+  1  DIR is not a directory, or the requested ``--target`` mode is unavailable
+     (for example ``--target private`` in an ordinary clone with no container)
+  2  no existing ``architecture.md`` found (default discovery mode), or usage
+     error
+
 ### cli/retro_consume.py
 
 Delete the local reviews a retro consumed, if the record answers to it.

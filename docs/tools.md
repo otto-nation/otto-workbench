@@ -28,6 +28,7 @@ Complete catalog of workbench scripts, installed tools, and shell aliases. Gener
 | `retro-scan` | Scan PR review comments and cross-reference against coding rules |
 | `retro-consume` | Delete the local reviews a retro consumed, for the scan ID that recorded them |
 | `wiki` | Mechanical operations over a compiled knowledge base — status, lint, signals, archive, source hashes, index, browsing link, snapshots |
+| `resolve-architecture` | Locate a repo's architecture.md (committed .agents/architecture.md or private <container>/architecture.md), or print the target path for a chosen mode |
 | `standup` | JSON inventory of the current user's PRs in one GitHub org, including unaddressed review comments |
 | `workbench-reference` | Reference card — lists all workbench skills, agents, and reuse modes |
 | `ci-check` | Fetch CI run data, classify failures, and output status dashboard |
@@ -1259,6 +1260,39 @@ Backed-Up Memories (`ai/memory` in the workbench), and Workbench Artifacts
 | `-V`, `--version` | print version and exit. |
 | `--home` `<dir>` | home directory override (for testing; default: `$HOME`). |
 | `--workbench` `<dir>` | workbench directory (default: $OTTO_WORKBENCH, else the checkout this runs from). |
+
+### `resolve-architecture`
+
+Locate a repository's architecture.md or print its target write path.
+
+An ``architecture.md`` lives in one of two places, chosen on first run:
+committed in the working tree (``<worktree>/.agents/architecture.md``) or
+private at the bare-repo container (``<container>/architecture.md``).
+
+```
+resolve-architecture [DIR]
+resolve-architecture --target committed|private [DIR]
+resolve-architecture --json [DIR]
+```
+
+Default mode searches in precedence order — committed, then private — prints
+the resolved absolute path on stdout, and exits `0`. Exit `2` means no
+`architecture.md` exists for the repository. When both committed and private
+files exist, stdout carries the winning path and stderr warns about the split.
+
+`--target committed` prints `<worktree>/.agents/architecture.md`. `--target
+private` prints `<container>/architecture.md` and exits `1` in an ordinary
+clone that has no bare-repo container (convert with `wt-init` or choose
+committed mode).
+
+**Flags**
+
+| Flag | Description |
+|------|-------------|
+| `-V`, `--version` | print version and exit. |
+| `--target` `<committed\|private>` | print the write path for this mode instead of searching for an existing file. |
+| `--json` | emit structured JSON on stdout. |
+| `[<directory>]` | directory inside the repository (default: current directory). |
 
 ### `retro-consume`
 

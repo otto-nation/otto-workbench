@@ -37,6 +37,10 @@ export default function (pi: ExtensionAPI) {
     droppedCalls.clear();
   });
 
+  pi.on("agent_end", async () => {
+    droppedCalls.clear();
+  });
+
   pi.on("before_agent_start", async (event) => {
     addBashTimeoutGuideline(event.systemPromptOptions.toolGuidelines);
   });

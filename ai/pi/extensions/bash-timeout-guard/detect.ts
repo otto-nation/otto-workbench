@@ -230,27 +230,25 @@ export interface ToolResultContentPart {
   [key: string]: unknown;
 }
 
-export interface DropResultPatch {
-  content: ToolResultContentPart[];
-  structuredContent?: unknown;
-}
-
 /**
  * Build a `tool_result` patch that appends `modelDropNote` without mutating
  * *content* or dropping *structuredContent* (Pi drops `structuredContent` when
  * a handler returns `content` alone).
+ *
+ * Generic over the caller's part and structured types so index.ts stays
+ * assignable to Pi's `ToolResultEventResult` without this file importing the SDK.
  */
-export function appendDropNoteToResult(
-  content: readonly ToolResultContentPart[] | undefined,
-  structuredContent: unknown,
+export function appendDropNoteToResult<
+  TPart extends ToolResultContentPart,
+  TStructured,
+>(
+  content: readonly TPart[] | undefined,
+  structuredContent: TStructured | undefined,
   writer: string,
   dropped: number,
-): DropResultPatch {
+): { content: (TPart | { type: "text"; text: string })[]; structuredContent?: TStructured } {
   const parts = Array.isArray(content) ? content : [];
-  const next: ToolResultContentPart[] = [
-    ...parts,
-    { type: "text", text: modelDropNote(writer, dropped) },
-  ];
+  const next = [...parts, { type: "text" as const, text: modelDropNote(writer, dropped) }];
   return structuredContent === undefined
     ? { content: next }
     : { content: next, structuredContent };

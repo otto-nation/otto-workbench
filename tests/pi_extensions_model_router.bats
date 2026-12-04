@@ -326,6 +326,8 @@ _plan_test() {
   printf 'x\n' > "$state/sessions/abc-123/POSTMORTEM.md"
   export HOME="$home"
   unset WORKBENCH_STATE_DIR XDG_STATE_HOME || true
+  # The subject is the unexpanded token Pi stores, not a shell expansion.
+  # shellcheck disable=SC2088
   run _plan_test "$BATS_TEST_TMPDIR" \
     "~/.local/state/workbench/sessions/abc-123/POSTMORTEM.md" \
     "@~/.local/state/workbench/sessions/abc-123/POSTMORTEM.md"

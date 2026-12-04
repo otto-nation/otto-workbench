@@ -58,7 +58,7 @@ export default function (pi: ExtensionAPI) {
   // a dispatched alias onto the matching tier unless the user named it.
   let lastUserPrompt = "";
   pi.on("before_agent_start", (event) => {
-    if (event.messageType === "user" && event.prompt) lastUserPrompt = event.prompt;
+    lastUserPrompt = event.messageType === "user" ? (event.prompt ?? "") : "";
     const extra = subagentTierGuidelines(loadPartialTiers());
     if (extra.length === 0) return;
     const opts = event.systemPromptOptions;

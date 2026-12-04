@@ -26,25 +26,36 @@ export interface SubagentCallInput {
 }
 
 /**
+ * Workbench and Superpowers tier words. These are never a user-named vendor
+ * shortcut: "do a deep review" must still resolve to `models.deep`.
+ */
+const TIER_WORDS = new Set([
+  "deep",
+  "standard",
+  "light",
+  "capable",
+  "most capable",
+  "mid-tier",
+  "cheap",
+  "cheapest",
+  "fast",
+]);
+
+/**
  * Slash-free names the vendor `subagent` tool treats as shortcuts, plus the
  * workbench and Superpowers tier words. Anything containing `/` is a
- * `provider/id` and is left alone.
+ * `provider/id` and is left alone. Versioned family ids (opus-5.6, grok-4.7)
+ * match by prefix in `aliasTier` so the table does not have to list each cut.
  */
 const ALIAS_TIER: Record<string, Tier> = {
   deep: "deep",
   capable: "deep",
   "most capable": "deep",
   opus: "deep",
-  "opus-5": "deep",
-  "opus-5.5": "deep",
-  "opus-5-5": "deep",
-  "claude-opus-5": "deep",
-  "claude-opus-5-5": "deep",
   standard: "standard",
   "mid-tier": "standard",
   sonnet: "standard",
   grok: "standard",
-  "grok-4.6": "standard",
   light: "light",
   cheap: "light",
   cheapest: "light",
@@ -52,9 +63,19 @@ const ALIAS_TIER: Record<string, Tier> = {
   haiku: "light",
   gemini: "light",
   "gemini-flash": "light",
-  "gemini-3.8-flash": "light",
-  "gemini-3.7-flash": "light",
 };
+
+function aliasTier(name: string): Tier | undefined {
+  const key = name.toLowerCase();
+  const exact = ALIAS_TIER[key];
+  if (exact) return exact;
+  if (/^(claude-)?opus(\b|-)/.test(key) || key.startsWith("claude-opus")) return "deep";
+  if (/^(claude-)?sonnet(\b|-)/.test(key) || key.startsWith("claude-sonnet")) return "standard";
+  if (/^grok(\b|-)/.test(key)) return "standard";
+  if (/^(claude-)?haiku(\b|-)/.test(key) || key.startsWith("claude-haiku")) return "light";
+  if (/^gemini(\b|-)/.test(key)) return "light";
+  return undefined;
+}
 
 const TIER_USE: Record<Tier, string> = {
   deep:
@@ -75,11 +96,23 @@ function escapeRegExp(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Whether PROMPT names TOKEN as its own word, case-insensitive. */
+/**
+ * Whether this turn asks to use TOKEN as a vendor shortcut. Hyphens stay part
+ * of the token so `gemini-cli` is not `gemini`. Incidental or negated mentions
+ * ("opus was too slow", "don't use opus") do not count.
+ */
 export function userNamedModel(prompt: string, token: string): boolean {
   const trimmed = token.trim();
   if (!trimmed) return false;
-  return new RegExp(`(^|[^A-Za-z0-9_])${escapeRegExp(trimmed)}([^A-Za-z0-9_]|$)`, "i").test(prompt);
+  const t = escapeRegExp(trimmed);
+  const word = `(^|[^A-Za-z0-9_-])${t}([^A-Za-z0-9_-]|$)`;
+  if (!new RegExp(word, "i").test(prompt)) return false;
+  if (new RegExp(`\\b(don'?t|do not|never|not)\\s+(use\\s+)?${t}\\b`, "i").test(prompt)) return false;
+  if (new RegExp(`${word}\\s+was\\b`, "i").test(prompt)) return false;
+  return (
+    new RegExp(`\\b(use|using|run(?:ning)?|pass(?:ing)?|on|with)\\s+${t}\\b`, "i").test(prompt) ||
+    new RegExp(`${word}\\s+for\\b`, "i").test(prompt)
+  );
 }
 
 /**
@@ -98,9 +131,10 @@ export function resolveSubagentModel(
   const trimmed = requested?.trim() ?? "";
   if (!trimmed) return undefined;
   if (trimmed.includes("/")) return trimmed;
-  const tier = ALIAS_TIER[trimmed.toLowerCase()];
+  const key = trimmed.toLowerCase();
+  const tier = aliasTier(trimmed);
   if (!tier) return trimmed;
-  if (userNamedModel(userPrompt, trimmed)) return trimmed;
+  if (!TIER_WORDS.has(key) && userNamedModel(userPrompt, trimmed)) return trimmed;
   const ref = tiers[tier];
   return ref ? formatTierTarget(ref) : undefined;
 }

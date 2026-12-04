@@ -276,17 +276,37 @@ _validate_cadence_matches_hook() {
 # provider/id, bypasses models.* the next time those names move. Observations
 # ("Observed 2026-11 (opus plan…)") and "never pass opus" teaching lines stay.
 _check_skill_model_names() {
-  local file="$1" display="$2" line_no=0 line failed=0
+  local file="$1" display="$2" line_no=0 line failed=0 para="" para_start=0
+  _flush_model_para() {
+    local text="$1" start="$2"
+    [[ -z "$text" ]] && return 0
+    grep -qiE 'never opus|do not pass opus|not opus, grok' <<<"$text" && return 0
+    if grep -qiE '^[[:space:]]*Observed\b' <<<"$text"; then
+      return 0
+    fi
+    grep -qiE 'dispatch|spawn |pass `model`|subagent at |have a read-only|\bAgent\b|\bTask\b' <<<"$text" || return 0
+    if grep -qiE '`?(opus|grok|gemini)`?( subagent)?|read-only `?(opus|grok|gemini)|google-vertex/|google-vertex-claude/|xai/grok|anthropic/claude|gemini-4-neon|claude-opus' <<<"$text"; then
+      _fail "$display:$start: names a concrete model as a dispatch target — pass a workbench tier (deep, standard, light) instead"
+      failed=1
+    fi
+  }
   while IFS= read -r line || [[ -n "$line" ]]; do
     line_no=$(( line_no + 1 ))
     [[ "$line" == "<!--"* || "$line" == *"-->" ]] && continue
-    grep -qiE 'observed|revisit when|never opus|do not pass opus|not opus, grok' <<<"$line" && continue
-    grep -qiE 'dispatch|pass `model`|subagent at |have a read-only' <<<"$line" || continue
-    if grep -qiE '`?(opus|grok|gemini)`?( subagent)?|read-only `?(opus|grok|gemini)|google-vertex/|google-vertex-claude/|xai/grok|anthropic/claude|gemini-4-neon|claude-opus' <<<"$line"; then
-      _fail "$display:$line_no: names a concrete model as a dispatch target — pass a workbench tier (deep, standard, light) instead"
-      failed=1
+    if [[ -z "$line" ]]; then
+      _flush_model_para "$para" "$para_start"
+      para=""
+      para_start=0
+      continue
+    fi
+    if [[ -z "$para" ]]; then
+      para="$line"
+      para_start=$line_no
+    else
+      para+=" $line"
     fi
   done < "$file"
+  _flush_model_para "$para" "$para_start"
   if (( failed == 0 )); then
     _pass "$display: subagent dispatches name workbench tiers, not models"
   fi

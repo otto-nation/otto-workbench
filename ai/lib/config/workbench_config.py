@@ -295,8 +295,8 @@ class ModelsConfig:
     summaries to light, and a user turn that asks to dig deeper to deep for
     that turn only. A Pi ``subagent`` dispatch that names ``opus`` / ``grok`` /
     ``gemini`` (or a Superpowers tier word) is rewritten onto the matching key
-    unless the user named that alias on this turn. It needs all three tiers set,
-    each naming its provider.
+    unless the user named that alias on this turn. Auto needs all three tiers
+    set, each naming its provider.
     """
 
     deep: str | None = None

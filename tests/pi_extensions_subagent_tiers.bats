@@ -63,6 +63,41 @@ _resolve() {
   [ "$output" = "opus" ]
 }
 
+@test "a workbench tier word in the user prompt still rewrites to models.*" {
+  run _resolve deep "do a deep review"
+  [ "$output" = "google-vertex/gemini-4-neon" ]
+}
+
+@test "standard in the user prompt still rewrites to models.standard" {
+  run _resolve standard "follow the standard format"
+  [ "$output" = "xai/grok-4.6" ]
+}
+
+@test "light in the user prompt still rewrites to models.light" {
+  run _resolve light "run a light pass"
+  [ "$output" = "google-vertex-claude/claude-haiku-4-5@20251001" ]
+}
+
+@test "gemini-cli does not count as naming gemini" {
+  run _resolve gemini "run gemini-cli on the tree"
+  [ "$output" = "google-vertex-claude/claude-haiku-4-5@20251001" ]
+}
+
+@test "do not use opus does not keep the opus shortcut" {
+  run _resolve opus "don't use opus"
+  [ "$output" = "google-vertex/gemini-4-neon" ]
+}
+
+@test "opus was too slow does not keep the opus shortcut" {
+  run _resolve opus "opus was too slow"
+  [ "$output" = "google-vertex/gemini-4-neon" ]
+}
+
+@test "a future versioned opus id rewrites to models.deep" {
+  run _resolve opus-5.6
+  [ "$output" = "google-vertex/gemini-4-neon" ]
+}
+
 @test "an unset models.deep cannot leak the opus shortcut" {
   run node --input-type=module -e "
     const { resolveSubagentModel } = await import('$ROUTER/subagent.ts');
@@ -120,4 +155,58 @@ _resolve() {
   " '{"tiers":{"deep":{"provider":"anthropic","id":"claude-opus-5-5","level":null},"standard":{"provider":null,"id":"claude-sonnet-5-5","level":null}}}'
   [ "$status" -eq 3 ]
   [[ "$output" == *"set models.standard, models.light in config.yml"* ]]
+}
+
+_seed_router_tiers() {
+  export WORKBENCH_CONFIG_DIR="$BATS_TEST_TMPDIR/config"
+  mkdir -p "$WORKBENCH_CONFIG_DIR"
+  printf '%s\n' 'models:' '  deep: google-vertex/gemini-4-neon:high' '  standard: xai/grok-4.6:high' '  light: google-vertex-claude/claude-haiku-4-5@20251001:low' '  session: auto' \
+    > "$WORKBENCH_CONFIG_DIR/config.yml"
+}
+
+@test "tool_call rewrites a subagent opus model onto models.deep" {
+  _seed_router_tiers
+  run node --input-type=module -e '
+    const { default: register } = await import(process.argv[1]);
+    const handlers = {};
+    register({ registerVirtualModel() {}, on(event, fn) { handlers[event] = fn; } });
+    const event = {
+      messageType: "user",
+      prompt: "review the plan",
+      systemPromptOptions: { promptGuidelines: ["Prefer grok for most subagents. gemini is volume/rote; opus is judgement."] },
+    };
+    await handlers.before_agent_start(event);
+    const input = { model: "opus" };
+    await handlers.tool_call({ toolName: "subagent", input });
+    const g = event.systemPromptOptions.promptGuidelines.join("\n");
+    console.log(JSON.stringify({ model: input.model, strippedVendor: !g.includes("Prefer grok"), namesDeep: g.includes("models.deep") }));
+  ' -- "$ROUTER/index.ts"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"model":"google-vertex/gemini-4-neon"'* ]]
+  [[ "$output" == *'"strippedVendor":true'* ]]
+  [[ "$output" == *'"namesDeep":true'* ]]
+}
+
+@test "a custom-message turn does not keep the previous user prompt for the escape hatch" {
+  _seed_router_tiers
+  run node --input-type=module -e '
+    const { default: register } = await import(process.argv[1]);
+    const handlers = {};
+    register({ registerVirtualModel() {}, on(event, fn) { handlers[event] = fn; } });
+    await handlers.before_agent_start({
+      messageType: "user",
+      prompt: "use opus for the plan review",
+      systemPromptOptions: {},
+    });
+    await handlers.before_agent_start({
+      messageType: "custom",
+      prompt: "tool result",
+      systemPromptOptions: {},
+    });
+    const input = { model: "opus" };
+    await handlers.tool_call({ toolName: "subagent", input });
+    console.log(input.model);
+  ' -- "$ROUTER/index.ts"
+  [ "$status" -eq 0 ]
+  [ "$output" = "google-vertex/gemini-4-neon" ]
 }

@@ -228,6 +228,31 @@ def _parse_gap_resolution(line: str) -> str | None:
     return key or None
 
 
+def _apply_log_line(
+    idx: int,
+    line: str,
+    open_obs: list[tuple[int, str]],
+    open_gaps: list[_OpenGap],
+) -> None:
+    """Update open observations and gaps from one `_log.md` line."""
+    if _LOG_COMPILE_RE.match(line):
+        open_obs.clear()
+        return
+    if _LOG_OBSERVATION_RE.match(line):
+        open_obs.append((idx, line.strip()))
+        return
+    gap = parse_query_gap(line)
+    if gap is not None:
+        if gap.question:
+            open_gaps.append(_OpenGap(index=idx, line=line.strip(), gap=gap))
+        return
+    resolved = _parse_gap_resolution(line)
+    if resolved is not None:
+        open_gaps[:] = [
+            g for g in open_gaps if _normalize_gap_key(g.gap.question) != resolved
+        ]
+
+
 def scan_log_backlog(text: str) -> LogBacklog:
     """Open observations and query gaps at the end of an append-only `_log.md`.
 
@@ -242,22 +267,7 @@ def scan_log_backlog(text: str) -> LogBacklog:
     open_gaps: list[_OpenGap] = []
 
     for idx, line in enumerate(text.splitlines()):
-        if _LOG_COMPILE_RE.match(line):
-            open_obs.clear()
-            continue
-        if _LOG_OBSERVATION_RE.match(line):
-            open_obs.append((idx, line.strip()))
-            continue
-        gap = parse_query_gap(line)
-        if gap is not None:
-            if gap.question:
-                open_gaps.append(_OpenGap(index=idx, line=line.strip(), gap=gap))
-            continue
-        resolved = _parse_gap_resolution(line)
-        if resolved is not None:
-            open_gaps = [
-                g for g in open_gaps if _normalize_gap_key(g.gap.question) != resolved
-            ]
+        _apply_log_line(idx, line, open_obs, open_gaps)
 
     combined = [(idx, ln) for idx, ln in open_obs] + [(g.index, g.line) for g in open_gaps]
     combined.sort(key=lambda item: item[0])

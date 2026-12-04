@@ -971,7 +971,7 @@ is in [AI Libraries](ai-libraries.md).
 | `--body-file` `<path>` | Read the body from this file instead of generating one. Not with `--body`. |
 | `--issue` `<id>` | Issue to give the description context about; closes nothing. |
 | `--closes` `<id>` | Issue to close on merge (repeatable). |
-| `--skip-review` `<reason>` | Skip the self-review gate when none exists or it covers HEAD; REASON is recorded on the trail. |
+| `--skip-review` `<reason>` | Skip the self-review gate when none exists, it covers HEAD, or a review exists and this owner is outside review.once_except; REASON is recorded on the trail. |
 
 Exit codes: `0` ok · `1` failure · `2` usage · `75` tempfail · `130` cancelled — writes remotely; [contract](ai-automation.md#pr-create-contract)
 

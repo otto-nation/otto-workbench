@@ -149,6 +149,7 @@
     "config:review.effort=high",
     "config:review.effort=low",
     "config:review.effort=medium",
+    "config:review.once_except",
     "config:review.self_effort",
     "config:review.self_effort=high",
     "config:review.self_effort=low",

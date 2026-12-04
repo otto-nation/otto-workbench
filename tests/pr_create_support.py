@@ -125,9 +125,9 @@ class Harness:
         return bool(git_out(self.wt, "ls-remote", "origin", f"refs/heads/{BRANCH}").strip())
 
     def ctx(self, branch: str = BRANCH, worktree_root: Path | None | str = "wt",
-            pr_number: int | None = None):
+            pr_number: int | None = None, repo: str = "otto-nation/otto-workbench"):
         root = self.wt if worktree_root == "wt" else worktree_root
-        return make_ctx(repo="otto-nation/otto-workbench", branch=branch, pr_number=pr_number,
+        return make_ctx(repo=repo, branch=branch, pr_number=pr_number,
                         worktree_root=root, target_dir=self.tmp / "target")
 
 

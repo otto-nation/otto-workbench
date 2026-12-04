@@ -192,6 +192,7 @@ Every key any of them accepts:
 | `review.effort` | `low`, `medium`, `high` | — |
 | `review.self_effort` | `low`, `medium`, `high` | — |
 | `review.archive_keep` | integer | `3` |
+| `review.once_except` | list of string | `[usemaximum]` |
 | `issues.provider` | `linear`, `github`, `jira` | — |
 | `issues.team` | string | — |
 | `issues.base_url` | string | — |
@@ -256,6 +257,8 @@ Every key any of them accepts:
 `queue.heavy_repos` may only be written at global scope: the queue guard decides per machine which repos are admitted, so a repo cannot opt itself in or out.
 
 `reaper.enabled`, `reaper.grace_s`, `reaper.max_minutes.gh`, `reaper.max_minutes.go`, `reaper.max_minutes.lint` and `reaper.max_minutes.tasks` may only be written at global scope: the reaper runs once per machine on its timer, from no repo in particular, so a repo's value would never be the one it read.
+
+`review.once_except` may only be written at global scope: it decides which GitHub owners still require a covering self-review, and a repo's .workbench.yml is read by everyone who clones it.
 
 `wiki.root` may only be written at global scope: it is an absolute path on this machine, which means nothing on any other, and a repo's .workbench.yml is read by everyone who clones it.
 

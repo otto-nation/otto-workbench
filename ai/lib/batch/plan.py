@@ -31,6 +31,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import batch.targets
+import config.workbench_config
 import core.log
 import core.serde
 import core.session_lock
@@ -42,6 +43,7 @@ import pr.ci_need
 import pr.context
 import pr.needs_person
 import pr.owed_feedback
+import pr.self_review_gate
 import pr.state
 import pr.target
 import rebase.inspect
@@ -506,18 +508,24 @@ def comments_need(node: dict, viewer: str, state: pr.state.PRState | None) -> St
     return StepNeed(True, owed.describe())
 
 
-def review_need(review_file: Path, head_sha: str, *, local_head: str = "") -> StepNeed:
+def review_need(review_file: Path, head_sha: str, *, local_head: str = "",
+                repo: str = "") -> StepNeed:
     """Whether the self-review covers the commit a review would publish.
 
     That commit is the local worktree's HEAD when there is one — it carries any
     unpushed fix commits — and GitHub's head otherwise, where nothing local exists.
     A fix commit the review counts as reviewed (`ReviewMeta.covered_sha`) covers
-    the subject too.
+    the subject too. Owners outside ``review.once_except`` need only one
+    self-review: a later HEAD move does not re-queue the step.
     """
     subject = local_head or head_sha
     v = review.currency.self_review_verdict(review_file, subject)
     if v.covered:
         return StepNeed(False, "self-review is current")
+    if v.review_exists and repo:
+        once_except = config.workbench_config.load_config_or_default().review.once_except
+        if not pr.self_review_gate.coverage_required(repo, once_except):
+            return StepNeed(False, "self-review already ran")
     of = v.reason
     if local_head and local_head != head_sha:
         return StepNeed(True, f"{of}; local HEAD {git.client.abbrev(local_head)} "
@@ -616,7 +624,7 @@ def _row(node: dict, repo_dir: str, repo: str, local_head: str = "",
             (Step.CI, lambda: FORK_NEED if fork else ci_step_need(ci_state)),
             (Step.COMMENTS, lambda: comments_need(node, viewer, state)),
             (Step.REVIEW, lambda: review_need(_review_file(repo, branch), head,
-                                              local_head=local_head)),
+                                              local_head=local_head, repo=repo)),
         ) if step in wanted},
         local_head=local_head, base_ref=base, is_fork=fork, ci_state=ci_state,
         ref_namespace=ref_namespace,

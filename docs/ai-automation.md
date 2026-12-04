@@ -1086,7 +1086,7 @@ Create a pull request for the current branch, or preview it with --dry-run. Push
 | Code | Meaning | Next |
 |---|---|---|
 | `0` | PR created (its URL on stdout), or the --dry-run preview printed |  |
-| `1` | refused in preflight (a PR already exists for the branch — use pr describe; run from the default branch; origin/<base> missing or unfetched; no commits ahead of the base; a --closes the tracker refuses), no checkout, the self-review gate (no self-review covers HEAD, or --skip-review when a review's coverage SHA is not HEAD), the publishing token, the nesting gate, the push (including behind/diverged), content generation on --dry-run, a non-generation content error (template refusal or git failure), or gh pr create. After a successful push, an AI generation failure warns and opens the PR with commit-derived content (exit 0) |  |
+| `1` | refused in preflight (a PR already exists for the branch — use pr describe; run from the default branch; origin/<base> missing or unfetched; no commits ahead of the base; a --closes the tracker refuses), no checkout, the self-review gate (no self-review covers HEAD, or --skip-review of a stale review for an owner in review.once_except), the publishing token, the nesting gate, the push (including behind/diverged), content generation on --dry-run, a non-generation content error (template refusal or git failure), or gh pr create. After a successful push, an AI generation failure warns and opens the PR with commit-derived content (exit 0) |  |
 | `2` | bad flags, unreadable --body-file, empty --skip-review reason |  |
 | `75` | another pr run holds this branch or checkout, or no otto-queue slot came in time; retry once it finishes |  |
 | `130` | waiting for an otto-queue slot was cancelled |  |
@@ -1096,7 +1096,7 @@ Create a pull request for the current branch, or preview it with --dry-run. Push
 - `pr create --draft` — push the branch and open a draft PR
 - `pr create --draft --closes 941` — the same, closing issue 941 on merge
 - `pr create --draft --dry-run` — print title and body; push nothing, create nothing
-- `pr create --draft --skip-review "user asked to skip"` — skip the self-review gate when none exists or it covers HEAD; refused when a review's coverage SHA is not HEAD
+- `pr create --draft --skip-review "user asked to skip"` — skip the self-review gate when none exists, it covers HEAD, or a review exists and this owner is outside review.once_except
 
 > AI work waits for an otto-queue slot first (exit 75 if none came in time, 130 if cancelled); --no-queue or WORKBENCH_PR_NO_QUEUE=1 skips it.
 > Slow or hung? A push that prints '⏱ still pushing <branch>' every minute is slow, not hung: git is waiting on the pre-push hook or the transfer, and the workbench never kills a push (WORKBENCH_PUSH_HEARTBEAT_SECS sets the interval). This repo's own hook bounds each captured step (WORKBENCH_PREPUSH_STEP_TIMEOUT) and names the step it killed. Use --no-verify only for a hook failure already understood (a flake, or a check the branch did not cause), or when pushing a merge commit — never because a push is slow.

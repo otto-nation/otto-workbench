@@ -164,6 +164,7 @@ GITHUB_SSH_443_KEY = "github.ssh_over_443"
 # Which GitHub owners are ours, grouped. Read by gh.owners from the global file
 # alone — see GitHubConfig.owners for why the merged config is never asked.
 GITHUB_OWNERS_KEY = "github.owners"
+REVIEW_ONCE_EXCEPT_KEY = "review.once_except"
 # Read from bash rather than written: prune-caches asks for these through
 # wb_config_get. lib/constants.sh spells the same strings, and tests/config.bats
 # cross-validates every pair.
@@ -431,11 +432,25 @@ class ReviewConfig:
     ``archive_keep`` is how many earlier runs of one review its ``archives/``
     directory keeps; `pr review --list` reports each kept run as that review's
     history.
+
+    ``once_except`` is the GitHub owners that still require a covering
+    self-review SHA before ``pr create --skip-review`` (and before ``pr batch``
+    treats a stale review as done). Everywhere else, one self-review per PR is
+    enough: a later ``--skip-review`` proceeds even when HEAD has moved. Default
+    ``usemaximum``. Global only: a repo must not opt itself in or out.
     """
 
     effort: Effort | None = None
     self_effort: Effort | None = None
     archive_keep: int = 3
+    once_except: list[str] = field(
+        default_factory=lambda: ["usemaximum"],
+        metadata={"scope": ScopeRule(
+            frozenset({GLOBAL_SCOPE}),
+            "it decides which GitHub owners still require a covering self-review,"
+            " and a repo's .workbench.yml is read by everyone who clones it",
+        )},
+    )
 
     def __post_init__(self):
         # Checked where the file is read: zero would delete every archived run

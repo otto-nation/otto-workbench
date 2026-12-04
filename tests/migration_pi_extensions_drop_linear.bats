@@ -13,7 +13,7 @@ setup() {
   cat > "$TEMPLATE" <<'JSON'
 {
   "packages": [
-    { "source": "git:github.com/usemaximum/pi-extensions", "extensions": ["!extensions/linear/**"] },
+    { "source": "git:github.com/usemaximum/pi-extensions", "extensions": ["!extensions/linear/**", "+extensions/linear-cli"] },
     { "source": "git:github.com/obra/superpowers@v6.3.0", "extensions": [] }
   ]
 }
@@ -57,7 +57,7 @@ JSON
   _run_migration
   [ "$status" -eq 0 ]
   run jq -c '.packages' "$LIVE"
-  [ "$output" = '[{"source":"git:github.com/usemaximum/pi-extensions","extensions":["!extensions/linear/**"]},{"source":"git:github.com/obra/superpowers@v6.3.0","extensions":[]},"npm:something-the-operator-added"]' ]
+  [ "$output" = '[{"source":"git:github.com/usemaximum/pi-extensions","extensions":["!extensions/linear/**","+extensions/linear-cli"]},{"source":"git:github.com/obra/superpowers@v6.3.0","extensions":[]},"npm:something-the-operator-added"]' ]
   run jq -r '.defaultProvider' "$LIVE"
   [ "$output" = google-vertex-claude ]
 }
@@ -70,7 +70,7 @@ JSON
   _run_migration
   [ "$status" -eq 0 ]
   run jq -c '.packages[0].extensions' "$LIVE"
-  [ "$output" = '["!extensions/linear/**"]' ]
+  [ "$output" = '["!extensions/linear/**","+extensions/linear-cli"]' ]
   run jq -r '.packages[0].source' "$LIVE"
   [ "$output" = 'git:github.com/usemaximum/pi-extensions@v1.2.3' ]
 }
@@ -121,5 +121,5 @@ JSON
   # there it would silently do nothing on every machine.
   run jq -c '[.packages[] | select(type == "object" and (.source | startswith("git:github.com/usemaximum/pi-extensions")))][0].extensions' \
     "$REPO_ROOT/ai/pi/settings.json"
-  [ "$output" = '["!extensions/linear/**"]' ]
+  [ "$output" = '["!extensions/linear/**","+extensions/linear-cli"]' ]
 }

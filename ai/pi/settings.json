@@ -5,7 +5,8 @@
     {
       "source": "git:github.com/usemaximum/pi-extensions",
       "extensions": [
-        "!extensions/linear/**"
+        "!extensions/linear/**",
+        "+extensions/linear-cli"
       ]
     },
     {

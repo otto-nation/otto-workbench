@@ -2,10 +2,13 @@
 
 from cli.standup import (
     APPROVED,
-    BLOCKED,
+    CI_FAILURES,
+    COMMENTS_NEEDING_ADDRESS,
+    CONFLICTS,
+    CONFLICTS_AND_CI_FAILURES,
     DRAFT,
-    NEEDS_REPLY,
-    WAITING,
+    READY_FOR_RE_REVIEW,
+    READY_FOR_REVIEW,
     bucket_open,
     ci_fail_names,
     ci_pending,
@@ -30,39 +33,54 @@ def _pr(**overlay):
     return body
 
 
-def test_waiting_when_mergeable_green_not_approved():
-    assert bucket_open(_pr()) == WAITING
+def test_ready_for_review_when_mergeable_green_not_approved():
+    assert bucket_open(_pr()) == READY_FOR_REVIEW
 
 
 def test_draft_wins_over_conflicts():
     assert bucket_open(_pr(isDraft=True, mergeable="CONFLICTING")) == DRAFT
 
 
-def test_approved_even_if_ci_red():
+def test_draft_wins_over_owed():
+    assert bucket_open(_pr(isDraft=True), owed=True) == DRAFT
+
+
+def test_approved_ci_red_is_ci_failures():
     assert bucket_open(_pr(
         reviewDecision="APPROVED",
         statusCheckRollup=[{"name": "Unit", "conclusion": "FAILURE"}],
-    )) == APPROVED
+    )) == CI_FAILURES
 
 
-def test_conflicts_are_blocked():
-    assert bucket_open(_pr(mergeable="CONFLICTING")) == BLOCKED
+def test_conflicts_are_conflicts():
+    assert bucket_open(_pr(mergeable="CONFLICTING")) == CONFLICTS
 
 
-def test_unknown_mergeable_is_blocked():
-    assert bucket_open(_pr(mergeable="UNKNOWN")) == BLOCKED
+def test_dirty_mergeable_is_conflicts():
+    assert bucket_open(_pr(mergeable="DIRTY")) == CONFLICTS
 
 
-def test_failing_check_is_blocked():
+def test_unknown_mergeable_is_not_conflicts():
+    assert bucket_open(_pr(mergeable="UNKNOWN")) == READY_FOR_REVIEW
+
+
+def test_failing_check_is_ci_failures():
     assert bucket_open(_pr(
         statusCheckRollup=[{"name": "Lint", "conclusion": "FAILURE"}],
-    )) == BLOCKED
+    )) == CI_FAILURES
 
 
-def test_pending_check_is_blocked():
+def test_pending_check_is_not_ci_failures():
     assert bucket_open(_pr(
         statusCheckRollup=[{"name": "Unit", "state": "IN_PROGRESS"}],
-    )) == BLOCKED
+    )) == READY_FOR_REVIEW
+
+
+def test_conflicts_and_ci_failures_together():
+    assert bucket_open(_pr(
+        mergeable="CONFLICTING",
+        statusCheckRollup=[{"name": "Lint", "conclusion": "FAILURE"}],
+    )) == CONFLICTS_AND_CI_FAILURES
 
 
 def test_ci_fail_names_skips_success():
@@ -70,6 +88,23 @@ def test_ci_fail_names_skips_success():
         {"name": "Unit", "conclusion": "SUCCESS"},
         {"name": "Lint", "conclusion": "FAILURE"},
     ]) == ["Lint"]
+
+
+def test_ci_fail_names_normalises_lowercase_conclusions():
+    assert ci_fail_names([
+        {"name": "Lint", "conclusion": "failure"},
+        {"name": "Unit", "conclusion": "timed_out"},
+    ]) == ["Lint", "Unit"]
+
+
+def test_ci_fail_names_uses_shared_failure_conclusions():
+    assert ci_fail_names([
+        {"name": "Timed", "conclusion": "TIMED_OUT"},
+        {"name": "Stale", "conclusion": "STALE"},
+        {"name": "Startup", "conclusion": "STARTUP_FAILURE"},
+        {"name": "Required", "conclusion": "ACTION_REQUIRED"},
+        {"name": "Cancelled", "conclusion": "CANCELLED"},
+    ]) == ["Timed", "Stale", "Startup", "Required"]
 
 
 def test_ci_pending_reads_state_when_conclusion_missing():
@@ -81,15 +116,15 @@ def test_item_from_open_carries_bucket_and_fail():
         statusCheckRollup=[{"name": "Lint", "conclusion": "FAILURE"}],
         mergeable="MERGEABLE",
     ), "o/r")
-    assert row["bucket"] == BLOCKED
+    assert row["bucket"] == CI_FAILURES
     assert row["fail"] == ["Lint"]
     assert row["blockers"] == "Lint"
     assert row["repo"] == "o/r"
 
 
-def test_item_from_open_waiting_has_empty_blockers():
+def test_item_from_open_ready_for_review_has_empty_blockers():
     row = item_from_open(_pr(), "o/r")
-    assert row["bucket"] == WAITING
+    assert row["bucket"] == READY_FOR_REVIEW
     assert row["blockers"] == ""
     assert row["approved_by"] == ""
     assert row["commented_by"] == ""
@@ -97,12 +132,14 @@ def test_item_from_open_waiting_has_empty_blockers():
 
 def test_item_from_open_blockers_conflicts():
     row = item_from_open(_pr(mergeable="CONFLICTING"), "o/r")
+    assert row["bucket"] == CONFLICTS
     assert row["blockers"] == "conflicts"
 
 
-def test_item_from_open_blockers_unknown_mergeable():
+def test_item_from_open_blockers_unknown_mergeable_omitted():
     row = item_from_open(_pr(mergeable="UNKNOWN"), "o/r")
-    assert row["blockers"] == "mergeability unknown"
+    assert row["bucket"] == READY_FOR_REVIEW
+    assert row["blockers"] == ""
 
 
 def test_item_from_open_blockers_unknown_mergeable_keeps_ci():
@@ -111,7 +148,8 @@ def test_item_from_open_blockers_unknown_mergeable_keeps_ci():
         statusCheckRollup=[{"name": "Lint", "conclusion": "FAILURE"}],
     ), "o/r")
     assert row["fail"] == ["Lint"]
-    assert row["blockers"] == "mergeability unknown, Lint"
+    assert row["bucket"] == CI_FAILURES
+    assert row["blockers"] == "Lint"
 
 
 def test_item_from_open_blockers_pending():
@@ -119,6 +157,7 @@ def test_item_from_open_blockers_pending():
         statusCheckRollup=[{"name": "Unit", "state": "IN_PROGRESS"}],
     ), "o/r")
     assert row["pending"] is True
+    assert row["bucket"] == READY_FOR_REVIEW
     assert row["blockers"] == "pending"
 
 
@@ -139,7 +178,7 @@ def test_item_from_open_approved_blocked_merge_state():
 
 def test_item_from_open_unapproved_blocked_merge_state_has_empty_blockers():
     row = item_from_open(_pr(mergeStateStatus="BLOCKED"), "o/r")
-    assert row["bucket"] == WAITING
+    assert row["bucket"] == READY_FOR_REVIEW
     assert row["blockers"] == ""
 
 
@@ -149,6 +188,7 @@ def test_item_from_open_approved_blocked_does_not_duplicate_other_blockers():
         mergeStateStatus="BLOCKED",
         mergeable="CONFLICTING",
     ), "o/r")
+    assert row["bucket"] == CONFLICTS
     assert row["blockers"] == "conflicts"
 
 
@@ -161,25 +201,30 @@ def test_item_from_open_blockers_combines_in_order():
             {"name": "Unit", "state": "IN_PROGRESS"},
         ],
     ), "o/r")
+    assert row["bucket"] == CONFLICTS_AND_CI_FAILURES
     assert row["blockers"] == "conflicts, Lint, pending, behind"
 
 
-def test_item_from_open_approved_ci_red_stays_approved_with_blockers():
+def test_item_from_open_approved_ci_red_is_ci_failures():
     row = item_from_open(_pr(
         reviewDecision="APPROVED",
         statusCheckRollup=[{"name": "Unit", "conclusion": "FAILURE"}],
+        latestReviews=[{"author": {"login": "alice"}, "state": "APPROVED"}],
     ), "o/r")
-    assert row["bucket"] == APPROVED
+    assert row["bucket"] == CI_FAILURES
     assert row["blockers"] == "Unit"
+    assert row["approved_by"] == "alice"
 
 
-def test_item_from_open_approved_conflicts_blockers():
+def test_item_from_open_approved_conflicts_are_conflicts():
     row = item_from_open(_pr(
         reviewDecision="APPROVED",
         mergeable="CONFLICTING",
+        latestReviews=[{"author": {"login": "alice"}, "state": "APPROVED"}],
     ), "o/r")
-    assert row["bucket"] == APPROVED
+    assert row["bucket"] == CONFLICTS
     assert row["blockers"] == "conflicts"
+    assert row["approved_by"] == "alice"
 
 
 def test_item_from_open_approved_by_from_latest_reviews():
@@ -190,6 +235,7 @@ def test_item_from_open_approved_by_from_latest_reviews():
             {"author": {"login": "bob"}, "state": "APPROVED"},
         ],
     ), "o/r")
+    assert row["bucket"] == APPROVED
     assert row["approved_by"] == "alice, bob"
     assert "@" not in row["approved_by"]
 
@@ -202,6 +248,7 @@ def test_item_from_open_commenters_from_comments_and_reviews():
             {"author": {"login": "erin"}, "state": "COMMENTED"},
         ],
     ), "o/r")
+    assert row["bucket"] == READY_FOR_RE_REVIEW
     assert row["commented_by"] == "carol, dave, erin"
     assert row["approved_by"] == ""
 
@@ -224,6 +271,39 @@ def test_item_from_open_drops_bots_and_author():
     ), "o/r")
     assert row["approved_by"] == "alice"
     assert row["commented_by"] == "zoe"
+    assert row["bucket"] == READY_FOR_RE_REVIEW
+
+
+def test_item_from_open_drops_graphql_bot_typename():
+    row = item_from_open(_pr(
+        comments=[{"author": {"login": "codecov", "__typename": "Bot"}}],
+        latestReviews=[
+            {"author": {"login": "codecov", "__typename": "Bot"}, "state": "COMMENTED"},
+        ],
+    ), "o/r")
+    assert row["commented_by"] == ""
+    assert row["bucket"] == READY_FOR_REVIEW
+
+
+def test_item_from_open_drops_gh_list_is_bot():
+    row = item_from_open(_pr(
+        comments=[{"author": {"login": "codecov", "is_bot": True}}],
+        latestReviews=[
+            {"author": {"login": "codecov", "is_bot": True}, "state": "COMMENTED"},
+        ],
+    ), "o/r")
+    assert row["commented_by"] == ""
+    assert row["bucket"] == READY_FOR_REVIEW
+
+
+def test_item_from_open_bot_logins_drop_login_only_authors():
+    row = item_from_open(
+        _pr(comments=[{"author": {"login": "codecov"}}]),
+        "o/r",
+        bot_logins=frozenset({"codecov"}),
+    )
+    assert row["commented_by"] == ""
+    assert row["bucket"] == READY_FOR_REVIEW
 
 
 def test_item_from_open_commenters_exclude_approvers():
@@ -236,6 +316,7 @@ def test_item_from_open_commenters_exclude_approvers():
     ), "o/r")
     assert row["approved_by"] == "alice"
     assert row["commented_by"] == "bob"
+    assert row["bucket"] == READY_FOR_RE_REVIEW
 
 
 def test_item_from_open_ci_red_still_shows_approvers():
@@ -244,48 +325,61 @@ def test_item_from_open_ci_red_still_shows_approvers():
         statusCheckRollup=[{"name": "Lint", "conclusion": "FAILURE"}],
         latestReviews=[{"author": {"login": "alice"}, "state": "APPROVED"}],
     ), "o/r")
-    assert row["bucket"] == BLOCKED
+    assert row["bucket"] == CONFLICTS_AND_CI_FAILURES
     assert row["approved_by"] == "alice"
     assert row["blockers"] == "conflicts, Lint"
 
 
-def test_owed_waiting_is_needs_reply():
-    assert bucket_open(_pr(), owed=True) == NEEDS_REPLY
+def test_changes_requested_without_owed_is_ready_for_re_review():
+    assert bucket_open(_pr(reviewDecision="CHANGES_REQUESTED")) == READY_FOR_RE_REVIEW
 
 
-def test_owed_approved_green_is_needs_reply():
-    assert bucket_open(_pr(reviewDecision="APPROVED"), owed=True) == NEEDS_REPLY
+def test_dismissed_human_review_is_ready_for_re_review():
+    row = item_from_open(_pr(
+        latestReviews=[{"author": {"login": "alice"}, "state": "DISMISSED"}],
+    ), "o/r")
+    assert row["bucket"] == READY_FOR_RE_REVIEW
+    assert row["approved_by"] == ""
+    assert row["commented_by"] == ""
 
 
-def test_owed_does_not_steal_conflicts():
-    assert bucket_open(_pr(mergeable="CONFLICTING"), owed=True) == BLOCKED
+def test_owed_waiting_is_comments_needing_address():
+    assert bucket_open(_pr(), owed=True) == COMMENTS_NEEDING_ADDRESS
 
 
-def test_owed_does_not_steal_approved_ci_red():
+def test_owed_approved_green_is_comments_needing_address():
+    assert bucket_open(_pr(reviewDecision="APPROVED"), owed=True) == COMMENTS_NEEDING_ADDRESS
+
+
+def test_owed_wins_over_conflicts():
+    assert bucket_open(_pr(mergeable="CONFLICTING"), owed=True) == COMMENTS_NEEDING_ADDRESS
+
+
+def test_owed_wins_over_approved_ci_red():
     assert bucket_open(_pr(
         reviewDecision="APPROVED",
         statusCheckRollup=[{"name": "Unit", "conclusion": "FAILURE"}],
-    ), owed=True) == APPROVED
+    ), owed=True) == COMMENTS_NEEDING_ADDRESS
 
 
 def test_item_from_open_carries_owed_describe():
     row = item_from_open(_pr(), "o/r", owed="1 unresolved thread")
-    assert row["bucket"] == NEEDS_REPLY
+    assert row["bucket"] == COMMENTS_NEEDING_ADDRESS
     assert row["owed"] == "1 unresolved thread"
     assert row["blockers"] == ""
 
 
-def test_item_from_open_blocked_keeps_owed():
+def test_item_from_open_owed_keeps_conflict_blockers():
     row = item_from_open(
         _pr(mergeable="CONFLICTING"), "o/r", owed="1 unanswered review body")
-    assert row["bucket"] == BLOCKED
+    assert row["bucket"] == COMMENTS_NEEDING_ADDRESS
     assert row["owed"] == "1 unanswered review body"
     assert row["blockers"] == "conflicts"
 
 
-def test_item_from_open_empty_owed_stays_waiting():
+def test_item_from_open_empty_owed_stays_ready_for_review():
     row = item_from_open(_pr(), "o/r", owed="")
-    assert row["bucket"] == WAITING
+    assert row["bucket"] == READY_FOR_REVIEW
     assert row["owed"] == ""
 
 

@@ -1,7 +1,11 @@
 """JSON inventory of the current user's PRs in one GitHub org.
 
-Open PRs that still owe a reply (`pr.owed_feedback.comments_need`) go in
-`needs_reply`. The classifier is the same one `pr batch` and `pr comments` use.
+Open PRs are classified into distinct buckets using the shared `pr` / `gh`
+classifiers: `pr.owed_feedback.comments_need` for owed feedback
+(`comments_needing_address`), `_CONFLICT_MERGEABLE` for merge conflicts
+(`conflicts`), and `gh.run_reads.FAILURE_CONCLUSIONS` + `pr.ci_need.FAILED`
+for CI failures (`ci_failures`, `conflicts_and_ci_failures`).
+`mergeable == "UNKNOWN"` is neither a conflict nor a blocker.
 """
 
 # doc-group: cli
@@ -12,22 +16,38 @@ import argparse
 import json
 import sys
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import gh.client
+import gh.run_reads
+import pr.ci_need
 import pr.owed_feedback
 
-WAITING = "waiting_on_review"
-APPROVED = "approved_not_merged"
-BLOCKED = "ci_or_conflicts"
-DRAFT = "still_draft"
 LANDED = "landed"
-NEEDS_REPLY = "needs_reply"
-BUCKETS = (LANDED, NEEDS_REPLY, WAITING, APPROVED, BLOCKED, DRAFT)
+READY_FOR_REVIEW = "ready_for_review"
+READY_FOR_RE_REVIEW = "ready_for_re_review"
+COMMENTS_NEEDING_ADDRESS = "comments_needing_address"
+CONFLICTS = "conflicts"
+CI_FAILURES = "ci_failures"
+CONFLICTS_AND_CI_FAILURES = "conflicts_and_ci_failures"
+APPROVED = "approved_not_merged"
+DRAFT = "still_draft"
+BUCKETS = (
+    LANDED,
+    READY_FOR_REVIEW,
+    READY_FOR_RE_REVIEW,
+    COMMENTS_NEEDING_ADDRESS,
+    CONFLICTS,
+    CI_FAILURES,
+    CONFLICTS_AND_CI_FAILURES,
+    APPROVED,
+    DRAFT,
+)
 
-_FAIL = frozenset({"FAILURE", "ERROR", "TIMED_OUT", "CANCELLED"})
-_PENDING = frozenset({"PENDING", "QUEUED", "IN_PROGRESS", "EXPECTED", "?"})
+_FAIL = frozenset(c.upper() for c in gh.run_reads.FAILURE_CONCLUSIONS) | pr.ci_need.FAILED
+_PENDING = pr.ci_need.RUNNING | frozenset({"QUEUED", "IN_PROGRESS", "?"})
 _OPEN_JSON = (
     "number,title,isDraft,mergeable,mergeStateStatus,"
     "reviewDecision,url,additions,deletions,"
@@ -36,13 +56,14 @@ _OPEN_JSON = (
 _BOT_LOGINS = frozenset({"linear", "gemini-code-assist", "github-actions"})
 _APPROVED_REVIEW = frozenset({"APPROVED"})
 _COMMENT_REVIEW = frozenset({"COMMENTED", "CHANGES_REQUESTED"})
+_DISMISSED_REVIEW = frozenset({"DISMISSED"})
 _SEARCH_OPEN_JSON = "number,repository"
 # gh search prs has no additions field; asking for it fails the whole search.
 _SEARCH_MERGED_JSON = "number,title,url,repository,closedAt"
 _ROLLUP_JSON = "statusCheckRollup"
 _PENDING_ROLLUP = [{"name": "statusCheckRollup", "state": "PENDING"}]
 _CONFLICT_MERGEABLE = frozenset({"CONFLICTING", "DIRTY"})
-_OPEN_BUCKETS = frozenset({WAITING, APPROVED, BLOCKED, DRAFT, NEEDS_REPLY})
+_OPEN_BUCKETS = frozenset(b for b in BUCKETS if b != LANDED)
 
 # ceiling: standup has no checkout list, so comments_need runs with state=None
 # (no seen/settled record). Upgrade once standup is given checkouts the way
@@ -67,6 +88,12 @@ query($q: String!, $after: String) {
 
 class FetchError(Exception):
     """GitHub did not answer; not the same as an empty result."""
+
+
+@dataclass(frozen=True)
+class _PrFeedback:
+    owed: str = ""
+    bot_logins: frozenset[str] = frozenset()
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -113,6 +140,11 @@ def ci_pending(rollup: object) -> bool:
     return any(_conclusion(check) in _PENDING for check in _checks(rollup))
 
 
+def has_conflicts(mergeable: str) -> bool:
+    """Whether GitHub reports merge conflicts — never treats UNKNOWN as conflicting."""
+    return mergeable in _CONFLICT_MERGEABLE
+
+
 def format_blockers(
     mergeable: str,
     fail: list[str],
@@ -122,10 +154,8 @@ def format_blockers(
 ) -> str:
     """Standup suffix for an open PR; empty when nothing blocks merge."""
     parts: list[str] = []
-    if mergeable in _CONFLICT_MERGEABLE:
+    if has_conflicts(mergeable):
         parts.append("conflicts")
-    elif mergeable == "UNKNOWN":
-        parts.append("mergeability unknown")
     parts.extend(fail)
     if pending:
         parts.append("pending")
@@ -145,41 +175,57 @@ def format_people(logins: list[str]) -> str:
     return ", ".join(logins)
 
 
-def bucket_open(pr: dict[str, Any], *, owed: bool = False) -> str:
+def bucket_open(
+    pr: dict[str, Any],
+    *,
+    owed: bool = False,
+    bot_logins: frozenset[str] = frozenset(),
+) -> str:
     """Which standup section an open PR belongs in."""
     rollup = pr.get("statusCheckRollup")
+    review = pr.get("reviewDecision") or ""
+    mergeable = pr.get("mergeable") or ""
     return _bucket_open(
         bool(pr.get("isDraft")),
-        pr.get("reviewDecision") or "",
-        pr.get("mergeable") or "",
+        review,
+        has_conflicts(mergeable),
         ci_fail_names(rollup),
-        ci_pending(rollup),
         owed,
+        _has_human_review(pr, review, bot_logins=bot_logins),
     )
 
 
 def _bucket_open(
     is_draft: bool,
     review: str,
-    mergeable: str,
+    conflicts: bool,
     fail: list[str],
-    pending: bool,
     owed: bool = False,
+    has_human_review: bool = False,
 ) -> str:
     if is_draft:
         return DRAFT
-    blocked = mergeable in _CONFLICT_MERGEABLE or mergeable == "UNKNOWN" or fail or pending
-    if blocked:
-        return APPROVED if review == "APPROVED" else BLOCKED
     if owed:
-        return NEEDS_REPLY
+        return COMMENTS_NEEDING_ADDRESS
+    if conflicts and fail:
+        return CONFLICTS_AND_CI_FAILURES
+    if conflicts:
+        return CONFLICTS
+    if fail:
+        return CI_FAILURES
     if review == "APPROVED":
         return APPROVED
-    return WAITING
+    if has_human_review:
+        return READY_FOR_RE_REVIEW
+    return READY_FOR_REVIEW
 
 
 def item_from_open(
-    pr: dict[str, Any], repo: str, owed: str = "",
+    pr: dict[str, Any],
+    repo: str,
+    owed: str = "",
+    *,
+    bot_logins: frozenset[str] = frozenset(),
 ) -> dict[str, Any]:
     """JSON row for an open PR."""
     rollup = pr.get("statusCheckRollup")
@@ -187,6 +233,9 @@ def item_from_open(
     pending = ci_pending(rollup)
     mergeable = pr.get("mergeable") or ""
     merge_state = pr.get("mergeStateStatus") or ""
+    review = pr.get("reviewDecision") or ""
+    approvers = _approvers(pr, bot_logins)
+    commenters = _commenters(pr, bot_logins)
     return {
         "number": pr.get("number"),
         "title": pr.get("title") or "",
@@ -197,22 +246,28 @@ def item_from_open(
         "isDraft": bool(pr.get("isDraft")),
         "mergeable": mergeable,
         "mergeStateStatus": merge_state,
-        "reviewDecision": pr.get("reviewDecision") or "",
+        "reviewDecision": review,
         "fail": fail,
         "pending": pending,
         "blockers": format_blockers(
-            mergeable, fail, pending, merge_state, pr.get("reviewDecision") or "",
+            mergeable, fail, pending, merge_state, review,
         ),
         "owed": owed,
-        "approved_by": format_people(_approvers(pr)),
-        "commented_by": format_people(_commenters(pr)),
+        "approved_by": format_people(approvers),
+        "commented_by": format_people(commenters),
         "bucket": _bucket_open(
             bool(pr.get("isDraft")),
-            pr.get("reviewDecision") or "",
-            mergeable,
+            review,
+            has_conflicts(mergeable),
             fail,
-            pending,
             bool(owed),
+            _has_human_review(
+                pr,
+                review,
+                approvers=approvers,
+                commenters=commenters,
+                bot_logins=bot_logins,
+            ),
         ),
     }
 
@@ -266,23 +321,59 @@ def main(argv: list[str] | None = None) -> int:
     return 0
 
 
-def _approvers(pr: dict[str, Any]) -> list[str]:
-    skip = _skip_logins(pr)
+def _has_human_review(
+    pr: dict[str, Any],
+    review: str = "",
+    *,
+    approvers: list[str] | None = None,
+    commenters: list[str] | None = None,
+    bot_logins: frozenset[str] = frozenset(),
+) -> bool:
+    """Whether any non-author human has reviewed or commented on *pr*."""
+    if review == "CHANGES_REQUESTED":
+        return True
+    if approvers is None:
+        approvers = _approvers(pr, bot_logins)
+    if approvers:
+        return True
+    if commenters is None:
+        commenters = _commenters(pr, bot_logins)
+    if commenters:
+        return True
+    return bool(
+        _logins(pr.get("latestReviews"), _skip_logins(pr, bot_logins), _DISMISSED_REVIEW)
+    )
+
+
+def _approvers(
+    pr: dict[str, Any],
+    bot_logins: frozenset[str] = frozenset(),
+) -> list[str]:
+    skip = _skip_logins(pr, bot_logins)
     return _logins(pr.get("latestReviews"), skip, _APPROVED_REVIEW)
 
 
-def _commenters(pr: dict[str, Any]) -> list[str]:
-    skip = _skip_logins(pr)
-    skip.update(login.lower() for login in _approvers(pr))
+def _commenters(
+    pr: dict[str, Any],
+    bot_logins: frozenset[str] = frozenset(),
+) -> list[str]:
+    skip = _skip_logins(pr, bot_logins)
+    skip.update(login.lower() for login in _approvers(pr, bot_logins))
     comments = _logins(pr.get("comments"), skip, None)
     skip.update(login.lower() for login in comments)
     comments.extend(_logins(pr.get("latestReviews"), skip, _COMMENT_REVIEW))
     return comments
 
 
-def _skip_logins(pr: dict[str, Any]) -> set[str]:
+def _skip_logins(
+    pr: dict[str, Any],
+    bot_logins: frozenset[str] = frozenset(),
+) -> set[str]:
+    skip = {login.lower() for login in bot_logins}
     author = _author_login(pr.get("author"))
-    return {author.lower()} if author else set()
+    if author:
+        skip.add(author.lower())
+    return skip
 
 
 def _logins(
@@ -299,9 +390,10 @@ def _logins(
             continue
         if states is not None and (entry.get("state") or "") not in states:
             continue
-        login = _author_login(entry.get("author"))
+        author = entry.get("author")
+        login = _author_login(author)
         key = login.lower()
-        if not login or key in seen or _is_bot(login):
+        if not login or key in seen or _is_bot_author(author, login):
             continue
         seen.add(key)
         out.append(login)
@@ -313,6 +405,15 @@ def _author_login(author: object) -> str:
         login = author.get("login") or ""
         return login if isinstance(login, str) else ""
     return author if isinstance(author, str) else ""
+
+
+def _is_bot_author(author: object, login: str) -> bool:
+    if isinstance(author, dict):
+        if author.get("__typename") == "Bot":
+            return True
+        if author.get("is_bot") is True:
+            return True
+    return _is_bot(login)
 
 
 def _is_bot(login: str) -> bool:
@@ -337,7 +438,7 @@ def _checks(rollup: object) -> list[dict[str, Any]]:
 
 def _conclusion(check: dict[str, Any]) -> str:
     value = check.get("conclusion") or check.get("state") or "?"
-    return str(value)
+    return str(value).upper()
 
 
 def _merged_repo(repository: object) -> str:
@@ -388,8 +489,31 @@ def _graphql(query: str, variables: dict[str, Any]) -> dict[str, Any]:
         raise FetchError(f"failed to search owed comments: {detail}") from exc
 
 
-def _owed_by_pr(org: str) -> dict[tuple[str, int], str]:
-    """(repo, number) → `owed.describe()` for open PRs that still need a reply."""
+def _node_bot_logins(node: dict[str, Any]) -> frozenset[str]:
+    bots: set[str] = set()
+    for field in ("reviews", "comments"):
+        section = node.get(field)
+        entries = section.get("nodes") if isinstance(section, dict) else None
+        bots.update(_bot_logins_in(entries))
+    return frozenset(bots)
+
+
+def _bot_logins_in(entries: object) -> set[str]:
+    if not isinstance(entries, list):
+        return set()
+    out: set[str] = set()
+    for entry in entries:
+        author = entry.get("author") if isinstance(entry, dict) else None
+        if not isinstance(author, dict) or author.get("__typename") != "Bot":
+            continue
+        login = _author_login(author)
+        if login:
+            out.add(login.lower())
+    return out
+
+
+def _feedback_by_pr(org: str) -> dict[tuple[str, int], _PrFeedback]:
+    """(repo, number) → owed summary and GraphQL Bot logins for open PRs."""
     viewer = ""
     nodes: list[dict[str, Any]] = []
     after = None
@@ -407,23 +531,24 @@ def _owed_by_pr(org: str) -> dict[tuple[str, int], str]:
         if not page.get("hasNextPage") or not cursor or cursor == after:
             break
         after = cursor
-    out: dict[tuple[str, int], str] = {}
+    out: dict[tuple[str, int], _PrFeedback] = {}
     for node in nodes:
         number = node.get("number")
         repo = ((node.get("repository") or {}).get("nameWithOwner") or "")
         if not isinstance(number, int) or not isinstance(repo, str) or not repo:
             continue
         owed = pr.owed_feedback.comments_need(node, viewer, None)
-        if owed.owed:
-            out[(repo, number)] = owed.describe()
+        bots = _node_bot_logins(node)
+        if owed.owed or bots:
+            out[(repo, number)] = _PrFeedback(
+                owed=owed.describe() if owed.owed else "",
+                bot_logins=bots,
+            )
     return out
 
 
 def _needs_ci(pr: dict[str, Any]) -> bool:
-    if pr.get("isDraft"):
-        return False
-    mergeable = pr.get("mergeable") or ""
-    return mergeable not in _CONFLICT_MERGEABLE
+    return not pr.get("isDraft")
 
 
 def _with_rollup(pr: dict[str, Any], repo: str) -> dict[str, Any]:
@@ -451,10 +576,10 @@ def _open_items(org: str, author: str) -> list[dict[str, Any]]:
         ),
         f"search open PRs in {org}",
     )
-    owed_by_pr = _owed_by_pr(org) if hits else {}
+    feedback_by_pr = _feedback_by_pr(org) if hits else {}
     rows: list[dict[str, Any]] = []
     for repo, numbers in sorted(_group_open_hits(hits).items()):
-        rows.extend(_list_open_repo(repo, author, set(numbers), owed_by_pr))
+        rows.extend(_list_open_repo(repo, author, set(numbers), feedback_by_pr))
     return rows
 
 
@@ -483,7 +608,7 @@ def _hit_repo_number(hit: object) -> tuple[str, int] | None:
 
 def _list_open_repo(
     repo: str, author: str, want: set[int],
-    owed_by_pr: dict[tuple[str, int], str],
+    feedback_by_pr: dict[tuple[str, int], _PrFeedback],
 ) -> list[dict[str, Any]]:
     listed = _fetched(
         gh.client.json_out(
@@ -499,7 +624,7 @@ def _list_open_repo(
     )
     rows: list[dict[str, Any]] = []
     for pull in listed:
-        row = _open_row(pull, repo, want, owed_by_pr)
+        row = _open_row(pull, repo, want, feedback_by_pr)
         if row is not None:
             rows.append(row)
     return rows
@@ -507,13 +632,22 @@ def _list_open_repo(
 
 def _open_row(
     pull: object, repo: str, want: set[int],
-    owed_by_pr: dict[tuple[str, int], str],
+    feedback_by_pr: dict[tuple[str, int], _PrFeedback],
 ) -> dict[str, Any] | None:
     if not isinstance(pull, dict) or pull.get("number") not in want:
         return None
     number = pull.get("number")
-    owed = owed_by_pr.get((repo, number), "") if isinstance(number, int) else ""
-    row = item_from_open(_with_rollup(pull, repo), repo, owed=owed)
+    feedback = (
+        feedback_by_pr.get((repo, number), _PrFeedback())
+        if isinstance(number, int)
+        else _PrFeedback()
+    )
+    row = item_from_open(
+        _with_rollup(pull, repo),
+        repo,
+        owed=feedback.owed,
+        bot_logins=feedback.bot_logins,
+    )
     if row["bucket"] not in _OPEN_BUCKETS:
         return None
     return row

@@ -209,10 +209,10 @@ def test_full_document_carries_its_features(tmp_path, monkeypatch):
     found = board_env(tmp_path, monkeypatch, pulls=[pull_facts(7, "aaa")])
     doc = build(Phase.LISTING, [found.path])
     assert doc["features"] == [
-        "review-publish", "batch-session", "target-session", "queue-lanes", "cache-age",
+        "review-publish", "batch-session", "target-session", "queue-lanes", "cache-age", "focus-expand",
     ]
     assert list(FEATURES) == [
-        "review-publish", "batch-session", "target-session", "queue-lanes", "cache-age",
+        "review-publish", "batch-session", "target-session", "queue-lanes", "cache-age", "focus-expand",
     ]
 
 

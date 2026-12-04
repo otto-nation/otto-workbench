@@ -45,7 +45,7 @@ from pr.state import _domains  # noqa: E402
 
 # The five PhaseDomain values. Same names as the five delegating subcommands
 # — that equality *is* the join, and it is not an accident of spelling.
-PHASE_DOMAINS = frozenset({"review", "comments", "ci", "rebase", "describe"})
+PHASE_DOMAINS = frozenset({"review", "comments", "ci", "rebase", "describe", "focus"})
 
 DELEGATES = {
     "ci": "ci-check",
@@ -65,7 +65,7 @@ COMMANDS_WITHOUT_PHASE_DOMAIN = frozenset({
 
 ALL_COMMANDS = frozenset({
     "create", "status", "ci", "review", "comments",
-    "fix", "rebase", "update", "push", "describe", "stack", "board", "models", "batch", "target", "gc",
+    "fix", "rebase", "update", "push", "describe", "stack", "board", "models", "focus", "batch", "target", "gc",
 })
 
 # Ten PRState domain fields. COMMENTS owns three of them; follow_ups and

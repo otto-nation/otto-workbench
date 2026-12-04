@@ -254,6 +254,17 @@ def cmd_target(argv: list[str], ctx: pr.context.ResolvedContext, **kw) -> int:
     return cli.dispatch.resolve(COMMANDS["target"].handler)(argv, ctx, **kw)
 
 
+def cmd_focus(argv: list[str], ctx: pr.context.ResolvedContext, **kw) -> int:
+    """Run `pr focus`'s handler, imported only when focus is dispatched.
+
+    A lazy hop rather than an import: `cli.pr_focus` pulls in the review
+    expander, and `pr --help` must load no delegate
+    (test_pr_help_imports_no_delegate). The registry's handler string is the
+    one name for it.
+    """
+    return cli.dispatch.resolve(COMMANDS["focus"].handler)(argv, ctx, **kw)
+
+
 # ── CLI ─────────────────────────────────────────────────────────────────────
 
 # Custom handlers for commands that need more than passthrough.
@@ -267,6 +278,7 @@ _CUSTOM = {
     "gc":       cmd_gc,
     "board":    cmd_board,
     "models":   cmd_models,
+    "focus":    cmd_focus,
     "target":   cmd_target,
 }
 

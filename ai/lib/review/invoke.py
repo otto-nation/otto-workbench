@@ -81,6 +81,7 @@ class OrchestrateRequest:
     resume_fix: bool = False
     may_publish: bool = False
     full_review: bool = False
+    expand_focus: bool = False
 
 
 def build_argv(request: OrchestrateRequest) -> list[str]:
@@ -115,6 +116,8 @@ def build_argv(request: OrchestrateRequest) -> list[str]:
     # with `-` would be read by argparse as an option and refused.
     for text in request.focus:
         args.append(f"--focus={text}")
+    if request.expand_focus:
+        args.append("--expand-focus")
     # Forwarded only when asked for: an absent flag lets review-orchestrate
     # derive the worker count from free capacity.
     if request.max_parallel is not None:

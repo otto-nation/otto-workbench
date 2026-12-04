@@ -394,6 +394,25 @@
         "via": null
       },
       "error": null
+    },
+    "focus": {
+      "domain": "focus",
+      "tier": "deep",
+      "model": null,
+      "model_source": {
+        "layer": "unset",
+        "key": "models.deep",
+        "scope": null,
+        "via": null
+      },
+      "thinking": "medium",
+      "thinking_source": {
+        "layer": "spec",
+        "key": null,
+        "scope": "default",
+        "via": null
+      },
+      "error": null
     }
   }
 }

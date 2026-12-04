@@ -1457,6 +1457,16 @@ carried path matching no file in the PR is dropped, and an area left with no
 path is pathless and reaches every group, so a misspelt path cannot hide an
 area from the whole review.
 
+### review/focus_expand.py
+
+Expand terse operator --focus text into a PR-grounded review focus.
+
+A single owner for the prompt, the ``Phase.FOCUS`` call, marker extraction,
+and the byte/title checks ``review.focus`` already applies to operator input.
+Callers either expand inside a review (``pr review --expand-focus``) or as a
+standalone preview (``pr focus``). Failures raise ``FocusExpandError``; nothing
+here falls back to the raw text.
+
 ### review/gc.py
 
 Removal of review artifacts, at every lifecycle that removes one.
@@ -9937,6 +9947,12 @@ PR's own base, fetched first. `--post` claims the publishing token before any
 work (not under `--dry-run`, which publishes nothing), falling back to the
 interactive `gh` login; `--closes` is checked ahead of it, so a
 ref nothing can close is refused without a token lookup.
+
+Exit codes, remote writes and examples are `CONTRACT` below.
+
+### cli/pr_focus.py
+
+`pr focus`: expand terse review-focus text with the deep model, as JSON.
 
 Exit codes, remote writes and examples are `CONTRACT` below.
 

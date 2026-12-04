@@ -50,6 +50,18 @@ _js() {
   [ "$output" = '[["pr","review","--no-post","--pr","7","--repo-dir","/w","--focus","auth"],["pr","review","--no-post","--force","--pr","7","--repo-dir","/w","--focus","auth"],["pr","review","--recover","--pr","7","--repo-dir","/w"],["pr","review","--dismiss","--pr","7","--repo-dir","/w"],["pr","review","--post","--pr","7","--repo-dir","/w"]]' ]
 }
 
+@test "prArgv appends --expand-focus only for review and rerun with non-empty focus" {
+  _js '[m.prArgv("review",7,"/w",{focus:"auth",expandFocus:true}),m.prArgv("rerun",7,"/w",{focus:"auth",expandFocus:true}),m.prArgv("review",7,"/w",{focus:"auth",expandFocus:false}),m.prArgv("review",7,"/w",{focus:"",expandFocus:true}),m.prArgv("recover",7,"/w",{focus:"auth",expandFocus:true})]'
+  [ "$status" -eq 0 ]
+  [ "$output" = '[["pr","review","--no-post","--pr","7","--repo-dir","/w","--focus","auth","--expand-focus"],["pr","review","--no-post","--force","--pr","7","--repo-dir","/w","--focus","auth","--expand-focus"],["pr","review","--no-post","--pr","7","--repo-dir","/w","--focus","auth"],["pr","review","--no-post","--pr","7","--repo-dir","/w"],["pr","review","--recover","--pr","7","--repo-dir","/w"]]' ]
+}
+
+@test "actionsFor forwards expandFocus into review argv" {
+  _js 'm.actionsFor(ctx({focus:"auth",expandFocus:true})).find(a => a.id==="review").argv'
+  [ "$status" -eq 0 ]
+  [ "$output" = '["pr","review","--no-post","--pr","7","--repo-dir","/w","--focus","auth","--expand-focus"]' ]
+}
+
 @test "prArgv omits --focus when empty, whitespace, or omitted" {
   _js '[m.prArgv("review",7,"/w"),m.prArgv("review",7,"/w",{}),m.prArgv("review",7,"/w",{focus:""}),m.prArgv("review",7,"/w",{focus:"  "}),m.prArgv("rerun",7,"/w",{focus:"\t"})]'
   [ "$status" -eq 0 ]

@@ -37,6 +37,7 @@ import agent.session
 import review.pipeline
 import review.finding_issue
 import review.focus
+import review.focus_expand
 import review.fix
 import review.gc
 import review.paths
@@ -55,7 +56,7 @@ import core.proc
 
 import pr.target
 from agent.registry import phase_skips
-from core.phases import Effort, Mode
+from core.phases import Effort, Mode, Phase
 from review.paths import (
     read_review_meta, stamp_reviewed, write_review_meta,
 )
@@ -74,7 +75,8 @@ from review.types import DeltaAttribution, Pipeline, ReviewJob, ViewerRole
 from agent.invoke import QuotaThrottle
 from review.fix import run_fix_pass
 from review.gc import cleaned_on_success
-from agent.phases import collect_phase_models, resolve_effort
+from agent.phases import collect_phase_models, resolve_effort, resolve_phase_model
+import config.workbench_config
 from review.pipeline import (
     EFFORT_PRESETS, fetch_metadata,
     run_multi_phase, run_single_agent,
@@ -461,6 +463,21 @@ def _resume_fix_pass(trail, args, job) -> _PhasesRun:
     return _PhasesRun(pipeline=Pipeline.SINGLE, selected=Pipeline.SINGLE, fix_rc=rc)
 
 
+def _expand_operator_focus(trail, texts, job):
+    """Expand *texts* with Phase.FOCUS. None when expansion fails."""
+    try:
+        with trail.span("focus_expand"):
+            return review.focus_expand.expand_focus_texts(
+                texts,
+                review.focus_expand.FocusContext.from_pr_metadata(job.pr),
+                cwd=job.wt_path, repo=job.repo, pr=job.pr_number,
+                config=job.config,
+            )
+    except review.focus_expand.FocusExpandError as exc:
+        core.log.error(f"focus expansion failed: {exc}")
+        return None
+
+
 def run_orchestrate(trail, args, repo, session_log) -> int:
     _log_ai_backend(trail)
     # Against the worktree's own config, not just the global scope: this is the
@@ -469,6 +486,12 @@ def run_orchestrate(trail, args, repo, session_log) -> int:
     # Before metadata and collection are paid for, not at the first phase.
     agent.phases.reject_removed_provider_env()
     phase_models = collect_phase_models(args.model, args.repo_dir)
+    if getattr(args, "expand_focus", False) is True and getattr(args, "focus", ()):
+        cfg = config.workbench_config.load_config_or_default(args.repo_dir)
+        resolved = resolve_phase_model(Phase.FOCUS, None, cfg)
+        if resolved is not None:
+            key = replace(resolved.ref, level=None)
+            phase_models.setdefault(key, []).append(Phase.FOCUS)
     if not agent.backend.preflight(phase_models, trail, args.repo_dir):
         return 1
     if not _budgets_are_derivable(phase_models, trail, args.repo_dir):
@@ -506,10 +529,18 @@ def run_orchestrate(trail, args, repo, session_log) -> int:
     job.prior = read_prior(Path(args.review_file).parent) if args.prior_review else None
     # This run's --focus, else a resumed run's own areas at this head, else the
     # prior round's. getattr: as above, a hand-built `args` carries no --focus.
+    raw_focus = tuple(getattr(args, "focus", ()))
     resumed = review.state.read_pipeline_state(job)
-    job.focus = review.focus.resolve_user_areas(
-        getattr(args, "focus", ()), job.prior,
+    resumed_focus = (
         resumed.focus if resumed is not None and resumed.head_sha == job.pr.head_sha else None)
+    if getattr(args, "expand_focus", False) is True and raw_focus:
+        # Same-HEAD resume: the expansion is nondeterministic, so reuse the
+        # areas the prior phases ran with rather than pay for new wording.
+        raw_focus = () if resumed_focus else _expand_operator_focus(
+            trail, raw_focus, job)
+        if raw_focus is None:
+            return 1
+    job.focus = review.focus.resolve_user_areas(raw_focus, job.prior, resumed_focus)
 
     job.throttle = QuotaThrottle()
     # Handed to us, not derived: --repo-dir may be a detached review worktree,

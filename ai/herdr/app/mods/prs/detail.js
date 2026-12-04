@@ -27,7 +27,7 @@ function reviewInset(id, body) {
 // Enabled actions as buttons; when none is enabled, the first reason says why. Head-moved still
 // leaves Re-run on, so warn is a caption beside the buttons. A post action asks first (confirm),
 // because it writes to GitHub.
-export function renderActionBar(actions, { confirm, note, warn, starting = false, onAction, onConfirm, onCancel, trailing = null, fixes = [], onFix = () => {}, focusInput = null }) {
+export function renderActionBar(actions, { confirm, note, warn, starting = false, onAction, onConfirm, onCancel, trailing = null, fixes = [], onFix = () => {}, focusInput = null, focusExpand = null }) {
   const t = theme();
   if (confirm) {
     const c = confirm.confirm;
@@ -52,9 +52,26 @@ export function renderActionBar(actions, { confirm, note, warn, starting = false
     .when(trailing != null, (e) => e.child(trailing))
     .when(starting, (e) => e.child(caption("Starting…")))
     .when(!starting && Boolean(note), (e) => e.child(caption(note, dangerColor())));
+  const fe = focusExpand;
   return v_flex().flex_none().border_b_1().border_color(t.border)
     .when(showFocus, (e) => e.child(
-      h_flex().flex_none().px(SP.lg).pt(SP.md).child(textInput(focusInput).flex_1().min_w(0))))
+      v_flex().flex_none().px(SP.lg).pt(SP.md).gap(SP.sm)
+        .child(
+          h_flex().flex_none().gap(SP.sm).items_center()
+            .child(textInput(focusInput).flex_1().min_w(0))
+            .when(fe != null, (row) => row.child(button(
+              "focus-expand", fe.button.label, fe.onExpand,
+              { disabled: !fe.button.enabled, reason: fe.button.reason },
+            ))),
+        )
+        .when(fe?.state?.mode === "expanding", (col) => col.child(caption("Expanding…")))
+        .when(fe?.state?.mode === "error" && Boolean(fe.state.error), (col) => col.child(caption(fe.state.error, dangerColor())))
+        .when(fe?.state?.mode === "expanded" && Boolean(fe.state.text), (col) => col
+          // ceiling: read-only markdown preview; upgrade to a multiline editor once gpui-base exposes a multiline InputState.
+          .child(scrollInset("focus-preview", TextView.markdown("focus-preview-md", fe.state.text).selectable()))
+          .child(h_flex().gap(SP.sm).items_center()
+            .child(button("focus-original", "Use original", fe.onUseOriginal))
+            .when(Boolean(fe.state.model), (row) => row.child(caption(`Expanded with ${fe.state.model}`)))))))
     .child(bar);
 }
 

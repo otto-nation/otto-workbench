@@ -14,3 +14,7 @@ Four situations have a defined protocol, each packaged as a skill in
 | Production incident or outage triage | `incident` | Read-only investigation |
 | Dependency upgrade or framework migration | `migrate` | Plan before changing |
 | Code review (PR or diff) | `reviewer` | Review before approving |
+
+The skill column is the only protocol for that row. A repo-local skill with a
+different name (`code-review` for reviews) is not a substitute, including when
+the user names it.

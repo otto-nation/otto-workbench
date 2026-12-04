@@ -40,14 +40,19 @@ if __package__ in (None, ""):
 
 import core.timeouts  # noqa: E402
 
+_WORKBENCH_LIB = Path(__file__).resolve().parent.parent.parent.parent / "lib"
+if _WORKBENCH_LIB.is_dir() and str(_WORKBENCH_LIB) not in sys.path:
+    sys.path.insert(0, str(_WORKBENCH_LIB))
+import git_layout  # noqa: E402
+
 # The only instructions file, and the one the workbench writes.
 AGENTS_FILE = "AGENTS.md"
 
 # Agent-facing architecture narrative. Not product docs (`docs/architecture.md`)
-# and not Claude Code config. Writes go here; a leftover `.claude/` copy is
-# read until the repo moves it.
+# and not Claude Code config. Lives either committed in the working tree or
+# private at the bare-repo container.
 ARCHITECTURE_FILE = ".agents/architecture.md"
-LEGACY_ARCHITECTURE_FILE = ".claude/architecture.md"
+PRIVATE_ARCHITECTURE_FILE = "architecture.md"
 
 # Root-level names Claude Code reads as project instructions ahead of AGENTS.md.
 # `.claude/CLAUDE.md` is where the scaffold once put it.
@@ -124,20 +129,212 @@ def resolve(root: Path) -> ProjectContext:
     return ProjectContext("", ContextState.NONE)
 
 
-def architecture_path(root: Path) -> Path | None:
-    """The architecture file for the checkout at ``root``, if one exists.
+class ArchitectureMode(Enum):
+    """Where a repo's architecture.md lives, or NONE when it has none."""
 
-    Prefers ``ARCHITECTURE_FILE``. A file only at ``LEGACY_ARCHITECTURE_FILE``
-    is still returned so a repo that has not moved it stays readable; callers
-    that write use ``ARCHITECTURE_FILE``.
+    COMMITTED = "committed"
+    PRIVATE = "private"
+    NONE = "none"
+
+
+@dataclass(frozen=True)
+class ArchitectureContext:
+    """Resolved architecture.md location and surrounding repo layout.
+
+    ``path`` is the winning file on disk, or ``None`` when none exists.
+    ``others`` holds any lower-precedence architecture.md file also present on
+    disk; ``conflict`` is True when both a committed file
+    (``.agents/architecture.md``) and a private file
+    (``<container>/architecture.md``) exist simultaneously.
     """
-    preferred = root / ARCHITECTURE_FILE
-    if preferred.is_file():
-        return preferred
-    legacy = root / LEGACY_ARCHITECTURE_FILE
-    if legacy.is_file():
-        return legacy
-    return None
+
+    path: Path | None
+    mode: ArchitectureMode
+    worktree: Path | None = None
+    container: Path | None = None
+    others: tuple[Path, ...] = ()
+    conflict: bool = False
+
+    @property
+    def found(self) -> bool:
+        """Whether any architecture.md file exists for this repo."""
+        return self.path is not None
+
+    @property
+    def label(self) -> str:
+        """Prompt-safe heading label for the resolved file, or '' when none."""
+        if self.mode is ArchitectureMode.COMMITTED:
+            return ARCHITECTURE_FILE
+        if self.mode is ArchitectureMode.PRIVATE:
+            return f"{PRIVATE_ARCHITECTURE_FILE} (private)"
+        return ""
+
+
+@dataclass(frozen=True)
+class ArchitectureTarget:
+    """Where a new architecture.md should be written for a chosen mode."""
+
+    path: Path | None
+    mode: ArchitectureMode
+    error: str = ""
+
+    @property
+    def ok(self) -> bool:
+        """Whether the requested placement mode is available here."""
+        return self.path is not None and not self.error
+
+
+@dataclass(frozen=True)
+class _RepoLayout:
+    """Worktree and bare-repo container resolved for one starting directory."""
+
+    worktree: Path | None
+    container: Path | None
+
+
+def _bare_container_without_worktree(start: Path) -> Path | None:
+    """The bare-repo container *start* sits in when no worktree resolved.
+
+    ``git_layout.container_dir`` asks git for ``--show-toplevel`` and returns
+    None on a bare container itself. When a container has no default worktree
+    (or when running from the otto-ai-tools tarball without
+    ``bin/resolve-worktree``), pure git still identifies ``<container>/.git``.
+    A plain bare clone named ``foo.git`` has ``shared.name != ".git"`` and its
+    parent is not bare, so it answers None.
+    """
+    shared = git_layout.shared_dir(str(start))
+    if not shared:
+        return None
+    shared_path = Path(shared)
+    if shared_path.name != ".git":
+        return None
+    candidate = shared_path.parent
+    is_bare = git_layout.git(str(candidate), "rev-parse", "--is-bare-repository") == "true"
+    has_tree = bool(git_layout.git(str(candidate), "rev-parse", "--show-toplevel"))
+    return candidate if (is_bare and not has_tree) else None
+
+
+def _resolve_layout(start: Path) -> _RepoLayout:
+    """Resolve worktree and bare-repo container for *start*."""
+    if not start.is_dir():
+        return _RepoLayout(None, None)
+    wt_str = git_layout.project_root(str(start))
+    if wt_str:
+        container_str = git_layout.container_dir(wt_str)
+        return _RepoLayout(
+            worktree=Path(wt_str),
+            container=Path(container_str) if container_str else None,
+        )
+    return _RepoLayout(worktree=None, container=_bare_container_without_worktree(start))
+
+
+def resolve_architecture(start: Path) -> ArchitectureContext:
+    """Locate the architecture.md governing *start*, with precedence and conflict state.
+
+    Precedence: committed (``<worktree>/.agents/architecture.md``), then
+    private (``<container>/architecture.md``). For a non-git directory (neither
+    worktree nor container), checks ``start`` directly for
+    ``.agents/architecture.md`` so callers on plain directories keep working.
+    """
+    layout = _resolve_layout(start)
+    if layout.worktree is not None:
+        tree_root: Path | None = layout.worktree
+    elif layout.container is None:
+        tree_root = start
+    else:
+        tree_root = None
+
+    committed = (
+        tree_root / ARCHITECTURE_FILE
+        if tree_root is not None and (tree_root / ARCHITECTURE_FILE).is_file()
+        else None
+    )
+    private = (
+        layout.container / PRIVATE_ARCHITECTURE_FILE
+        if layout.container is not None and (layout.container / PRIVATE_ARCHITECTURE_FILE).is_file()
+        else None
+    )
+
+    candidates: list[tuple[ArchitectureMode, Path]] = []
+    if committed is not None:
+        candidates.append((ArchitectureMode.COMMITTED, committed))
+    if private is not None:
+        candidates.append((ArchitectureMode.PRIVATE, private))
+
+    if not candidates:
+        return ArchitectureContext(
+            path=None,
+            mode=ArchitectureMode.NONE,
+            worktree=layout.worktree,
+            container=layout.container,
+        )
+
+    mode, winner = candidates[0]
+    others = tuple(p for _, p in candidates[1:])
+    return ArchitectureContext(
+        path=winner,
+        mode=mode,
+        worktree=layout.worktree,
+        container=layout.container,
+        others=others,
+        conflict=(committed is not None and private is not None),
+    )
+
+
+def architecture_target(start: Path, mode: ArchitectureMode) -> ArchitectureTarget:
+    """Compute the write path for *mode* (COMMITTED or PRIVATE) from *start*.
+
+    Validates *mode* upfront; NONE is never a write target.
+    """
+    if mode not in (ArchitectureMode.COMMITTED, ArchitectureMode.PRIVATE):
+        raise ValueError(
+            f"cannot target mode {mode.value!r}; choose 'committed' or 'private'"
+        )
+    if not start.is_dir():
+        return ArchitectureTarget(None, mode, f"not a directory: {start}")
+
+    layout = _resolve_layout(start)
+    if mode is ArchitectureMode.COMMITTED:
+        if layout.worktree is not None:
+            return ArchitectureTarget(layout.worktree / ARCHITECTURE_FILE, mode)
+        if layout.container is not None:
+            return ArchitectureTarget(
+                None,
+                mode,
+                f"{start}: bare-repo container has no resolvable default worktree "
+                "for committed mode; run from inside a worktree or choose private mode",
+            )
+        return ArchitectureTarget(
+            None,
+            mode,
+            f"{start}: not inside a git working tree; committed mode requires a git repository",
+        )
+
+    if layout.container is None:
+        if layout.worktree is not None:
+            return ArchitectureTarget(
+                None,
+                mode,
+                f"{start}: an ordinary clone has no bare-repo container for a private "
+                f"{PRIVATE_ARCHITECTURE_FILE}; convert it with 'wt-init' or use committed "
+                f"mode ({ARCHITECTURE_FILE})",
+            )
+        return ArchitectureTarget(
+            None,
+            mode,
+            f"{start}: not inside a bare-repo container; private mode requires a "
+            "bare-repo worktree layout ('wt-init')",
+        )
+    return ArchitectureTarget(layout.container / PRIVATE_ARCHITECTURE_FILE, mode)
+
+
+def architecture_path(root: Path) -> Path | None:
+    """The architecture file for *root*, if one exists.
+
+    Delegates to ``resolve_architecture`` so every Python reader follows the
+    same committed -> private precedence as ``resolve-architecture``.
+    """
+    return resolve_architecture(root).path
 
 
 def migration_hint(ctx: ProjectContext) -> str:

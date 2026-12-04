@@ -285,6 +285,27 @@ def test_item_from_open_drops_graphql_bot_typename():
     assert row["bucket"] == READY_FOR_REVIEW
 
 
+def test_item_from_open_drops_gh_list_is_bot():
+    row = item_from_open(_pr(
+        comments=[{"author": {"login": "codecov", "is_bot": True}}],
+        latestReviews=[
+            {"author": {"login": "codecov", "is_bot": True}, "state": "COMMENTED"},
+        ],
+    ), "o/r")
+    assert row["commented_by"] == ""
+    assert row["bucket"] == READY_FOR_REVIEW
+
+
+def test_item_from_open_bot_logins_drop_login_only_authors():
+    row = item_from_open(
+        _pr(comments=[{"author": {"login": "codecov"}}]),
+        "o/r",
+        bot_logins=frozenset({"codecov"}),
+    )
+    assert row["commented_by"] == ""
+    assert row["bucket"] == READY_FOR_REVIEW
+
+
 def test_item_from_open_commenters_exclude_approvers():
     row = item_from_open(_pr(
         comments=[{"author": {"login": "alice"}}],

@@ -689,6 +689,30 @@ def test_gather_owed_search_pages_until_done(monkeypatch):
     assert [r["number"] for r in payload["buckets"]["comments_needing_address"]] == [1, 2]
 
 
+def test_gather_graphql_bot_login_is_not_human_review(monkeypatch):
+    def fake_json_out(*args, **_kw):
+        listed = _open_green_json_out(*args, **_kw)
+        if args[:2] == ("pr", "list") and listed:
+            listed[0]["comments"] = [{"author": {"login": "codecov"}}]
+        return listed
+
+    monkeypatch.setattr(gh.client, "json_out", fake_json_out)
+    monkeypatch.setattr(
+        gh.client, "graphql",
+        lambda *a, **k: _gql_search([_thread_node(
+            reviewThreads={"nodes": []},
+            comments={"nodes": [{
+                "author": {"login": "codecov", "__typename": "Bot"},
+            }]},
+        )]),
+    )
+    payload = gather("acme", "ada", 7, now=_NOW)
+    rows = payload["buckets"]["ready_for_review"]
+    assert [r["number"] for r in rows] == [1]
+    assert rows[0]["commented_by"] == ""
+    assert payload["buckets"]["ready_for_re_review"] == []
+
+
 def test_gather_owed_search_stops_on_stuck_cursor(monkeypatch):
     calls = []
 

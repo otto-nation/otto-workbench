@@ -318,6 +318,46 @@ _plan_test() {
   [ "$output" = $'yes\nno\nno\nno' ]
 }
 
+@test "a session POSTMORTEM.md written with a ~/ path stays a plan" {
+  local home state
+  home="$BATS_TEST_TMPDIR/home"
+  state="$home/.local/state/workbench"
+  mkdir -p "$state/sessions/abc-123"
+  printf 'x\n' > "$state/sessions/abc-123/POSTMORTEM.md"
+  export HOME="$home"
+  unset WORKBENCH_STATE_DIR XDG_STATE_HOME || true
+  run _plan_test "$BATS_TEST_TMPDIR" \
+    "~/.local/state/workbench/sessions/abc-123/POSTMORTEM.md" \
+    "@~/.local/state/workbench/sessions/abc-123/POSTMORTEM.md"
+  [ "$status" -eq 0 ]
+  [ "$output" = $'yes\nyes' ]
+}
+
+@test "a session POSTMORTEM.md under XDG_STATE_HOME stays a plan" {
+  local xdg
+  xdg="$BATS_TEST_TMPDIR/xdg"
+  mkdir -p "$xdg/workbench/sessions/abc-123"
+  printf 'x\n' > "$xdg/workbench/sessions/abc-123/POSTMORTEM.md"
+  export XDG_STATE_HOME="$xdg"
+  unset WORKBENCH_STATE_DIR || true
+  run _plan_test "$BATS_TEST_TMPDIR" "$xdg/workbench/sessions/abc-123/POSTMORTEM.md"
+  [ "$status" -eq 0 ]
+  [ "$output" = "yes" ]
+}
+
+@test "a session POSTMORTEM.md under default HOME stays a plan" {
+  local home
+  home="$BATS_TEST_TMPDIR/home"
+  mkdir -p "$home/.local/state/workbench/sessions/abc-123"
+  printf 'x\n' > "$home/.local/state/workbench/sessions/abc-123/POSTMORTEM.md"
+  export HOME="$home"
+  unset WORKBENCH_STATE_DIR XDG_STATE_HOME || true
+  run _plan_test "$BATS_TEST_TMPDIR" \
+    "$home/.local/state/workbench/sessions/abc-123/POSTMORTEM.md"
+  [ "$status" -eq 0 ]
+  [ "$output" = "yes" ]
+}
+
 # _mutating PLAN_JSON COMMAND... — mutatingBashTest on each COMMAND, one yes/no.
 _mutating() {
   node --input-type=module -e "
@@ -556,6 +596,19 @@ _inject() {
   [[ "$output" == *'"thoughtSignature":"skip_thought_signature_validator"'* ]]
   # Parallel sibling stays unsigned: the second functionCall has no thoughtSignature key.
   [[ "$output" == *'{"functionCall":{"name":"bash","args":{"command":"ls"}}}'* ]]
+}
+
+@test "gemini-4 injects skip on an unsigned step after a signed native step" {
+  run _inject '{"model":"gemini-4-neon","contents":[{"role":"model","parts":[{"functionCall":{"name":"read","args":{}},"thoughtSignature":"native-sig===="}]},{"role":"model","parts":[{"functionCall":{"name":"bash","args":{"command":"ls"}}}]}]}'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"thoughtSignature":"native-sig===="'* ]]
+  [[ "$output" == *'"thoughtSignature":"skip_thought_signature_validator"'* ]]
+}
+
+@test "gemini-4 injects skip when text precedes the first functionCall" {
+  run _inject '{"model":"gemini-4-neon","contents":[{"role":"model","parts":[{"text":"thinking"},{"thought":"hidden"},{"functionCall":{"name":"read","args":{}}}]}]}'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"thoughtSignature":"skip_thought_signature_validator"'* ]]
 }
 
 @test "gemini-4 parallel sibling of a signed first call stays unsigned" {

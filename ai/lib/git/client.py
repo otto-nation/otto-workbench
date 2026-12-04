@@ -98,7 +98,7 @@ import fcntl
 import os
 import re
 import time
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from pathlib import Path
 from typing import TextIO
 
@@ -282,10 +282,14 @@ _FETCH_RETRY_DELAY = 0.2
 def _run_once(
     args: tuple[str, ...], cwd: str | Path | None, config: dict[str, str] | None,
     env: dict[str, str] | None, relay: TextIO | None, input_text: str | None,
+    wrap: Callable[[list[str]], list[str]] | None = None,
 ) -> CmdResult:
     """One git invocation, bounded by its subcommand's tier."""
+    argv = _argv(args, config)
+    if wrap is not None:
+        argv = wrap(argv)
     return core.proc.run(
-        _argv(args, config), cwd=cwd, timeout=timeout_for(args), env=env,
+        argv, cwd=cwd, timeout=timeout_for(args), env=env,
         relay=relay, input_text=input_text,
     )
 
@@ -381,6 +385,7 @@ def run(
     env: dict[str, str] | None = None,
     relay: TextIO | None = None,
     input_text: str | None = None,
+    wrap: Callable[[list[str]], list[str]] | None = None,
 ) -> CmdResult:
     """Run git with *args* in *cwd*, capturing both streams.
 
@@ -415,7 +420,7 @@ def run(
     """
     if args and args[0] == "fetch":
         return _fetch(args, cwd, config, env, relay, input_text)
-    return _run_once(args, cwd, config, env, relay, input_text)
+    return _run_once(args, cwd, config, env, relay, input_text, wrap)
 
 
 def out(

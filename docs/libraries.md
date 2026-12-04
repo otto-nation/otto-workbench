@@ -233,6 +233,8 @@ Every key any of them accepts:
 | `reaper.max_minutes.gh` | integer | `10` |
 | `reaper.max_minutes.tasks` | integer | `45` |
 | `queue.heavy_repos` | list of string | `[]` |
+| `queue.heavy_max` | integer | — |
+| `queue.agent_max` | integer | — |
 
 `<phase>` is one of: `single`, `holistic`, `scout`, `group`, `synthesis`, `disprove`, `fix`, `fix_verify`, `comments_fix`, `comments_verify`, `comments_triage`, `comments_plan`, `comments_implement`, `comments_escalate`, `ci_fix`, `ci_verify`, `rebase`, `prepush_fix`, `describe`, `create`, `focus`
 
@@ -253,6 +255,8 @@ Every key any of them accepts:
 `github.ssh_over_443` may only be written at global scope: it describes the network this machine is on, never the repo, and a repo's .workbench.yml is read by everyone who clones it.
 
 `maintenance.auto_tasks.dream.enabled`, `maintenance.auto_tasks.promote.enabled`, `maintenance.auto_tasks.retro.enabled`, `maintenance.auto_tasks.wiki_capture.enabled`, `maintenance.disk_pct`, `maintenance.prune.docker`, `maintenance.prune.go_cache`, `maintenance.prune.go_cache_gb` and `maintenance.prune.mise` may only be written at global scope: maintenance runs once per machine on its timer, from no repo in particular, so a repo's value would never be the one it read.
+
+`queue.agent_max` and `queue.heavy_max` may only be written at global scope: queue concurrency caps match this machine's CPU and memory budget, so a repo cannot raise or lower them.
 
 `queue.heavy_repos` may only be written at global scope: the queue guard decides per machine which repos are admitted, so a repo cannot opt itself in or out.
 
@@ -942,7 +946,7 @@ Loaded via `ui.sh`.
 ### queue_worker.sh
 
 The otto-queue worker's supervisor units — a launchd agent on macOS; a systemd
-user service and the workbench.slice its jobs run in on Linux. The worker is
+user service and the workbench.slice hierarchy its jobs run in on Linux. The worker is
 `otto-queue worker` (ai/lib/otto_queue/worker.py): `otto-queue submit` starts
 it on demand and it exits when idle.
 
@@ -952,7 +956,7 @@ shares. Unit names match `ai/lib/otto_queue/supervisor.py`.
 
 | Function | Purpose |
 |----------|---------|
-| `queue_worker_refresh` | installs the otto-queue worker's supervisor units, or brings them to what the templates render for the stable checkout. Called by sync. Never starts, stops or restarts a running worker: maintenance runs as a queue job, so the sync calling this usually runs inside the worker. Linux: writes the service and workbench.slice, reloads the manager and enables the service for the boot drain. macOS: loads a missing agent, re-renders an unloaded one without starting it, and reloads a changed loaded one only while the worker is idle. Non-fatal: always returns 0. |
+| `queue_worker_refresh` | installs the otto-queue worker's supervisor units, or brings them to what the templates render for the stable checkout. Called by sync. Never starts, stops or restarts a running worker: maintenance runs as a queue job, so the sync calling this usually runs inside the worker. Linux: writes the service and the workbench slice hierarchy, reloads the manager and enables the service for the boot drain. macOS: loads a missing agent, re-renders an unloaded one without starting it, and reloads a changed loaded one only while the worker is idle. Non-fatal: always returns 0. |
 
 ### replay_audit.sh
 

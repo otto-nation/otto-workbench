@@ -6,7 +6,7 @@ import { liveCounts } from './queue.js';
 import { lanesModel, RECENT_TERMINAL, staleness } from './queue_lanes.js';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const CLASSES = Object.freeze(['heavy', 'light']);
+const CLASSES = Object.freeze(['heavy', 'agent', 'light']);
 const TERMINAL = new Set(['done', 'failed', 'cancelled', 'tempfail']);
 export const METER_SEGMENT_MAX = 8;
 

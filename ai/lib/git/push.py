@@ -106,6 +106,7 @@ no, so the push has very likely landed and simply cannot be confirmed.
 from __future__ import annotations
 
 import dataclasses
+import os
 import sys
 import threading
 import time
@@ -115,7 +116,9 @@ from enum import StrEnum
 from pathlib import Path
 
 import git.client
+import core.exit_codes
 import core.heartbeat
+import core.heavy_gate
 import core.log
 import core.proc
 import core.publishing
@@ -575,6 +578,49 @@ class _Heartbeat:
                 return
 
 
+def _held_push(
+    wt_path: str | Path, argv: tuple[str, ...], branch: str, skipped: bool,
+) -> core.proc.CmdResult:
+    """`git push` under a nested heavy hold."""
+    with core.heavy_gate.hold(
+        core.heavy_gate.HeavyWork.PUSH, cwd=wt_path,
+        label=f"git push ({branch})", hooks=not skipped,
+    ) as slot:
+        result = git.client.run(
+            "push", *argv, cwd=wt_path, relay=sys.stderr,
+            wrap=slot.wrap_argv,
+            env={**os.environ, **slot.env} if slot.env else None,
+        )
+        slot.record(result.returncode)
+        return result
+
+
+def _heartbeat_push(
+    wt_path: str | Path, argv: tuple[str, ...], trail: Trail | None,
+    branch: str, skipped: bool,
+) -> core.proc.CmdResult:
+    """Run the push with a heartbeat, mapping a missing slot to TEMPFAIL."""
+    with _Heartbeat(branch, hooks_skipped=skipped) as beat:
+        try:
+            result = _held_push(wt_path, argv, branch, skipped)
+        except core.heavy_gate.GateUnavailable as exc:
+            return core.proc.CmdResult(
+                int(core.exit_codes.ExitCode.TEMPFAIL), "", str(exc))
+    if trail and beat.beats:
+        trail.info(
+            "push",
+            f"push waited {int(beat.elapsed)}s",
+            data={"elapsed_s": int(beat.elapsed), "heartbeats": beat.beats},
+        )
+    if trail:
+        trail.info(
+            "push",
+            "hooks skipped (--no-verify)" if skipped else "hooks ran",
+            data={"no_verify": skipped},
+        )
+    return result
+
+
 def _run_push(
     wt_path: str | Path,
     args: Sequence[str],
@@ -586,23 +632,7 @@ def _run_push(
     argv = tuple(args)
     skipped = _hooks_skipped(argv)
     with tspan(trail, "push"):
-        with _Heartbeat(branch, hooks_skipped=skipped) as beat:
-            result = git.client.run(
-                "push", *argv, cwd=wt_path, relay=sys.stderr,
-            )
-        if trail and beat.beats:
-            trail.info(
-                "push",
-                f"push waited {int(beat.elapsed)}s",
-                data={"elapsed_s": int(beat.elapsed), "heartbeats": beat.beats},
-            )
-        if trail:
-            trail.info(
-                "push",
-                "hooks skipped (--no-verify)" if skipped else "hooks ran",
-                data={"no_verify": skipped},
-            )
-        return result
+        return _heartbeat_push(wt_path, argv, trail, branch, skipped)
 
 
 def _retry_lost(

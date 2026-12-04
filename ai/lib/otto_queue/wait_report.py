@@ -19,6 +19,8 @@ import time
 from collections.abc import Callable
 from enum import StrEnum
 
+from otto_queue.hogs import HOG_REASON_PREFIX
+
 REPEAT_S = 30.0
 
 
@@ -28,12 +30,15 @@ class WaitKind(StrEnum):
     SLOTS = "all slots taken"
     MEMORY = "memory"
     CPU = "CPU pressure"
+    HOG = "an untracked heavy process"
     OTHER = "other"
 
 
 def reason_kind(reason: str) -> WaitKind:
     """Which wait kind *reason* is, ignoring digits and percents."""
     text = reason.strip().lower()
+    if text.startswith(HOG_REASON_PREFIX):
+        return WaitKind.HOG
     if text.startswith("stuck:"):
         return WaitKind.STUCK
     if text.startswith("behind entry"):
@@ -76,9 +81,10 @@ class WaitReporter:
         self._kind: WaitKind | None = None
         self._printed_kind: WaitKind | None = None
 
-    def waiting(self, reason: str) -> bool:
+    def waiting(self, reason: str, *, detail: str | None = None) -> bool:
         """Record a wait. Returns True when the kind changed (or this is the first)."""
         kind = reason_kind(reason)
+        shown = (detail or reason) if kind is WaitKind.HOG else kind.value
         now = self._clock()
         if self._started is None:
             self._started = now
@@ -87,7 +93,7 @@ class WaitReporter:
             self._said_at = now
             self._notify(
                 f"otto-queue: queued as entry {self._entry_id} ({self._entry_class}). "
-                f"Waiting for room: {kind.value}.")
+                f"Waiting for room: {shown}.")
             self._notify(
                 f"  status: otto-queue status    "
                 f"cancel: otto-queue cancel {self._entry_id}    "
@@ -98,7 +104,7 @@ class WaitReporter:
         if (kind != self._printed_kind and self._said_at is not None
                 and now - self._said_at >= self._repeat_s):
             self._notify(
-                f"otto-queue: entry {self._entry_id} still waiting: {kind.value}")
+                f"otto-queue: entry {self._entry_id} still waiting: {shown}")
             self._printed_kind = kind
             self._said_at = now
         return changed

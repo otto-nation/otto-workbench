@@ -57,9 +57,10 @@ it a job: it waits for a slot holding no lease, so a ticket killed before the jo
 starts leaves it queued; once admitted it takes the job's own lease and runs the
 command in this process group, output to the job's log.
 
-The command sees `OTTO_QUEUE_ENTRY`, its entry id. A ticket started under that
-variable runs its command directly: a nested heavy ticket would otherwise wait
-for a slot its own parent holds. A parent that already holds the lease can hand
+The command sees `OTTO_QUEUE_ENTRY`, its entry id, and `OTTO_QUEUE_CLASS`.
+A ticket whose parent already covers its class (`nested_bypasses`) runs its
+command directly: a nested heavy ticket under a light parent still queues.
+A parent that already holds the lease can hand
 it to this process by fd: `adopt` verifies the fd is that entry's flock and then
 takes the same `run_claimed` path. `cli.queue_gate` does this when `ADOPT_ENV`
 and `LEASE_FD_ENV` are set; a refused adoption records a new ticket instead.
@@ -82,6 +83,7 @@ import contextlib
 import os
 import random
 import signal
+import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -91,16 +93,18 @@ from pathlib import Path
 import core.log
 import core.proc
 import core.signal_relay
+import otto_queue.hogs
 import otto_queue.job
 import otto_queue.lease
 import otto_queue.ledger
 import otto_queue.paths
 import otto_queue.slots
 import otto_queue.stuck
+import otto_queue.supervisor
 import otto_queue.wait_report
 from otto_queue.model import (  # noqa: F401  env names are re-exported for callers
-    ACTION_ENV, ADOPT_ENV, ENTRY_ENV, LABEL_ENV, LEASE_FD_ENV, SUBJECT_ENV, WAIT_ENV, Entry,
-    EntryClass, EntryKind, EntryState, NewEntry)
+    ACTION_ENV, ADOPT_ENV, ENTRY_CLASS_ENV, ENTRY_ENV, LABEL_ENV, LEASE_FD_ENV, SUBJECT_ENV,
+    WAIT_ENV, Entry, EntryClass, EntryKind, EntryState, NewEntry, nested_bypasses)
 
 # How long a ticket waits for a slot before ending as `tempfail`. A review takes
 # about ten minutes, so an hour is several heavy entries deep. An unclaimed job
@@ -179,7 +183,7 @@ def run_ticket(request: TicketRequest, policy: otto_queue.slots.Policy, *,
                root: Path | None = None, poll_s: float = POLL_S,
                notify: Callable[[str], None] = core.log.info) -> TicketResult:
     """Run *request* once the queue admits it; see the module docstring."""
-    if os.environ.get(ENTRY_ENV):
+    if nested_bypasses(request.entry_class, os.environ):
         return TicketResult(_run(request, None), TicketOutcome.NESTED)
     try:
         ledger = otto_queue.ledger.Ledger.open(root)
@@ -330,7 +334,7 @@ def adopt_job(ledger: otto_queue.ledger.Ledger, entry: Entry, policy: otto_queue
     """
     request = TicketRequest(argv=entry.argv, cwd=entry.cwd, entry_class=entry.entry_class,
                             wait_s=wait_s)
-    wait = _wait_for_slot(ledger, entry.id, request, policy, poll_s, notify)
+    wait = wait_for_slot(ledger, entry.id, request, policy, poll_s, notify)
     try:
         if wait.end is _WaitEnd.TIMED_OUT or wait.end is _WaitEnd.STUCK:
             return Adoption(AdoptOutcome.TIMED_OUT)
@@ -346,7 +350,7 @@ def adopt_job(ledger: otto_queue.ledger.Ledger, entry: Entry, policy: otto_queue
     return Adoption(AdoptOutcome.RAN, result.exit_status)
 
 
-def _record_crash(ledger: otto_queue.ledger.Ledger, entry_id: int, exc: BaseException) -> None:
+def record_crash(ledger: otto_queue.ledger.Ledger, entry_id: int, exc: BaseException) -> None:
     # Terminal before the lease (and any slot) is released: a live row
     # whose lease is gone is an orphan, and reap_orphans marks it failed.
     # A LedgerError here must not replace *exc*: the original traceback is
@@ -374,7 +378,7 @@ def run_claimed(ledger: otto_queue.ledger.Ledger, res: otto_queue.ledger.Resolut
     try:
         return _admit_and_run(ledger, entry_id, request, policy, poll_s, notify)
     except BaseException as exc:
-        _record_crash(ledger, entry_id, exc)
+        record_crash(ledger, entry_id, exc)
         if isinstance(exc, KeyboardInterrupt):
             return TicketResult(core.proc.INTERRUPT_RETURNCODE, TicketOutcome.CANCELLED, entry_id)
         raise
@@ -456,10 +460,10 @@ def _admit_and_run(ledger: otto_queue.ledger.Ledger, entry_id: int,
                   poll_s: float, notify: Callable[[str], None]) -> TicketResult:
     wait: _Wait | None = None
     try:
-        wait = _wait_for_slot(ledger, entry_id, request, policy, poll_s, notify)
+        wait = wait_for_slot(ledger, entry_id, request, policy, poll_s, notify)
         return _run_after_wait(ledger, entry_id, request, wait, notify)
     except BaseException as exc:
-        _record_crash(ledger, entry_id, exc)
+        record_crash(ledger, entry_id, exc)
         raise
     finally:
         _release_slot(wait.slot if wait is not None else None)
@@ -478,7 +482,7 @@ def _slot_once(ledger: otto_queue.ledger.Ledger, entry_id: int,
     return None, admission.reason
 
 
-def _wait_for_slot(ledger: otto_queue.ledger.Ledger, entry_id: int,
+def wait_for_slot(ledger: otto_queue.ledger.Ledger, entry_id: int,
                  request: TicketRequest, policy: otto_queue.slots.Policy,
                  poll_s: float, notify: Callable[[str], None]) -> _Wait:
     deadline = time.monotonic() + request.wait_s
@@ -512,7 +516,9 @@ def _wait_for_slot(ledger: otto_queue.ledger.Ledger, entry_id: int,
                 "the older job is unclaimed; do not --no-queue")
             return _Wait(_WaitEnd.STUCK)
         if reason != said:
-            reporter.waiting(reason)
+            hog = getattr(policy, "last_hog", lambda: None)()
+            detail = otto_queue.hogs.format_hog_detail(hog) if hog is not None else None
+            reporter.waiting(reason, detail=detail)
             said = reason
             origin = time.monotonic()
         if kind in (otto_queue.wait_report.WaitKind.MEMORY,
@@ -584,11 +590,32 @@ def _behind(ledger: otto_queue.ledger.Ledger, first_id: int,
     return otto_queue.slots.Admission(None, f"behind entry {first_id}, which queued first")
 
 
+def wrap_heavy_argv(
+    argv: list[str], *, entry_class: EntryClass, entry_id: int,
+    seq: int = 1, platform: str = sys.platform,
+) -> list[str]:
+    """Wrap *argv* in `workbench-heavy.slice` on Linux when scopes are usable."""
+    if entry_class is not EntryClass.HEAVY or not platform.startswith("linux"):
+        return list(argv)
+    if not otto_queue.supervisor.scopes_usable(
+        otto_queue.supervisor.SLICE_HEAVY, quiet=True, use_cache=True,
+    ):
+        return list(argv)
+    unit = otto_queue.supervisor.ticket_unit(entry_id, seq)
+    return otto_queue.supervisor.scope_argv(
+        list(argv), slice_name=otto_queue.supervisor.SLICE_HEAVY, unit=unit,
+    )
+
+
 def _run(request: TicketRequest, entry_id: int | None) -> int:
     env = dict(os.environ)
+    argv = list(request.argv)
     if entry_id is not None:
         env[ENTRY_ENV] = str(entry_id)
-    return core.signal_relay.run_child(list(request.argv), env=env, cwd=request.cwd,
+        env[ENTRY_CLASS_ENV] = request.entry_class.value
+        argv = wrap_heavy_argv(
+            argv, entry_class=request.entry_class, entry_id=entry_id, seq=1)
+    return core.signal_relay.run_child(argv, env=env, cwd=request.cwd,
                                        origin="otto-queue", foreground=True)
 
 

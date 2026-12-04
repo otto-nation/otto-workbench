@@ -4992,10 +4992,11 @@ The machine-wide queue for background work: the ledger that records every entry,
 The queue's admission policy: host room, class limits, and what a queue entry may start.
 
 `QueuePolicy` is what `otto_queue.slots` asks, so "is there room" has one owner
-(`room`). A queue entry is admitted by `admit_entry`: light work on count
-alone, heavy work on `room`. The class limits are
-`class_limit`: heavy entries per platform (`HEAVY_LIMITS`), light ones every
-core but one.
+(`room`). A queue entry is admitted by `admit_entry`: light and agent work on
+count alone, heavy work on `room`. The class limits are
+`class_limit`: heavy and agent entries per platform (`HEAVY_LIMITS`,
+`AGENT_LIMITS`, overridable by `queue.heavy_max` / `queue.agent_max`), light
+ones every core but one.
 
 Host free memory (`MemAvailable`) and cgroup headroom are sampled apart.
 `room` spends `batch.mem_reserve` and the job estimate only against the host
@@ -5018,6 +5019,50 @@ for the core count.
 
 The budget (`batch.mem_reserve`, `batch.cpu_pressure_max`, `batch.mem_pressure_max`)
 is the machine-wide `BatchConfig`, never a repo's.
+
+### otto_queue/guard.py
+
+Quote-safe decision for whether an agent bash command must go through otto-queue.
+
+`cli_main` is the process entry: exit 0 with the reason on stdout means refuse,
+1 means allow, 64 means usage. Wrappers, quotes and git hook flags are handled
+here so the two harness guards cannot disagree.
+
+### otto_queue/heavy_argv.py
+
+Classify an argv as one of the workbench's heavy compute commands.
+
+Pure: no I/O. Shared by `otto_queue.hogs` and the Task 7 bash-guard matcher.
+`gh` is in `lib/heavy_commands.sh` but is not compute, so it never matches.
+
+### otto_queue/heavy_repos.py
+
+Whether *cwd* is a repository listed in `queue.heavy_repos`.
+
+The name is the parent of `--git-common-dir`, matching `queue-guard-check`.
+
+### otto_queue/hogs.py
+
+Untracked heavy processes: the hog scan `QueuePolicy` refuses HEAVY on.
+
+A hog is a live process matching `heavy_argv.heavy_name` that is not this
+process (or an ancestor), not a descendant of a running HEAVY ledger row, and
+not in an `otto-queue-<id>-` / `otto-queue-ticket-<id>-` cgroup whose id is a
+running HEAVY entry. Linux reads `/proc`; macOS runs `ps`. A scan error is
+empty, never a crash.
+
+### otto_queue/hold.py
+
+In-process ticket hold: admit a nested class without running a command.
+
+`hold_ticket` is what a compute boundary (commit, push, verify) uses when the
+work stays in this process. It waits for a slot, yields a `HeldTicket` whose
+`env` and `wrap_argv` the caller merges into child subprocesses, and records
+the caller's exit status. A parent that already covers the class
+(`nested_bypasses`) yields a no-op hold: no ledger row, identity wrap.
+
+`HOLD_WAIT_S` is fifteen minutes so a nested heavy hold waiting while an outer
+`pr` lock is held does not stall for a full ticket hour.
 
 ### otto_queue/job.py
 
@@ -5269,7 +5314,7 @@ only starts the worker and wraps a job's command.
 |---|---|---|
 | Worker | `otto-queue-worker.service`, a systemd user service | `com.otto-workbench.queue`, a launchd agent |
 | Started by `wake` | `systemctl --user start --no-block` | `launchctl kickstart gui/<uid>/…` |
-| A job runs | in a transient scope in `workbench.slice` | as the worker's child, in its own session |
+| A job runs | in a transient scope in `workbench-agent.slice` or `workbench-heavy.slice` | as the worker's child, in its own session |
 
 `wake` confirms the worker by its lock (`otto_queue.lease.worker_alive`), not
 by the start command's exit status. Starting a unit that is still running out
@@ -5286,8 +5331,9 @@ the admitted slot's descriptor, and stopping the worker unit does not stop it.
 `OOMPolicy=continue` keeps an OOM kill to the process the kernel chose, so the
 runner survives to record it. systemd 252 and older reject that assignment on
 a scope; those releases don't stop the scope on OOM anyway, so the wrapper
-omits the property when the probe rejects it. A slice name must not contain
-`-`: systemd reads `a-b.slice` as a child of `a.slice`.
+omits the property when the probe rejects it. Slice names use systemd's `-`
+hierarchy on purpose: `workbench-agent.slice` and `workbench-heavy.slice` are
+children of `workbench.slice`.
 
 ### otto_queue/ticket.py
 
@@ -5350,9 +5396,10 @@ it a job: it waits for a slot holding no lease, so a ticket killed before the jo
 starts leaves it queued; once admitted it takes the job's own lease and runs the
 command in this process group, output to the job's log.
 
-The command sees `OTTO_QUEUE_ENTRY`, its entry id. A ticket started under that
-variable runs its command directly: a nested heavy ticket would otherwise wait
-for a slot its own parent holds. A parent that already holds the lease can hand
+The command sees `OTTO_QUEUE_ENTRY`, its entry id, and `OTTO_QUEUE_CLASS`.
+A ticket whose parent already covers its class (`nested_bypasses`) runs its
+command directly: a nested heavy ticket under a light parent still queues.
+A parent that already holds the lease can hand
 it to this process by fd: `adopt` verifies the fd is that entry's flock and then
 takes the same `run_claimed` path. `cli.queue_gate` does this when `ADOPT_ENV`
 and `LEASE_FD_ENV` are set; a refused adoption records a new ticket instead.
@@ -6720,6 +6767,15 @@ How often a long wait reports itself, read from the environment.
 One parser for every heartbeat interval — the test-suite watcher's
 `TEST_HEARTBEAT_SECS` and the push's `WORKBENCH_PUSH_HEARTBEAT_SECS` — so the
 two agree on what empty, zero and garbage mean.
+
+### core/heavy_gate.py
+
+Process-wide registry for a nested heavy-queue hold.
+
+Layer 1 on purpose: `git` and `fix` acquire a hold without importing
+`otto_queue`. `cli` installs the factory that actually waits for a slot.
+With no factory (tests, or a caller that never loaded `cli`) `hold` is a
+no-op, so existing call sites keep working.
 
 ### core/job_slots.py
 
@@ -8418,8 +8474,8 @@ Three rules the passes disagreed on, settled here:
    a reply deferred a round, and `PUSH_HELD`, `PUSH_LOST` and `PUSH_UNVERIFIED`
    all leave a SHA that only exists locally.
 
-The commit is ungated and the push is gated, which is the split every caller
-wants and only one of them implemented. A local commit asserts nothing to
+The commit takes a nested heavy hold (listed repos) and the push is gated,
+which is the split every caller wants and only one of them implemented. A local commit asserts nothing to
 anybody: it makes the pass's work reviewable and durable, and it keeps the next
 round from reading its own dirty tree as a refused commit. The push is the
 outward act, so it waits for the same permission every posted comment waits for.
@@ -9612,6 +9668,14 @@ left to the hook command's ``|| true`` in settings.json.
 
 Exit codes: 0 always.
 
+### cli/heavy_gate.py
+
+The Layer 9 factory behind `core.heavy_gate.hold`.
+
+Installed lazily from `cli/__init__.py` so `import cli` does not pull
+`otto_queue.hold`. `--no-queue` / `WORKBENCH_PR_NO_QUEUE=1` skip nested
+holds only when this process is not already a queued job.
+
 ### cli/locks.py
 
 Taking the run locks a `pr` command declares.
@@ -10046,7 +10110,8 @@ Admit locked `pr` subcommands through an otto-queue ticket before they run.
 
 `gate` returns None to carry on in this process, or the ticket's exit status
 when the command ran (or failed to get a slot) under the queue. Help, unqueued
-commands, nested tickets, and a re-exec'd child skip it.
+commands, nested tickets whose parent already covers the requested class, and a
+re-exec'd child with no entry of its own skip it.
 
 `otto_queue.ticket` and `cli.otto_queue` are imported inside `gate` so
 `pr --help` does not pay for them.

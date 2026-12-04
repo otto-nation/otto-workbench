@@ -27,7 +27,7 @@ tools:
   - name: queue-guard-check
     permission: false
     visibility: brief
-    description: "Exit 0, with the reason on stdout, when an agent command is heavy and must run through otto-queue — the fact both harness guards use"
+    description: "Exit 0, with the reason on stdout, when an agent command is heavy (wrappers and git hooks included) and must run through otto-queue — the fact both harness guards use"
 
   - name: with-tree-lock
     permission: false

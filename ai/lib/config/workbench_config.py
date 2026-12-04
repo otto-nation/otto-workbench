@@ -801,6 +801,12 @@ _QUEUE_MACHINE_ONLY = ScopeRule(
     " so a repo cannot opt itself in or out",
 )
 
+_QUEUE_LIMITS_MACHINE_ONLY = ScopeRule(
+    frozenset({GLOBAL_SCOPE}),
+    "queue concurrency caps match this machine's CPU and memory budget,"
+    " so a repo cannot raise or lower them",
+)
+
 REAPER_GRACE_MIN = 5
 REAPER_GRACE_MAX = 300
 
@@ -846,13 +852,23 @@ class ReaperConfig:
 
 @dataclass(frozen=True)
 class QueueConfig:
-    """Which repos' agents must run heavy commands through otto-queue.
+    """Queue guard repo list and per-class concurrency caps.
 
     ``heavy_repos`` lists repository names (the checkout's container or
     toplevel directory name). Empty means the guard is inert.
+    ``heavy_max`` and ``agent_max`` override the platform concurrency
+    defaults for ``heavy`` and ``agent`` queue classes (1 or more).
     """
 
     heavy_repos: list[str] = field(default_factory=list, metadata={"scope": _QUEUE_MACHINE_ONLY})
+    heavy_max: int | None = field(default=None, metadata={"scope": _QUEUE_LIMITS_MACHINE_ONLY})
+    agent_max: int | None = field(default=None, metadata={"scope": _QUEUE_LIMITS_MACHINE_ONLY})
+
+    def __post_init__(self):
+        for name in ("heavy_max", "agent_max"):
+            value = getattr(self, name)
+            if value is not None and value < 1:
+                raise ValueError(f"queue.{name} must be 1 or more, not {value}")
 
 
 @dataclass(frozen=True)

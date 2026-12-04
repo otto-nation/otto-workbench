@@ -1,10 +1,11 @@
 """The queue's admission policy: host room, class limits, and what a queue entry may start.
 
 `QueuePolicy` is what `otto_queue.slots` asks, so "is there room" has one owner
-(`room`). A queue entry is admitted by `admit_entry`: light work on count
-alone, heavy work on `room`. The class limits are
-`class_limit`: heavy entries per platform (`HEAVY_LIMITS`), light ones every
-core but one.
+(`room`). A queue entry is admitted by `admit_entry`: light and agent work on
+count alone, heavy work on `room`. The class limits are
+`class_limit`: heavy and agent entries per platform (`HEAVY_LIMITS`,
+`AGENT_LIMITS`, overridable by `queue.heavy_max` / `queue.agent_max`), light
+ones every core but one.
 
 Host free memory (`MemAvailable`) and cgroup headroom are sampled apart.
 `room` spends `batch.mem_reserve` and the job estimate only against the host
@@ -36,6 +37,7 @@ from __future__ import annotations
 import os
 import re
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path, PurePosixPath
@@ -44,7 +46,8 @@ import core.cgroup
 import core.job_slots
 import core.proc
 import core.timeouts
-from config.workbench_config import BatchConfig
+from config.workbench_config import BatchConfig, QueueConfig
+from otto_queue.hogs import Hog, TrackedHeavy, format_hog_reason
 from otto_queue.model import EntryClass
 
 GB = 1024 ** 3
@@ -165,7 +168,7 @@ def slice_cgroup(name: str, root: Path = Path("/")) -> PurePosixPath | None:
     manager = core.cgroup.user_manager_cgroup(root)
     if manager is None:
         return None
-    return manager / name
+    return manager / core.cgroup.slice_path(name)
 
 
 @dataclass(frozen=True)
@@ -207,33 +210,34 @@ def room(sample: HostSample, *, estimate: int, cfg: BatchConfig) -> Verdict:
     return Verdict(True, "host has room")
 
 
-# Heavy queue entries run at once, by `sys.platform`. agent-maximum (Linux)
-# shares 4 cores and a 6.5 GiB user cap with interactive agents; this Mac has
-# 18 cores and 48 GB.
-# ceiling: per-platform constants rather than config. Upgrade trigger: once a
-# machine needs a heavy count its platform's entry does not give it, make this
-# a `queue.heavy_max` config key.
-HEAVY_LIMITS = {"linux": 2, "darwin": 4}
-
-
-# Any other platform gets the tighter of the two.
+HEAVY_LIMITS = {"linux": 1, "darwin": 2}
+AGENT_LIMITS = {"linux": 4, "darwin": 6}
 DEFAULT_HEAVY_LIMIT = min(HEAVY_LIMITS.values())
+DEFAULT_AGENT_LIMIT = min(AGENT_LIMITS.values())
 
 
 # What one heavy entry is expected to claim: a review-sized step.
 QUEUE_HEAVY_ESTIMATE = int(1.5 * GB)
 
 
-def class_limit(entry_class: EntryClass, *, platform: str, cores: int) -> int:
+def class_limit(entry_class: EntryClass, *, platform: str, cores: int,
+                queue: QueueConfig = QueueConfig()) -> int:
     """How many *entry_class* queue entries may run at once on this machine.
 
-    Heavy: `HEAVY_LIMITS` for *platform*. Light: `core.job_slots.pool_size`, every
+    Heavy: `queue.heavy_max` or `HEAVY_LIMITS` for *platform*. Agent:
+    `queue.agent_max` or `AGENT_LIMITS`. Light: `core.job_slots.pool_size`, every
     core but one. Light work (a board read) is short and small, so what bounds it
     is how many processes the cores can serve, not memory. Four concurrent board
     reads are what filled Herdr's 512M cgroup, and a count catches that.
     """
     if entry_class is EntryClass.LIGHT:
         return core.job_slots.pool_size(cores)
+    if entry_class is EntryClass.AGENT:
+        if queue.agent_max is not None:
+            return queue.agent_max
+        return AGENT_LIMITS.get(platform, DEFAULT_AGENT_LIMIT)
+    if queue.heavy_max is not None:
+        return queue.heavy_max
     return HEAVY_LIMITS.get(platform, DEFAULT_HEAVY_LIMIT)
 
 
@@ -241,16 +245,32 @@ def admit_entry(sample: HostSample, *, entry_class: EntryClass,
                 cfg: BatchConfig, host_room: bool = True) -> Verdict:
     """Whether one more queue entry may start.
 
-    Light entries and in-process work (`host_room=False`) are admitted on count
-    alone: refusing a board read for memory a review is using would stall the
-    board, not save the host. Heavy work with `host_room=True` still needs
+    Light and agent entries and in-process work (`host_room=False`) are admitted
+    on count alone: refusing a board read for memory a review is using would stall
+    the board, not save the host. Heavy work with `host_room=True` still needs
     `room`, including the first entry. Slot counts stay in `otto_queue.slots`.
     """
     if entry_class is EntryClass.LIGHT:
         return Verdict(True, "light work is bounded by count alone")
+    if entry_class is EntryClass.AGENT:
+        return Verdict(True, "agent work is bounded by count alone")
     if not host_room:
         return Verdict(True, "in-process work is bounded by count alone")
     return room(sample, estimate=QUEUE_HEAVY_ESTIMATE, cfg=cfg)
+
+
+def _empty_tracked() -> TrackedHeavy:
+    return TrackedHeavy(frozenset(), frozenset())
+
+
+class _ScanCache:
+    """Mutable hog-scan memo so `QueuePolicy` can stay frozen."""
+
+    __slots__ = ("at", "hogs")
+
+    def __init__(self) -> None:
+        self.at: float | None = None
+        self.hogs: tuple[Hog, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -261,12 +281,35 @@ class QueuePolicy:
     host: Callable[[], HostSample] = read_host
     platform: str = sys.platform
     cores: int = field(default_factory=lambda: os.cpu_count() or 1)
+    queue: QueueConfig = field(default_factory=QueueConfig)
+    hogs: Callable[[TrackedHeavy], tuple[Hog, ...]] | None = None
+    tracked_heavy: Callable[[], TrackedHeavy] = _empty_tracked
+    hog_ttl_s: float = 1.5
+    _scan: _ScanCache = field(default_factory=_ScanCache, repr=False, compare=False, hash=False)
 
     def limit(self, entry_class: EntryClass) -> int:
-        return class_limit(entry_class, platform=self.platform, cores=self.cores)
+        return class_limit(entry_class, platform=self.platform, cores=self.cores,
+                           queue=self.queue)
+
+    def last_hog(self) -> Hog | None:
+        """The hog the last HEAVY scan returned, if any; used for wait age."""
+        return self._scan.hogs[0] if self._scan.hogs else None
+
+    def _cached_hogs(self) -> tuple[Hog, ...]:
+        now = time.monotonic()
+        if self._scan.at is not None and now - self._scan.at < self.hog_ttl_s:
+            return self._scan.hogs
+        found = self.hogs(self.tracked_heavy()) if self.hogs is not None else ()
+        self._scan.at = now
+        self._scan.hogs = found
+        return found
 
     def verdict(self, entry_class: EntryClass, running: int, *,
                 host_room: bool = True) -> Verdict:
         del running
+        if entry_class is EntryClass.HEAVY and self.hogs is not None:
+            found = self._cached_hogs()
+            if found:
+                return Verdict(False, format_hog_reason(found[0]))
         return admit_entry(self.host(), entry_class=entry_class, cfg=self.cfg,
                            host_room=host_room)

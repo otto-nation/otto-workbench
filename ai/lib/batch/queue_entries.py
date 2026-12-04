@@ -10,10 +10,11 @@ from __future__ import annotations
 
 import os
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import core.log
+import otto_queue.lease
 import otto_queue.ledger
 from otto_queue.model import EntryClass, EntryKind, EntryState, NewEntry
 
@@ -45,11 +46,15 @@ class QueueEntries:
         if ledger is None:
             return None
         try:
-            resolution = ledger.resolve(
-                NewEntry(kind=EntryKind.TICKET, entry_class=entry_class,
-                         argv=tuple(argv), cwd=cwd, label=label, subject=subject,
-                         action=action),
-                force=True, pid=os.getpid())
+            entry = NewEntry(kind=EntryKind.TICKET, entry_class=entry_class,
+                             argv=tuple(argv), cwd=cwd, label=label, subject=subject,
+                             action=action)
+            if (entry.entry_class is EntryClass.AGENT
+                    and not otto_queue.lease.worker_supports(ledger.root, EntryClass.AGENT)):
+                core.log.info(
+                    "otto-queue: running worker predates 'agent' class; submitting as heavy")
+                entry = replace(entry, entry_class=EntryClass.HEAVY)
+            resolution = ledger.resolve(entry, force=True, pid=os.getpid())
         except otto_queue.ledger.LedgerBusy:
             raise
         except otto_queue.ledger.LedgerError:

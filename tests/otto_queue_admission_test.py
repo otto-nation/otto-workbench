@@ -143,6 +143,12 @@ def test_slice_cgroup_is_a_child_of_the_user_manager(tmp_path):
     assert otto_queue.admission.slice_cgroup("workbench.slice", tmp_path) == PurePosixPath("/" + WORKBENCH_SLICE)
 
 
+def test_slice_cgroup_expands_a_dashed_child_under_the_parent(tmp_path):
+    _self_cgroup(tmp_path, USER_SCOPE)
+    path = otto_queue.admission.slice_cgroup("workbench-heavy.slice", tmp_path)
+    assert str(path).endswith("workbench.slice/workbench-heavy.slice")
+
+
 def test_slice_cgroup_outside_a_user_manager_is_none(tmp_path):
     _self_cgroup(tmp_path, "/user.slice/user-1000.slice/session-3.scope")
     assert otto_queue.admission.slice_cgroup("workbench.slice", tmp_path) is None
@@ -222,13 +228,18 @@ def test_room_still_requires_host_reserve_beside_the_slice(tmp_path):
     assert verdict.reason.startswith("waiting for memory:")
 
 
-@pytest.mark.parametrize("platform,limit", [("linux", 2), ("darwin", 4), ("freebsd14", 2)])
+@pytest.mark.parametrize("platform,limit", [("linux", 1), ("darwin", 2), ("freebsd14", 1)])
 def test_the_heavy_limit_is_per_platform(platform, limit):
     assert otto_queue.admission.class_limit(EntryClass.HEAVY, platform=platform, cores=18) == limit
 
 
 def test_the_light_limit_is_every_core_but_one():
     assert otto_queue.admission.class_limit(EntryClass.LIGHT, platform="linux", cores=4) == 3
+
+
+@pytest.mark.parametrize("platform,limit", [("linux", 4), ("darwin", 6), ("freebsd14", 4)])
+def test_the_agent_limit_is_per_platform(platform, limit):
+    assert otto_queue.admission.class_limit(EntryClass.AGENT, platform=platform, cores=18) == limit
 
 
 def _admit(sample, entry_class, *, host_room=True):
@@ -238,6 +249,12 @@ def _admit(sample, entry_class, *, host_room=True):
 
 def test_light_work_is_admitted_on_a_starved_host():
     assert _admit(BUSY, EntryClass.LIGHT).admit
+
+
+def test_agent_work_is_admitted_on_a_starved_host():
+    v = _admit(BUSY, EntryClass.AGENT)
+    assert v.admit
+    assert v.reason == "agent work is bounded by count alone"
 
 
 def test_a_heavy_job_needs_room():
@@ -254,6 +271,21 @@ def test_a_heavy_ticket_skips_room():
 
 def test_queue_policy_reads_the_host_and_its_platform_limit():
     policy = otto_queue.admission.QueuePolicy(CFG, host=lambda: BUSY, platform="linux", cores=4)
-    assert (policy.limit(EntryClass.HEAVY), policy.limit(EntryClass.LIGHT)) == (2, 3)
+    assert (policy.limit(EntryClass.HEAVY), policy.limit(EntryClass.AGENT),
+            policy.limit(EntryClass.LIGHT)) == (1, 4, 3)
     assert not policy.verdict(EntryClass.HEAVY, 1).admit
     assert policy.verdict(EntryClass.HEAVY, 1, host_room=False).admit
+
+
+def test_queue_policy_refuses_heavy_on_a_hog_even_without_host_room():
+    from otto_queue.hogs import Hog, format_hog_reason
+    hog = Hog(99, "golangci-lint", "agent-maximum", 12)
+    policy = otto_queue.admission.QueuePolicy(
+        CFG, host=lambda: HEALTHY, hogs=lambda _t: (hog,), platform="linux", cores=4)
+    for host_room in (True, False):
+        verdict = policy.verdict(EntryClass.HEAVY, 0, host_room=host_room)
+        assert verdict.admit is False
+        assert verdict.reason == format_hog_reason(hog)
+        assert "12" not in verdict.reason
+    assert policy.verdict(EntryClass.AGENT, 0).admit
+    assert policy.verdict(EntryClass.LIGHT, 0, host_room=False).admit

@@ -1064,6 +1064,7 @@ def _pr_commands_skip_the_queue(monkeypatch):
     """
     monkeypatch.setenv("WORKBENCH_PR_NO_QUEUE", "1")
     monkeypatch.delenv("OTTO_QUEUE_ENTRY", raising=False)
+    monkeypatch.delenv("OTTO_QUEUE_CLASS", raising=False)
     monkeypatch.delenv("_WB_PR_QUEUED", raising=False)
 
 

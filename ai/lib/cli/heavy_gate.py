@@ -1,0 +1,64 @@
+"""The Layer 9 factory behind `core.heavy_gate.hold`.
+
+Installed lazily from `cli/__init__.py` so `import cli` does not pull
+`otto_queue.hold`. `--no-queue` / `WORKBENCH_PR_NO_QUEUE=1` skip nested
+holds only when this process is not already a queued job.
+"""
+
+# doc-group: cli
+
+from __future__ import annotations
+
+import os
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+
+from core.heavy_gate import GateUnavailable, HeavyHold, HeavyWork, NO_HOLD
+
+_no_queue = False
+
+
+def set_no_queue(enabled: bool) -> None:
+    """Honor `--no-queue` for nested holds in this process."""
+    global _no_queue
+    _no_queue = enabled
+
+
+def install() -> None:
+    """Register `open_hold` as the process-wide factory."""
+    import core.heavy_gate
+
+    core.heavy_gate.install(open_hold)
+
+
+@contextmanager
+def open_hold(work: HeavyWork, *, cwd: str | Path, label: str,
+              hooks: bool = True) -> Iterator[HeavyHold]:
+    """Wait for a nested heavy slot, or yield `NO_HOLD` when the work is exempt."""
+    if not hooks:
+        yield NO_HOLD
+        return
+    from cli.queue_gate import NO_QUEUE_ENV
+    from otto_queue.model import ENTRY_ENV, EntryClass
+
+    bypass = _no_queue or os.environ.get(NO_QUEUE_ENV) == "1"
+    if bypass and not os.environ.get(ENTRY_ENV):
+        yield NO_HOLD
+        return
+    import otto_queue.heavy_repos
+
+    if work is not HeavyWork.PUSH and not otto_queue.heavy_repos.is_listed(cwd):
+        yield NO_HOLD
+        return
+    import cli.otto_queue
+    import otto_queue.hold
+
+    try:
+        with otto_queue.hold.hold_ticket(
+            EntryClass.HEAVY, label=label, cwd=cwd,
+            policy=cli.otto_queue.machine_policy(),
+        ) as ticket:
+            yield ticket
+    except otto_queue.hold.HoldUnavailable as exc:
+        raise GateUnavailable(str(exc)) from exc

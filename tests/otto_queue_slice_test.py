@@ -2,8 +2,9 @@
 
 Skipped wherever `systemd-run --user --scope` cannot place a process in a
 memory-capped scope: macOS has no systemd, and some Linux hosts have no user
-bus. The slice is a runtime unit under $XDG_RUNTIME_DIR, named without a
-dash (systemd reads a dash as nesting), and removed afterwards.
+bus. The parent slice is a runtime unit under $XDG_RUNTIME_DIR; jobs land in
+its `-agent` child (light/agent class), which carries the cap, and both are
+removed afterwards.
 Jobs are light: a 64 MiB cap (and a busy CI runner) fail heavy `room()`, so
 the worker would never start them and never go idle.
 """
@@ -49,14 +50,19 @@ pytestmark = pytest.mark.skipif(not _memory_capped_scopes(),
 
 @pytest.fixture
 def capped_slice():
-    name = f"ottoqueuetest{os.getpid()}.slice"
-    unit = Path(os.environ["XDG_RUNTIME_DIR"]) / "systemd" / "user" / name
-    unit.parent.mkdir(parents=True, exist_ok=True)
-    unit.write_text(f"[Slice]\nMemoryMax={CAP}\nMemoryHigh=infinity\nMemorySwapMax=0\n")
+    parent = f"ottoqueuetest{os.getpid()}.slice"
+    child = f"ottoqueuetest{os.getpid()}-agent.slice"
+    unit_dir = Path(os.environ["XDG_RUNTIME_DIR"]) / "systemd" / "user"
+    unit_dir.mkdir(parents=True, exist_ok=True)
+    parent_unit = unit_dir / parent
+    child_unit = unit_dir / child
+    parent_unit.write_text(f"[Slice]\nMemoryMax={2 * CAP}\nMemorySwapMax=0\n")
+    child_unit.write_text(f"[Slice]\nMemoryMax={CAP}\nMemoryHigh=infinity\nMemorySwapMax=0\n")
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=True, timeout=30)
-    yield name
-    subprocess.run(["systemctl", "--user", "stop", name], timeout=30)
-    unit.unlink(missing_ok=True)
+    yield parent
+    subprocess.run(["systemctl", "--user", "stop", child, parent], timeout=30)
+    child_unit.unlink(missing_ok=True)
+    parent_unit.unlink(missing_ok=True)
     subprocess.run(["systemctl", "--user", "daemon-reload"], timeout=30)
 
 
@@ -82,7 +88,8 @@ def test_a_job_runs_in_its_own_scope_under_the_slice(tmp_path, capped_slice):
     entry_id = _enqueue(("sh", "-c", f"cat /proc/self/cgroup > {out}"))
     subprocess.run([str(SHIM), "worker", "--idle", "1", "--slice", capped_slice], check=True, timeout=120)
     assert Ledger.open().get(entry_id).state is EntryState.DONE
-    assert f"/{capped_slice}/otto-queue-{entry_id}-1.scope" in out.read_text()
+    child = capped_slice.replace(".slice", "-agent.slice")
+    assert f"/{child}/otto-queue-{entry_id}-1.scope" in out.read_text()
 
 
 def test_an_over_cap_job_is_killed_and_the_worker_survives(capped_slice):

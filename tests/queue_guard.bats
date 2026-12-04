@@ -87,3 +87,46 @@ _pi() {
   _pi "$LISTED" "otto-queue wait 12"
   [ -z "$output" ]
 }
+
+@test "both harnesses refuse a wrapped heavy command with the same reason" {
+  _claude "$LISTED" "FOO=1 timeout 60 golangci-lint run"
+  [ "$status" -eq 2 ]
+  local claude_reason="${stderr#BLOCKED: }"
+  [[ "$claude_reason" == *"otto-queue submit --class heavy -- FOO=1 timeout 60 golangci-lint run"* ]]
+  _pi "$LISTED" "FOO=1 timeout 60 golangci-lint run"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$claude_reason" ]
+}
+
+@test "both harnesses refuse git commit with a ticket and agree" {
+  _claude "$LISTED" 'git commit -m "feat: x"'
+  [ "$status" -eq 2 ]
+  local claude_reason="${stderr#BLOCKED: }"
+  [[ "$claude_reason" == *'otto-queue run --ticket --class heavy -- git commit -m "feat: x"'* ]]
+  [[ "$claude_reason" != *"submit"* ]]
+  _pi "$LISTED" 'git commit -m "feat: x"'
+  [ "$status" -eq 0 ]
+  [ "$output" = "$claude_reason" ]
+}
+
+@test "both harnesses refuse nested heavy work under an agent parent with a ticket" {
+  export OTTO_QUEUE_ENTRY=1 OTTO_QUEUE_CLASS=agent
+  _claude "$LISTED" "golangci-lint run"
+  [ "$status" -eq 2 ]
+  local claude_reason="${stderr#BLOCKED: }"
+  [[ "$claude_reason" == *"otto-queue run --ticket --class heavy -- golangci-lint run"* ]]
+  [[ "$claude_reason" != *"submit"* ]]
+  _pi "$LISTED" "golangci-lint run"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$claude_reason" ]
+  unset OTTO_QUEUE_ENTRY OTTO_QUEUE_CLASS
+}
+
+@test "both harnesses admit nested heavy work under a heavy parent" {
+  export OTTO_QUEUE_ENTRY=1 OTTO_QUEUE_CLASS=heavy
+  _claude "$LISTED" "golangci-lint run"
+  [ "$status" -eq 0 ]
+  _pi "$LISTED" "golangci-lint run"
+  [ -z "$output" ]
+  unset OTTO_QUEUE_ENTRY OTTO_QUEUE_CLASS
+}

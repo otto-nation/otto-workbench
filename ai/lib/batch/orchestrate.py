@@ -9,8 +9,8 @@ from collections.abc import Callable
 
 from batch.model import Item, Job, Run, Step
 from batch.ready import Snapshot, live_job, ready, submit_order, succeeded
-from batch.steps import step_argv
-from otto_queue.model import EntryClass, EntryState
+from batch.steps import step_argv, step_class
+from otto_queue.model import EntryState
 from otto_queue.submit import SubmitMode, SubmitOutcome, SubmitRequest, SubmitResult
 
 
@@ -55,7 +55,7 @@ def submit_ready(
         result = submit(SubmitRequest(
             argv=tuple(argv),
             cwd=item.worktree,
-            entry_class=EntryClass.HEAVY if run.uses_ai(step) else EntryClass.LIGHT,
+            entry_class=step_class(step, run.uses_ai(step)),
             force=True,
             idem_key=None,
             mode=SubmitMode.ADD,

@@ -29,6 +29,7 @@ import otto_queue.ticket  # noqa: E402
 import otto_queue.admission  # noqa: E402
 import otto_queue.lease  # noqa: E402
 import otto_queue.slots  # noqa: E402
+import otto_queue.supervisor  # noqa: E402
 from admission_support import BUSY, CFG  # noqa: E402
 from otto_queue.ledger import Ledger  # noqa: E402
 from otto_queue.model import LIVE_STATES, EntryClass, EntryKind, EntryState, NewEntry  # noqa: E402
@@ -549,3 +550,40 @@ def test_a_ticket_runs_when_the_host_is_starved(tmp_path):
     result = _run(touch_argv(tmp_path / "ran"), policy=policy)
     assert (result.exit_status, result.outcome) == (0, TicketOutcome.RAN)
     assert (tmp_path / "ran").exists()
+
+
+def test_wrap_heavy_argv_wraps_on_linux_when_scopes_are_usable(monkeypatch):
+    seen = []
+
+    def fake_usable(slice_name, *, quiet=False, use_cache=False, **_kw):
+        seen.append((slice_name, quiet, use_cache))
+        return True
+
+    monkeypatch.setattr(otto_queue.supervisor, "scopes_usable", fake_usable)
+    wrapped = otto_queue.ticket.wrap_heavy_argv(
+        ["echo", "hi"], entry_class=EntryClass.HEAVY, entry_id=7, seq=2,
+        platform="linux")
+    assert seen == [(otto_queue.supervisor.SLICE_HEAVY, True, True)]
+    assert f"--slice={otto_queue.supervisor.SLICE_HEAVY}" in wrapped
+    assert f"--unit={otto_queue.supervisor.ticket_unit(7, 2)}" in wrapped
+    assert wrapped[-2:] == ["echo", "hi"]
+
+
+def test_wrap_heavy_argv_is_identity_when_scopes_are_unusable(monkeypatch):
+    monkeypatch.setattr(otto_queue.supervisor, "scopes_usable",
+                        lambda *a, **k: False)
+    argv = ["echo", "hi"]
+    wrapped = otto_queue.ticket.wrap_heavy_argv(
+        argv, entry_class=EntryClass.HEAVY, entry_id=7, platform="linux")
+    assert wrapped == argv
+    assert wrapped is not argv
+
+
+def test_wrap_heavy_argv_is_identity_for_agent_and_non_linux():
+    argv = ["echo", "hi"]
+    agent = otto_queue.ticket.wrap_heavy_argv(
+        argv, entry_class=EntryClass.AGENT, entry_id=7, platform="linux")
+    mac = otto_queue.ticket.wrap_heavy_argv(
+        argv, entry_class=EntryClass.HEAVY, entry_id=7, platform="darwin")
+    assert agent == argv and agent is not argv
+    assert mac == argv and mac is not argv

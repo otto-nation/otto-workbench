@@ -28,6 +28,7 @@ import core.command_contract
 import core.log
 import core.serde
 import otto_queue.admission
+import otto_queue.hogs
 import otto_queue.job
 import otto_queue.lease
 import otto_queue.ledger
@@ -147,7 +148,9 @@ def _seconds(value: str) -> float:
 def _add_entry_flags(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--class", dest="entry_class", choices=[c.value for c in EntryClass],
                         default=EntryClass.HEAVY.value,
-                        help="heavy: counted and memory-checked (default); light: counted only")
+                        help="heavy: counted and memory-checked (default); "
+                             "agent: counted only, bounds LLM loops; "
+                             "light: counted only, short reads")
     parser.add_argument("--label",
                         help="What `status` and the Herdr queue view show for this entry")
     parser.add_argument("--key", help="Join a live entry with this key, or return a done one's status")
@@ -205,8 +208,15 @@ def reference_shape() -> core.cli_reference.CLIShape:
     )
 
 
+def _tracked_heavy() -> otto_queue.hogs.TrackedHeavy:
+    return otto_queue.ledger.Ledger.open().running_heavy()
+
+
 def machine_policy() -> otto_queue.admission.QueuePolicy:
-    return otto_queue.admission.QueuePolicy(config.workbench_config.load_config_or_default(None).batch)
+    cfg = config.workbench_config.load_config_or_default(None)
+    return otto_queue.admission.QueuePolicy(
+        cfg.batch, queue=cfg.queue,
+        hogs=otto_queue.hogs.scan, tracked_heavy=_tracked_heavy)
 
 
 def _command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> tuple[str, ...]:
@@ -247,7 +257,11 @@ def _job_slice(name: str) -> str | None:
     """
     if not sys.platform.startswith("linux"):
         return None
-    if otto_queue.supervisor.scopes_usable(name):
+    # Jobs run in the per-class child slices (Launcher.argv), so those must be
+    # installed and usable; a stale parent alone would leave only the parent cap.
+    children = {otto_queue.supervisor.slice_for_class(c, parent=name)
+                for c in otto_queue.supervisor.EntryClass}
+    if all(otto_queue.supervisor.scopes_usable(c) for c in sorted(children)):
         return name
     core.log.warn(f"otto-queue: systemd-run --user cannot place jobs in {name}; they run without its memory cap")
     return None
@@ -261,7 +275,10 @@ def _job_policy(slice_name: str | None) -> otto_queue.admission.QueuePolicy:
     """
     cgroup = None if slice_name is None else otto_queue.admission.slice_cgroup(slice_name)
     host = functools.partial(otto_queue.admission.read_host, cgroup=cgroup)
-    return otto_queue.admission.QueuePolicy(config.workbench_config.load_config_or_default(None).batch, host=host)
+    cfg = config.workbench_config.load_config_or_default(None)
+    return otto_queue.admission.QueuePolicy(
+        cfg.batch, host=host, queue=cfg.queue,
+        hogs=otto_queue.hogs.scan, tracked_heavy=_tracked_heavy)
 
 
 def _worker(args: argparse.Namespace) -> int:
@@ -280,24 +297,27 @@ def _age(seconds: float) -> str:
 
 
 def _line(entry: Entry, now: float, *, worker_alive: bool = False,
-          running: int = 0) -> str:
+          running: int = 0, host_admits: bool = True) -> str:
     since = entry.started_at or entry.created_at
     status = "" if entry.exit_status is None else f" exit {entry.exit_status}"
     retry = ""
     if entry.state is EntryState.QUEUED and entry.not_before is not None and entry.not_before > now:
         retry = f"  retry in {_age(entry.not_before - now)}, attempt {entry.attempts + 1}"
     stuck = otto_queue.stuck.unclaimed_job(
-        ahead=entry, now=now, worker_alive=worker_alive, running=running)
+        ahead=entry, now=now, worker_alive=worker_alive, running=running,
+        host_admits=host_admits)
     note = f"  {stuck}" if stuck else ""
     title = entry.label if entry.label else shlex.join(entry.argv)
     return (f"  #{entry.id:<5} {entry.kind.value:<6} {entry.entry_class.value:<5} {entry.state.value:<9} "
             f"{_age(now - since):>5}{status}{retry}{note}  {title}")
 
 
-def _json_row(entry: Entry, now: float, *, worker_alive: bool, running: int) -> dict:
+def _json_row(entry: Entry, now: float, *, worker_alive: bool, running: int,
+              host_admits: bool = True) -> dict:
     row = core.serde.to_dict(entry)
     stuck = otto_queue.stuck.unclaimed_job(
-        ahead=entry, now=now, worker_alive=worker_alive, running=running)
+        ahead=entry, now=now, worker_alive=worker_alive, running=running,
+        host_admits=host_admits)
     if stuck:
         row["stuck"] = stuck
     return row
@@ -310,11 +330,18 @@ FAILED_24H_S = 24 * 3600
 def _host_status(policy: otto_queue.admission.QueuePolicy) -> dict | None:
     """The host check a heavy entry uses; None when the probe cannot run."""
     try:
-        verdict = otto_queue.admission.room(
-            policy.host(), estimate=otto_queue.admission.QUEUE_HEAVY_ESTIMATE, cfg=policy.cfg)
+        verdict = policy.verdict(EntryClass.HEAVY, 0, host_room=True)
     except Exception:
         return None
     return {"admit_heavy": verdict.admit, "reason": verdict.reason or None}
+
+
+def _heavy_admits(host: dict | None) -> bool:
+    return True if host is None else bool(host["admit_heavy"])
+
+
+def _row_admits(entry: Entry, heavy_admits: bool) -> bool:
+    return heavy_admits if entry.entry_class is EntryClass.HEAVY else True
 
 
 def _failed_24h(ledger: otto_queue.ledger.Ledger) -> int | None:
@@ -343,30 +370,29 @@ def _status(args: argparse.Namespace) -> int:
     ledger = otto_queue.ledger.Ledger.open()
     ledger.reap_orphans()
     entries = ledger.entries()
+    policy = machine_policy()
+    host = _host_status(policy)
+    heavy_admits = _heavy_admits(host)
+    now = time.time()
+    worker_alive = otto_queue.lease.worker_alive(ledger.root)
+    running = [e for e in entries if e.state is EntryState.RUNNING]
+    running_by_class = {
+        cls: sum(1 for e in running if e.entry_class is cls) for cls in EntryClass}
     if args.json:
         if args.slots:
-            print(json.dumps(_slot_header(entries, machine_policy(), ledger)))
-        now = time.time()
-        worker_alive = otto_queue.lease.worker_alive(ledger.root)
-        running_by_class = {
-            cls: sum(1 for e in entries if e.state is EntryState.RUNNING and e.entry_class is cls)
-            for cls in EntryClass}
+            print(json.dumps(_slot_header(entries, policy, ledger)))
         for entry in entries:
             print(json.dumps(_json_row(
                 entry, now, worker_alive=worker_alive,
-                running=running_by_class[entry.entry_class])))
+                running=running_by_class[entry.entry_class],
+                host_admits=_row_admits(entry, heavy_admits))))
         return ExitCode.OK
-    policy = machine_policy()
-    running = [e for e in entries if e.state is EntryState.RUNNING]
     print(" · ".join(f"{c.value} {sum(e.entry_class is c for e in running)}/{policy.limit(c)} running"
                      for c in EntryClass))
-    now = time.time()
-    worker_alive = otto_queue.lease.worker_alive(ledger.root)
-    running_by_class = {
-        cls: sum(1 for e in running if e.entry_class is cls) for cls in EntryClass}
     for entry in entries:
         print(_line(entry, now, worker_alive=worker_alive,
-                    running=running_by_class[entry.entry_class]))
+                    running=running_by_class[entry.entry_class],
+                    host_admits=_row_admits(entry, heavy_admits)))
     return ExitCode.OK
 
 

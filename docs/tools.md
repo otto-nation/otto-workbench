@@ -19,7 +19,7 @@ Complete catalog of workbench scripts, installed tools, and shell aliases. Gener
 | `pr` | Unified PR lifecycle CLI — creation, CI failures, code review, and review comments |
 | `review` | Run the configured review agent on a PR with local worktree checkout and iterative review support |
 | `otto-log` | Query the unified trail root and AI usage across otto-workbench scripts — audit trail plus cost and token stats |
-| `otto-queue` | Machine-wide queue for background work — admits a command against the heavy/light budget or queues it as a job for an on-demand worker, de-duplicates it by key, and records it in a per-machine ledger |
+| `otto-queue` | Machine-wide queue for background work — admits a command against the heavy/agent/light budget or queues it as a job for an on-demand worker, de-duplicates it by key, and records it in a per-machine ledger |
 | `workbench-rules` | Manages this machine's own coding-rule layers — local additions and overrides, for whichever harnesses are installed |
 | `ceiling-scan` | Scan for ceiling: and ceiling-permanent: markers and produce a structured debt ledger |
 | `dream-scan` | Scan session transcripts and memory state for dream consolidation |
@@ -74,7 +74,7 @@ Complete catalog of workbench scripts, installed tools, and shell aliases. Gener
 | `run-tests` | Runs the bats and pytest suites with the repo's parallelism settings — the single entry point used by the pre-push hook and CI |
 | `validate-all` | Runs every validator discovered in bin/ and bin/local/ — the single entry point used by the pre-push hook and CI |
 | `installed-copy-check` | Exit 0 when a directory is in the installed copy's repository — the fact the guards use to keep sessions out of it |
-| `queue-guard-check` | Exit 0, with the reason on stdout, when an agent command is heavy and must run through otto-queue — the fact both harness guards use |
+| `queue-guard-check` | Exit 0, with the reason on stdout, when an agent command is heavy (wrappers and git hooks included) and must run through otto-queue — the fact both harness guards use |
 | `with-tree-lock` | Declares a tree under validation while a command runs — the lock that tells editors a gate is in flight |
 | `with-session-lock` | Records that an interactive agent session is editing a worktree — the lock that stops an unattended fix pass committing over it |
 | `validate-registries` | Validates all tool registry YAML files for schema correctness and cross-file consistency |
@@ -879,7 +879,7 @@ Exit codes: `0` ok · `1` failure · `2` usage · `69` unavailable · `75` tempf
 | Flag | Description |
 |------|-------------|
 | `--ticket` | Run the command in this process and terminal once admitted. Required. |
-| `--class` `<heavy\|light>` | heavy: counted and memory-checked (default); light: counted only. |
+| `--class` `<heavy\|agent\|light>` | heavy: counted and memory-checked (default); agent: counted only, bounds LLM loops; light: counted only, short reads. |
 | `--label` `<label>` | What `status` and the Herdr queue view show for this entry. |
 | `--key` `<key>` | Join a live entry with this key, or return a done one's status. |
 | `--force` | Run even when --key matches an entry. |
@@ -891,7 +891,7 @@ Exit codes: `0` ok · `1` failure · `2` usage · `69` unavailable · `75` tempf
 
 | Flag | Description |
 |------|-------------|
-| `--class` `<heavy\|light>` | heavy: counted and memory-checked (default); light: counted only. |
+| `--class` `<heavy\|agent\|light>` | heavy: counted and memory-checked (default); agent: counted only, bounds LLM loops; light: counted only, short reads. |
 | `--label` `<label>` | What `status` and the Herdr queue view show for this entry. |
 | `--key` `<key>` | Join a live entry with this key, or return a done one's status. |
 | `--force` | Run even when --key matches an entry. |

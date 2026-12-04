@@ -23,6 +23,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import core.heavy_gate
 import core.log
 import core.proc
 import core.timeouts
@@ -242,6 +243,7 @@ def _mise_trust(cfg: Path) -> CmdResult:
 
 def try_run(
     cmd: list[str], *, cwd: str, timeout: float | None = core.timeouts.UNBOUNDED,
+    wrap=None, env: dict[str, str] | None = None,
 ) -> CmdResult | None:
     """Run a command, returning None if it could not be launched or finished.
 
@@ -255,9 +257,11 @@ def try_run(
     belongs to the project, not to us. Callers with a bound take a tier from
     ``timeouts``; see that module for why the number is not theirs to pick.
     """
+    argv = wrap(cmd) if wrap is not None else cmd
     try:
         p = subprocess.run(
-            cmd, capture_output=True, text=True, cwd=cwd, timeout=timeout,
+            argv, capture_output=True, text=True, cwd=cwd, timeout=timeout,
+            env=env,
         )
         return CmdResult(p.returncode, p.stdout or "", p.stderr or "")
     except OSError as exc:
@@ -339,6 +343,30 @@ def _stage_regenerated(
     return _stage_dir_failed(job, trail)
 
 
+def _held_try_run(
+    job: RegenJob, run_cmd: list[str], cmd: list[str],
+) -> CmdResult | None:
+    """Run the regen command (and mise retry) under one nested heavy hold."""
+    with core.heavy_gate.hold(
+        core.heavy_gate.HeavyWork.REGEN, cwd=job.regen_dir,
+        label=f"regen ({Path(job.regen_dir).name})",
+    ) as slot:
+        extra = {**os.environ, **slot.env} if slot.env else None
+        r = try_run(run_cmd, cwd=job.regen_dir, wrap=slot.wrap_argv, env=extra)
+        # A missing binary raises FileNotFoundError rather than reporting the
+        # command-not-found code, and a tool-managed binary is only on PATH inside
+        # `mise exec`. Retry there.
+        missing = r is None or r.returncode == core.proc.MISSING_RETURNCODE
+        if missing and run_cmd[:1] != ["mise"] and shutil.which("mise"):
+            run_cmd[:] = ["mise", "exec", "--"] + cmd
+            core.log.info(f"Retrying with mise: {' '.join(run_cmd)}")
+            r = try_run(
+                run_cmd, cwd=job.regen_dir, wrap=slot.wrap_argv, env=extra,
+            )
+        slot.record(1 if r is None else r.returncode)
+        return r
+
+
 def run_regeneration(
     job: RegenJob, *, cwd: str, trail: Trail | None = None,
 ) -> bool:
@@ -347,20 +375,13 @@ def run_regeneration(
 
     cmd = list(job.cmd)
     use_mise = detect_mise(job.regen_dir, repo_root)
-    run_cmd = ["mise", "exec", "--"] + cmd if use_mise else cmd
-
+    run_cmd = ["mise", "exec", "--"] + cmd if use_mise else list(cmd)
     core.log.info(f"Regenerating: {' '.join(run_cmd)} (in {Path(job.regen_dir).name}/)")
-    r = try_run(run_cmd, cwd=job.regen_dir)
-
-    # A missing binary raises FileNotFoundError rather than reporting the
-    # command-not-found code, and a tool-managed binary is only on PATH inside
-    # `mise exec`. Retry there.
-    missing = r is None or r.returncode == core.proc.MISSING_RETURNCODE
-    if missing and not use_mise and shutil.which("mise"):
-        use_mise = True
-        run_cmd = ["mise", "exec", "--"] + cmd
-        core.log.info(f"Retrying with mise: {' '.join(run_cmd)}")
-        r = try_run(run_cmd, cwd=job.regen_dir)
+    try:
+        r = _held_try_run(job, run_cmd, cmd)
+    except core.heavy_gate.GateUnavailable:
+        return False
+    use_mise = run_cmd[:1] == ["mise"]
 
     if r is None:
         if trail:

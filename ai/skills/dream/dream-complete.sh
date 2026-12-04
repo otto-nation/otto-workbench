@@ -52,7 +52,7 @@ _run_backup() {
   [[ -d "$mem_dir" ]] || return 0
   backup_dir="$mem_dir-backup-$(date +%Y%m%d)"
   [[ -d "$backup_dir" ]] && return 0
-  cp -r "$mem_dir" "$backup_dir"
+  cp -R "$mem_dir" "$backup_dir"
 }
 
 [[ -n "$OPT_BACKUP" ]] && _run_backup "$OPT_BACKUP"

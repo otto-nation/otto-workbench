@@ -62,6 +62,7 @@ _js() {
       {id:9, state:"done", kind:"job", entry_class:"heavy", action:"d"},
       {id:4, state:"queued", kind:"ticket", entry_class:"heavy", action:"b"},
       {id:2, state:"queued", kind:"ticket", entry_class:"heavy", action:"a"},
+      {id:10, state:"queued", kind:"ticket", entry_class:"agent", action:"x"},
       {id:8, state:"failed", kind:"job", entry_class:"light", action:"e"},
       {id:7, state:"cancelled", kind:"ticket", entry_class:"heavy", action:"f"},
       {id:6, state:"tempfail", kind:"job", entry_class:"light", action:"g"},
@@ -74,7 +75,7 @@ _js() {
     }))));
   '
   [ "$status" -eq 0 ]
-  [ "$output" = '[{"key":"running","label":"Running","count":1,"card":true,"more":0,"ids":[1]},{"key":"waiting","label":"Waiting","count":3,"card":true,"more":0,"ids":[2,4,3]},{"key":"finished","label":"Finished","count":4,"card":true,"more":0,"ids":[9,8,7,6]}]' ]
+  [ "$output" = '[{"key":"running","label":"Running","count":1,"card":true,"more":0,"ids":[1]},{"key":"waiting","label":"Waiting","count":4,"card":true,"more":0,"ids":[2,4,10,3]},{"key":"finished","label":"Finished","count":4,"card":true,"more":0,"ids":[9,8,7,6]}]' ]
 }
 
 @test "an empty section is header-only (card false), not a None body" {
@@ -98,6 +99,7 @@ _js() {
     const rows = [
       {id:820, state:"queued", kind:"ticket", entry_class:"heavy", action:"a"},
       {id:821, state:"queued", kind:"ticket", entry_class:"heavy", action:"b"},
+      {id:825, state:"queued", kind:"ticket", entry_class:"agent", action:"x"},
       {id:830, state:"queued", kind:"ticket", entry_class:"light", action:"c"},
       {id:808, state:"queued", kind:"job", entry_class:"light", action:"d", not_before: SEC + 240},
       {id:1, state:"running", kind:"ticket", entry_class:"heavy", action:"e"},
@@ -106,7 +108,7 @@ _js() {
     process.stdout.write(JSON.stringify(waiting.map((r) => ({id:r.id, position:r.position, retry:r.retry}))));
   '
   [ "$status" -eq 0 ]
-  [ "$output" = '[{"id":820,"position":"1st in line","retry":""},{"id":821,"position":"behind #820","retry":""},{"id":808,"position":"","retry":"retry in 4m"},{"id":830,"position":"1st in line","retry":""}]' ]
+  [ "$output" = '[{"id":820,"position":"1st in line","retry":""},{"id":821,"position":"behind #820","retry":""},{"id":825,"position":"1st in line","retry":""},{"id":808,"position":"","retry":"retry in 4m"},{"id":830,"position":"1st in line","retry":""}]' ]
 }
 
 @test "row timing: queued waited, running ran, finished ran plus ago" {

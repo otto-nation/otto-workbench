@@ -64,3 +64,14 @@ def test_a_started_or_running_job_is_not_stuck(started_at, state):
 
 def test_nothing_ahead_is_not_stuck():
     assert unclaimed_job(ahead=None, now=UNCLAIMED_S + 45, worker_alive=True, running=0) is None
+
+
+def test_an_unclaimed_job_is_not_stuck_when_the_host_does_not_admit():
+    now = UNCLAIMED_S + 45
+    assert unclaimed_job(
+        ahead=_job(), now=now, worker_alive=True, running=0, host_admits=False) is None
+
+
+def test_host_admits_defaults_to_true_so_a_wedge_still_shows():
+    now = UNCLAIMED_S + 45
+    assert unclaimed_job(ahead=_job(), now=now, worker_alive=True, running=0) is not None

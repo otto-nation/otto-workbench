@@ -138,7 +138,7 @@ _assert_signing_ready() {
   # Only a failure for want of a prompt would hang. An expired, revoked or
   # missing key fails just as fast when git signs, and gpg's own message there
   # is the accurate one, so the commit is left to report it.
-  printf '%s' "$err" | grep -qiE 'pinentry|passphrase' || return 0
+  grep -qiE 'pinentry|passphrase' <<< "$err" || return 0
   _can_prompt && return 0
 
   echo "✗ commit signing cannot finish here — gpg needs a passphrase prompt and this"

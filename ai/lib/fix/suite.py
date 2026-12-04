@@ -82,6 +82,7 @@ from enum import StrEnum
 from pathlib import Path
 
 import core.children
+import core.heavy_gate
 import core.log
 import core.trail
 from core.trail import Trail, tinfo, twarn
@@ -398,24 +399,47 @@ def run(
 
     core.log.info(f"Verifying the pass against the repo's checks: {command}")
     core.log.dim(f"timeout {timeout_s}s (fix.verify_timeout)")
-    started = time.monotonic()
     try:
-        result = _invoke(
-            argv, workdir, command, timeout_s, started,
+        result = _held_invoke(
+            argv, workdir, command, timeout_s,
             base=base, paths_file=paths_file, baseline=baseline,
             progress_s=progress_s,
         )
-    except OSError as exc:
-        # The command could not be started at all — missing, not executable, a
-        # bad interpreter line. A broken declaration, not a red branch.
+    except core.heavy_gate.GateUnavailable as exc:
         result = SuiteResult(
-            status=SuiteStatus.ERROR, command=command,
-            duration_s=time.monotonic() - started, output_tail=str(exc),
+            status=SuiteStatus.ERROR, command=command, output_tail=str(exc),
         )
 
     if not baseline:
         _report(result, trail)
     return result
+
+
+def _held_invoke(
+    argv: list[str], workdir: Path, command: str, timeout_s: int, *,
+    base: str, paths_file: str, baseline: bool, progress_s: int,
+) -> SuiteResult:
+    """Run the suite under a nested heavy hold, clock starting after the wait."""
+    with core.heavy_gate.hold(
+        core.heavy_gate.HeavyWork.VERIFY, cwd=workdir,
+        label=f"verify ({workdir.name})",
+    ) as slot:
+        started = time.monotonic()
+        try:
+            return _invoke(
+                argv, workdir, command, timeout_s, started,
+                base=base, paths_file=paths_file, baseline=baseline,
+                progress_s=progress_s,
+                wrap=slot.wrap_argv, extra_env=slot.env, record=slot.record,
+            )
+        except OSError as exc:
+            # The command could not be started at all — missing, not executable, a
+            # bad interpreter line. A broken declaration, not a red branch.
+            slot.record(1)
+            return SuiteResult(
+                status=SuiteStatus.ERROR, command=command,
+                duration_s=time.monotonic() - started, output_tail=str(exc),
+            )
 
 
 # How long the runner gets to shut itself down after TERM before it is killed.
@@ -454,6 +478,7 @@ def _invoke(
     timeout_s: int, started: float, *,
     base: str = "", paths_file: str = "", baseline: bool = False,
     progress_s: int = 0,
+    wrap=None, extra_env: dict[str, str] | None = None, record=None,
 ) -> SuiteResult:
     """Run `argv` to completion or to the timeout, and read its exit status.
 
@@ -475,7 +500,11 @@ def _invoke(
     output is captured rather than piped to a filter, so the status read below
     is the runner's own and not some `tail`'s.
     """
+    if wrap is not None:
+        argv = wrap(argv)
     env = _suite_env(base, paths_file, baseline)
+    if extra_env:
+        env = {**env, **extra_env}
     proc = core.children.spawn(
         argv, cwd=workdir, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         text=True, start_new_session=True, env=env,
@@ -496,6 +525,8 @@ def _invoke(
         _terminate_tree(proc)
         raise
     finally:
+        if record is not None:
+            record(proc.returncode if proc.returncode is not None else 1)
         core.children.forget(proc)
 
     if baseline and proc.returncode == NO_SELECTION_EXIT:

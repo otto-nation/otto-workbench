@@ -42,7 +42,7 @@ from batch.model import Item, Run
 # target, no checkout lock a step could use, and a parent ticket that would
 # make the child's gate skip the queue.
 _MARKERS = (core.run_lock.LOCK_ENV, core.run_lock.TREE_LOCK_ENV,
-            otto_queue.model.ENTRY_ENV)
+            otto_queue.model.ENTRY_ENV, otto_queue.model.ENTRY_CLASS_ENV)
 
 
 def origin_key(directory: str) -> str:

@@ -31,8 +31,9 @@ function spanText(seconds) {
 
 function classRank(entryClass) {
   if (entryClass === 'heavy') return 0;
-  if (entryClass === 'light') return 1;
-  return 2;
+  if (entryClass === 'agent') return 1;
+  if (entryClass === 'light') return 2;
+  return 3;
 }
 
 function isAdmissible(row, jobs, nowMs) {

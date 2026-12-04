@@ -366,33 +366,43 @@ def test_ticket_class_skips_when_no_locks():
     assert ticket_class(need, "push", [], MODES) is None
 
 
-def test_ticket_class_heavy_for_agent_or_push():
+def test_ticket_class_agent_for_ai_or_mixed():
     locked = Need(REMOTE, update=False, locks=TARGET_AND_CHECKOUT)
     target = Need(REMOTE, update=False, locks=TARGET_ONLY)
-    assert ticket_class(locked, "rebase", ["--push-only"], MODES) is EntryClass.HEAVY
-    assert ticket_class(locked, "update", [], MODES) is EntryClass.HEAVY
-    assert ticket_class(locked, "update", ["--no-verify"], MODES) is EntryClass.HEAVY
-    assert ticket_class(locked, "update", ["--strategy", "merge", "--no-verify"],
-                        MODES) is EntryClass.LIGHT
+    assert ticket_class(target, "review", [], MODES) is EntryClass.AGENT
+    assert ticket_class(locked, "review", ["--self", "--fix"], MODES) is EntryClass.AGENT
+    assert ticket_class(locked, "fix", [], MODES) is EntryClass.AGENT
+    assert ticket_class(locked, "comments", ["--fix"], MODES) is EntryClass.AGENT
+    assert ticket_class(target, "ci", ["--fix"], MODES) is EntryClass.AGENT
+    assert ticket_class(locked, "rebase", ["--fix"], MODES) is EntryClass.AGENT
+    assert ticket_class(locked, "rebase", [], MODES) is EntryClass.AGENT
+    assert ticket_class(locked, "create", [], MODES) is EntryClass.AGENT
+    assert ticket_class(locked, "update", [], MODES) is EntryClass.AGENT
+    assert ticket_class(locked, "update", ["--no-verify"], MODES) is EntryClass.AGENT
+    assert ticket_class(locked, "rebase", ["--fix", "--no-verify"], MODES) is EntryClass.AGENT
+    assert ticket_class(locked, "create", ["--no-verify"], MODES) is EntryClass.AGENT
+
+
+def test_ticket_class_heavy_for_pure_hook_on_push():
+    locked = Need(REMOTE, update=False, locks=TARGET_AND_CHECKOUT)
     assert ticket_class(locked, "push", [], MODES) is EntryClass.HEAVY
-    assert ticket_class(locked, "rebase", ["--fix", "--no-verify"], MODES) is EntryClass.HEAVY
-    assert ticket_class(locked, "rebase", [], MODES) is EntryClass.HEAVY
-    assert ticket_class(locked, "create", [], MODES) is EntryClass.HEAVY
-    assert ticket_class(locked, "rebase", ["--fix"], MODES) is EntryClass.HEAVY
-    assert ticket_class(target, "ci", ["--fix"], MODES) is EntryClass.HEAVY
-    assert ticket_class(target, "review", [], MODES) is EntryClass.HEAVY
+    assert ticket_class(locked, "rebase", ["--push-only"], MODES) is EntryClass.HEAVY
+    assert ticket_class(locked, "update", ["--stop-on-conflict"], MODES) is EntryClass.HEAVY
+    assert ticket_class(locked, "update", ["--strategy", "merge"], MODES) is EntryClass.HEAVY
 
 
 def test_ticket_class_light_when_locked_but_neither():
     locked = Need(REMOTE, update=False, locks=TARGET_AND_CHECKOUT)
     target = Need(REMOTE, update=False, locks=TARGET_ONLY)
-    assert ticket_class(locked, "rebase", ["--abort"], MODES) is EntryClass.LIGHT
-    assert ticket_class(locked, "rebase", ["--no-push"], MODES) is EntryClass.LIGHT
-    assert ticket_class(locked, "rebase", ["--push-only", "--no-verify"], MODES) is EntryClass.LIGHT
     assert ticket_class(locked, "push", ["--no-verify"], MODES) is EntryClass.LIGHT
-    assert ticket_class(locked, "create", ["--no-verify"], MODES) is EntryClass.LIGHT
-    assert ticket_class(locked, "describe", ["--body", "x"], MODES) is EntryClass.LIGHT
-    assert ticket_class(locked, "comments", ["--finish"], MODES) is EntryClass.LIGHT
+    assert ticket_class(locked, "rebase", ["--no-push"], MODES) is EntryClass.LIGHT
+    assert ticket_class(locked, "rebase", ["--abort"], MODES) is EntryClass.LIGHT
+    assert ticket_class(target, "comments", ["--reply", "1"], MODES) is EntryClass.LIGHT
     assert ticket_class(target, "ci", [], MODES) is EntryClass.LIGHT
-    assert ticket_class(target, "gc", [], MODES) is EntryClass.LIGHT
     assert ticket_class(target, "review", ["--post"], MODES) is EntryClass.LIGHT
+    assert ticket_class(locked, "describe", ["--body", "x"], MODES) is EntryClass.LIGHT
+    assert ticket_class(locked, "rebase", ["--push-only", "--no-verify"], MODES) is EntryClass.LIGHT
+    assert ticket_class(locked, "update", ["--strategy", "merge", "--no-verify"],
+                        MODES) is EntryClass.LIGHT
+    assert ticket_class(locked, "comments", ["--finish"], MODES) is EntryClass.LIGHT
+    assert ticket_class(target, "gc", [], MODES) is EntryClass.LIGHT

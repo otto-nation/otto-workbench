@@ -44,6 +44,9 @@ Applies only when the resolved provider is `linear`.
 
 - Create the issue before creating the branch — the branch naming convention requires the issue ID prefix, so the issue must exist first
 - Assign with `--assignee self`
+- In Pi, prefer `linear_search_issues`, `linear_get_issue`, `linear_create_issue`, `linear_search_projects`, and `linear_list_labels` over shelling out to `linear` for the same work. The CLI remains for Claude Code, for humans, and for Linear operations those five tools do not cover (comments, documents, relations)
+- A project's identifier is its slugId or exact name, never the `P-ENG-123` display ID shown in a project's header. Resolve the slug from the project's URL (`.../project/<name>-<slug>`) or use the exact name
+- Auth is the `linear` CLI (environment or keyring), not a Pi OAuth file. The Pi tools exec PATH `linear`; they do not read `~/.pi/agent/linear-auth.json`
 - Search with `linear issue query --search "term"`. `linear issue list` is an alias for `issue mine` and takes no search flag at all — `--query` on it prints that subcommand's usage to *stdout* and exits 2, so a duplicate check written that way reads as a search that matched nothing. Never conclude an issue does not exist from a command whose output looked like help text
 - `issue view --json` has no `relations` key — the schema is assignee, attachments, branchName, children, comments, cycle, description, documents, identifier, labels, parent, priority, project, projectMilestone, state, team, title, url. Relations are only visible through `linear issue relation list <ID>`, so absence in the JSON is the field never being returned, not the relation being missing
 - Close on merge by passing the issue key (`ENG-123`) to `pr create`'s `--closes` flag (the invocation is in `git-workflow/SKILL.md` § PR Creation).
@@ -61,7 +64,7 @@ Applies only when the resolved provider is `linear`.
 | `linear document view <slug>` | View a document |
 | `linear issue attach <ID> <file>` | Sidebar file. Does not render. Not for Markdown analysis |
 | `linear issue url <ID>` | Print the issue URL — paste it bare in a document or comment to mention |
-| `linear issue create --team <KEY> --assignee self --title "..." --description "..."` | `--team` and `--assignee self` are required |
+| `linear issue create --team <KEY> --assignee self --title "..." --description "..."` | `--team` and `--assignee self` are required. `--project` takes slugId or exact name, never `P-ENG-123` |
 | `linear issue create ... --label follow-up` | Repeat `--label` per label. Fails without filing when the label does not exist |
 | `linear label list --all --json` | Team and workspace labels — check before creating |
 | `linear label create --name follow-up --team <KEY>` | No upsert flag; always pass `--team`, or a duplicate name is ambiguous |

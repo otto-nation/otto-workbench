@@ -23,34 +23,26 @@ _MD_LINK_RE = re.compile(r"\[[^\]]*\]\(([^)]+)\)")
 
 CONTRADICTION_RE = re.compile(r"\[CONTRADICTION\]", re.IGNORECASE)
 
-# An unprocessed entry, in either spelling the log is written in: a bare bullet,
-# and the `[DATE] SESSION_OBSERVATION: ...` form the artifacts rule prescribes to
-# every session on the machine. The bracketed date was not optional here, so an
-# entry written exactly as documented counted for nothing — `wiki status` showed
-# no backlog and `wiki lint` reported nothing to process, which is indisting-
-# uishable from a log that is genuinely drained.
-# One optional bullet, then one optional bracketed date, then the keyword —
-# which admits `- SESSION_OBSERVATION:`, `[DATE] SESSION_OBSERVATION:` and the
-# two combined, and nothing looser. A second bracket group ahead of the bullet
-# would also match, but no writer produces that order and matching it would only
-# widen what counts as an entry.
+# Shared prefix for log events: optional bullet, optional `[DATE]`. Anchoring
+# every log-event matcher to this prefix keeps `COMPILE:`, `SESSION_OBSERVATION:`,
+# `QUERY_GAP:`, and `GAP_RESOLVED:` on one grammar, and rejects both prose
+# mentions (`see COMPILE: docs`) and longer event names (`RECOMPILE:`).
 # A marker is only an entry when it carries the colon the reference format
-# writes (`[{DATE}] QUERY_GAP: "{question}"`). `\b` alone would also match
-# prose that merely mentions the word, and — because `_QUERY_GAP_RE` below
-# does require the colon — a bare mention would be counted as unprocessed by
-# `wiki lint` while `wiki signals` could extract no question from it, leaving
-# the two commands reporting different numbers for the same log.
-_LOG_UNPROCESSED_RE = re.compile(
-    r"^\s*(?:[-*]\s*)?(?:\[[^\]]*\]\s*)?(SESSION_OBSERVATION|QUERY_GAP):",
-)
+# writes (`[{DATE}] QUERY_GAP: "{question}"`), so `wiki lint` and `wiki signals`
+# always agree on what counts as an entry.
+_LOG_PREFIX = r"^\s*(?:[-*]\s*)?(?:\[([^\]]*)\]\s*)?"
+
+_LOG_OBSERVATION_RE = re.compile(rf"{_LOG_PREFIX}SESSION_OBSERVATION:")
+
+_LOG_COMPILE_RE = re.compile(rf"{_LOG_PREFIX}COMPILE:")
 
 # The question a QUERY_GAP entry records, for clustering. Quoted when the
-# reference format was followed; the rest of the line when it was not. The
-# prefix matches `_LOG_UNPROCESSED_RE`, colon included, so a line that counts
-# as an unprocessed entry is always one this can extract a question from.
-_QUERY_GAP_RE = re.compile(
-    r"^\s*(?:[-*]\s*)?(?:\[([^\]]*)\]\s*)?QUERY_GAP:\s*(.*)$"
-)
+# reference format was followed; the rest of the line when it was not.
+_QUERY_GAP_RE = re.compile(rf"{_LOG_PREFIX}QUERY_GAP:\s*(.*)$")
+
+# Resolution event for a prior QUERY_GAP. Same prefix and question grammar so a
+# resolved question matches the gap it answers.
+_GAP_RESOLVED_RE = re.compile(rf"{_LOG_PREFIX}GAP_RESOLVED:\s*(.*)$")
 
 # Words too common to say anything about what a gap is about.
 _GAP_STOPWORDS = frozenset(
@@ -198,6 +190,26 @@ class QueryGap:
     question: str
 
 
+@dataclass(frozen=True)
+class LogBacklog:
+    """Open observations and query gaps remaining after walking `_log.md`."""
+
+    entries: tuple[str, ...]
+    query_gaps: tuple[QueryGap, ...]
+
+
+@dataclass(frozen=True)
+class _OpenGap:
+    index: int
+    line: str
+    gap: QueryGap
+
+
+def _normalize_gap_key(question: str) -> str:
+    """Normalised key so `GAP_RESOLVED` matches `QUERY_GAP` across case and spacing."""
+    return " ".join(question.strip().strip("\"'").strip().split()).casefold()
+
+
 def parse_query_gap(line: str) -> QueryGap | None:
     """The date and question from a QUERY_GAP log line, or None if it is not one."""
     match = _QUERY_GAP_RE.match(line)
@@ -205,6 +217,53 @@ def parse_query_gap(line: str) -> QueryGap | None:
         return None
     question = match.group(2).strip().strip("\"'").strip()
     return QueryGap(date=(match.group(1) or "").strip(), question=question)
+
+
+def _parse_gap_resolution(line: str) -> str | None:
+    """Normalised question closed by a GAP_RESOLVED line, or None."""
+    match = _GAP_RESOLVED_RE.match(line)
+    if match is None:
+        return None
+    key = _normalize_gap_key(match.group(2))
+    return key or None
+
+
+def scan_log_backlog(text: str) -> LogBacklog:
+    """Open observations and query gaps at the end of an append-only `_log.md`.
+
+    State is derived in file order rather than by rewriting the log:
+    - `COMPILE:` drains every `SESSION_OBSERVATION:` recorded before it; any
+      observation appended afterwards remains open.
+    - `QUERY_GAP:` entries survive `COMPILE:` because compiling one topic does
+      not answer unrelated gaps. Only a later `GAP_RESOLVED:` naming the same
+      question closes them; a later `QUERY_GAP:` re-opens the question.
+    """
+    open_obs: list[tuple[int, str]] = []
+    open_gaps: list[_OpenGap] = []
+
+    for idx, line in enumerate(text.splitlines()):
+        if _LOG_COMPILE_RE.match(line):
+            open_obs.clear()
+            continue
+        if _LOG_OBSERVATION_RE.match(line):
+            open_obs.append((idx, line.strip()))
+            continue
+        gap = parse_query_gap(line)
+        if gap is not None:
+            open_gaps.append(_OpenGap(index=idx, line=line.strip(), gap=gap))
+            continue
+        resolved = _parse_gap_resolution(line)
+        if resolved is not None:
+            open_gaps = [
+                g for g in open_gaps if _normalize_gap_key(g.gap.question) != resolved
+            ]
+
+    combined = [(idx, ln) for idx, ln in open_obs] + [(g.index, g.line) for g in open_gaps]
+    combined.sort(key=lambda item: item[0])
+    return LogBacklog(
+        entries=tuple(ln for _, ln in combined),
+        query_gaps=tuple(g.gap for g in open_gaps if g.gap.question),
+    )
 
 
 def gap_tokens(question: str) -> set[str]:

@@ -15,7 +15,7 @@ wiki sources [--wiki DIR] [--new] [--json] [DIR]
 wiki index   [--wiki DIR] [--check] [DIR]
 wiki backup  [--list|--restore NAME] [--keep N] [--wiki DIR] [DIR]
 wiki link    [--wiki DIR] [DIR]
-wiki ingest  --stage SRC [--type T] [--title TEXT] [--wiki DIR] [DIR]
+wiki ingest  --stage SRC [--type T] [--title TEXT] [--meta KEY=VALUE] [--wiki DIR] [DIR]
 wiki archive SLUG [--force] [--wiki DIR] [DIR]
 ```
 

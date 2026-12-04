@@ -28,7 +28,7 @@ CONTRACT = core.command_contract.CommandContract(
             "backup", ("--list", "--restore", "--keep")),
         core.command_contract.FlagGroup("link", ()),
         core.command_contract.FlagGroup(
-            "ingest", ("--stage", "--type", "--title")),
+            "ingest", ("--stage", "--type", "--title", "--meta")),
         core.command_contract.FlagGroup("archive", ("slug", "--force")),
     ),
     exits=(
@@ -76,7 +76,7 @@ CONTRACT = core.command_contract.CommandContract(
             "wiki link",
             "create or remove the browsing symlink named by wiki.link"),
         core.command_contract.Example(
-            "wiki ingest --stage ./notes.md --title Notes",
+            "wiki ingest --stage ./notes.md --title Notes --meta topic=auth",
             "copy a source into raw/ with frontmatter and a real hash"),
         core.command_contract.Example(
             "wiki archive old-article",

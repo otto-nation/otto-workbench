@@ -250,6 +250,82 @@ class TestLint:
         )
         assert findings_for(root, "unprocessed-log") == []
 
+    def test_compile_drains_prior_observations(self, tmp_path):
+        root = make_wiki(tmp_path)
+        (root / "_log.md").write_text(
+            "[2026-01-15] SESSION_OBSERVATION: the hook resolves the container\n"
+            "[2026-01-16] COMPILE: Processed 1 sources\n",
+            encoding="utf-8",
+        )
+        assert findings_for(root, "unprocessed-log") == []
+
+    def test_observations_after_compile_stay_open(self, tmp_path):
+        root = make_wiki(tmp_path)
+        (root / "_log.md").write_text(
+            "[2026-01-15] SESSION_OBSERVATION: old\n"
+            "[2026-01-16] COMPILE: Processed 1 sources\n"
+            "[2026-01-17] SESSION_OBSERVATION: new\n",
+            encoding="utf-8",
+        )
+        findings = findings_for(root, "unprocessed-log")
+        assert len(findings) == 1
+        assert "1 observation" in findings[0]["message"]
+
+    def test_recompile_does_not_drain_observations(self, tmp_path):
+        root = make_wiki(tmp_path)
+        (root / "_log.md").write_text(
+            "[2026-01-15] SESSION_OBSERVATION: still open\n"
+            "[2026-01-16] RECOMPILE: different event\n",
+            encoding="utf-8",
+        )
+        findings = findings_for(root, "unprocessed-log")
+        assert len(findings) == 1
+        assert "1 observation" in findings[0]["message"]
+
+    def test_query_gap_survives_compile(self, tmp_path):
+        root = make_wiki(tmp_path)
+        (root / "_log.md").write_text(
+            '[2026-01-15] QUERY_GAP: "how does token refresh work"\n'
+            "[2026-01-16] COMPILE: Processed 1 sources\n",
+            encoding="utf-8",
+        )
+        findings = findings_for(root, "unprocessed-log")
+        assert len(findings) == 1
+        assert "1 observation" in findings[0]["message"]
+
+    def test_gap_resolved_clears_matching_gap(self, tmp_path):
+        root = make_wiki(tmp_path)
+        (root / "_log.md").write_text(
+            '[2026-01-15] QUERY_GAP: "how does token refresh work"\n'
+            '[2026-01-15] QUERY_GAP: "which database stores invoices"\n'
+            '[2026-01-16] GAP_RESOLVED: "how does token refresh work"\n',
+            encoding="utf-8",
+        )
+        findings = findings_for(root, "unprocessed-log")
+        assert len(findings) == 1
+        assert "1 observation" in findings[0]["message"]
+        assert cli.wiki.Wiki(root).query_gaps() == [
+            cli.wiki.QueryGap(
+                date="2026-01-15", question="which database stores invoices"
+            )
+        ]
+
+    def test_resolved_gap_can_reopen(self, tmp_path):
+        root = make_wiki(tmp_path)
+        (root / "_log.md").write_text(
+            '[2026-01-15] QUERY_GAP: "how does token refresh work"\n'
+            '[2026-01-16] GAP_RESOLVED: "How does Token Refresh work"\n'
+            '[2026-01-17] QUERY_GAP: "how does token refresh work"\n',
+            encoding="utf-8",
+        )
+        findings = findings_for(root, "unprocessed-log")
+        assert len(findings) == 1
+        assert cli.wiki.Wiki(root).query_gaps() == [
+            cli.wiki.QueryGap(
+                date="2026-01-17", question="how does token refresh work"
+            )
+        ]
+
     def test_drafts_are_not_linted_as_published(self, tmp_path):
         root = make_wiki(tmp_path)
         write_article(root, "d", body="short", subdir="drafts")

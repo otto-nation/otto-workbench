@@ -54,8 +54,9 @@ At medium or below, append to `_log.md`:
 ```
 
 These accumulate into the record of what the wiki should cover next. `wiki lint` reports
-them as unprocessed until a compile acts on them — which is the mechanism by which being
-used makes the wiki better.
+them as unprocessed until a later `GAP_RESOLVED: "{question}"` names the same question —
+which is the mechanism by which being used makes the wiki better. A `COMPILE:` line does
+not close gaps on its own.
 
 ## 5. Offer to crystallize
 

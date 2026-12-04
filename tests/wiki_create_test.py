@@ -403,6 +403,84 @@ class TestIngestStage:
         cli.wiki.main(["ingest", str(tmp_path), "--stage", str(src)])
         assert "INGEST:" in (root / "_log.md").read_text(encoding="utf-8")
 
+    def test_meta_fields_land_in_one_frontmatter_block(self, tmp_path):
+        root = self._base(tmp_path)
+        src = tmp_path / "page.md"
+        src.write_text("body\n", encoding="utf-8")
+        assert cli.wiki.main([
+            "ingest", str(tmp_path), "--stage", str(src),
+            "--type", "web", "--title", "Token Refresh",
+            "--meta", "url=https://example.com/token",
+            "--meta", "fetch_date=2026-01-15",
+        ]) == 0
+        staged = next((root / "raw").iterdir())
+        text = staged.read_text(encoding="utf-8")
+        assert text.count("---") == 2
+        assert self._staged_keys(root) == [
+            "source_type", "title", "ingest_date", "url", "fetch_date",
+        ]
+        assert '\nurl: "https://example.com/token"\n' in text
+        log = (root / "_log.md").read_text(encoding="utf-8")
+        assert str(src) not in log
+        assert "https://example.com/token" in log
+
+    def test_repeated_meta_key_becomes_a_list(self, tmp_path):
+        root = self._base(tmp_path)
+        src = tmp_path / "research.md"
+        src.write_text("body\n", encoding="utf-8")
+        cli.wiki.main([
+            "ingest", str(tmp_path), "--stage", str(src),
+            "--type", "research", "--title", "Auth",
+            "--meta", "urls=https://a.example",
+            "--meta", "urls=https://b.example",
+        ])
+        staged = next((root / "raw").iterdir())
+        urls = [
+            ln for ln in staged.read_text(encoding="utf-8").splitlines()
+            if ln.startswith("urls:")
+        ][0]
+        assert urls == 'urls: ["https://a.example", "https://b.example"]'
+
+    def test_existing_frontmatter_is_merged_not_stacked(self, tmp_path):
+        root = self._base(tmp_path)
+        src = tmp_path / "page.md"
+        src.write_text(
+            "---\nurl: https://old.example\ncontent_hash: deadbeef\n---\n\nbody\n",
+            encoding="utf-8",
+        )
+        cli.wiki.main([
+            "ingest", str(tmp_path), "--stage", str(src),
+            "--type", "web", "--title", "Page",
+            "--meta", "url=https://new.example",
+        ])
+        staged = next((root / "raw").iterdir())
+        text = staged.read_text(encoding="utf-8")
+        assert text.count("---") == 2
+        assert "content_hash" not in self._staged_keys(root)
+        assert "original_path" not in self._staged_keys(root)
+        assert '\nurl: "https://new.example"\n' in text
+        assert "body" in text
+
+    def test_reserved_meta_key_is_rejected(self, tmp_path, capsys):
+        self._base(tmp_path)
+        src = tmp_path / "s.md"
+        src.write_text("body\n", encoding="utf-8")
+        assert cli.wiki.main([
+            "ingest", str(tmp_path), "--stage", str(src),
+            "--meta", "content_hash=abc",
+        ]) == 1
+        assert "reserved" in capsys.readouterr().err
+
+    def test_invalid_meta_key_is_rejected(self, tmp_path, capsys):
+        self._base(tmp_path)
+        src = tmp_path / "s.md"
+        src.write_text("body\n", encoding="utf-8")
+        assert cli.wiki.main([
+            "ingest", str(tmp_path), "--stage", str(src),
+            "--meta", "not a key=1",
+        ]) == 1
+        assert "invalid --meta key" in capsys.readouterr().err
+
 
 class TestSlugify:
     def test_lowercases_and_hyphenates(self):

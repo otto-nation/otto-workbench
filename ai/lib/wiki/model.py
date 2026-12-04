@@ -26,11 +26,11 @@ from .parsing import (
     _SETTING_RE,
     _WIKILINK_RE,
     _MD_LINK_RE,
-    _LOG_UNPROCESSED_RE,
     _LOG_EVENT_TEMPLATE,
+    LogBacklog,
     QueryGap,
     hash_file,
-    parse_query_gap,
+    scan_log_backlog,
     _normalise_source_path,
     _is_table_furniture,
     _parse_date,
@@ -266,24 +266,24 @@ class Wiki:
             recorded[_normalise_source_path(path)] = digest.lower()
         return recorded
 
-    def unprocessed_log_entries(self) -> list[str]:
+    def _log_backlog(self) -> LogBacklog:
         text = read_text(self.root / LOG_FILE)
         if text is None:
-            return []
-        return [line.strip() for line in text.splitlines() if _LOG_UNPROCESSED_RE.match(line)]
+            return LogBacklog(entries=(), query_gaps=())
+        return scan_log_backlog(text)
+
+    def unprocessed_log_entries(self) -> list[str]:
+        return list(self._log_backlog().entries)
 
     def query_gaps(self) -> list[QueryGap]:
-        """Every recorded QUERY_GAP, oldest first.
+        """Every open QUERY_GAP, oldest first.
 
-        These are what the wiki was asked and could not answer well. `lint`
-        counts them; this returns them, which is the difference between knowing
-        the wiki has gaps and knowing what they are about.
+        These are what the wiki was asked and could not answer well, excluding
+        gaps closed by a later `GAP_RESOLVED:` entry. `lint` counts them; this
+        returns them, which is the difference between knowing the wiki has gaps
+        and knowing what they are about.
         """
-        text = read_text(self.root / LOG_FILE)
-        if text is None:
-            return []
-        parsed = (parse_query_gap(line) for line in text.splitlines())
-        return [gap for gap in parsed if gap is not None and gap.question]
+        return list(self._log_backlog().query_gaps)
 
     def last_log_event(self, kind: str) -> str | None:
         """The most recent `KIND:` line in the activity log."""

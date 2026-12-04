@@ -538,10 +538,10 @@ class TestPassages:
             if p.startswith("1.") and "head_sha" in p
         )
         assert "git rev-parse HEAD" in item
-        assert "has moved, re-run the review" in item
+        assert "re-run the review" in item
         assert "earlier commit" in item
         assert not any(
-            p.startswith("has moved, re-run the review") for p in passages
+            p.startswith("when the header carries one") for p in passages
         ), "the continuation should not stand as a passage of its own"
 
     def test_no_continuation_line_in_the_corpus_stands_alone(self):

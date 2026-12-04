@@ -180,11 +180,13 @@ def test_skip_review_refuses_when_covered_sha_is_empty_and_a_review_exists(
 
 
 def test_skip_review_of_stale_review_uses_config_yml_once_except(h, capsys):
-    import config.workbench_config as wc
-    import config.workbench_config_write as ww
+    import config.workbench_config
+    import config.workbench_config_write
     cfg_dir = Path(os.environ["WORKBENCH_CONFIG_DIR"])
     cfg_dir.mkdir(parents=True, exist_ok=True)
-    (cfg_dir / wc.CONFIG_NAME).write_text("review:\n  once_except: [otto-nation]\n")
+    (cfg_dir / config.workbench_config.CONFIG_NAME).write_text(
+        "review:\n  once_except: [otto-nation]\n",
+    )
     h.repo()
     opts = CreateOptions(skip_review="one self review per PR only")
     assert run_create_ungated(
@@ -193,8 +195,10 @@ def test_skip_review_of_stale_review_uses_config_yml_once_except(h, capsys):
     assert run_create_ungated(
         h.ctx(repo="acme/app"), opts, self_review=STALE,
     ) == 0
-    with pytest.raises(wc.ConfigScopeError):
-        ww.set_project_value(wc.REVIEW_ONCE_EXCEPT_KEY, "[acme]", h.wt)
+    with pytest.raises(config.workbench_config.ConfigScopeError):
+        config.workbench_config_write.set_project_value(
+            config.workbench_config.REVIEW_ONCE_EXCEPT_KEY, "[acme]", h.wt,
+        )
 
 
 def test_skip_review_of_stale_review_outside_once_except(h, capsys):

@@ -4,10 +4,7 @@
   "packages": [
     {
       "source": "git:github.com/usemaximum/pi-extensions",
-      "extensions": [
-        "!extensions/linear/**",
-        "+extensions/linear-cli"
-      ]
+      "extensions": ["!extensions/linear/**"]
     },
     {
       "source": "git:github.com/obra/superpowers@v6.3.0",

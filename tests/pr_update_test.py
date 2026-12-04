@@ -113,6 +113,21 @@ def test_merge_pushes_under_the_pre_merge_tip(capsys):
     assert payload["remote_sha"] == expect
 
 
+def test_merge_non_conflict_failure_prints_error_json(capsys):
+    plan = UpdatePlan(action=Action.MERGE, base="main", lookup=LookupStatus.FOUND,
+                      pr_number=7, remote_sha="abc" * 8)
+    failed = mock.Mock(ok=False, detail="not something we can merge")
+    with mock.patch.object(git.client, "run", return_value=failed), \
+         mock.patch.object(git.client, "lines", return_value=[]), \
+         mock.patch("core.publishing.run"):
+        rc = _run([], plan)
+    assert rc == int(ExitCode.FAILURE)
+    payload = json.loads(capsys.readouterr().out.strip().splitlines()[0])
+    assert payload["status"] == "error"
+    assert payload["strategy"] == "merge"
+    assert payload["detail"] == "not something we can merge"
+
+
 def test_merge_without_a_remote_tip_skips_the_push(capsys):
     plan = UpdatePlan(action=Action.MERGE, base="main", lookup=LookupStatus.NO_PR)
     with mock.patch.object(git.client, "run", return_value=mock.Mock(ok=True)), \

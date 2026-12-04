@@ -174,6 +174,10 @@ def _merge(cwd: str, ctx: pr.context.ResolvedContext, plan: rebase.update.Update
         if files:
             _print_merge(plan, files=files)
             return int(ExitCode.CONFLICTS)
+        print(json.dumps({
+            "status": "error", "strategy": "merge",
+            "detail": result.detail or "git merge failed",
+        }), flush=True)
         return int(ExitCode.FAILURE)
     if no_push or not plan.remote_sha:
         _print_merge(plan, pushed=False)

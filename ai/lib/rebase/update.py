@@ -126,7 +126,10 @@ def gather(cwd: str, ctx: pr.context.ResolvedContext, *,
     ``fetch=False`` is ``--plan``: existing origin refs, no remote-tracking write.
     """
     if fetch:
-        git.client.run("fetch", "origin", cwd=cwd)
+        fetched = git.client.run("fetch", "origin", cwd=cwd)
+        if not fetched.ok:
+            detail = fetched.detail or f"exit {fetched.returncode}"
+            raise RuntimeError(f"git fetch origin failed: {detail}")
     snapshot = rebase_pr_snapshot.fetch(cwd, ctx)
     default = git.topology.default_branch(cwd)
     base = pr.context.base_branch(ctx, known=snapshot.base_ref or "", cwd=cwd)

@@ -765,7 +765,6 @@ def _collect_project_context(wt: Path) -> _ProjectContext:
     instructions_md = _read_file_safe(wt / instructions.path) if instructions.found else ""
 
     arch = core.project_context.resolve_architecture(wt)
-    architecture_md = _read_file_safe(arch.path) if arch.path is not None else ""
 
     review_checklists: dict[str, str] = {}
     review_dir = wt / ".claude" / "review"
@@ -778,7 +777,7 @@ def _collect_project_context(wt: Path) -> _ProjectContext:
     return _ProjectContext(
         instructions_md=instructions_md,
         instructions_path=instructions.path,
-        architecture_md=architecture_md,
+        architecture_md=_read_file_safe(arch.path) if arch.path is not None else "",
         architecture_label=arch.label,
         architecture_conflict=arch.conflict,
         review_checklists=review_checklists,
@@ -1010,16 +1009,6 @@ def _format_file_contents(
     return parts
 
 
-def _architecture_heading(data: PreflightData) -> str:
-    label = data.architecture_label or core.project_context.ARCHITECTURE_FILE
-    if data.architecture_conflict:
-        return (
-            f"{label} (conflict: committed copy inlined; "
-            f"private {core.project_context.PRIVATE_ARCHITECTURE_FILE} also exists)"
-        )
-    return label
-
-
 def build_project_context(
     data: PreflightData,
     file_filter: list[str] | None = None,
@@ -1041,7 +1030,7 @@ def build_project_context(
     if data.architecture_md:
         parts += [
             "",
-            f"#### {_architecture_heading(data)}",
+            f"#### {data.architecture_heading}",
             "",
             data.architecture_md,
         ]

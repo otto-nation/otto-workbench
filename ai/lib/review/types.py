@@ -32,6 +32,7 @@ import config.workbench_config
 from agent.types import EFFORT_PRESETS
 from gh.types import PRContext, PRMetadata
 from core.phases import Effort, Mode, Phase
+from core.project_context import ARCHITECTURE_FILE, PRIVATE_ARCHITECTURE_FILE
 from pr.domains import ReviewStatus
 from pr.state import now_iso
 
@@ -717,6 +718,18 @@ class PreflightData:
             self.delta_attribution is DeltaAttribution.ATTRIBUTED
             and not self.delta_files
         )
+
+    @property
+    def architecture_heading(self) -> str:
+        """Prompt heading for architecture_md, naming a committed/private split."""
+        label = self.architecture_label or ARCHITECTURE_FILE
+        if not self.architecture_conflict:
+            return label
+        return (
+            f"{label} (conflict: committed copy inlined; "
+            f"private {PRIVATE_ARCHITECTURE_FILE} also exists)"
+        )
+
     prior_head_sha: str = ""
 
 

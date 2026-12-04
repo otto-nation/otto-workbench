@@ -18,7 +18,12 @@ That is the whole of diff detection — it hashes every file in `raw/` and compa
 the manifest. Do not infer which sources are new from filenames or dates.
 
 Also read `_log.md` for `SESSION_OBSERVATION` entries not yet processed; each is a
-lightweight source. `wiki status` counts them.
+lightweight source. `wiki status` counts them. A later `COMPILE:` line drains every
+observation recorded before it; observations appended after that compile stay open.
+
+Open `QUERY_GAP:` entries are not drained by compile — compiling one topic does not
+answer unrelated gaps. For each gap this compile actually answered, append
+`GAP_RESOLVED:` naming the question.
 
 Nothing new and no unprocessed observations: say so and stop.
 
@@ -144,7 +149,12 @@ articles it contributed to, status compiled. Append to `_log.md`:
   Updated: {articles}
   Rejected: {with reasons}
   Contradictions: {if any}
+[{DATE}] GAP_RESOLVED: "{question}"
+  Article: [[slug]]
 ```
+
+`GAP_RESOLVED` is only for a `QUERY_GAP` this compile answered. Leave unanswered gaps
+open; `wiki lint` and `wiki signals` keep reporting them.
 
 Report created, updated, rejected, and contradiction counts, then the totals from
 `wiki status`.

@@ -29,7 +29,7 @@ already correct.
 | `contradiction` | Resolve it — see below |
 | `sparse-article` | Enrich it, or merge it into a fuller article |
 | `empty-related` | Add the links, or remove the empty heading |
-| `unprocessed-log` | Process the observations and gaps on the next compile |
+| `unprocessed-log` | Process `SESSION_OBSERVATION` entries on the next compile (`COMPILE:` drains them). Resolve each `QUERY_GAP` with `GAP_RESOLVED: "{question}"` when a compile actually answers it |
 
 ## The three judgements the CLI does not make
 

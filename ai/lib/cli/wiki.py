@@ -8,7 +8,7 @@ Usage:
   wiki signals [--wiki DIR] [--json] [DIR]
   wiki sources [--wiki DIR] [--new] [--json] [DIR]
   wiki index  [--wiki DIR] [--check] [DIR]
-  wiki ingest --stage SRC [--type T] [--title TEXT] [--wiki DIR] [DIR]
+  wiki ingest --stage SRC [--type T] [--title TEXT] [--meta KEY=VALUE] [--wiki DIR] [DIR]
   wiki archive SLUG [--force] [--wiki DIR] [DIR]
 
 A knowledge base is a directory holding SCHEMA.md, an `articles/` tree of compiled
@@ -80,7 +80,9 @@ ArticleReferencedError = wiki.create.ArticleReferencedError
 QueryGap = wiki.parsing.QueryGap
 Wiki = wiki.model.Wiki
 WikiExistsError = wiki.create.WikiExistsError
+WikiIngestError = wiki.create.WikiIngestError
 archive_article = wiki.create.archive_article
+parse_ingest_meta = wiki.create.parse_ingest_meta
 backups_dir = wiki.backup.backups_dir
 build_index = wiki.report.build_index
 is_overdue = wiki.backup.is_overdue
@@ -121,7 +123,9 @@ __all__ = [
     "ArchiveResult",
     "QueryGap",
     "Wiki",
+    "WikiIngestError",
     "archive_article",
+    "parse_ingest_meta",
     "build_index",
     "collect_lint",
     "collect_signals",
@@ -485,7 +489,13 @@ def cmd_link(kb: Wiki, args: argparse.Namespace) -> int:
 def cmd_ingest(kb: Wiki, args: argparse.Namespace) -> int:
     """Stage one source. Reading it and compiling it is the skill's work."""
     try:
-        staged = stage_source(kb.root, Path(args.stage).expanduser(), args.source_type, args.title)
+        extra = parse_ingest_meta(args.meta)
+        staged = stage_source(
+            kb.root, Path(args.stage).expanduser(), args.source_type, args.title, extra,
+        )
+    except WikiIngestError as exc:
+        print(f"{SCRIPT}: {exc}", file=sys.stderr)
+        return 1
     except FileNotFoundError:
         print(f"{SCRIPT}: no such file: {args.stage}", file=sys.stderr)
         return 1
@@ -604,6 +614,13 @@ def build_parser(version_string: Callable[[str], str] | None = None) -> argparse
                 help="Source type recorded in frontmatter",
             )
             sub.add_argument("--title", default="", help="Title, used for the filename and frontmatter")
+            sub.add_argument(
+                "--meta",
+                action="append",
+                default=[],
+                metavar="KEY=VALUE",
+                help="Extra frontmatter field; repeat the flag, or the same key for a list",
+            )
     core.command_contract.attach_help(parser, CONTRACT)
     # Subcommand flags live on the subparsers; regrouping would leave empty
     # titled sections on the top-level help.

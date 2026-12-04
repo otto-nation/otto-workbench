@@ -16,6 +16,14 @@ from wiki_support import make_wiki, write_article, write_log
 
 
 class TestQueryGapParsing:
+    def test_empty_query_gap_is_not_an_entry(self, tmp_path):
+        """A QUERY_GAP with no question cannot be closed by GAP_RESOLVED, so
+        lint and signals must both ignore it rather than disagreeing on count."""
+        root = make_wiki(tmp_path)
+        write_log(root, "[2026-01-05] QUERY_GAP:")
+        assert cli.wiki.Wiki(root).unprocessed_log_entries() == []
+        assert cli.wiki.Wiki(root).query_gaps() == []
+
     def test_a_marker_without_its_colon_is_not_an_entry(self, tmp_path):
         """`wiki lint` counts unprocessed entries and `wiki signals` extracts
         questions from them; if one accepted a bare marker the other rejects,
@@ -54,6 +62,29 @@ class TestQueryGapParsing:
         root = make_wiki(tmp_path)
         write_log(root, "[2026-01-05] COMPILE: Processed 2 sources")
         assert cli.wiki.Wiki(root).query_gaps() == []
+
+    def test_compile_does_not_close_query_gaps(self, tmp_path):
+        root = make_wiki(tmp_path)
+        write_log(
+            root,
+            '[2026-01-05] QUERY_GAP: "how does token refresh work"',
+            "[2026-01-06] COMPILE: Processed 1 sources",
+        )
+        assert cli.wiki.Wiki(root).query_gaps() == [
+            cli.wiki.QueryGap(
+                date="2026-01-05", question="how does token refresh work"
+            )
+        ]
+
+    def test_gap_resolved_drops_the_matching_question(self, tmp_path):
+        root = make_wiki(tmp_path)
+        write_log(
+            root,
+            '[2026-01-05] QUERY_GAP: "how does token refresh work"',
+            '[2026-01-06] GAP_RESOLVED: "how does token refresh work"',
+        )
+        assert cli.wiki.Wiki(root).query_gaps() == []
+        assert cli.wiki.Wiki(root).unprocessed_log_entries() == []
 
 
 class TestSignals:
@@ -122,6 +153,20 @@ class TestSignals:
         clusters = cli.wiki.collect_signals(cli.wiki.Wiki(root))["gap_clusters"]
         questions = {g["question"] for c in clusters for g in c["gaps"]}
         assert questions == {"alpha beta gamma", "delta epsilon zeta"}
+
+    def test_resolved_gaps_are_not_clustered(self, tmp_path):
+        root = make_wiki(tmp_path)
+        write_log(
+            root,
+            '[2026-01-05] QUERY_GAP: "how does token refresh work"',
+            '[2026-01-06] QUERY_GAP: "does token refresh expire"',
+            '[2026-01-07] QUERY_GAP: "which database stores invoices"',
+            '[2026-01-08] GAP_RESOLVED: "how does token refresh work"',
+            '[2026-01-08] GAP_RESOLVED: "does token refresh expire"',
+        )
+        clusters = cli.wiki.collect_signals(cli.wiki.Wiki(root))["gap_clusters"]
+        questions = {g["question"] for c in clusters for g in c["gaps"]}
+        assert questions == {"which database stores invoices"}
 
     def test_draft_ages_are_reported_oldest_first(self, tmp_path):
         root = make_wiki(tmp_path)

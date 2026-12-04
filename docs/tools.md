@@ -1448,7 +1448,7 @@ wiki sources [--wiki DIR] [--new] [--json] [DIR]
 wiki index   [--wiki DIR] [--check] [DIR]
 wiki backup  [--list|--restore NAME] [--keep N] [--wiki DIR] [DIR]
 wiki link    [--wiki DIR] [DIR]
-wiki ingest  --stage SRC [--type T] [--title TEXT] [--wiki DIR] [DIR]
+wiki ingest  --stage SRC [--type T] [--title TEXT] [--meta KEY=VALUE] [--wiki DIR] [DIR]
 wiki archive SLUG [--force] [--wiki DIR] [DIR]
 ```
 
@@ -1560,6 +1560,7 @@ Exit codes: `0` ok · `1` failure · `2` usage · `130` cancelled — writes not
 | `--stage` `<src>` | File to copy into raw/. Required. |
 | `--type` `<type>` | Source type recorded in frontmatter. Default: `file`. |
 | `--title` `<title>` | Title, used for the filename and frontmatter. |
+| `--meta` `<key=value>` | Extra frontmatter field; repeat the flag, or the same key for a list. Repeatable. |
 
 **`wiki archive`** — Retire an article to archive/, keeping it readable
 

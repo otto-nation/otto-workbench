@@ -15,7 +15,7 @@ it says the same thing twice* — questions a rule cannot settle but can measure
 |---|---|---|
 | `tags` | Every tag, its count, and the articles carrying it | Spotting near-duplicate tags — see `lint.md` |
 | `similar_articles` | Published pairs scoring ≥ 0.55 on shared five-word runs | Finding merge candidates |
-| `gap_clusters` | `QUERY_GAP` entries grouped by shared topic words | Seeing what the wiki is repeatedly asked and cannot answer |
+| `gap_clusters` | Open `QUERY_GAP` entries (not yet `GAP_RESOLVED`) grouped by shared topic words | Seeing what the wiki is repeatedly asked and cannot answer |
 | `drafts` | Each draft's age in days and origin | Draft backlog, oldest first |
 
 Report the numbers as given. They are computed; do not re-derive or estimate them.

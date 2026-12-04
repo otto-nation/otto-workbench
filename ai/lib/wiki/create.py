@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from .model import Wiki
-from .parsing import hash_file
+from .parsing import _split_frontmatter, hash_file
 from .paths import (
     ARCHIVE_DIR,
     ARTICLES_DIR,
@@ -53,9 +53,20 @@ _SLUG_SPACE_RE = re.compile(r"[\s_]+")
 # out of `raw/`, and a newline opens a second frontmatter key.
 DEFAULT_SOURCE_TYPE = "file"
 
+_TEXT_SUFFIXES = {".md", ".markdown", ".txt", ".rst"}
+_RESERVED_META_KEYS = frozenset(
+    {"source_type", "title", "ingest_date", "original_path", "content_hash"}
+)
+_META_KEY_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_-]*$")
+_SYNTHESIZED_TYPES = frozenset({"web", "repo", "research", "conversation"})
+
 
 class WikiExistsError(Exception):
     """A knowledge base is already there, and init will not write over it."""
+
+
+class WikiIngestError(Exception):
+    """The staged source or its metadata could not be accepted."""
 
 
 class ArticleNotFoundError(Exception):
@@ -136,7 +147,38 @@ def init_wiki(root: Path, domain: str = "", audience: str = "", template: Path |
     return root
 
 
-def stage_source(root: Path, source: Path, source_type: str = "file", title: str = "") -> Path:
+def parse_ingest_meta(items: list[str]) -> dict[str, str | list[str]]:
+    """Turn `--meta KEY=VALUE` repeats into a dict, grouping duplicate keys as lists."""
+    extra: dict[str, str | list[str]] = {}
+    for item in items:
+        if "=" not in item:
+            raise WikiIngestError(f"--meta requires KEY=VALUE, got {item!r}")
+        key, value = item.split("=", 1)
+        if not _META_KEY_RE.fullmatch(key):
+            raise WikiIngestError(f"invalid --meta key: {key!r}")
+        if key in _RESERVED_META_KEYS:
+            raise WikiIngestError(
+                f"--meta key {key!r} is reserved; use --type/--title for "
+                f"source_type/title. ingest_date and content_hash are written "
+                f"by staging, and original_path is derived from the source"
+            )
+        existing = extra.get(key)
+        if existing is None:
+            extra[key] = value
+        elif isinstance(existing, list):
+            existing.append(value)
+        else:
+            extra[key] = [existing, value]
+    return extra
+
+
+def stage_source(
+    root: Path,
+    source: Path,
+    source_type: str = "file",
+    title: str = "",
+    extra: dict[str, str | list[str]] | None = None,
+) -> Path:
     """Copy *source* into `raw/` with frontmatter, and return where it landed.
 
     The mechanical half of ingest: the copy, the name, the frontmatter, and the
@@ -144,33 +186,43 @@ def stage_source(root: Path, source: Path, source_type: str = "file", title: str
     work — this exists so the file lands somewhere `wiki sources` can hash it,
     rather than being written from a model's recollection of its contents.
 
-    No `content_hash` is written. `wiki sources` computes hashes from file
-    bytes; recording one here would be a second copy to fall out of date.
+    One frontmatter block is written here. A text source that already has one is
+    merged in, with `--meta` and the CLI-owned fields winning; `content_hash` is
+    dropped either way. `wiki sources` computes hashes from file bytes.
     """
     if not source.is_file():
         raise FileNotFoundError(source)
 
+    meta = extra or {}
     kind = clean_source_type(source_type)
-    stem = slugify_title(title or source.stem)
+    display_title = title or source.stem
+    stem = slugify_title(display_title)
     target = _unused_path(root / RAW_DIR / f"{kind}-{stem}{source.suffix or '.md'}")
     target.parent.mkdir(parents=True, exist_ok=True)
 
-    if source.suffix.lower() in {".md", ".markdown", ".txt", ".rst"}:
-        # A source carrying its own frontmatter keeps it, in the body, below the
-        # ingest block. Only the first block is parsed back out, and the
-        # original is part of what was ingested.
+    if source.suffix.lower() in _TEXT_SUFFIXES:
+        raw = source.read_text(encoding="utf-8", errors="replace")
+        existing, body = _split_frontmatter(raw)
+        fields = _merge_extra(existing, meta)
+        original = None if _omit_original_path(kind, source.suffix) else str(source)
         target.write_text(
-            _frontmatter(kind, title or source.stem, source)
-            + source.read_text(encoding="utf-8", errors="replace"),
+            _frontmatter(kind, display_title, fields, original) + body,
             encoding="utf-8",
         )
     else:
         # Anything else is copied byte for byte: wrapping a PDF or an image in
         # markdown frontmatter would corrupt it, and the manifest records the
-        # type either way.
+        # type either way. --meta has nowhere to land, so refuse it rather than
+        # succeeding with the fields dropped.
+        if meta:
+            raise WikiIngestError(
+                "--meta cannot be applied to a non-text source; convert it to "
+                "markdown first"
+            )
         shutil.copy2(source, target)
 
-    append_log(root, f"INGEST: {source} → {target.relative_to(root).as_posix()}")
+    origin = _ingest_origin(source, kind, display_title, meta)
+    append_log(root, f"INGEST: {origin} → {target.relative_to(root).as_posix()}")
     return target
 
 
@@ -236,6 +288,45 @@ def _yaml_scalar(value: str) -> str:
     return '"' + flattened.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def _yaml_field(value: str | list) -> str:
+    if isinstance(value, list):
+        return "[" + ", ".join(_yaml_scalar(str(v)) for v in value) + "]"
+    return _yaml_scalar(str(value))
+
+
+def _omit_original_path(kind: str, suffix: str) -> bool:
+    if kind in _SYNTHESIZED_TYPES:
+        return True
+    return kind == "pdf" and suffix.lower() in _TEXT_SUFFIXES
+
+
+def _ingest_origin(
+    source: Path,
+    kind: str,
+    title: str,
+    extra: dict[str, str | list[str]],
+) -> str:
+    if not _omit_original_path(kind, source.suffix):
+        return str(source)
+    origin = extra.get("url") or extra.get("urls")
+    if isinstance(origin, list):
+        origin = origin[0] if origin else ""
+    return str(origin or title or source.stem)
+
+
+def _merge_extra(
+    existing: dict,
+    meta: dict[str, str | list[str]],
+) -> dict[str, str | list[str]]:
+    extra: dict[str, str | list[str]] = {}
+    for key, value in existing.items():
+        if key in _RESERVED_META_KEYS:
+            continue
+        extra[key] = value
+    extra.update(meta)
+    return extra
+
+
 def append_log(root: Path, message: str) -> None:
     """Add a dated line to the activity log, creating it when absent."""
     path = root / LOG_FILE
@@ -261,7 +352,12 @@ def _render_schema(template: Path | None, domain: str, audience: str) -> str:
     )
 
 
-def _frontmatter(source_type: str, title: str, source: Path) -> str:
+def _frontmatter(
+    source_type: str,
+    title: str,
+    extra: dict[str, str | list[str]],
+    original_path: str | None,
+) -> str:
     """The ingest block. Every value is escaped here, not by the caller.
 
     `source_type` arrives already cleaned from `stage_source`, so quoting it is
@@ -269,14 +365,20 @@ def _frontmatter(source_type: str, title: str, source: Path) -> str:
     refactor away from being untrue. Escaping locally costs nothing and keeps
     the function safe to call with anything.
     """
-    return (
-        "---\n"
-        f"source_type: {_yaml_scalar(source_type)}\n"
-        f"title: {_yaml_scalar(title)}\n"
-        f"original_path: {_yaml_scalar(str(source))}\n"
-        f"ingest_date: {_today()}\n"
-        "---\n\n"
-    )
+    lines = [
+        "---",
+        f"source_type: {_yaml_scalar(source_type)}",
+        f"title: {_yaml_scalar(title)}",
+    ]
+    if original_path is not None:
+        lines.append(f"original_path: {_yaml_scalar(original_path)}")
+    lines.append(f"ingest_date: {_today()}")
+    for key, value in extra.items():
+        if key in _RESERVED_META_KEYS:
+            continue
+        lines.append(f"{key}: {_yaml_field(value)}")
+    lines.extend(["---", ""])
+    return "\n".join(lines) + "\n"
 
 
 def _unused_path(path: Path) -> Path:

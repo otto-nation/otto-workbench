@@ -10328,7 +10328,7 @@ Usage:
   wiki signals [--wiki DIR] [--json] [DIR]
   wiki sources [--wiki DIR] [--new] [--json] [DIR]
   wiki index  [--wiki DIR] [--check] [DIR]
-  wiki ingest --stage SRC [--type T] [--title TEXT] [--wiki DIR] [DIR]
+  wiki ingest --stage SRC [--type T] [--title TEXT] [--meta KEY=VALUE] [--wiki DIR] [DIR]
   wiki archive SLUG [--force] [--wiki DIR] [DIR]
 
 A knowledge base is a directory holding SCHEMA.md, an `articles/` tree of compiled

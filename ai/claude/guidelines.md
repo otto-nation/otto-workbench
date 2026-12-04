@@ -11,3 +11,6 @@ protocol before taking action. Agent files live at `~/.claude/agents/`.
 | Production incident or outage triage | `incident.md` | Read-only investigation |
 | Dependency upgrade or framework migration | `migrate.md` | Plan before changing |
 | Code review (PR or diff) | `reviewer.md` | Review before approving |
+
+A repo-local skill with a different name (`code-review` for reviews) is not a
+substitute for any row in this table, including when the user names it.

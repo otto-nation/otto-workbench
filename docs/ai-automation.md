@@ -109,14 +109,14 @@ Scan for ceiling: markers and present the debt ledger. TRIGGER when: user asks a
 
 ### `/ci-failures [<pr_number_or_run_id_or_branch>]`
 
-Diagnose and fix GitHub Actions CI failures with run-aware progression tracking: fetch, classify, diagnose, fix, push, and monitor across workflow runs. TRIGGER when: user asks about CI failures, broken builds, failing checks, or wants to fix CI on their PR branch; CI checks fail after a push; user asks why CI is red. SKIP: reviewing code (use code-review or pr review instead); addressing PR review comments (use pr-comments instead).
+Diagnose and fix GitHub Actions CI failures with run-aware progression tracking: fetch, classify, diagnose, fix, push, and monitor across workflow runs. TRIGGER when: user asks about CI failures, broken builds, failing checks, or wants to fix CI on their PR branch; CI checks fail after a push; user asks why CI is red. SKIP: reviewing code (use reviewer or pr review instead); addressing PR review comments (use pr-comments instead).
 
 ```
 /ci-failures [<pr_number_or_run_id_or_branch>]
 ```
 **Output schema:** `pr ci --tool-schema`
 **Trigger:** Use when user asks about CI failures, broken builds, failing checks, or wants to fix CI on their PR branch; CI checks fail after a push; user asks why CI is red.
-**Skip:** Do not use for code review (use code-review or pr review instead); do not use for addressing PR review comments (use pr-comments instead).
+**Skip:** Do not use for code review (use reviewer or pr review instead); do not use for addressing PR review comments (use pr-comments instead).
 
 ### `/diverge`
 
@@ -206,13 +206,13 @@ Sweep many open PRs with pr batch and turn the result into focused per-PR sessio
 
 ### `/pr-comments [<pr_number_or_branch>]`
 
-Analyze and address PR review comments with lifecycle tracking: fetch, classify, verify, fix, then publish clean rounds directly and draft contested ones for approval. TRIGGER when: user asks about PR comments, review comments, reviewer feedback, or addressing suggestions on a PR; user references a PR with review threads; user asks to analyze, fix, respond to, or resolve review comments. SKIP: initial code review requests (use code-review or pr review instead); self-review before PR creation (use self-review-fix instead).
+Analyze and address PR review comments with lifecycle tracking: fetch, classify, verify, fix, then publish clean rounds directly and draft contested ones for approval. TRIGGER when: user asks about PR comments, review comments, reviewer feedback, or addressing suggestions on a PR; user references a PR with review threads; user asks to analyze, fix, respond to, or resolve review comments. SKIP: initial code review requests (use reviewer or pr review instead); self-review before PR creation (use self-review-fix instead).
 
 ```
 /pr-comments [<pr_number_or_branch>]
 ```
 **Trigger:** Use when user asks about PR comments, review comments, reviewer feedback, or addressing suggestions on a PR; user references a PR with review threads; user asks to analyze, fix, respond to, or resolve review comments.
-**Skip:** Do not use for initial code review requests (use code-review or pr review instead); do not use for self-review before PR creation (use self-review-fix instead).
+**Skip:** Do not use for initial code review requests (use reviewer or pr review instead); do not use for self-review before PR creation (use self-review-fix instead).
 
 ### `/promote`
 
@@ -264,13 +264,13 @@ The self-review policy before opening a PR: run pr review --self --fix, read wha
 
 ### `/self-review-fix [branch_name]`
 
-Run self-review and auto-fix findings. Wraps pr review --self --fix --push. Can also fix from an existing review without re-running. TRIGGER when: user asks to self-review a branch, run pre-merge review, or auto-fix findings before PR creation. SKIP: reviewing someone else's PR (use code-review or review); addressing existing PR review comments (use pr-comments).
+Run self-review and auto-fix findings. Wraps pr review --self --fix --push. Can also fix from an existing review without re-running. TRIGGER when: user asks to self-review a branch, run pre-merge review, or auto-fix findings before PR creation. SKIP: reviewing someone else's PR (use reviewer); addressing existing PR review comments (use pr-comments).
 
 ```
 /self-review-fix [branch_name]
 ```
 **Trigger:** Use when the user asks to self-review a branch, run a pre-merge review, or auto-fix review findings before creating a PR.
-**Skip:** Do not use for reviewing someone else's PR (use code-review or review instead). Do not use for addressing existing PR review comments (use pr-comments instead).
+**Skip:** Do not use for reviewing someone else's PR (use reviewer instead). Do not use for addressing existing PR review comments (use pr-comments instead).
 
 ### `/session-postmortem`
 
@@ -286,7 +286,7 @@ Write a living local session postmortem on this machine. TRIGGER when: the user 
 
 ### `/standup`
 
-Inventory the current user's PRs in this GitHub org and format a standup update (landed, ready for review, ready for re-review, comments needing to be addressed, conflicts, CI failures, conflicts and CI failures, approved, drafts). TRIGGER when: user asks for a standup, standup update, or what landed vs what they are working on. SKIP: reviewing a single PR (use code-review or pr-comments); sweeping many PRs with pr batch; filing or pushing.
+Inventory the current user's PRs in this GitHub org and format a standup update (landed, ready for review, ready for re-review, comments needing to be addressed, conflicts, CI failures, conflicts and CI failures, approved, drafts). TRIGGER when: user asks for a standup, standup update, or what landed vs what they are working on. SKIP: reviewing a single PR (use reviewer or pr-comments); sweeping many PRs with pr batch; filing or pushing.
 
 ```
 /standup

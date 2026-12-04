@@ -216,17 +216,20 @@ scaffold_project_claude() {
   # Scaffold architecture.md for stacks that benefit from architecture narrative
   for s in "${DETECTED_STACKS[@]}"; do
     local arch_tmpl="$CLAUDE_TEMPLATES_DIR/architecture/${s}.md"
-    if [[ -f "$arch_tmpl" && -f .claude/architecture.md && ! -f .agents/architecture.md ]]; then
-      warn "Legacy .claude/architecture.md exists; skipping .agents/architecture.md (move it to avoid two copies)"
-      break
+    [[ -f "$arch_tmpl" ]] || continue
+    if [[ ! -f .agents/architecture.md ]]; then
+      local existing_arch=""
+      existing_arch="$("$WORKBENCH_DIR/ai/bin/resolve-architecture" . 2>/dev/null)" || existing_arch=""
+      if [[ -n "$existing_arch" ]]; then
+        warn "Existing architecture.md at $existing_arch; skipping .agents/architecture.md (to avoid two copies)"
+        break
+      fi
     fi
-    if [[ -f "$arch_tmpl" ]]; then
-      echo
-      mkdir -p .agents
-      info "Scaffolding .agents/architecture.md"
-      _scaffold_file "$arch_tmpl" ".agents/architecture.md" "architecture.md" "$force"
-      break
-    fi
+    echo
+    mkdir -p .agents
+    info "Scaffolding .agents/architecture.md"
+    _scaffold_file "$arch_tmpl" ".agents/architecture.md" "architecture.md" "$force"
+    break
   done
 
   _scaffold_gitignore

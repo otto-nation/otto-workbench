@@ -223,3 +223,26 @@ _pi_guard() {
     }
   done
 }
+
+@test "both guards allow private architecture.md at the container and committed on a feature branch" {
+  _make_container
+  _add_worktree main
+  _add_worktree feature
+
+  local path claude pi
+  for path in "$CONTAINER/architecture.md" "$CONTAINER/feature/.agents/architecture.md"; do
+    claude=0; _claude_guard "$path" || claude=$?
+    pi=0;     _pi_guard "$path"     || pi=$?
+    [ "$claude" -eq 0 ] || { echo "claude refused $path (exit $claude)" >&2; return 1; }
+    [ "$pi" -eq 0 ]     || { echo "pi refused $path (exit $pi)" >&2; return 1; }
+  done
+}
+
+@test "claude-edit-guard still blocks committed .agents/architecture.md on main" {
+  _make_container
+  _add_worktree main
+
+  run _claude_guard "$CONTAINER/main/.agents/architecture.md"
+
+  [ "$status" -eq 2 ]
+}

@@ -313,14 +313,39 @@ def rebase_need(argv: Sequence[str]) -> Need:
     )
 
 
+def update_need(argv: Sequence[str]) -> Need:
+    """`update`'s need: `--plan` is a read; otherwise target + checkout, CREATE.
+
+    Fetch stays off: gather does its own `git fetch`, matching rebase.
+    """
+    if has_flag(argv, "--plan"):
+        return Need(REMOTE, update=False, locks=NO_LOCK)
+    return Need(
+        REMOTE, update=False, locks=TARGET_AND_CHECKOUT,
+        worktree=pr.context.WorktreeNeed.CREATE,
+    )
+
+
 def git_pushes(command: str, argv: Sequence[str]) -> bool:
     """Whether this argv performs a git push (hook or ``--no-verify``)."""
     if command == "push":
         return True
     if command == "rebase":
         return not has_flag(argv, "--abort") and not has_flag(argv, "--no-push")
+    if command == "update":
+        return not has_flag(argv, "--plan") and not has_flag(argv, "--no-push")
     if command == "create":
         return not has_flag(argv, "--dry-run")
+    return False
+
+
+def _strategy_is_merge(argv: Sequence[str]) -> bool:
+    """Whether argv sets ``--strategy merge`` (value-taking, not a bare flag)."""
+    for i, arg in enumerate(argv):
+        if arg == "--strategy" and i + 1 < len(argv):
+            return argv[i + 1] == "merge"
+        if arg.startswith("--strategy="):
+            return arg.split("=", 1)[1] == "merge"
     return False
 
 
@@ -331,6 +356,10 @@ def runs_agent(
     """Whether this argv runs a long coding agent."""
     if command == "fix" or has_flag(argv, "--fix"):
         return True
+    if command == "update":
+        if has_flag(argv, "--plan") or has_flag(argv, "--stop-on-conflict"):
+            return False
+        return not _strategy_is_merge(argv)
     if command != "review":
         return False
     found = review_modes(argv, review_modes_table)

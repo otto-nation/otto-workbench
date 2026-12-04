@@ -1089,6 +1089,18 @@ Exit codes: `0` ok · `1` failure · `2` usage · `4` refused · `75` tempfail �
 
 Exit codes: `0` ok · `1` failure · `2` usage · `3` conflicts · `4` refused · `75` tempfail · `130` cancelled — writes remotely; [contract](ai-automation.md#pr-rebase-contract)
 
+**`pr update`** — Catch the branch up with its base (rebase or merge-main)
+
+| Flag | Description |
+|------|-------------|
+| `--plan` | Print the decision as JSON and change nothing. |
+| `--strategy` `<auto\|rebase\|merge>` | Override the chooser (default: auto). |
+| `--stop-on-conflict` | On the rebase path, pause on conflicts instead of AI-resolving. |
+| `--no-push` | Rebase or merge locally and do not push. |
+| `--no-verify` | Skip the pre-push hook. |
+
+Exit codes: `0` ok · `1` failure · `2` usage · `3` conflicts · `4` refused · `75` tempfail · `130` cancelled — writes remotely; [contract](ai-automation.md#pr-update-contract)
+
 **`pr push`** — Push HEAD with a lease on the remote head you expect
 
 | Flag | Description |

@@ -3,9 +3,9 @@
     "on_no_match": "fail",
     "rules": [
       {
-        "match": ["rebase", "--fix"],
-        "stdout": "{\"status\": \"clean\", \"commits_replayed\": 22, \"conflicts_resolved\": 2, \"files_resolved\": [\"go.mod\", \"go.sum\"], \"files_stale\": [\"go.sum\"], \"force_pushed\": true}",
-        "stderr": "rebase: replayed 22 commits\n",
+        "match": ["update"],
+        "stdout": "{\"status\": \"rebase\", \"commits_replayed\": 22, \"conflicts_resolved\": 2, \"files_resolved\": [\"go.mod\", \"go.sum\"], \"files_stale\": [\"go.sum\"], \"force_pushed\": true}",
+        "stderr": "update: rebased 22 commits\n",
         "exit": 0
       }
     ]

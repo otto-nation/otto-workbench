@@ -415,7 +415,7 @@ def test_main_reports_contention_and_exits_75(mock_resolve, worktree, capsys):
 # test_review_declares_a_need_per_invocation above.
 _RESOLVES_LOCALLY = {
     "create": False, "status": True, "ci": False, "review": False,
-    "comments": False, "fix": False, "rebase": False, "push": True, "describe": False,
+    "comments": False, "fix": False, "rebase": False, "update": False, "push": True, "describe": False,
     "stack": True, "board": False, "models": False, "batch": False, "target": True, "gc": False,
 }
 
@@ -424,7 +424,7 @@ _RESOLVES_LOCALLY = {
 # touch no remote state.
 _FETCHES = {
     "create": False, "status": False, "ci": True, "review": True,
-    "comments": True, "fix": True, "rebase": False, "push": False, "describe": True,
+    "comments": True, "fix": True, "rebase": False, "update": False, "push": False, "describe": True,
     "stack": False, "board": False, "models": False, "batch": False, "target": False, "gc": False,
 }
 
@@ -433,7 +433,7 @@ _FETCHES = {
 # alone cannot name them. Locks are pinned per invocation in _DECLARED_LOCKS.
 _CREATES_WORKTREE = {
     "create": False, "status": False, "ci": False, "review": False,
-    "comments": False, "fix": True, "rebase": True, "push": False, "describe": False,
+    "comments": False, "fix": True, "rebase": True, "update": True, "push": False, "describe": False,
     "stack": False, "board": False, "models": False, "batch": False, "target": False, "gc": False,
 }
 
@@ -505,6 +505,8 @@ _DECLARED_LOCKS = {
     ("rebase", ()): _TC,
     ("rebase", ("--abort",)): _TC,
     ("rebase", ("--push-only",)): _TC,
+    ("update", ()): _TC,
+    ("update", ("--plan",)): _NO,
     ("push", ("--expect", "abc")): _TC,
     ("describe", ()): _TC,
     ("stack", ()): _NO,
@@ -631,6 +633,8 @@ def test_command_creates_a_worktree_only_if_declared(command, tmp_path):
     (["rebase"], CREATE),
     (["rebase", "--abort"], FIND),
     (["rebase", "--push-only"], FIND),
+    (["update"], CREATE),
+    (["update", "--plan"], FIND),
     (["create"], FIND),
     (["create", "--dry-run"], FIND),
     (["fix"], CREATE),

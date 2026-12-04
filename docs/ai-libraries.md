@@ -9305,6 +9305,13 @@ Enums, dataclasses, and report payloads for the rebase subsystem.
 All wire-format types live here so that every ``rebase/`` module reaches them
 through the same import and the binary can re-export them with one alias block.
 
+### rebase/update.py
+
+Choose rebase vs merge-main for catching a branch up with its base.
+
+The update-branch skill used to run this in bash, where a failed ``gh`` became
+"no PR". This module never treats UNKNOWN as NO_PR: that status holds.
+
 ### retro/consumed.py
 
 The record of which local reviews a retro run consumed, and may delete.
@@ -9615,7 +9622,7 @@ This module is the one place they are taken for a command:
 | `batch run`, `batch resume` | nothing declared; the handler holds every item's target, and each item's worktree once assigned, until that item settles. Nothing is held per repo, so several runs may cover one |
 | `batch cancel`, `batch release` | nothing declared; the handler writes the run's inbox and takes the run resource as `applier` when it can, so it reaches a live run |
 | `batch status`, `report`, `plan` | nothing |
-| `rebase`, `push`, `describe`, `fix` | target + checkout |
+| `rebase`, `update`, `push`, `describe`, `fix` | target + checkout; `update --plan` nothing |
 | `comments` | target + checkout; `--reply` / `--settle` the target only |
 | `create` | target + checkout; `--dry-run` nothing |
 | `ci` | target; `--fix` adds the checkout |
@@ -9994,6 +10001,13 @@ Exit codes, remote writes and examples are `CONTRACT` below.
 The target is the branch `pr` resolves with git alone (the global `--repo-dir`
 / `--branch`). Nothing here asks GitHub, takes a lock, or writes outside the
 target's history. What the report holds is `batch.target_report`.
+
+### cli/pr_update.py
+
+Catch a branch up with its base: choose rebase vs merge-main, then run it.
+
+`--plan` prints the decision and mutates nothing. UNKNOWN PR lookup never
+means "no PR" — that holds (exit 4).
 
 ### cli/promote_scan.py
 

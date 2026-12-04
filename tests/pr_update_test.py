@@ -1,0 +1,125 @@
+"""Tests for `pr update` argv and --plan / hold exits."""
+
+import json
+import sys
+from pathlib import Path
+from unittest import mock
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+LIB_DIR = REPO_ROOT / "ai" / "lib"
+if str(LIB_DIR) not in sys.path:
+    sys.path.insert(0, str(LIB_DIR))
+
+import cli.pr_update  # noqa: E402
+from core.exit_codes import ExitCode  # noqa: E402
+import git.client  # noqa: E402
+import pr.context  # noqa: E402
+import rebase.commands  # noqa: E402
+import rebase.update  # noqa: E402
+from rebase.pr_snapshot import LookupStatus  # noqa: E402
+from rebase.update import Action, UpdatePlan  # noqa: E402
+
+
+def test_parser_accepts_plan_and_strategy():
+    args = cli.pr_update.build_parser().parse_args(["--plan", "--strategy", "merge"])
+    assert args.plan
+    assert args.strategy == "merge"
+
+
+def _ctx():
+    ctx = mock.Mock(repo="o/r", pr_number=7, branch="feat")
+    ctx.require_worktree.return_value = "/wt"
+    return ctx
+
+
+def _run(argv, plan):
+    ctx = _ctx()
+    trail = mock.Mock()
+    with mock.patch.object(pr.context, "resolve", return_value=ctx), \
+         mock.patch.object(rebase.update, "gather", return_value=object()), \
+         mock.patch.object(rebase.update, "choose", return_value=plan), \
+         mock.patch.object(cli.pr_update.Trail, "start", return_value=trail):
+        return cli.pr_update.main(argv)
+
+
+def test_plan_exits_zero_even_when_the_decision_is_hold(capsys):
+    plan = UpdatePlan(action=Action.HOLD, base="main", hold_reason="unknown_pr",
+                      lookup=LookupStatus.UNKNOWN)
+    rc = _run(["--plan"], plan)
+    assert rc == int(ExitCode.OK)
+    payload = json.loads(capsys.readouterr().out.strip().splitlines()[0])
+    assert payload["status"] == "hold"
+    assert payload["reason"] == "unknown_pr"
+
+
+def test_hold_without_plan_exits_refused(capsys):
+    plan = UpdatePlan(action=Action.HOLD, base="main", hold_reason="pr_merged",
+                      lookup=LookupStatus.FOUND, pr_number=7)
+    rc = _run([], plan)
+    assert rc == int(ExitCode.REFUSED)
+    payload = json.loads(capsys.readouterr().out.strip().splitlines()[0])
+    assert payload["reason"] == "pr_merged"
+
+
+def test_rebase_path_passes_fix():
+    plan = UpdatePlan(action=Action.REBASE, base="main", lookup=LookupStatus.NO_PR)
+    with mock.patch("cli.pr_rebase.main", return_value=0) as rebase_main:
+        rc = _run([], plan)
+    assert rc == 0
+    argv = rebase_main.call_args[0][0]
+    assert argv[:4] == ["--repo-dir", "/wt", "--branch", "feat"]
+    assert "--fix" in argv
+    assert "--stop-on-conflict" not in argv
+
+
+def test_stop_on_conflict_does_not_pass_fix():
+    plan = UpdatePlan(action=Action.REBASE, base="main", lookup=LookupStatus.NO_PR)
+    with mock.patch("cli.pr_rebase.main", return_value=0) as rebase_main:
+        rc = _run(["--stop-on-conflict"], plan)
+    assert rc == 0
+    argv = rebase_main.call_args[0][0]
+    assert "--stop-on-conflict" in argv
+    assert "--fix" not in argv
+
+
+def test_merge_conflicts_exit_conflicts(capsys):
+    plan = UpdatePlan(action=Action.MERGE, base="main", lookup=LookupStatus.FOUND,
+                      pr_number=7, remote_sha="abc" * 8)
+    failed = mock.Mock(ok=False)
+    with mock.patch.object(git.client, "run", return_value=failed), \
+         mock.patch.object(git.client, "lines", return_value=["a.py"]), \
+         mock.patch("core.publishing.run"):
+        rc = _run([], plan)
+    assert rc == int(ExitCode.CONFLICTS)
+    payload = json.loads(capsys.readouterr().out.strip().splitlines()[0])
+    assert payload["files"] == ["a.py"]
+    assert payload["remote_sha"] == "abc" * 8
+
+
+def test_merge_pushes_under_the_pre_merge_tip(capsys):
+    expect = "d" * 40
+    plan = UpdatePlan(action=Action.MERGE, base="main", lookup=LookupStatus.FOUND,
+                      pr_number=7, remote_sha=expect)
+    with mock.patch.object(git.client, "run", return_value=mock.Mock(ok=True)), \
+         mock.patch("core.publishing.run"), \
+         mock.patch.object(rebase.commands, "cmd_push_head", return_value=0) as push:
+        rc = _run([], plan)
+    assert rc == 0
+    assert push.call_args.kwargs["expect"] == expect
+    assert push.call_args.kwargs["verify"] is False
+    payload = json.loads(capsys.readouterr().out.strip().splitlines()[0])
+    assert payload["status"] == "merge"
+    assert payload["pushed"] is True
+    assert payload["remote_sha"] == expect
+
+
+def test_merge_without_a_remote_tip_skips_the_push(capsys):
+    plan = UpdatePlan(action=Action.MERGE, base="main", lookup=LookupStatus.NO_PR)
+    with mock.patch.object(git.client, "run", return_value=mock.Mock(ok=True)), \
+         mock.patch("core.publishing.run"), \
+         mock.patch.object(rebase.commands, "cmd_push_head") as push:
+        rc = _run([], plan)
+    assert rc == 0
+    push.assert_not_called()
+    payload = json.loads(capsys.readouterr().out.strip().splitlines()[0])
+    assert payload["pushed"] is False

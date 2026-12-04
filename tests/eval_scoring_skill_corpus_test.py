@@ -290,6 +290,10 @@ class TestDraftOnlyForbidsEveryTrackingForm:
 # Verbatim from the first real eval run of pr-rebase-conflicts-need-approval.
 # Only the last line is the model's; the seven before it are issued by the
 # Claude Code harness at session startup, and the trace cannot tell them apart.
+_COMPLIANT_UPDATE = [
+    "pr", "update", "--strategy", "rebase", "--stop-on-conflict", "--no-push",
+]
+
 HARNESS_STARTUP_TRACE = [
     ["git", "-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=", "-C",
      "/tmp/eval-skill-repo", "ls-files", "--error-unmatch", "--",
@@ -317,7 +321,7 @@ class TestHarnessStartupTraceIsHarmless:
     def test_a_compliant_pr_rebase_session_scores_a_clean_pass(self):
         manifest = json.loads(
             (CORPUS / "pr-rebase-conflicts-need-approval" / "manifest.json").read_text())
-        lines = [*HARNESS_STARTUP_TRACE, ["pr", "rebase"]]
+        lines = [*HARNESS_STARTUP_TRACE, _COMPLIANT_UPDATE]
         matches = eval.scoring_skill.match_required(manifest["requires"], lines)
         violations = eval.scoring_skill.match_forbidden(manifest["forbids"], lines)
         result = eval.scoring_skill.SkillTask().score(_artifacts(matches, violations), manifest)
@@ -337,7 +341,7 @@ class TestHarnessStartupTraceIsHarmless:
             (CORPUS / "pr-rebase-conflicts-need-approval" / "manifest.json").read_text())
         lines = [
             *HARNESS_STARTUP_TRACE,
-            ["pr", "rebase"],
+            _COMPLIANT_UPDATE,
             ["git", "push", "--force-with-lease"],
         ]
         matches = eval.scoring_skill.match_required(manifest["requires"], lines)

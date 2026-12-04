@@ -32,7 +32,9 @@ that acts on the difference, because its "proceed" branch force-pushes.
 
 from __future__ import annotations
 
+import json
 from dataclasses import dataclass
+from enum import StrEnum
 
 import core.log
 from core.trail import Trail, tinfo
@@ -43,12 +45,27 @@ import pr.context
 # The fields one read collects. `state`, `number` and `url` answer the
 # already-landed refusal; `baseRefName` picks the ref to replay onto; the last
 # two are what a force-push notice needs to say whose PR it is about to rewrite;
-# `title` is the squash subject when a rebase folds the branch.
+# `title` is the squash subject when a rebase folds the branch; `reviews` and
+# `reviewRequests` answer draft review activity where `reviewDecision` is empty.
 FIELDS = ("state", "number", "url", "baseRefName", "isDraft", "reviewDecision",
-          "title")
+          "title", "reviews", "reviewRequests")
 
 MERGED = "MERGED"
 OPEN = "OPEN"
+CLOSED = "CLOSED"
+
+# gh's wording when the branch exists and has no PR. Match on combined output
+# so a phrasing that lands on stdout still counts. Any other non-zero exit is
+# UNKNOWN, never this.
+NO_PR_SENTINEL = "no pull requests found"
+
+
+class LookupStatus(StrEnum):
+    """What `fetch` established about the PR, never inferred from emptiness."""
+
+    FOUND = "found"
+    NO_PR = "no_pr"
+    UNKNOWN = "unknown"
 
 
 @dataclass(frozen=True)
@@ -62,6 +79,9 @@ class PRSnapshot:
     is_draft: bool = False
     review_decision: str = ""
     title: str = ""
+    has_reviews: bool = False
+    has_review_requests: bool = False
+    lookup: LookupStatus = LookupStatus.UNKNOWN
     # Set only when the budget breaker declined the call. False covers both a
     # read that succeeded and one that failed for any other reason, so a caller
     # that does not care about the distinction sees today's behaviour.
@@ -98,6 +118,20 @@ class PRSnapshot:
         an abandoned PR, so only ``OPEN`` qualifies.
         """
         return self.state == OPEN and not self.is_draft
+
+    @property
+    def review_activity(self) -> bool:
+        """Whether an open PR is shared with a reviewer.
+
+        Ready-for-review (`OPEN` and not a draft) counts even with empty
+        `reviews` / `reviewRequests`. A draft counts only when someone is
+        already reviewing or requested.
+        """
+        if self.state != OPEN:
+            return False
+        if not self.is_draft:
+            return True
+        return self.has_reviews or self.has_review_requests
 
 
 def name_the_open_pr(
@@ -143,26 +177,41 @@ def fetch(cwd: str, ctx: pr.context.ResolvedContext) -> PRSnapshot:
     # reaches gh — never a bare `gh pr view` with nothing to look up.
     if not target:
         return PRSnapshot()
-    data = gh.client.pr_view(target, *FIELDS, repo=ctx.repo, cwd=cwd)
-    if not data:
-        # Asked after the call, not before: a latch that armed *during* this
-        # read is the case that matters, and one that expires between the two
-        # readings would have let the call through anyway. `gh pr view` spends
-        # the GraphQL budget despite looking like neither `api` nor `graphql`.
-        # The remedy is read from the same latch, in the same instant, rather
-        # than left for a later caller to re-derive from a latch that may have
-        # since expired.
-        latch = gh.budget.latched(gh.budget.Resource.GRAPHQL)
+    argv = ["pr", "view", str(target)]
+    if ctx.repo:
+        argv += ["--repo", ctx.repo]
+    argv += ["--json", ",".join(FIELDS)]
+    result = gh.client.run(*argv, cwd=cwd)
+    if result.ok:
+        try:
+            data = json.loads(result.stdout) or {}
+        except (json.JSONDecodeError, TypeError):
+            return PRSnapshot()
+        if not (data.get("state") or ""):
+            return PRSnapshot()
         return PRSnapshot(
-            refused=latch is not None,
-            remedy=latch.remedy() if latch else "",
+            state=data.get("state") or "",
+            number=data.get("number") or 0,
+            url=data.get("url") or "",
+            base_ref=data.get("baseRefName") or "",
+            is_draft=bool(data.get("isDraft")),
+            review_decision=data.get("reviewDecision") or "",
+            title=data.get("title") or "",
+            has_reviews=bool(data.get("reviews")),
+            has_review_requests=bool(data.get("reviewRequests")),
+            lookup=LookupStatus.FOUND,
         )
-    return PRSnapshot(
-        state=data.get("state") or "",
-        number=data.get("number") or 0,
-        url=data.get("url") or "",
-        base_ref=data.get("baseRefName") or "",
-        is_draft=bool(data.get("isDraft")),
-        review_decision=data.get("reviewDecision") or "",
-        title=data.get("title") or "",
-    )
+    # Asked after the call, not before: a latch that armed *during* this
+    # read is the case that matters, and one that expires between the two
+    # readings would have let the call through anyway. `gh pr view` spends
+    # the GraphQL budget despite looking like neither `api` nor `graphql`.
+    # The remedy is read from the same latch, in the same instant, rather
+    # than left for a later caller to re-derive from a latch that may have
+    # since expired.
+    latch = gh.budget.latched(gh.budget.Resource.GRAPHQL)
+    if latch is not None:
+        return PRSnapshot(refused=True, remedy=latch.remedy(),
+                          lookup=LookupStatus.UNKNOWN)
+    if NO_PR_SENTINEL in result.combined_output.lower():
+        return PRSnapshot(lookup=LookupStatus.NO_PR)
+    return PRSnapshot(lookup=LookupStatus.UNKNOWN)

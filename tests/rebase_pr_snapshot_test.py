@@ -1,5 +1,6 @@
 """Tests for rebase.pr_snapshot — one read of the PR per rebase."""
 
+import json
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -11,6 +12,7 @@ if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
 from conftest import latch_graphql  # noqa: E402
+from core.proc import CmdResult
 import gh.budget
 import gh.client
 from pr.domains import RebaseStatus
@@ -24,8 +26,14 @@ def _ctx(pr_number=42, branch="isaac/feat/x", repo="acme/widget"):
     return SimpleNamespace(pr_number=pr_number, branch=branch, repo=repo)
 
 
+def _run(data=None, *, ok=True, stderr=""):
+    stdout = json.dumps(data) if ok and data is not None else ""
+    result = CmdResult(returncode=0 if ok else 1, stdout=stdout, stderr=stderr)
+    return mock.patch.object(gh.client, "run", return_value=result)
+
+
 def _answers(data):
-    return mock.patch.object(gh.client, "pr_view", return_value=data)
+    return _run(data, ok=True)
 
 
 class TestFetch:
@@ -34,13 +42,20 @@ class TestFetch:
             "state": "OPEN", "number": 42, "url": "https://gh/42",
             "baseRefName": "release/2", "isDraft": False,
             "reviewDecision": "APPROVED",
+            "reviews": [{"author": {"login": "r"}}],
+            "reviewRequests": [],
         }) as view:
             snapshot = rebase.pr_snapshot.fetch("/wt", _ctx())
 
         view.assert_called_once()
-        assert set(rebase.pr_snapshot.FIELDS) == set(view.call_args[0][1:])
+        argv = view.call_args[0]
+        json_fields = argv[argv.index("--json") + 1].split(",")
+        assert set(rebase.pr_snapshot.FIELDS) == set(json_fields)
         assert snapshot.base_ref == "release/2"
         assert snapshot.review_decision == "APPROVED"
+        assert snapshot.has_reviews
+        assert not snapshot.has_review_requests
+        assert snapshot.lookup == rebase.pr_snapshot.LookupStatus.FOUND
         assert snapshot.answered
 
     def test_title_is_read_with_the_same_call(self):
@@ -52,29 +67,40 @@ class TestFetch:
             snapshot = rebase.pr_snapshot.fetch("/wt", _ctx())
 
         view.assert_called_once()
+        argv = view.call_args[0]
+        json_fields = argv[argv.index("--json") + 1].split(",")
         assert "title" in rebase.pr_snapshot.FIELDS
-        assert set(rebase.pr_snapshot.FIELDS) == set(view.call_args[0][1:])
+        assert set(rebase.pr_snapshot.FIELDS) == set(json_fields)
         assert snapshot.title == "feat: a very long PR title that is not conventional"
 
     def test_it_asks_by_number_when_one_is_resolved(self):
         with _answers({"state": "OPEN"}) as view:
             rebase.pr_snapshot.fetch("/wt", _ctx(pr_number=42))
-        assert view.call_args[0][0] == "42"
+        assert view.call_args[0][2] == "42"
 
     def test_it_asks_by_branch_when_no_number_is_resolved(self):
         with _answers({"state": "OPEN"}) as view:
             rebase.pr_snapshot.fetch("/wt", _ctx(pr_number=None))
-        assert view.call_args[0][0] == "isaac/feat/x"
+        assert view.call_args[0][2] == "isaac/feat/x"
 
     def test_a_tracker_that_cannot_answer_is_not_an_answer(self):
-        # gh absent, unauthenticated, rate-limited, or no PR: all the same, and
-        # none of them may read as a state that stops a rebase.
-        with _answers({}):
+        # gh absent, unauthenticated, rate-limited: UNKNOWN, and none of them
+        # may read as a state that stops a rebase.
+        with _run(ok=False, stderr="gh: authentication required"):
             snapshot = rebase.pr_snapshot.fetch("/wt", _ctx())
 
+        assert snapshot.lookup == rebase.pr_snapshot.LookupStatus.UNKNOWN
         assert not snapshot.answered
         assert not snapshot.merged
         assert not snapshot.open_and_ready
+
+    def test_no_pull_request_is_not_unknown(self):
+        with _run(ok=False, stderr='no pull requests found for branch "feat/x"'):
+            snapshot = rebase.pr_snapshot.fetch("/wt", _ctx())
+
+        assert snapshot.lookup == rebase.pr_snapshot.LookupStatus.NO_PR
+        assert not snapshot.answered
+        assert not snapshot.refused
 
     def test_it_asks_nothing_when_there_is_nothing_to_ask_about(self):
         with _answers({"state": "OPEN"}) as view:
@@ -107,6 +133,30 @@ class TestOpenAndReady:
         assert not rebase.pr_snapshot.PRSnapshot(
             state="CLOSED", number=1,
         ).open_and_ready
+
+
+class TestReviewActivity:
+    """Ready-for-review counts even with empty reviews."""
+
+    def test_a_ready_open_pr_is_review_activity(self):
+        assert rebase.pr_snapshot.PRSnapshot(
+            state="OPEN", is_draft=False,
+        ).review_activity
+
+    def test_a_draft_with_no_reviewers_is_not(self):
+        assert not rebase.pr_snapshot.PRSnapshot(
+            state="OPEN", is_draft=True,
+        ).review_activity
+
+    def test_a_draft_with_reviews_is(self):
+        assert rebase.pr_snapshot.PRSnapshot(
+            state="OPEN", is_draft=True, has_reviews=True,
+        ).review_activity
+
+    def test_a_draft_with_review_requests_is(self):
+        assert rebase.pr_snapshot.PRSnapshot(
+            state="OPEN", is_draft=True, has_review_requests=True,
+        ).review_activity
 
 
 class TestItReplacesTheSecondCall:
@@ -167,18 +217,20 @@ class TestARefusedRead:
     """
 
     def test_the_snapshot_records_that_the_call_was_declined(self):
-        with latch_graphql(), _answers({}):
+        with latch_graphql(), _run(ok=False):
             snapshot = rebase.pr_snapshot.fetch("/wt", _ctx())
 
         assert snapshot.refused
+        assert snapshot.lookup == rebase.pr_snapshot.LookupStatus.UNKNOWN
         assert not snapshot.answered
 
     def test_an_ordinary_failure_is_not_a_refusal(self):
-        """No gh, no auth, no network, no PR — none of them latch."""
-        with _answers({}):
+        """No gh, no auth, no network — none of them latch."""
+        with _run(ok=False, stderr="gh: Not Found"):
             snapshot = rebase.pr_snapshot.fetch("/wt", _ctx())
 
         assert not snapshot.refused
+        assert snapshot.lookup == rebase.pr_snapshot.LookupStatus.UNKNOWN
         assert not snapshot.answered
 
     def test_a_successful_read_is_never_marked_refused(self):
@@ -265,7 +317,7 @@ class TestARefusedRead:
         would silently lose the reset time to a latch that already expired —
         this pins that the remedy travels with the snapshot instead.
         """
-        with latch_graphql(), _answers({}):
+        with latch_graphql(), _run(ok=False):
             snapshot = rebase.pr_snapshot.fetch("/wt", _ctx())
         assert "refills at" in snapshot.remedy
 

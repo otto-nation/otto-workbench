@@ -38,7 +38,7 @@ import cli.review_modes
 import pr.context
 from cli.needs import (
     LOCAL, NO_LOCK, NONE, REMOTE, TARGET_AND_CHECKOUT, TARGET_ONLY, Need,
-    ci_need, comments_need, has_flag, rebase_need,
+    ci_need, comments_need, has_flag, rebase_need, update_need,
 )
 
 if TYPE_CHECKING:
@@ -165,6 +165,10 @@ _SPECS: tuple[CommandSpec, ...] = (
                 rebase_need,  script="pr-rebase",
                 handler="cli.pr_rebase:main",
                 contract="cli.pr_rebase:CONTRACT"),
+    CommandSpec("update",   "Catch the branch up with its base (rebase or merge-main)",
+                update_need,
+                handler="cli.pr_update:main",
+                contract="cli.pr_update:CONTRACT"),
     # A plain leased push of HEAD. Git alone answers it, so LOCAL; an explicit
     # --pr still escalates through resolve_at. No backing script: the handler
     # and its parser are the whole command, as with create.

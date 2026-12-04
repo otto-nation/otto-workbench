@@ -154,5 +154,63 @@ _guard() {
   grep -qF 'DROP_ENTRY_TYPE' "$index"
   grep -qF 'ctx.mode !== "tui"' "$index"
   grep -qF 'ctx.ui.notify' "$index"
+  grep -qF 'before_agent_start' "$index"
+  grep -qF 'addBashTimeoutGuideline' "$index"
+  grep -qF 'tool_result' "$index"
+  grep -qF 'appendDropNoteToResult' "$index"
+  grep -qF 'agent_end' "$index"
   ! grep -q 'is refused' "$index"
+}
+
+@test "bash-timeout-guard: the bash guideline names every writer" {
+  run node --input-type=module -e "
+    const { BASH_TIMEOUT_GUIDELINE, WRITERS } = await import('$REPO_ROOT/ai/pi/extensions/bash-timeout-guard/detect.ts');
+    const tick = String.fromCharCode(96);
+    for (const w of WRITERS) {
+      if (!BASH_TIMEOUT_GUIDELINE.includes(tick + w + tick)) process.exit(1);
+    }
+    if (!BASH_TIMEOUT_GUIDELINE.includes('bin/local/')) process.exit(1);
+    process.stdout.write('ok');
+  "
+  [ "$status" -eq 0 ]
+  [ "$output" = ok ]
+}
+
+@test "bash-timeout-guard: adding the guideline is idempotent and does not mutate the existing array" {
+  run node --input-type=module -e "
+    const { addBashTimeoutGuideline, BASH_TIMEOUT_GUIDELINE } = await import('$REPO_ROOT/ai/pi/extensions/bash-timeout-guard/detect.ts');
+    const original = ['keep'];
+    const guidelines = { bash: original };
+    addBashTimeoutGuideline(guidelines);
+    if (original.length !== 1) process.exit(1);
+    if (guidelines.bash === original) process.exit(1);
+    if (guidelines.bash[0] !== 'keep') process.exit(1);
+    if (guidelines.bash[1] !== BASH_TIMEOUT_GUIDELINE) process.exit(1);
+    const after = guidelines.bash;
+    addBashTimeoutGuideline(guidelines);
+    if (guidelines.bash !== after) process.exit(1);
+    if (guidelines.bash.length !== 2) process.exit(1);
+    process.stdout.write('ok');
+  "
+  [ "$status" -eq 0 ]
+  [ "$output" = ok ]
+}
+
+@test "bash-timeout-guard: a drop note keeps structuredContent and does not mutate content" {
+  run node --input-type=module -e "
+    const { appendDropNoteToResult, modelDropNote } = await import('$REPO_ROOT/ai/pi/extensions/bash-timeout-guard/detect.ts');
+    const content = [{ type: 'text', text: 'ok' }];
+    const structured = { exit_code: 0 };
+    const patch = appendDropNoteToResult(content, structured, 'git', 15);
+    if (content.length !== 1) process.exit(1);
+    if (patch.structuredContent !== structured) process.exit(1);
+    if (patch.content[0].text !== 'ok') process.exit(1);
+    if (patch.content[1].text !== modelDropNote('git', 15)) process.exit(1);
+    const bare = appendDropNoteToResult(content, undefined, 'pr', 20);
+    if ('structuredContent' in bare) process.exit(1);
+    if (bare.content[1].text !== modelDropNote('pr', 20)) process.exit(1);
+    process.stdout.write('ok');
+  "
+  [ "$status" -eq 0 ]
+  [ "$output" = ok ]
 }

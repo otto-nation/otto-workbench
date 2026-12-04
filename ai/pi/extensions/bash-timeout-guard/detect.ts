@@ -17,6 +17,10 @@
  * half of those in milliseconds — `15000`, a four-hour bound — and 103 of the
  * 115 calls killed by their own timeout were running git, mostly under a 10–30
  * second bound that ai/guidelines/rules/general.md had told the agent to pass.
+ * Observed 2026-12 through Pi session transcripts: grok-4.6 and gemini-4-neon
+ * still pass 15–180s bash timeouts on git/pr (176 drops in 300 sessions, all
+ * in usemaximum checkouts) because the drop was only notified to the human;
+ * revisit when those models stop filling `timeout` on writers.
  */
 
 import { splitStatements } from "../_shared/statements.ts";
@@ -181,9 +185,73 @@ export function tooLongReason(timeout: number): string {
   );
 }
 
+/**
+ * The prompt guideline injected into Pi's `bash` tool rules via
+ * `before_agent_start`. Derived from `WRITERS` so the list cannot drift.
+ */
+export const BASH_TIMEOUT_GUIDELINE =
+  `Omit the bash \`timeout\` parameter (leave it unset/null) on ` +
+  `${WRITERS.map((w) => `\`${w}\``).join(", ")}, and \`bin/local/\` scripts — ` +
+  `Pi's bash timeout SIGKILLs the process group, so timeouts under ` +
+  `${MIN_SECONDS_FOR_WRITERS}s on those commands are stripped. To bound one ` +
+  `gently, wrap it with coreutils \`timeout <seconds>\` inside the command.`;
+
+/**
+ * Append `BASH_TIMEOUT_GUIDELINE` to `toolGuidelines.bash` once, without
+ * mutating any existing array in place.
+ */
+export function addBashTimeoutGuideline(toolGuidelines: Record<string, string[]>): void {
+  const existing = toolGuidelines.bash ?? [];
+  if (existing.includes(BASH_TIMEOUT_GUIDELINE)) return;
+  toolGuidelines.bash = [...existing, BASH_TIMEOUT_GUIDELINE];
+}
+
 /** What a later session greps for when a short writer timeout was dropped. */
 export function stripLogLine(writer: string, timeout: number): string {
   return `bash-timeout-guard: dropped ${timeout}s timeout on \`${writer}\`; ran with no tool timeout`;
+}
+
+/**
+ * One-line note appended to a `tool_result` when its short writer timeout was
+ * stripped, so the model sees the correction in-context and stops repeating it
+ * on later calls in the same session.
+ */
+export function modelDropNote(writer: string, timeout: number): string {
+  return (
+    `[bash-timeout-guard: dropped ${timeout}s bash \`timeout\` on \`${writer}\`; ` +
+    `omit \`timeout\` (or pass null) on writers — wrap with coreutils \`timeout <seconds>\` ` +
+    `inside the command if a bound is needed]`
+  );
+}
+
+export interface ToolResultContentPart {
+  type: string;
+  text?: string;
+  [key: string]: unknown;
+}
+
+/**
+ * Build a `tool_result` patch that appends `modelDropNote` without mutating
+ * *content* or dropping *structuredContent* (Pi drops `structuredContent` when
+ * a handler returns `content` alone).
+ *
+ * Generic over the caller's part and structured types so index.ts stays
+ * assignable to Pi's `ToolResultEventResult` without this file importing the SDK.
+ */
+export function appendDropNoteToResult<
+  TPart extends ToolResultContentPart,
+  TStructured,
+>(
+  content: readonly TPart[] | undefined,
+  structuredContent: TStructured | undefined,
+  writer: string,
+  dropped: number,
+): { content: (TPart | { type: "text"; text: string })[]; structuredContent?: TStructured } {
+  const parts = Array.isArray(content) ? content : [];
+  const next = [...parts, { type: "text" as const, text: modelDropNote(writer, dropped) }];
+  return structuredContent === undefined
+    ? { content: next }
+    : { content: next, structuredContent };
 }
 
 /**

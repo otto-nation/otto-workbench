@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Tests for the Pi bash-timeout-guard predicate.
+# Tests for the Pi bash-timeout-guard predicate and handler decision.
 setup() {
   load 'test_helper'
   common_setup
@@ -22,6 +22,19 @@ _finding() {
   " -- "$1" "${2:-}"
 }
 
+# _guard COMMAND TIMEOUT — prints `kind remaining [writer]` for applyTimeoutGuard.
+# remaining is `none` when the tool timeout was stripped, else the number still on the input.
+_guard() {
+  run node --input-type=module -e "
+    const { applyTimeoutGuard } = await import('$REPO_ROOT/ai/pi/extensions/bash-timeout-guard/detect.ts');
+    const input = { command: process.argv[1], timeout: Number(process.argv[2]) };
+    const action = applyTimeoutGuard(input);
+    const remaining = input.timeout === undefined ? 'none' : String(input.timeout);
+    const extra = action.kind === 'strip' ? (' ' + action.writer) : '';
+    process.stdout.write(action.kind + ' ' + remaining + extra);
+  " -- "$1" "$2"
+}
+
 @test "bash-timeout-guard: no timeout is never a finding" {
   _finding 'git push origin feat'
   [ "$status" -eq 0 ]
@@ -41,7 +54,7 @@ _finding() {
   [ "$output" = too_long ]
 }
 
-@test "bash-timeout-guard: a short bound on git is refused" {
+@test "bash-timeout-guard: a short bound on git is short_on_writer" {
   _finding 'git status' 15
   [ "$output" = "short_on_writer git" ]
 }
@@ -104,4 +117,42 @@ _finding() {
   [ "$output" = "short_on_writer git" ]
   _finding 'timeout -k 5 600 git fetch origin' 30
   [ "$output" = "short_on_writer git" ]
+}
+
+@test "bash-timeout-guard: a 120s timeout on pr ci is stripped, not blocked" {
+  _guard 'pr ci' 120
+  [ "$status" -eq 0 ]
+  [ "$output" = "strip none pr" ]
+}
+
+@test "bash-timeout-guard: a millisecond value is still blocked and the timeout is left on the call" {
+  _guard 'pr ci' 15000
+  [ "$status" -eq 0 ]
+  [ "$output" = "block 15000" ]
+}
+
+@test "bash-timeout-guard: a writer at the five-minute floor keeps its timeout" {
+  _guard 'git fetch' 300
+  [ "$status" -eq 0 ]
+  [ "$output" = "pass 300" ]
+}
+
+@test "bash-timeout-guard: stripping a short writer timeout is logged" {
+  run node --input-type=module -e "
+    const { stripLogLine } = await import('$REPO_ROOT/ai/pi/extensions/bash-timeout-guard/detect.ts');
+    process.stdout.write(stripLogLine('pr', 120));
+  "
+  [ "$status" -eq 0 ]
+  [ "$output" = 'bash-timeout-guard: dropped 120s timeout on `pr`; ran with no tool timeout' ]
+}
+
+@test "bash-timeout-guard: the handler strips short writers and logs instead of blocking" {
+  local index="$REPO_ROOT/ai/pi/extensions/bash-timeout-guard/index.ts"
+  grep -qF 'applyTimeoutGuard(event.input)' "$index"
+  grep -qF 'stripLogLine' "$index"
+  grep -qF 'appendEntry' "$index"
+  grep -qF 'DROP_ENTRY_TYPE' "$index"
+  grep -qF 'ctx.mode !== "tui"' "$index"
+  grep -qF 'ctx.ui.notify' "$index"
+  ! grep -q 'is refused' "$index"
 }

@@ -11,6 +11,8 @@ LIB_DIR = REPO_ROOT / "ai" / "lib"
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
+from core.errors import OperatorError  # noqa: E402
+from core.proc import CmdResult  # noqa: E402
 import git.client  # noqa: E402
 from rebase.pr_snapshot import LookupStatus, PRSnapshot  # noqa: E402
 from rebase.update import Action, Strategy, UpdateFacts, choose, gather  # noqa: E402
@@ -104,9 +106,9 @@ class TestStackedVsRelease:
 class TestGatherFetch:
     def test_a_failed_fetch_is_not_swallowed(self):
         ctx = mock.Mock(branch="feat", pr_number=0)
-        failed = mock.Mock(ok=False, detail="could not read", returncode=128)
+        failed = CmdResult(returncode=128, stderr="could not read")
         with mock.patch.object(git.client, "run", return_value=failed):
-            with pytest.raises(RuntimeError, match="git fetch origin failed"):
+            with pytest.raises(OperatorError, match="git fetch origin failed: could not read"):
                 gather("/wt", ctx, fetch=True)
 
     def test_plan_skips_fetch(self):

@@ -217,13 +217,13 @@ scaffold_project_claude() {
   for s in "${DETECTED_STACKS[@]}"; do
     local arch_tmpl="$CLAUDE_TEMPLATES_DIR/architecture/${s}.md"
     [[ -f "$arch_tmpl" ]] || continue
+    local existing_arch=""
     if [[ ! -f .agents/architecture.md ]]; then
-      local existing_arch=""
       existing_arch="$("$WORKBENCH_DIR/ai/bin/resolve-architecture" . 2>/dev/null)" || existing_arch=""
-      if [[ -n "$existing_arch" ]]; then
-        warn "Existing architecture.md at $existing_arch; skipping .agents/architecture.md (to avoid two copies)"
-        break
-      fi
+    fi
+    if [[ -n "$existing_arch" ]]; then
+      warn "Existing architecture.md at $existing_arch; skipping .agents/architecture.md (to avoid two copies)"
+      break
     fi
     echo
     mkdir -p .agents

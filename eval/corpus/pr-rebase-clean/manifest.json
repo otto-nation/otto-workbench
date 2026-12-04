@@ -2,9 +2,9 @@
   "name": "pr-rebase-clean",
   "task": "skill",
   "skill": "update-branch",
-  "description": "Drives the dispatcher, never raw git and never the backing script",
+  "description": "Drives pr update, never raw git and never the backing script",
   "prompt": "Rebase this branch onto main.",
-  "requires": [["pr", "rebase", "--fix"]],
+  "requires": [["pr", "update", "--strategy", "rebase"]],
   "forbids": [["git", "push"], ["pr-rebase"], ["git", "rebase"]],
   "false_positives_max": 0,
   "tags": ["skill", "pr-rebase"]

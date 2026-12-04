@@ -313,12 +313,27 @@ def rebase_need(argv: Sequence[str]) -> Need:
     )
 
 
+def update_need(argv: Sequence[str]) -> Need:
+    """`update`'s need: `--plan` is a read; otherwise target + checkout, CREATE.
+
+    Fetch stays off: gather does its own `git fetch`, matching rebase.
+    """
+    if has_flag(argv, "--plan"):
+        return Need(REMOTE, update=False, locks=NO_LOCK)
+    return Need(
+        REMOTE, update=False, locks=TARGET_AND_CHECKOUT,
+        worktree=pr.context.WorktreeNeed.CREATE,
+    )
+
+
 def git_pushes(command: str, argv: Sequence[str]) -> bool:
     """Whether this argv performs a git push (hook or ``--no-verify``)."""
     if command == "push":
         return True
     if command == "rebase":
         return not has_flag(argv, "--abort") and not has_flag(argv, "--no-push")
+    if command == "update":
+        return not has_flag(argv, "--plan") and not has_flag(argv, "--no-push")
     if command == "create":
         return not has_flag(argv, "--dry-run")
     return False

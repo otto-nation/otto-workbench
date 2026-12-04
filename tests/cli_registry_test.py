@@ -46,7 +46,7 @@ CREATE = pr.context.WorktreeNeed.CREATE
 
 def test_the_registry_names_every_subcommand():
     assert set(COMMANDS) == {"create", "status", "ci", "review", "comments",
-                             "fix", "rebase", "push", "describe", "stack", "board", "models",
+                             "fix", "rebase", "update", "push", "describe", "stack", "board", "models",
                              "batch", "target", "gc"}
 
 
@@ -125,6 +125,7 @@ _HANDLERS = {
     "comments": "cli.review_threads:main",
     "fix":      "cli.pr_commands:cmd_fix",
     "rebase":   "cli.pr_rebase:main",
+    "update":   "cli.pr_update:main",
     "push":     "cli.pr_push:main",
     "describe": "cli.pr_describe:main",
     "stack":    "cli.pr_stack:main",
@@ -166,7 +167,7 @@ def test_the_registry_is_the_only_list_of_subcommands():
 # the order tracks whatever the registry says, which is the one thing the
 # reordering would change.
 _DISPLAY_ORDER = ["create", "status", "ci", "review", "comments",
-                  "fix", "rebase", "push", "describe", "stack", "board", "models",
+                  "fix", "rebase", "update", "push", "describe", "stack", "board", "models",
                   "batch", "target", "gc"]
 
 

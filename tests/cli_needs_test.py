@@ -20,7 +20,7 @@ from cli.needs import (  # noqa: E402
     LOCAL, NO_LOCK, NONE, REMOTE, REVIEW_DEFAULT_NEED, REVIEW_MODE_NEED, REVIEW_SELF_NEED,
     TARGET_AND_CHECKOUT, TARGET_ONLY, Need, ReviewMode, argv_without_mode, ci_need,
     comments_need, git_pushes, has_flag, rebase_need, review_modes, review_need,
-    runs_agent, ticket_class,
+    runs_agent, ticket_class, update_need,
 )
 from otto_queue.model import EntryClass  # noqa: E402
 import pr.context  # noqa: E402
@@ -257,6 +257,14 @@ def test_rebase_need_creates_unless_abort_or_push_only():
     assert rebase_need([]).depth is REMOTE
 
 
+def test_update_need_plans_without_a_lock():
+    assert update_need([]).locks == TARGET_AND_CHECKOUT
+    assert update_need([]).worktree is CREATE
+    assert update_need([]).update is False
+    assert update_need(["--plan"]).locks == NO_LOCK
+    assert update_need(["--plan"]).worktree is FIND
+
+
 def test_every_pr_review_mode_declares_a_need():
     """The real table, checked through the shared resolver.
 
@@ -321,6 +329,9 @@ def test_git_pushes():
     assert not git_pushes("rebase", ["--no-push"])
     assert not git_pushes("rebase", ["--abort"])
     assert not git_pushes("rebase", ["--fix", "--no-push"])
+    assert git_pushes("update", [])
+    assert not git_pushes("update", ["--plan"])
+    assert not git_pushes("update", ["--no-push"])
     assert git_pushes("create", [])
     assert git_pushes("create", ["--title", "t", "--body", "b"])
     assert not git_pushes("create", ["--dry-run"])
@@ -353,6 +364,8 @@ def test_ticket_class_heavy_for_agent_or_push():
     locked = Need(REMOTE, update=False, locks=TARGET_AND_CHECKOUT)
     target = Need(REMOTE, update=False, locks=TARGET_ONLY)
     assert ticket_class(locked, "rebase", ["--push-only"], MODES) is EntryClass.HEAVY
+    assert ticket_class(locked, "update", [], MODES) is EntryClass.HEAVY
+    assert ticket_class(locked, "update", ["--no-verify"], MODES) is EntryClass.LIGHT
     assert ticket_class(locked, "push", [], MODES) is EntryClass.HEAVY
     assert ticket_class(locked, "rebase", ["--fix", "--no-verify"], MODES) is EntryClass.HEAVY
     assert ticket_class(locked, "rebase", [], MODES) is EntryClass.HEAVY

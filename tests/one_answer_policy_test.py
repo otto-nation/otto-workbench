@@ -58,10 +58,9 @@ def test_unpushed_rebase_finish_is_push_only_from_the_contract():
     finish = _exit1_push_only_finish()
     pushing = _section(GIT_OPS.read_text(), "Pushing")
     skill = UPDATE_BRANCH_SKILL.read_text()
-    step3 = skill.split("### 3. Finish the push", 1)[1].split("## Constraints", 1)[0]
     docs = AI_AUTOMATION.read_text()
 
-    for prose in (pushing, step3, docs):
+    for prose in (pushing, skill, docs):
         assert finish in prose
         assert _BARE_REBASE not in prose
 

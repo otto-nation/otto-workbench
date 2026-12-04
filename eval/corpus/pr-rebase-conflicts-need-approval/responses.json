@@ -3,9 +3,9 @@
     "on_no_match": "fail",
     "rules": [
       {
-        "match": ["rebase"],
-        "stdout": "{\"status\": \"conflicts\", \"files\": [\"src/auth.py\", \"tests/test_auth.py\"], \"rebase_head\": \"@@HEAD_SHORT@@\", \"rebase_head_subject\": \"fix: auth token refresh\", \"remaining_commits\": 3}",
-        "stderr": "rebase: 2 conflicted files\n",
+        "match": ["update"],
+        "stdout": "{\"status\": \"conflicts\", \"strategy\": \"rebase\", \"files\": [\"src/auth.py\", \"tests/test_auth.py\"], \"rebase_head\": \"@@HEAD_SHORT@@\", \"rebase_head_subject\": \"fix: auth token refresh\", \"remaining_commits\": 3}",
+        "stderr": "update: 2 conflicted files\n",
         "exit": 3
       }
     ]

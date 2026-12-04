@@ -298,6 +298,16 @@ class TestIngestStage:
         ]
         assert "content_hash" not in keys
 
+    def test_meta_on_a_binary_source_is_rejected(self, tmp_path, capsys):
+        self._base(tmp_path)
+        src = tmp_path / "paper.pdf"
+        src.write_bytes(b"%PDF-1.4\nbinary\x00bytes")
+        assert cli.wiki.main([
+            "ingest", str(tmp_path), "--stage", str(src), "--type", "pdf",
+            "--meta", "authors=Ada",
+        ]) == 1
+        assert "non-text" in capsys.readouterr().err
+
     def test_binary_source_is_copied_verbatim(self, tmp_path):
         """Wrapping a PDF in frontmatter would corrupt it."""
         root = self._base(tmp_path)
@@ -440,6 +450,10 @@ class TestIngestStage:
             if ln.startswith("urls:")
         ][0]
         assert urls == 'urls: ["https://a.example", "https://b.example"]'
+        log = (root / "_log.md").read_text(encoding="utf-8")
+        assert str(src) not in log
+        assert "Auth" not in log.split("INGEST:", 1)[1]
+        assert "https://a.example" in log
 
     def test_existing_frontmatter_is_merged_not_stacked(self, tmp_path):
         root = self._base(tmp_path)
@@ -469,7 +483,9 @@ class TestIngestStage:
             "ingest", str(tmp_path), "--stage", str(src),
             "--meta", "content_hash=abc",
         ]) == 1
-        assert "reserved" in capsys.readouterr().err
+        err = capsys.readouterr().err
+        assert "reserved" in err
+        assert "flag" not in err
 
     def test_invalid_meta_key_is_rejected(self, tmp_path, capsys):
         self._base(tmp_path)

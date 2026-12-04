@@ -69,8 +69,9 @@ Both kinds use `[DATE] KIND:` at the start of the line (optional leading bullet)
 ```
 
 Log the observation and stop there. Do not write or edit articles as a side effect of
-unrelated work — `/wiki compile` processes these entries deliberately, and `wiki lint`
-reports them as unprocessed until it does.
+unrelated work. `/wiki compile` processes `SESSION_OBSERVATION` entries and a later
+`COMPILE:` line drains them; `wiki lint` reports remaining observations as unprocessed.
+`QUERY_GAP` entries stay open until a matching `GAP_RESOLVED:` names the same question.
 
 ## Reuse Level
 

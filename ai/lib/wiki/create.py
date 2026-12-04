@@ -158,7 +158,9 @@ def parse_ingest_meta(items: list[str]) -> dict[str, str | list[str]]:
             raise WikiIngestError(f"invalid --meta key: {key!r}")
         if key in _RESERVED_META_KEYS:
             raise WikiIngestError(
-                f"--meta key {key!r} is reserved; pass it as a flag, not --meta"
+                f"--meta key {key!r} is reserved; use --type/--title for "
+                f"source_type/title. ingest_date and content_hash are written "
+                f"by staging, and original_path is derived from the source"
             )
         existing = extra.get(key)
         if existing is None:
@@ -210,7 +212,13 @@ def stage_source(
     else:
         # Anything else is copied byte for byte: wrapping a PDF or an image in
         # markdown frontmatter would corrupt it, and the manifest records the
-        # type either way.
+        # type either way. --meta has nowhere to land, so refuse it rather than
+        # succeeding with the fields dropped.
+        if meta:
+            raise WikiIngestError(
+                "--meta cannot be applied to a non-text source; convert it to "
+                "markdown first"
+            )
         shutil.copy2(source, target)
 
     origin = _ingest_origin(source, kind, display_title, meta)
@@ -300,10 +308,10 @@ def _ingest_origin(
 ) -> str:
     if not _omit_original_path(kind, source.suffix):
         return str(source)
-    url = extra.get("url")
-    if isinstance(url, list):
-        url = url[0] if url else ""
-    return str(url or title or source.stem)
+    origin = extra.get("url") or extra.get("urls")
+    if isinstance(origin, list):
+        origin = origin[0] if origin else ""
+    return str(origin or title or source.stem)
 
 
 def _merge_extra(

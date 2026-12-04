@@ -16,6 +16,14 @@ from wiki_support import make_wiki, write_article, write_log
 
 
 class TestQueryGapParsing:
+    def test_empty_query_gap_is_not_an_entry(self, tmp_path):
+        """A QUERY_GAP with no question cannot be closed by GAP_RESOLVED, so
+        lint and signals must both ignore it rather than disagreeing on count."""
+        root = make_wiki(tmp_path)
+        write_log(root, "[2026-01-05] QUERY_GAP:")
+        assert cli.wiki.Wiki(root).unprocessed_log_entries() == []
+        assert cli.wiki.Wiki(root).query_gaps() == []
+
     def test_a_marker_without_its_colon_is_not_an_entry(self, tmp_path):
         """`wiki lint` counts unprocessed entries and `wiki signals` extracts
         questions from them; if one accepted a bare marker the other rejects,

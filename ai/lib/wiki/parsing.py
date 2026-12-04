@@ -250,7 +250,8 @@ def scan_log_backlog(text: str) -> LogBacklog:
             continue
         gap = parse_query_gap(line)
         if gap is not None:
-            open_gaps.append(_OpenGap(index=idx, line=line.strip(), gap=gap))
+            if gap.question:
+                open_gaps.append(_OpenGap(index=idx, line=line.strip(), gap=gap))
             continue
         resolved = _parse_gap_resolution(line)
         if resolved is not None:

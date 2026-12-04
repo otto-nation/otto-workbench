@@ -270,7 +270,13 @@ class TestCollectPreflightData:
         assert len(data.commit_log) > 0
         assert data.omitted_files == []
 
-    def test_architecture_private_container_path_is_collected(self, tmp_path, container):
+    def test_architecture_private_container_path_is_collected(
+        self, tmp_path, container, monkeypatch,
+    ):
+        monkeypatch.setenv("GIT_AUTHOR_NAME", "Test")
+        monkeypatch.setenv("GIT_AUTHOR_EMAIL", "test@test.com")
+        monkeypatch.setenv("GIT_COMMITTER_NAME", "Test")
+        monkeypatch.setenv("GIT_COMMITTER_EMAIL", "test@test.com")
         (container / "architecture.md").write_text("## Private Constraints\n")
         feat = add_worktree(container, "feat")
         (feat / "main.go").write_text("package main\nfunc hello() {}\n")
@@ -287,7 +293,13 @@ class TestCollectPreflightData:
         assert data.architecture_path == "architecture.md (private)"
         assert "#### architecture.md (private)" in review.collect.build_project_context(data)
 
-    def test_architecture_committed_beats_private_in_preflight(self, tmp_path, container):
+    def test_architecture_committed_beats_private_in_preflight(
+        self, tmp_path, container, monkeypatch,
+    ):
+        monkeypatch.setenv("GIT_AUTHOR_NAME", "Test")
+        monkeypatch.setenv("GIT_AUTHOR_EMAIL", "test@test.com")
+        monkeypatch.setenv("GIT_COMMITTER_NAME", "Test")
+        monkeypatch.setenv("GIT_COMMITTER_EMAIL", "test@test.com")
         (container / "architecture.md").write_text("## Private\n")
         feat = add_worktree(container, "feat")
         (feat / ".agents").mkdir()

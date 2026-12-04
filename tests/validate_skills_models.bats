@@ -51,3 +51,33 @@ teardown() {
   _run_validate --quiet
   [ "$status" -eq 0 ]
 }
+
+@test "spawn opus is a dispatch" {
+  _make_skill plan-review
+  printf '\nspawn opus for the plan review.\n' \
+    >> "$FAKE_WORKBENCH/ai/skills/plan-review/SKILL.md"
+
+  _run_validate --quiet
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"concrete model as a dispatch target"* ]]
+}
+
+@test "a wrapped dispatch naming opus fails" {
+  _make_skill plan-review
+  printf '\nDispatch a read-only\n`opus` subagent at `thinking: high`.\n' \
+    >> "$FAKE_WORKBENCH/ai/skills/plan-review/SKILL.md"
+
+  _run_validate --quiet
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"concrete model as a dispatch target"* ]]
+}
+
+@test "a dispatch that also says revisit when still fails" {
+  _make_skill plan-review
+  printf '\nDispatch a read-only `opus` subagent. Revisit when the stall timeout changes.\n' \
+    >> "$FAKE_WORKBENCH/ai/skills/plan-review/SKILL.md"
+
+  _run_validate --quiet
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"concrete model as a dispatch target"* ]]
+}

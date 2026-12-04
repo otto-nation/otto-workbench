@@ -73,7 +73,9 @@ function aliasTier(name: string): Tier | undefined {
   if (/^(claude-)?sonnet(\b|-)/.test(key) || key.startsWith("claude-sonnet")) return "standard";
   if (/^grok(\b|-)/.test(key)) return "standard";
   if (/^(claude-)?haiku(\b|-)/.test(key) || key.startsWith("claude-haiku")) return "light";
-  if (/^gemini(\b|-)/.test(key)) return "light";
+  // Flash variants are the cheap shortcut. A bare Gemini id (gemini-4-neon) is
+  // not Flash and must not be rewritten onto models.light.
+  if (/^gemini(-[\w.]+)*-flash$/.test(key)) return "light";
   return undefined;
 }
 

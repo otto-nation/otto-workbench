@@ -98,6 +98,11 @@ _resolve() {
   [ "$output" = "google-vertex/gemini-4-neon" ]
 }
 
+@test "a bare gemini-4-neon id is not rewritten to light" {
+  run _resolve gemini-4-neon
+  [ "$output" = "gemini-4-neon" ]
+}
+
 @test "an unset models.deep cannot leak the opus shortcut" {
   run node --input-type=module -e "
     const { resolveSubagentModel } = await import('$ROUTER/subagent.ts');

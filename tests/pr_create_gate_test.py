@@ -6,7 +6,8 @@ import pytest
 from unittest.mock import MagicMock
 
 from pr_create_support import (  # noqa: E402
-    COVERED, UNCOVERED, h, run_create, run_create_ungated,  # noqa: F401
+    COVERED, EMPTY_COVERAGE, STALE, UNCOVERED,  # noqa: F401
+    h, run_create, run_create_ungated,  # noqa: F401
 )
 import git.client  # noqa: E402
 from pr.create import CreateOptions  # noqa: E402
@@ -106,6 +107,50 @@ def test_skip_review_when_already_covered(h, capsys):
     _, kwargs = _decision(trail)
     assert kwargs["data"]["outcome"] == "skipped"
     assert kwargs["data"]["covered"] is True
+
+
+def test_stale_review_refusal_does_not_hint_skip_review(h, capsys):
+    h.repo()
+    assert run_create_ungated(h.ctx(), CreateOptions(), self_review=STALE) == 1
+    err = capsys.readouterr().err
+    assert "✗ No self-review covers HEAD" in err
+    assert "pr review --self --fix" in err
+    assert "--skip-review" not in err
+
+
+def test_skip_review_refuses_when_coverage_sha_is_not_head(h, capsys):
+    h.repo()
+    trail = MagicMock()
+    opts = CreateOptions(skip_review="one self review for a pr")
+    assert run_create_ungated(
+        h.ctx(), opts, self_review=STALE, trail=trail,
+    ) == 1
+    err = capsys.readouterr().err
+    assert "✗ --skip-review refused" in err
+    assert "does not cover HEAD" in err
+    assert "464a08d9f31" in err
+    assert "pr review --self --fix" in err
+    assert "→ Review file: /reviews/self.md" in err
+    assert h.events == []
+    assert not h.remote_has_branch()
+    args, kwargs = _decision(trail)
+    assert args[1] == "self-review skip refused: does not cover HEAD"
+    assert kwargs["data"]["outcome"] == "refused"
+    assert kwargs["data"]["covered"] is False
+
+
+def test_skip_review_refuses_when_covered_sha_is_empty_and_a_review_exists(
+        h, capsys):
+    h.repo()
+    opts = CreateOptions(skip_review="one self review for a pr")
+    assert run_create_ungated(
+        h.ctx(), opts, self_review=EMPTY_COVERAGE,
+    ) == 1
+    err = capsys.readouterr().err
+    assert "✗ --skip-review refused" in err
+    assert "does not cover HEAD" in err
+    assert h.events == []
+    assert not h.remote_has_branch()
 
 
 def test_refusal_is_recorded_on_the_trail(h):

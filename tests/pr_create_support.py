@@ -32,12 +32,36 @@ AI_BODY = "## Summary\n\ngenerated body"
 
 
 def COVERED(_head: str) -> SelfReviewVerdict:
-    return SelfReviewVerdict(covered=True, reason="self-review is current")
+    return SelfReviewVerdict(
+        covered=True, reason="self-review is current", review_exists=True,
+    )
 
 
 def UNCOVERED(_head: str) -> SelfReviewVerdict:
     return SelfReviewVerdict(
         covered=False, reason="no self-review yet", review_file="/reviews/missing.md",
+    )
+
+
+def STALE(_head: str) -> SelfReviewVerdict:
+    """A self-review exists whose coverage SHA is not HEAD."""
+    return SelfReviewVerdict(
+        covered=False,
+        reason="self-review is of 464a08d9f31",
+        review_file="/reviews/self.md",
+        reviewed_through="464a08d9f31abc",
+        review_exists=True,
+    )
+
+
+def EMPTY_COVERAGE(_head: str) -> SelfReviewVerdict:
+    """A self-review exists, but covered_sha is empty — that is not HEAD."""
+    return SelfReviewVerdict(
+        covered=False,
+        reason="self-review is of an unknown head",
+        review_file="/reviews/self.md",
+        reviewed_through="",
+        review_exists=True,
     )
 
 

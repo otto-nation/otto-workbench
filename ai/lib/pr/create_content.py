@@ -4,7 +4,10 @@ Resolves the repo template, gathers branch facts, and either fills from
 overrides, the single commit, or an AI call on ``Phase.CREATE``. Marker
 extraction is the only parse of the model answer — nothing outside
 ``<<<TITLE>>>`` / ``<<<DESCRIPTION>>>`` is kept. ``fallback_content``
-builds the same fields from the branch with no AI call.
+builds the same fields from the branch with no AI call. A generated Test plan or
+Testing section does not claim tests this process did not observe: those
+bodies are rewritten to ``Not run this session.`` Operator ``--body`` is
+left as passed in.
 """
 
 # doc-group: publishing
@@ -36,6 +39,45 @@ import git_remote  # noqa: E402
 import gitenv  # noqa: E402
 
 _ISSUE = re.compile(r"[A-Z]+-[0-9]+")
+
+# Headings a generated body may fill with invented runs. Case-insensitive
+# exact match: a "## Testing notes" line is not "## Testing".
+_TEST_SECTION_HEADERS = ("## test plan", "## testing")
+_TESTS_NOT_RUN = "Not run this session."
+
+
+def _is_fence(line: str) -> bool:
+    stripped = line.lstrip()
+    return stripped.startswith("```") or stripped.startswith("~~~")
+
+
+def _is_test_header(line: str) -> bool:
+    return line.rstrip().lower() in _TEST_SECTION_HEADERS
+
+
+def _is_section_break(line: str) -> bool:
+    return line.startswith("# ") or line.startswith("## ")
+
+
+def _skip_to_next_h2(lines: list[str], i: int) -> int:
+    in_fence = False
+    while i < len(lines):
+        if _is_fence(lines[i]):
+            in_fence = not in_fence
+        elif not in_fence and _is_section_break(lines[i]):
+            return i
+        i += 1
+    return i
+
+
+def _rewrite_test_section(lines: list[str], i: int, out: list[str]) -> int:
+    out.append(lines[i])
+    i = _skip_to_next_h2(lines, i + 1)
+    out.append("")
+    out.append(_TESTS_NOT_RUN)
+    if i < len(lines):
+        out.append("")
+    return i
 
 
 class ContentError(Exception):
@@ -106,6 +148,35 @@ def resolve_issue(branch: str, override: str) -> str:
         return override
     match = _ISSUE.search(branch)
     return match.group(0) if match else ""
+
+
+def honest_test_plan(body: str) -> str:
+    """Replace Test plan / Testing section bodies with ``Not run this session.``
+
+    ``pr create`` does not run tests. A generated description must not claim
+    integration tests or other suites this process did not observe. Operator
+    ``--body`` / ``--body-file`` is not rewritten; that text was passed in.
+    """
+    lines = body.splitlines()
+    out: list[str] = []
+    i = 0
+    n = len(lines)
+    in_fence = False
+    while i < n:
+        if _is_fence(lines[i]):
+            in_fence = not in_fence
+            out.append(lines[i])
+            i += 1
+            continue
+        if not in_fence and _is_test_header(lines[i]):
+            i = _rewrite_test_section(lines, i, out)
+            continue
+        out.append(lines[i])
+        i += 1
+    result = "\n".join(out)
+    if body.endswith("\n") and not result.endswith("\n"):
+        result += "\n"
+    return result
 
 
 def missing_sections(template: PRTemplate, body: str) -> list[str]:
@@ -319,13 +390,16 @@ def _single(
         body = extract(text, "DESCRIPTION")
         if body is None:
             raise GenerationError(_GENERATE_FAILED)
-        return title, body
+        return title, honest_test_plan(body)
 
     log("→ Single commit — skipping AI, using commit message directly")
     if facts.head_body:
         return title, facts.head_body
     bullets = "\n".join(f"- {name}" for name in facts.files.splitlines() if name)
-    return title, f"## Summary\n\n## Changes\n\n{bullets}\n\n## Testing"
+    return title, (
+        f"## Summary\n\n## Changes\n\n{bullets}\n\n"
+        f"## Testing\n\n{_TESTS_NOT_RUN}"
+    )
 
 
 def _multi(
@@ -366,4 +440,4 @@ def _multi(
     body = extract(text, "DESCRIPTION")
     if title is None or body is None:
         raise GenerationError(_GENERATE_FAILED)
-    return title, body
+    return title, honest_test_plan(body)

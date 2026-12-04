@@ -13,7 +13,7 @@ from pathlib import Path
 import git.client
 import review.document
 import review.store
-from pr.self_review_gate import SelfReviewVerdict
+from pr.self_review_gate import NO_REVIEW_YET, SelfReviewVerdict
 
 
 def self_review_verdict(review_file: Path, subject: str) -> SelfReviewVerdict:
@@ -24,16 +24,20 @@ def self_review_verdict(review_file: Path, subject: str) -> SelfReviewVerdict:
         reason = (
             "self-review predates review.json"
             if review_file.is_file()
-            else "no self-review yet"
+            else NO_REVIEW_YET
         )
-        return SelfReviewVerdict(False, reason, review_file=path)
+        return SelfReviewVerdict(
+            False, reason, review_file=path,
+            review_exists=review_file.is_file(),
+        )
     reviewed = stored.meta.reviewed_through
     if review.document.covers(reviewed, subject):
         return SelfReviewVerdict(
             True, "self-review is current",
-            review_file=path, reviewed_through=reviewed,
+            review_file=path, reviewed_through=reviewed, review_exists=True,
         )
     of = f"self-review is of {git.client.abbrev(reviewed) or 'an unknown head'}"
     return SelfReviewVerdict(
         False, of, review_file=path, reviewed_through=reviewed,
+        review_exists=True,
     )

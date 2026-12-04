@@ -12,9 +12,11 @@ prints it. It runs no nesting gate, pushes nothing and never reaches
 The gate compares the worktree HEAD to the self-review's ``covered_sha``,
 else its ``head_sha`` (``review.document.covers``), in the review file
 ``review.paths.self_review_file_path`` names. ``--skip-review "<reason>"``
-proceeds anyway; the reason must be non-empty and is recorded on the trail
-as the ``self_review_gate`` decision (``otto-log query --script pr
---event-type decision``).
+proceeds when there is no self-review yet, or when one already covers HEAD.
+It refuses when a self-review exists whose ``reviewed_through``
+(``covered_sha or head_sha``) is empty or differs from HEAD. The reason must be non-empty and is
+recorded on the trail as the ``self_review_gate`` decision (``otto-log
+query --script pr --event-type decision``).
 
 The order is the contract. Every refusal that costs nothing comes first
 (preflight, then the self-review gate), the nesting gate comes before
@@ -288,6 +290,20 @@ def _self_review_gate(
         "covered": v.covered,
     }
     if opts.skip_review:
+        if not v.covered and v.review_exists:
+            _say(
+                f"✗ --skip-review refused: a self-review exists that "
+                f"does not cover HEAD {git.client.abbrev(head)} ({v.reason})"
+            )
+            _say(f"→ Review file: {v.review_file}")
+            _say("→ run: pr review --self --fix")
+            data["outcome"] = "refused"
+            tdecision(
+                trail, "self_review_gate",
+                "self-review skip refused: does not cover HEAD",
+                reason=v.reason, data=data,
+            )
+            return False
         extra = " (a self-review already covers HEAD)" if v.covered else ""
         _say(f"⚠ Self-review skipped: {opts.skip_review}{extra}")
         data["outcome"] = "skipped"
@@ -319,10 +335,11 @@ def _self_review_gate(
         f"— run: pr review --self --fix"
     )
     _say(f"→ Review file: {v.review_file}")
-    _say(
-        "→ Only if the user asked to skip the review: "
-        'pr create --draft --skip-review "<their reason>"'
-    )
+    if not v.review_exists:
+        _say(
+            "→ Only if the user asked to skip the review: "
+            'pr create --draft --skip-review "<their reason>"'
+        )
     data["outcome"] = "refused"
     tdecision(
         trail, "self_review_gate", "self-review does not cover HEAD",
@@ -338,7 +355,8 @@ def run_create(
     """Open the PR *opts* describes for ``ctx.branch``, or preview it. 0 on success.
 
     After preflight, the self-review gate must cover worktree HEAD (or
-    ``opts.skip_review`` must name why it is skipped) before the publishing
+    ``opts.skip_review`` must name why it is skipped, and only when there is
+    no review yet or it already covers HEAD) before the publishing
     token, nesting gate, push, or AI call. *self_review* (called with the HEAD sha,
     returns a ``SelfReviewVerdict``) is required so a caller cannot omit it. *trail* is the dispatch's, threaded to the push
     so it is recorded there. ``--no-verify`` does not skip the self-review

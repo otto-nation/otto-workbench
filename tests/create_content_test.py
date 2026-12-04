@@ -26,7 +26,7 @@ from core.phases import Phase  # noqa: E402
 from core.pr_template import PRTemplate  # noqa: E402
 from pr.create_content import (  # noqa: E402
     ContentError, ContentRequest, GenerationError, extract, fallback_content,
-    generate, missing_sections, resolve_issue, template_refusal,
+    generate, honest_test_plan, missing_sections, resolve_issue, template_refusal,
 )
 
 
@@ -391,6 +391,123 @@ def test_single_commit_no_template_no_body_uses_the_skeleton(tmp_path, monkeypat
     assert "## Changes" in result.body
     assert "- src/a.py" in result.body
     assert "## Testing" in result.body
+
+
+def test_generated_test_plan_does_not_claim_unobserved_its(tmp_path, monkeypatch):
+    wt = _repo(tmp_path)
+    _write(wt, ".github/PULL_REQUEST_TEMPLATE.md", "## What\n\n## Why\n\n## Test plan\n")
+    _feature(wt)
+    _empty(wt, "feat: one")
+    invented = (
+        "## What\n\nchange\n\n## Why\n\nbecause\n\n"
+        "## Test plan\n\nRan svc-payment integration tests.\n"
+    )
+    _stub(monkeypatch, _desc(invented))
+    result = _generate(wt, _req())
+    lowered = result.body.lower()
+    assert "integration test" not in lowered
+    assert "svc-payment" not in lowered
+    assert "ran " not in lowered
+    assert "## Test plan" in result.body
+    assert "Not run this session." in result.body
+
+
+def test_honest_test_plan_rewrites_title_case_heading():
+    body = "## Summary\n\nx\n\n## Test Plan\n\nRan pytest.\n"
+    out = honest_test_plan(body)
+    assert "## Test Plan" in out
+    assert "Not run this session." in out
+    assert "Ran pytest" not in out
+
+
+def test_honest_test_plan_rewrites_testing_heading():
+    body = "## Summary\n\nx\n\n## Testing\n\nRan pytest.\n"
+    out = honest_test_plan(body)
+    assert "## Testing" in out
+    assert "Not run this session." in out
+    assert "Ran pytest" not in out
+
+
+def test_honest_test_plan_keeps_following_h2_and_blank_separator():
+    body = "## Test plan\n\ninvented\n\n## Follow-ups\n\nnext\n"
+    out = honest_test_plan(body)
+    assert out == (
+        "## Test plan\n\nNot run this session.\n\n## Follow-ups\n\nnext\n"
+    )
+
+
+def test_honest_test_plan_preserves_trailing_newline():
+    body = "## Testing\n\nclaimed\n"
+    out = honest_test_plan(body)
+    assert out.endswith("\n")
+    assert "claimed" not in out
+
+
+def test_honest_test_plan_ignores_heading_inside_a_fence():
+    body = (
+        "Example:\n\n```md\n## Test plan\n\nquoted template\n```\n\n"
+        "## Summary\n\nok\n"
+    )
+    assert honest_test_plan(body) == body
+
+
+def test_honest_test_plan_does_not_stop_skip_on_h2_inside_fence():
+    body = (
+        "## Test plan\n\n```\n## Testing\ncomment\n```\nmore claimed\n\n"
+        "## Follow-ups\n\nnext\n"
+    )
+    out = honest_test_plan(body)
+    assert "more claimed" not in out
+    assert "comment" not in out
+    assert "## Follow-ups" in out
+    assert "Not run this session." in out
+
+
+def test_honest_test_plan_stops_skip_on_h1():
+    body = "## Test plan\n\nclaimed\n\n# Title\n\nafter\n"
+    out = honest_test_plan(body)
+    assert "claimed" not in out
+    assert "# Title" in out
+    assert "after" in out
+
+
+def test_operator_body_with_test_plan_is_not_rewritten(tmp_path, monkeypatch):
+    wt = _repo(tmp_path)
+    _write(wt, ".github/PULL_REQUEST_TEMPLATE.md", "## What\n\n## Why\n\n## Test plan\n")
+    _feature(wt)
+    _empty(wt, "feat: one")
+    body = "## What\n\nchange\n\n## Why\n\nbecause\n\n## Test plan\n\nRan pytest.\n"
+    calls = _stub(monkeypatch, _desc("unused"))
+    result = _generate(wt, _req(title="feat: one", body=body))
+    assert calls == []
+    assert result.body == body
+
+
+def test_single_commit_no_template_keeps_author_testing_section(
+        tmp_path, monkeypatch):
+    wt = _repo(tmp_path)
+    _feature(wt)
+    git_in(
+        wt, "commit", "-q", "--allow-empty", "--no-verify",
+        "-m", "feat: one", "-m", "## Testing\n\nRan the unit suite.\n",
+    )
+    _stub(monkeypatch, ok=False)
+    result = _generate(wt, _req())
+    assert "Ran the unit suite." in result.body
+    assert "Not run this session." not in result.body
+
+
+def test_multi_commit_rewrites_generated_test_plan(tmp_path, monkeypatch):
+    wt = _repo(tmp_path)
+    _feature(wt)
+    _empty(wt, "feat: one")
+    _empty(wt, "feat: two")
+    invented = "## Summary\n\nhello\n\n## Test plan\n\nRan pytest.\n"
+    _stub(monkeypatch, _both("feat: generated", invented))
+    result = _generate(wt, _req())
+    assert result.title == "feat: generated"
+    assert "Ran pytest" not in result.body
+    assert "Not run this session." in result.body
 
 
 # ── generate: multi commit ──────────────────────────────────────────────────

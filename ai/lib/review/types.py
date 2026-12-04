@@ -717,6 +717,16 @@ class PreflightData:
     prior_head_sha: str = ""
 
 
+@dataclass(frozen=True)
+class _ProjectContext:
+    instructions_md: str
+    instructions_path: str
+    architecture_md: str
+    architecture_path: str
+    review_checklists: dict[str, str]
+    profiles: list
+
+
 @dataclass
 class Group:
     name: str

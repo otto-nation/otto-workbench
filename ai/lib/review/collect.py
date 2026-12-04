@@ -66,7 +66,7 @@ from review.document import covers
 from review.grouping import (
     classify_tier, format_profiles_section, load_profiles, match_profiles,
 )
-from review.types import DeltaAttribution, PreflightData, ReviewJob
+from review.types import DeltaAttribution, PreflightData, ReviewJob, _ProjectContext
 
 
 # ── Git reads ────────────────────────────────────────────────────────────────
@@ -756,16 +756,6 @@ def _collect_git_data(
     if not diff and pr_files:
         diff = git.client.out("diff", "HEAD", cwd=wt_path)
     return diff, commit_log
-
-
-@dataclass(frozen=True)
-class _ProjectContext:
-    instructions_md: str
-    instructions_path: str
-    architecture_md: str
-    architecture_path: str
-    review_checklists: dict[str, str]
-    profiles: list
 
 
 def _collect_project_context(wt: Path) -> _ProjectContext:

@@ -2857,9 +2857,11 @@ prints it. It runs no nesting gate, pushes nothing and never reaches
 The gate compares the worktree HEAD to the self-review's ``covered_sha``,
 else its ``head_sha`` (``review.document.covers``), in the review file
 ``review.paths.self_review_file_path`` names. ``--skip-review "<reason>"``
-proceeds anyway; the reason must be non-empty and is recorded on the trail
-as the ``self_review_gate`` decision (``otto-log query --script pr
---event-type decision``).
+proceeds when there is no self-review yet, or when one already covers HEAD.
+It refuses when a self-review exists whose ``reviewed_through``
+(``covered_sha or head_sha``) is empty or differs from HEAD. The reason must be non-empty and is
+recorded on the trail as the ``self_review_gate`` decision (``otto-log
+query --script pr --event-type decision``).
 
 The order is the contract. Every refusal that costs nothing comes first
 (preflight, then the self-review gate), the nesting gate comes before
@@ -2882,7 +2884,10 @@ Resolves the repo template, gathers branch facts, and either fills from
 overrides, the single commit, or an AI call on ``Phase.CREATE``. Marker
 extraction is the only parse of the model answer — nothing outside
 ``<<<TITLE>>>`` / ``<<<DESCRIPTION>>>`` is kept. ``fallback_content``
-builds the same fields from the branch with no AI call.
+builds the same fields from the branch with no AI call. A generated Test plan or
+Testing section does not claim tests this process did not observe: those
+bodies are rewritten to ``Not run this session.`` Operator ``--body`` is
+left as passed in.
 
 ### pr/gh_token.py
 

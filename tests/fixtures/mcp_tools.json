@@ -437,7 +437,7 @@
             },
             {
               "code": 1,
-              "meaning": "refused in preflight (a PR already exists for the branch \u2014 use pr describe; run from the default branch; origin/<base> missing or unfetched; no commits ahead of the base; a --closes the tracker refuses), no checkout, the self-review gate (no self-review covers HEAD), the publishing token, the nesting gate, the push (including behind/diverged), content generation on --dry-run, a non-generation content error (template refusal or git failure), or gh pr create. After a successful push, an AI generation failure warns and opens the PR with commit-derived content (exit 0)",
+              "meaning": "refused in preflight (a PR already exists for the branch \u2014 use pr describe; run from the default branch; origin/<base> missing or unfetched; no commits ahead of the base; a --closes the tracker refuses), no checkout, the self-review gate (no self-review covers HEAD, or --skip-review when a review's coverage SHA is not HEAD), the publishing token, the nesting gate, the push (including behind/diverged), content generation on --dry-run, a non-generation content error (template refusal or git failure), or gh pr create. After a successful push, an AI generation failure warns and opens the PR with commit-derived content (exit 0)",
               "name": "failure"
             },
             {

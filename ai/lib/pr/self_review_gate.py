@@ -12,6 +12,11 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 
+# User-facing reason when the review file is absent. `--skip-review` is the
+# existing "user said skip" path only in this case; a review that exists but
+# does not cover HEAD is a refuse, even with a reason.
+NO_REVIEW_YET = "no self-review yet"
+
 
 @dataclass(frozen=True)
 class SelfReviewVerdict:
@@ -21,6 +26,7 @@ class SelfReviewVerdict:
     reason: str
     review_file: str = ""
     reviewed_through: str = ""
+    review_exists: bool = False
 
 
 SelfReviewGate = Callable[[str], SelfReviewVerdict]

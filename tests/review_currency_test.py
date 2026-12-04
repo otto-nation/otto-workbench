@@ -16,6 +16,7 @@ def test_missing_file(tmp_path):
     f = tmp_path / "missing.md"
     v = self_review_verdict(f, "abc")
     assert v == SelfReviewVerdict(False, "no self-review yet", review_file=str(f))
+    assert v.review_exists is False
 
 
 def test_review_md_without_review_json(tmp_path):
@@ -26,6 +27,7 @@ def test_review_md_without_review_json(tmp_path):
     assert v.reason == "self-review predates review.json"
     assert v.review_file == str(f)
     assert v.reviewed_through == ""
+    assert v.review_exists is True
 
 
 def test_exact_head(tmp_path):

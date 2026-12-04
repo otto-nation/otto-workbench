@@ -104,7 +104,8 @@ if it is neither, re-run (`self-review/SKILL.md` § The Review Covers One Commit
 
 Skip only if your human partner explicitly says to. Then pass their words to
 `pr create --draft --skip-review "<their reason>"` in step 4; `pr create`
-refuses an unreviewed HEAD otherwise.
+refuses an unreviewed HEAD otherwise, and refuses `--skip-review` when a
+self-review exists whose coverage SHA is not HEAD.
 
 ## Step 4: Open the PR
 

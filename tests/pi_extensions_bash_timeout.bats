@@ -158,6 +158,7 @@ _guard() {
   grep -qF 'addBashTimeoutGuideline' "$index"
   grep -qF 'tool_result' "$index"
   grep -qF 'appendDropNoteToResult' "$index"
+  grep -qF 'agent_end' "$index"
   ! grep -q 'is refused' "$index"
 }
 

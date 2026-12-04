@@ -1,0 +1,40 @@
+#!/usr/bin/env python3
+"""Locate a repository's architecture.md or print its target write path.
+
+An ``architecture.md`` lives in one of two places, chosen on first run:
+committed in the working tree (``<worktree>/.agents/architecture.md``) or
+private at the bare-repo container (``<container>/architecture.md``).
+
+```
+resolve-architecture [DIR]
+resolve-architecture --target committed|private [DIR]
+resolve-architecture --json [DIR]
+```
+
+Default mode searches in precedence order — committed, then private — prints
+the resolved absolute path on stdout, and exits `0`. Exit `2` means no
+`architecture.md` exists for the repository. When both committed and private
+files exist, stdout carries the winning path and stderr warns about the split.
+
+`--target committed` prints `<worktree>/.agents/architecture.md`. `--target
+private` prints `<container>/architecture.md` and exits `1` in an ordinary
+clone that has no bare-repo container (convert with `wt-init` or choose
+committed mode).
+"""
+
+import os
+import sys
+from pathlib import Path
+
+# ai/lib, from WORKBENCH_AI_LIB_DIR's checkout when that is set — see ai/bin/_libdir.py
+_AI_LIB_DIR = Path(__file__).resolve().parent.parent / "lib"
+if os.environ.get("WORKBENCH_AI_LIB_DIR"):
+    sys.path.insert(0, str(_AI_LIB_DIR.parent / "bin"))
+    from _libdir import pinned_ai_lib_dir
+    del sys.path[0]
+    _AI_LIB_DIR = pinned_ai_lib_dir()
+sys.path.insert(0, str(_AI_LIB_DIR))
+
+from cli.resolve_architecture import main  # noqa: E402
+
+sys.exit(main(sys.argv[1:]))

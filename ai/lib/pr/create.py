@@ -346,7 +346,7 @@ def _self_review_gate(
     if not v.review_exists:
         _say(
             "→ Only if the user asked to skip the review: "
-            'pr create --draft --skip-review "<their reason>"'
+            'pr create --draft --skip-review "<reason>"'
         )
     elif not strict:
         _say(

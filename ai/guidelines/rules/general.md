@@ -7,7 +7,7 @@
 - When the user references a broken script, tool, or automation, fix the script's code — don't manually perform the action the script was supposed to automate
 - Implement the practical fix before deep-diving into upstream or third-party source code. Ask before spending time on root-cause analysis in code you don't own
 - Before creating, editing, searching or closing an issue, load the `issue-tracker` skill: it says which tracker this repo uses and how to file to it. The SessionStart `Issue tracker:` line names the provider; never infer one
-- `pr create --draft --skip-review "<their reason>"` quotes the user's own words, never your judgement; skip only when asked (`self-review/SKILL.md` § Before PR Creation)
+- `pr create --draft --skip-review "<reason>"` quotes the user's own words, never your judgement; skip only when asked (`self-review/SKILL.md` § Before PR Creation)
 - Never put a bare coreutils `timeout` around a long `pr review --self --fix` (`subagents/SKILL.md` § Implementation)
 - At session start in a repo, check `~/.local/state/workbench/reviews/` for a self-review of this branch (`self-review/SKILL.md` § Session-Start)
 - When implementation on a branch is complete, load `finishing-a-development-branch` and open the draft PR. Do not wait to be asked

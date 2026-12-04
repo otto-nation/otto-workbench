@@ -37,7 +37,7 @@ def test_uncovered_refuses_before_token_nesting_push_ai_gh(h, capsys):
     assert "no self-review yet" in err
     assert "pr review --self --fix" in err
     assert "→ Review file: /reviews/missing.md" in err
-    assert 'pr create --draft --skip-review "<their reason>"' in err
+    assert 'pr create --draft --skip-review "<reason>"' in err
     assert h.events == []
     assert not h.remote_has_branch()
 

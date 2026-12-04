@@ -70,6 +70,18 @@ skip: "Do not use for X (use Y instead)."
 - `invocation` is the bare `/<name>` form. `/skill:<name>` is upstream
   Superpowers' syntax and resolves nowhere here
 - `invocation` is required unless the skill declares `agent:`
+- **Give every procedural invocable skill an imperative procedure (`## Steps` or `## Run`)** —
+  not `kind: rule` skills, which are rule text rather than a procedure even when
+  they declare `invocation:` (required by `validate-skills` on any skill without
+  `agent:`). A bare `/<name>` invocation of a procedural skill arrives as Turn 1's
+  sole user message (`<skill name="...">...</skill>`) with no follow-up text. A
+  body written only as passive reference prose leaves the model with no instruction
+  to execute (observed 2026-12 through Pi with `xai/grok-4.6`: a bare `/anatomy`
+  whose SKILL.md had no Steps hallucinated a fake post-compaction continuation and
+  `"Compactions remaining: 0"`; revisit when `grok-4.6` is superseded or Pi wraps
+  bare skill invocations with an imperative cue). If the same confabulation
+  recurs on an imperative prompt, report the provider response ID as a possible
+  prefix-cache or KV-cache bug.
 
 **Displacing an upstream skill?** Its `description` has to match both house
 vocabulary and the upstream phrasing a user would trigger on. Winning the name
@@ -175,6 +187,7 @@ fields, and the agent-stub pairing. A skill is not done until it passes.
 | Sometimes-on, both harnesses | A skill |
 | Sometimes-on, Claude only | A rule with `harness: [claude]` |
 | Body is an agent protocol | `agent:` + placeholder, no `invocation:` |
+| Procedural invocable skill (`invocation:`, not `kind: rule`) | Open with an imperative `## Steps` / `## Run` saying what to execute and report |
 | Displacing an upstream skill | Directory name, marker name, and displaced name are all one name |
 | Need a string transform in a code block | Pipe to `tr`/`sed`, never `${var//}` |
 | Invoking a script beside the SKILL.md | `bash ~/.agents/skills/<name>/<script>.sh`, never `~/.claude/skills/` |
@@ -193,3 +206,4 @@ fields, and the agent-stub pairing. A skill is not done until it passes.
 | "I'll add `invocation:` to the agent stub too" | There is no command to type; the protocol arrives by dispatch. |
 | "The description is close enough" | The description is the trigger. A skill that never fires is not installed, it is just present. |
 | "The marker is a comment, it just documents the override" | It is the only record of which skill the shim claims. Naming the wrong one means the override was never made and nothing says so. |
+| "The skill body already mentions the command under Regeneration" | A bare `/<name>` on Turn 1 lands with no user text after the skill block; passive reference prose without an imperative `## Steps` can make the model drift instead of running the command. |

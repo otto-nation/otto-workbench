@@ -22,6 +22,8 @@
 #   - every superpowers shim's override marker names its own directory
 #   - skill scripts are invoked through the shared skills root, not a
 #     harness-specific one
+#   - a subagent dispatch names a workbench tier, not opus/grok/gemini or a
+#     provider/id
 #
 # Exit code: 0 if all checks pass (or no skills found), 1 if any fail.
 
@@ -270,6 +272,27 @@ _validate_cadence_matches_hook() {
   fi
 }
 
+# A skill that tells the model to dispatch onto opus / grok / gemini, or a
+# provider/id, bypasses models.* the next time those names move. Observations
+# ("Observed 2026-11 (opus plan…)") and "never pass opus" teaching lines stay.
+_check_skill_model_names() {
+  local file="$1" display="$2" line_no=0 line failed=0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    line_no=$(( line_no + 1 ))
+    [[ "$line" == "<!--"* || "$line" == *"-->" ]] && continue
+    grep -qiE 'observed|revisit when|never opus|do not pass opus|not opus, grok' <<<"$line" && continue
+    grep -qiE 'dispatch|pass `model`|subagent at |have a read-only' <<<"$line" || continue
+    if grep -qiE '`?(opus|grok|gemini)`?( subagent)?|read-only `?(opus|grok|gemini)|google-vertex/|google-vertex-claude/|xai/grok|anthropic/claude|gemini-4-neon|claude-opus' <<<"$line"; then
+      _fail "$display:$line_no: names a concrete model as a dispatch target — pass a workbench tier (deep, standard, light) instead"
+      failed=1
+    fi
+  done < "$file"
+  if (( failed == 0 )); then
+    _pass "$display: subagent dispatches name workbench tiers, not models"
+  fi
+  return 0
+}
+
 SKILLS_DIR="$SKILLS_SRC_DIR"
 
 for skill_dir in "$SKILLS_DIR"/*/; do
@@ -380,6 +403,7 @@ for skill_dir in "$SKILLS_DIR"/*/; do
   _validate_cadence_matches_hook "$skill_dir" "$local_cadence" "$display"
 
   _validate_output_schema "$skill_file" "$display"
+  _check_skill_model_names "$skill_file" "$display"
 done
 
 # Every situation-matched agent must have a skill, or Pi never learns the

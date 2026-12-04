@@ -150,6 +150,17 @@ they edit. agent-worktree uses the same predicate before putting the session on
 the hook env. A target session's system note forbids direct file edits, since
 the exemption removes the guard against a fix pass committing over them.
 
+## model-router
+
+`workbench/auto` routes each parent request to `models.deep` / `models.standard`
+/ `models.light`. The same extension also owns subagent model names: a `tool_call`
+for `subagent` rewrites slash-free aliases (`opus`, `grok`, `gemini`, Superpowers
+tier words) onto the matching `models.*` target unless the user named that alias
+on this turn, and `before_agent_start` replaces the vendor grok/gemini/opus
+`<rules>` with bullets that name the live tiers. `provider/id` values pass
+through. The rewrite lives in `model-router/subagent.ts`; the `config models`
+reader is `_shared/tiers.ts`, which session-brief uses for the light tier too.
+
 ## session-brief
 
 Keeps a title and a short TL;DR on every interactive (`tui`) pi session, with the

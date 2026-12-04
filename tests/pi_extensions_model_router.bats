@@ -556,7 +556,7 @@ print(','.join(Thinking))
     }));
   ' -- "$ROUTER/index.ts"
   [ "$status" -eq 0 ]
-  [ "$output" = '{"events":["agent_end","before_provider_request","model_select","session_start","turn_end"],"start":["spend","opus $1.50"],"refreshed":["spend","opus $1.50"],"settled":["spend","opus $1.50"],"cleared":["spend",null]}' ]
+  [ "$output" = '{"events":["agent_end","before_agent_start","before_provider_request","model_select","session_start","tool_call","turn_end"],"start":["spend","opus $1.50"],"refreshed":["spend","opus $1.50"],"settled":["spend","opus $1.50"],"cleared":["spend",null]}' ]
 }
 
 @test "spend status on turn_end sees entries appended after message_end" {
@@ -577,7 +577,7 @@ print(','.join(Thinking))
     console.log(JSON.stringify({ events: Object.keys(handlers).sort(), beforeAppend, afterTurnEnd: calls[calls.length - 1] }));
   ' -- "$ROUTER/index.ts"
   [ "$status" -eq 0 ]
-  [ "$output" = '{"events":["agent_end","before_provider_request","model_select","session_start","turn_end"],"beforeAppend":["spend","$0.00"],"afterTurnEnd":["spend","opus $1.50"]}' ]
+  [ "$output" = '{"events":["agent_end","before_agent_start","before_provider_request","model_select","session_start","tool_call","turn_end"],"beforeAppend":["spend","$0.00"],"afterTurnEnd":["spend","opus $1.50"]}' ]
 }
 
 # ── Gemini 4 thought signatures ───────────────────────────────────────────────

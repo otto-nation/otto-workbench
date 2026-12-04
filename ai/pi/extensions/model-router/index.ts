@@ -4,13 +4,18 @@ import {
   ROUTER_PROVIDER,
   type RouteMessage,
   type RouterState,
+  type SubagentCallInput,
   decide,
   formatSpend,
   isAutoModel,
+  loadPartialTiers,
   loadTiers,
   mutatingBashTest,
   planFileTest,
+  rewriteSubagentInput,
   spendFromEntries,
+  stripVendorGuidelines,
+  subagentTierGuidelines,
 } from "./detect.ts";
 import { injectThoughtSignatures } from "./thought.ts";
 
@@ -48,6 +53,29 @@ function bindSpendStatus(pi: ExtensionAPI): void {
 export default function (pi: ExtensionAPI) {
   bindSpendStatus(pi);
   pi.on("before_provider_request", (event) => injectThoughtSignatures(event.payload));
+  // The vendor subagent tool names grok / gemini / opus in its schema and
+  // <rules>. Replace those bullets with the live models.* targets, and rewrite
+  // a dispatched alias onto the matching tier unless the user named it.
+  let lastUserPrompt = "";
+  pi.on("before_agent_start", (event) => {
+    if (event.messageType === "user" && event.prompt) lastUserPrompt = event.prompt;
+    const extra = subagentTierGuidelines(loadPartialTiers());
+    if (extra.length === 0) return;
+    const opts = event.systemPromptOptions;
+    if (opts.promptGuidelines) {
+      opts.promptGuidelines = stripVendorGuidelines(opts.promptGuidelines);
+    }
+    const current = opts.toolGuidelines?.subagent;
+    if (current) {
+      opts.toolGuidelines = { ...opts.toolGuidelines, subagent: [...stripVendorGuidelines(current), ...extra] };
+    } else {
+      opts.promptGuidelines = [...(opts.promptGuidelines ?? []), ...extra];
+    }
+  });
+  pi.on("tool_call", (event) => {
+    if (event.toolName !== "subagent") return;
+    rewriteSubagentInput(event.input as SubagentCallInput, lastUserPrompt, loadPartialTiers());
+  });
   // One predicate per working directory: resolving the workspace spawns git and
   // resolve-workspace, and a session asks on every request.
   const planTests = new Map<string, (path: string) => boolean>();

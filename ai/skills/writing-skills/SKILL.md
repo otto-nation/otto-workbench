@@ -117,6 +117,10 @@ text-in/text-out work, `standard` for reading pre-collected data, `deep` for an
 investigation that has to find its own way. `agent_tiers_test.py` fails on an
 agent with no tier, or with a `model:` the tier would replace.
 
+A skill that dispatches a subagent passes the same tiers as `model` — never
+opus, grok, gemini, or a `provider/id`. `bin/local/validate-skills` fails on a
+directive that names one.
+
 ## Step 4: Code Blocks Avoid Bash Parameter Expansion
 
 Never use `${var//pattern/replacement}` or `${var#pattern}` in a SKILL.md code
@@ -187,6 +191,7 @@ fields, and the agent-stub pairing. A skill is not done until it passes.
 | Sometimes-on, both harnesses | A skill |
 | Sometimes-on, Claude only | A rule with `harness: [claude]` |
 | Body is an agent protocol | `agent:` + placeholder, no `invocation:` |
+| Dispatch a subagent | Pass `deep` / `standard` / `light`, never a model name |
 | Procedural invocable skill (`invocation:`, not `kind: rule`) | Open with an imperative `## Steps` / `## Run` saying what to execute and report |
 | Displacing an upstream skill | Directory name, marker name, and displaced name are all one name |
 | Need a string transform in a code block | Pipe to `tr`/`sed`, never `${var//}` |

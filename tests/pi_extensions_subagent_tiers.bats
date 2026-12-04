@@ -1,0 +1,123 @@
+#!/usr/bin/env bats
+# Subagent model names resolve to models.* — rewrite, guidelines, shared parser.
+# select-on: ai/pi/extensions/model-router/* ai/pi/extensions/_shared/tiers.ts
+bats_require_minimum_version 1.5.0
+
+setup() {
+  load 'test_helper'
+  common_setup
+  export NODE_COMPILE_CACHE="$BATS_TEST_TMPDIR/node-compile-cache"
+  ROUTER="$REPO_ROOT/ai/pi/extensions/model-router"
+  TIERS="$REPO_ROOT/ai/pi/extensions/_shared/tiers.ts"
+}
+
+teardown() {
+  common_teardown
+}
+
+TIERS_JSON='{"deep":{"provider":"google-vertex","id":"gemini-4-neon","level":"high"},"standard":{"provider":"xai","id":"grok-4.6","level":"high"},"light":{"provider":"google-vertex-claude","id":"claude-haiku-4-5@20251001","level":"low"}}'
+
+_resolve() {
+  node --input-type=module -e "
+    const { resolveSubagentModel } = await import('$ROUTER/subagent.ts');
+    const tiers = JSON.parse(process.argv[1]);
+    const requested = process.argv[2] === '' ? undefined : process.argv[2];
+    const prompt = process.argv[3] ?? '';
+    const value = resolveSubagentModel(requested, prompt, tiers);
+    process.stdout.write(value === undefined ? 'UNSET' : value);
+  " "$TIERS_JSON" "$1" "${2:-}"
+}
+
+@test "opus rewrites to models.deep" {
+  run _resolve opus
+  [ "$output" = "google-vertex/gemini-4-neon" ]
+}
+
+@test "grok rewrites to models.standard" {
+  run _resolve grok
+  [ "$output" = "xai/grok-4.6" ]
+}
+
+@test "gemini rewrites to models.light" {
+  run _resolve gemini
+  [ "$output" = "google-vertex-claude/claude-haiku-4-5@20251001" ]
+}
+
+@test "a Superpowers capable tier rewrites to models.deep" {
+  run _resolve capable
+  [ "$output" = "google-vertex/gemini-4-neon" ]
+}
+
+@test "a workbench tier name rewrites to that tier's provider/id" {
+  run _resolve deep
+  [ "$output" = "google-vertex/gemini-4-neon" ]
+}
+
+@test "a provider/id is left alone" {
+  run _resolve "google-vertex-claude/claude-opus-5-5"
+  [ "$output" = "google-vertex-claude/claude-opus-5-5" ]
+}
+
+@test "the user naming opus on this turn keeps opus" {
+  run _resolve opus "use opus for the plan review"
+  [ "$output" = "opus" ]
+}
+
+@test "an unset models.deep cannot leak the opus shortcut" {
+  run node --input-type=module -e "
+    const { resolveSubagentModel } = await import('$ROUTER/subagent.ts');
+    const value = resolveSubagentModel('opus', '', {});
+    process.stdout.write(value === undefined ? 'UNSET' : value);
+  "
+  [ "$output" = "UNSET" ]
+}
+
+@test "rewrite walks tasks and chain" {
+  run node --input-type=module -e "
+    const { rewriteSubagentInput } = await import('$ROUTER/subagent.ts');
+    const tiers = JSON.parse(process.argv[1]);
+    const input = { model: 'opus', tasks: [{ model: 'grok' }], chain: [{ model: 'gemini' }] };
+    rewriteSubagentInput(input, '', tiers);
+    console.log(JSON.stringify(input));
+  " "$TIERS_JSON"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"model":"google-vertex/gemini-4-neon"'* ]]
+  [[ "$output" == *'"model":"xai/grok-4.6"'* ]]
+  [[ "$output" == *'"model":"google-vertex-claude/claude-haiku-4-5@20251001"'* ]]
+}
+
+@test "vendor grok/opus guidelines are stripped; workbench bullets are kept" {
+  run node --input-type=module -e "
+    const { isVendorSubagentGuideline, subagentTierGuidelines } = await import('$ROUTER/subagent.ts');
+    const vendor = 'Prefer grok for most subagents. gemini is volume/rote; opus is judgement.';
+    const pin = 'This session pins subagents to the parent model. Passing grok, gemini, opus is ignored.';
+    const ours = subagentTierGuidelines(JSON.parse(process.argv[1])).join('\\n');
+    console.log(JSON.stringify({
+      vendor: isVendorSubagentGuideline(vendor),
+      pin: isVendorSubagentGuideline(pin),
+      ours: isVendorSubagentGuideline(ours),
+      namesDeep: ours.includes('models.deep'),
+      namesOpusTarget: ours.includes('Do not pass opus'),
+    }));
+  " "$TIERS_JSON"
+  [ "$output" = '{"vendor":true,"pin":false,"ours":false,"namesDeep":true,"namesOpusTarget":true}' ]
+}
+
+@test "parsePartialTiers keeps a tier that names no provider" {
+  run node --input-type=module -e "
+    const { parsePartialTiers } = await import('$TIERS');
+    console.log(JSON.stringify(parsePartialTiers(process.argv[1])));
+  " '{"tiers":{"light":{"provider":null,"id":"claude-haiku-4-5","level":null}}}'
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"light":{"provider":null,"id":"claude-haiku-4-5","level":null}}' ]
+}
+
+@test "parseTiers still refuses a missing provider, naming the key" {
+  run node --input-type=module -e "
+    const { parseTiers } = await import('$TIERS');
+    try { parseTiers(process.argv[1]); }
+    catch (error) { console.log(error.message); process.exit(3); }
+  " '{"tiers":{"deep":{"provider":"anthropic","id":"claude-opus-5-5","level":null},"standard":{"provider":null,"id":"claude-sonnet-5-5","level":null}}}'
+  [ "$status" -eq 3 ]
+  [[ "$output" == *"set models.standard, models.light in config.yml"* ]]
+}

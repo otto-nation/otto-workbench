@@ -1,0 +1,53 @@
+#!/usr/bin/env bats
+# validate-skills refuses a subagent dispatch that names a concrete model.
+setup() {
+  load 'test_helper'
+  common_setup
+  load 'validate_skills_helper'
+  # shellcheck disable=SC2034  # read by _run_validate
+  VALIDATE_SKILLS="$REPO_ROOT/bin/local/validate-skills"
+
+  FAKE_WORKBENCH="$TMPDIR/workbench"
+  mkdir -p "$FAKE_WORKBENCH/ai/skills"
+}
+
+teardown() {
+  common_teardown
+}
+
+@test "a dispatch onto a workbench tier passes" {
+  _make_skill plan-review
+  printf '\nDispatch a read-only `deep` subagent at `thinking: high`.\n' \
+    >> "$FAKE_WORKBENCH/ai/skills/plan-review/SKILL.md"
+
+  _run_validate --quiet
+  [ "$status" -eq 0 ]
+}
+
+@test "a dispatch onto opus fails" {
+  _make_skill plan-review
+  printf '\nDispatch a read-only `opus` subagent at `thinking: high`.\n' \
+    >> "$FAKE_WORKBENCH/ai/skills/plan-review/SKILL.md"
+
+  _run_validate --quiet
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"concrete model as a dispatch target"* ]]
+}
+
+@test "an Observed line naming opus is not a dispatch" {
+  _make_skill plan-review
+  printf '\nObserved 2026-11 (opus plan, grok implementers through pi'\''s subagent tool).\n' \
+    >> "$FAKE_WORKBENCH/ai/skills/plan-review/SKILL.md"
+
+  _run_validate --quiet
+  [ "$status" -eq 0 ]
+}
+
+@test "a never-pass-opus teaching line is not a dispatch" {
+  _make_skill plan-review
+  printf '\nPass a workbench tier as `model`, never opus, grok, gemini, or a provider/id.\n' \
+    >> "$FAKE_WORKBENCH/ai/skills/plan-review/SKILL.md"
+
+  _run_validate --quiet
+  [ "$status" -eq 0 ]
+}

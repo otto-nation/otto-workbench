@@ -30,7 +30,7 @@ standup
 
 A non-zero exit is a hard stop: print stderr and do not invent buckets.
 
-2. Format the JSON. Dispatch a read-only `gemini` subagent at `thinking: low`
+2. Format the JSON. Dispatch a read-only `light` subagent at `thinking: low`
    when the harness has one; otherwise format it yourself from the JSON and
    stop. The formatter sees only the JSON. It does not run `gh`.
 

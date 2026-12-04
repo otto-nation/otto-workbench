@@ -15,6 +15,26 @@ lifecycle_scope: per-project
 Generates `.claude/anatomy.md` — a compact catalog of the project's tracked files
 with line counts, token estimates, and descriptions extracted from source comments.
 
+## Steps
+
+1. **Run the generator in the current worktree**
+
+```bash
+bash ~/.agents/skills/anatomy/generate-anatomy.sh
+```
+
+The generator is idempotent — repeated runs at the same git HEAD are instant no-ops.
+On large repositories (tens of thousands of tracked files) it takes ~30 seconds;
+start it as a background job rather than blocking.
+
+2. **Report the result**
+
+Read the header comment of `.claude/anatomy.md` at the repo root and report the
+commit SHA, tracked file count, detailed vs. indexed directories, and estimated
+tokens. If `.claude/anatomy.md` was not created, state why — the generator skips
+when there is no working tree (such as a bare-repo container) or no `.claude/`
+directory.
+
 ## When to use
 
 - Before exploring an unfamiliar codebase: read `.claude/anatomy.md` to understand
@@ -29,14 +49,8 @@ grouped by directory. It skips binary files, lock files, and generated code.
 
 ## Regeneration
 
-The index auto-regenerates via the Stop hook when the git HEAD changes. To force
-a manual refresh:
-
-```bash
-bash ~/.agents/skills/anatomy/generate-anatomy.sh
-```
-
-The generator is idempotent — repeated runs with the same git HEAD are instant no-ops.
+The index auto-regenerates via the Stop hook when git HEAD changes. Run `/anatomy`
+(or the command in Steps above) for a manual refresh.
 
 ## Output location
 

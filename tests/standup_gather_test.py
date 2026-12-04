@@ -71,7 +71,7 @@ def test_gather_buckets_open_and_recent_merges(monkeypatch):
         "acme", "ada", 7,
         now=datetime(2026, 11, 23, tzinfo=timezone.utc),
     )
-    assert [r["number"] for r in payload["buckets"]["waiting_on_review"]] == [1]
+    assert [r["number"] for r in payload["buckets"]["ready_for_review"]] == [1]
     landed = payload["buckets"]["landed"]
     assert [r["number"] for r in landed] == [11]
     assert landed[0]["additions"] is None
@@ -156,7 +156,7 @@ def test_gather_buckets_failing_ci_from_pr_view(monkeypatch):
 
     monkeypatch.setattr(gh.client, "json_out", fake_json_out)
     payload = gather("acme", "ada", 7, now=_NOW)
-    blocked = payload["buckets"]["ci_or_conflicts"]
+    blocked = payload["buckets"]["ci_failures"]
     assert [r["number"] for r in blocked] == [1]
     assert blocked[0]["fail"] == ["Lint"]
 
@@ -184,8 +184,10 @@ def test_gather_treats_missing_rollup_as_pending(monkeypatch):
 
     monkeypatch.setattr(gh.client, "json_out", fake_json_out)
     payload = gather("acme", "ada", 7, now=_NOW)
-    assert [r["number"] for r in payload["buckets"]["ci_or_conflicts"]] == [1]
-    assert payload["buckets"]["waiting_on_review"] == []
+    rows = payload["buckets"]["ready_for_review"]
+    assert [r["number"] for r in rows] == [1]
+    assert rows[0]["pending"] is True
+    assert payload["buckets"]["ci_failures"] == []
 
 
 def test_main_fails_when_pr_list_fails(monkeypatch, capsys):
@@ -249,7 +251,7 @@ def test_main_fails_when_merged_search_fails(monkeypatch, capsys):
     assert "search merged PRs in acme" in capsys.readouterr().err
 
 
-def test_gather_skips_pr_view_when_ci_not_needed(monkeypatch):
+def test_gather_skips_pr_view_for_drafts_but_fetches_conflicts(monkeypatch):
     seen: list[tuple] = []
 
     def fake_json_out(*args, **_kw):
@@ -284,14 +286,51 @@ def test_gather_skips_pr_view_when_ci_not_needed(monkeypatch):
                     "deletions": 0,
                 },
             ]
+        if args[:2] == ("pr", "view"):
+            return {"statusCheckRollup": [{"name": "Unit", "conclusion": "SUCCESS"}]}
         raise AssertionError(f"unexpected call {args}")
 
     monkeypatch.setattr(gh.client, "json_out", fake_json_out)
     payload = gather("acme", "ada", 7, now=_NOW)
-    assert not any(a[:2] == ("pr", "view") for a in seen)
+    views = [a for a in seen if a[:2] == ("pr", "view")]
+    assert len(views) == 1
+    assert "2" in views[0]
     assert [r["number"] for r in payload["buckets"]["still_draft"]] == [1]
-    assert [r["number"] for r in payload["buckets"]["ci_or_conflicts"]] == [2]
-    assert payload["buckets"]["ci_or_conflicts"][0]["blockers"] == "conflicts"
+    assert [r["number"] for r in payload["buckets"]["conflicts"]] == [2]
+    assert payload["buckets"]["conflicts"][0]["blockers"] == "conflicts"
+
+
+def test_gather_conflicts_and_failing_ci(monkeypatch):
+    def fake_json_out(*args, **_kw):
+        if args[:2] == ("search", "prs") and "--merged" in args:
+            return []
+        if args[:2] == ("search", "prs"):
+            return [{"number": 3, "repository": {"nameWithOwner": "acme/r"}}]
+        if args[:2] == ("pr", "list"):
+            return [{
+                "number": 3,
+                "title": "both",
+                "url": "https://github.com/acme/r/pull/3",
+                "isDraft": False,
+                "mergeable": "CONFLICTING",
+                "reviewDecision": "REVIEW_REQUIRED",
+                "additions": 1,
+                "deletions": 0,
+            }]
+        if args[:2] == ("pr", "view"):
+            return {
+                "statusCheckRollup": [{"name": "Lint", "conclusion": "FAILURE"}],
+            }
+        raise AssertionError(f"unexpected call {args}")
+
+    monkeypatch.setattr(gh.client, "json_out", fake_json_out)
+    payload = gather("acme", "ada", 7, now=_NOW)
+    rows = payload["buckets"]["conflicts_and_ci_failures"]
+    assert [r["number"] for r in rows] == [3]
+    assert rows[0]["fail"] == ["Lint"]
+    assert rows[0]["blockers"] == "conflicts, Lint"
+    assert payload["buckets"]["conflicts"] == []
+    assert payload["buckets"]["ci_failures"] == []
 
 
 def test_gather_fetches_ci_when_mergeable_unknown(monkeypatch):
@@ -324,9 +363,10 @@ def test_gather_fetches_ci_when_mergeable_unknown(monkeypatch):
     monkeypatch.setattr(gh.client, "json_out", fake_json_out)
     payload = gather("acme", "ada", 7, now=_NOW)
     assert views == 1
-    rows = payload["buckets"]["approved_not_merged"]
+    rows = payload["buckets"]["ci_failures"]
     assert rows[0]["fail"] == ["Lint"]
-    assert rows[0]["blockers"] == "mergeability unknown, Lint"
+    assert rows[0]["blockers"] == "Lint"
+    assert payload["buckets"]["approved_not_merged"] == []
 
 
 def test_gather_fetches_rollup_for_approved(monkeypatch):
@@ -359,10 +399,11 @@ def test_gather_fetches_rollup_for_approved(monkeypatch):
     monkeypatch.setattr(gh.client, "json_out", fake_json_out)
     payload = gather("acme", "ada", 7, now=_NOW)
     assert any(a[:2] == ("pr", "view") for a in seen)
-    approved = payload["buckets"]["approved_not_merged"]
-    assert [r["number"] for r in approved] == [2]
-    assert approved[0]["fail"] == ["Lint"]
-    assert approved[0]["blockers"] == "Lint, behind"
+    failed = payload["buckets"]["ci_failures"]
+    assert [r["number"] for r in failed] == [2]
+    assert failed[0]["fail"] == ["Lint"]
+    assert failed[0]["blockers"] == "Lint, behind"
+    assert payload["buckets"]["approved_not_merged"] == []
 
 
 def test_gather_pr_list_includes_merge_state_status(monkeypatch):
@@ -436,7 +477,7 @@ def test_gather_pr_list_includes_reviews_and_comments(monkeypatch):
         assert "latestReviews" in fields
         assert "comments" in fields
         assert "author" in fields
-    row = payload["buckets"]["waiting_on_review"][0]
+    row = payload["buckets"]["ready_for_re_review"][0]
     assert row["approved_by"] == "alice"
     assert row["commented_by"] == "carol"
 
@@ -493,20 +534,20 @@ def _thread_node(number=1, repo="acme/r", **overlay):
     return node
 
 
-def test_gather_unresolved_thread_is_needs_reply(monkeypatch):
+def test_gather_unresolved_thread_is_comments_needing_address(monkeypatch):
     monkeypatch.setattr(gh.client, "json_out", _open_green_json_out)
     monkeypatch.setattr(
         gh.client, "graphql",
         lambda *a, **k: _gql_search([_thread_node()]),
     )
     payload = gather("acme", "ada", 7, now=_NOW)
-    rows = payload["buckets"]["needs_reply"]
+    rows = payload["buckets"]["comments_needing_address"]
     assert [r["number"] for r in rows] == [1]
     assert rows[0]["owed"] == "1 unresolved thread"
-    assert payload["buckets"]["waiting_on_review"] == []
+    assert payload["buckets"]["ready_for_review"] == []
 
 
-def test_gather_approved_with_owed_is_needs_reply(monkeypatch):
+def test_gather_approved_with_owed_is_comments_needing_address(monkeypatch):
     def fake_json_out(*args, **_kw):
         listed = _open_green_json_out(*args, **_kw)
         if args[:2] == ("pr", "list") and listed:
@@ -519,11 +560,11 @@ def test_gather_approved_with_owed_is_needs_reply(monkeypatch):
         lambda *a, **k: _gql_search([_thread_node()]),
     )
     payload = gather("acme", "ada", 7, now=_NOW)
-    assert [r["number"] for r in payload["buckets"]["needs_reply"]] == [1]
+    assert [r["number"] for r in payload["buckets"]["comments_needing_address"]] == [1]
     assert payload["buckets"]["approved_not_merged"] == []
 
 
-def test_gather_conflicts_keep_owed_on_blocked(monkeypatch):
+def test_gather_owed_wins_over_conflicts(monkeypatch):
     def fake_json_out(*args, **_kw):
         if args[:2] == ("search", "prs") and "--merged" in args:
             return []
@@ -540,6 +581,8 @@ def test_gather_conflicts_keep_owed_on_blocked(monkeypatch):
                 "additions": 1,
                 "deletions": 0,
             }]
+        if args[:2] == ("pr", "view"):
+            return {"statusCheckRollup": [{"name": "Unit", "conclusion": "SUCCESS"}]}
         raise AssertionError(f"unexpected call {args}")
 
     monkeypatch.setattr(gh.client, "json_out", fake_json_out)
@@ -548,10 +591,11 @@ def test_gather_conflicts_keep_owed_on_blocked(monkeypatch):
         lambda *a, **k: _gql_search([_thread_node()]),
     )
     payload = gather("acme", "ada", 7, now=_NOW)
-    blocked = payload["buckets"]["ci_or_conflicts"]
-    assert [r["number"] for r in blocked] == [1]
-    assert blocked[0]["owed"] == "1 unresolved thread"
-    assert payload["buckets"]["needs_reply"] == []
+    rows = payload["buckets"]["comments_needing_address"]
+    assert [r["number"] for r in rows] == [1]
+    assert rows[0]["owed"] == "1 unresolved thread"
+    assert rows[0]["blockers"] == "conflicts"
+    assert payload["buckets"]["conflicts"] == []
 
 
 def test_gather_owed_search_uses_org_and_comments_fields(monkeypatch):
@@ -642,7 +686,7 @@ def test_gather_owed_search_pages_until_done(monkeypatch):
     monkeypatch.setattr(gh.client, "graphql", fake_graphql)
     payload = gather("acme", "ada", 7, now=_NOW)
     assert calls == [None, "c1"]
-    assert [r["number"] for r in payload["buckets"]["needs_reply"]] == [1, 2]
+    assert [r["number"] for r in payload["buckets"]["comments_needing_address"]] == [1, 2]
 
 
 def test_gather_owed_search_stops_on_stuck_cursor(monkeypatch):
@@ -659,4 +703,4 @@ def test_gather_owed_search_stops_on_stuck_cursor(monkeypatch):
     monkeypatch.setattr(gh.client, "graphql", fake_graphql)
     payload = gather("acme", "ada", 7, now=_NOW)
     assert calls == [None, "c1"]
-    assert [r["number"] for r in payload["buckets"]["needs_reply"]] == [1]
+    assert [r["number"] for r in payload["buckets"]["comments_needing_address"]] == [1]

@@ -1,6 +1,6 @@
 ---
 name: standup
-description: "Inventory the current user's PRs in this GitHub org and format a standup update (landed, needs reply, waiting on review, approved, blocked, drafts). TRIGGER when: user asks for a standup, standup update, or what landed vs what they are working on. SKIP: reviewing a single PR (use code-review or pr-comments); sweeping many PRs with pr batch; filing or pushing."
+description: "Inventory the current user's PRs in this GitHub org and format a standup update (landed, ready for review, ready for re-review, comments needing to be addressed, conflicts, CI failures, conflicts and CI failures, approved, drafts). TRIGGER when: user asks for a standup, standup update, or what landed vs what they are working on. SKIP: reviewing a single PR (use code-review or pr-comments); sweeping many PRs with pr batch; filing or pushing."
 source: otto-workbench/ai/skills/standup/SKILL.md
 invocation: "/standup"
 trigger: "Use when the user asks for a standup, standup update, or a landed vs working-on breakdown of their PRs."
@@ -38,30 +38,67 @@ A non-zero exit is a hard stop: print stderr and do not invent buckets.
 
 Use these sections, in this order. Omit a section that has no rows.
 
+Each open PR belongs in exactly one section, assigned by the gatherer's
+`bucket` field in this priority order:
+
+1. Draft (`still_draft`)
+2. Owed comments (`comments_needing_address`) — wins over conflicts, CI
+   failures, and approval; real blockers and approvers stay on the row
+3. Conflicts and/or CI failures (`conflicts_and_ci_failures`, `conflicts`,
+   `ci_failures`) — wins over approval; `approved_by` stays on the row
+4. Approved (`approved_not_merged`)
+5. Prior human review activity (`ready_for_re_review`), otherwise no human
+   reviews yet (`ready_for_review`)
+
+Trust the gatherer's `bucket` verbatim. Do not move PRs between sections.
+
 ## Landed
 
-Grouped by theme when there are enough rows (docs, CI/tooling, product, …).
+`landed` — grouped by theme when there are enough rows (docs, CI/tooling,
+product, …).
 
-## Needs reply
+When both Landed and at least one open-PR section are present, separate Landed
+from the first open-PR heading with two markdown `---` rules (blank line above,
+between, and below) so open work never sits directly beneath Landed:
 
-`needs_reply` — unaddressed review threads, review bodies, or PR comments.
-Includes approved PRs that still owe a reply. Not drafts, and not PRs whose
-CI or conflicts already put them in CI / conflicts.
+```markdown
+---
 
-## Waiting on review
+---
+```
 
-`waiting_on_review` — not draft, mergeable, CI green, not approved, not owed.
+## Ready for review
+
+`ready_for_review` — open, not draft, no owed comments, no conflicts, no CI
+failures, not approved, and no human reviews yet.
+
+## Ready for re-review
+
+`ready_for_re_review` — open, not draft, no owed comments, no conflicts, no CI
+failures, not approved, with prior human review activity.
+
+## Comments needing to be addressed
+
+`comments_needing_address` — unaddressed review threads, review bodies, or PR
+comments (`pr.owed_feedback.comments_need`).
+
+## Conflicts
+
+`conflicts` — merge conflicts only (no CI failures, no owed comments).
+
+## CI failures
+
+`ci_failures` — failing CI checks only (no conflicts, no owed comments).
+
+## Conflicts and CI failures
+
+`conflicts_and_ci_failures` — both merge conflicts and failing CI checks (no
+owed comments).
 
 ## Approved, not merged
 
-`approved_not_merged` — already approved; may still be blocked from merging.
-An approved PR that still owes a reply is under Needs reply instead. An
-approved PR that is conflicting or CI-red stays here; its `blockers` field
-shows the catch.
-
-## CI / conflicts (mine)
-
-`ci_or_conflicts` — not approved, and conflicting or CI not green.
+`approved_not_merged` — approved, with no owed comments, no conflicts, and no
+CI failures (may still carry `pending`, `behind`, or `blocked` in `blockers`).
 
 ## Still draft (not ready)
 
@@ -80,11 +117,5 @@ Copy `owed` verbatim (e.g. `1 unresolved thread`). Do not invent owed text.
 Do not omit it.
 If `approved_by` is non-empty, append ` — approved by ` and that field. If
 `commented_by` is non-empty, append ` — comments: ` and that field. Copy both
-verbatim. Do not prefix logins with `@`. Every open section uses this,
-including Needs reply, Approved, not merged and CI / conflicts.
+verbatim. Do not prefix logins with `@`. Every open section uses this.
 No indented body. No file counts. Full GitHub URLs.
-
-Do not list drafts under Waiting on review. Do not list approved PRs there
-either. Do not list a `needs_reply` PR under Waiting on review or Approved.
-An approved PR that is conflicting or CI-red stays under Approved, not
-merged — its `blockers` field is what shows the catch.

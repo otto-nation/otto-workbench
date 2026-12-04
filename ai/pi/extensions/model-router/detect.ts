@@ -2,6 +2,8 @@ import { execFileSync } from "node:child_process";
 import { realpathSync } from "node:fs";
 import { isAbsolute, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { statements } from "../_shared/statements.ts";
+import { tokenize, type Token } from "../_shared/tokenize.ts";
 import { nearestExistingDir, workspaceFor } from "../_shared/workspace.ts";
 import { ROUTER_ID, ROUTER_PROVIDER, type Tier } from "./route.ts";
 
@@ -13,11 +15,12 @@ export function isAutoModel(model: { provider?: string; id?: string } | null | u
 }
 
 /**
- * What the router reads from outside Pi: the tiers, and where plans live.
+ * What the router reads from outside Pi: the tiers, where plans live, and
+ * whether a bash command writes outside scratch and those plans.
  *
- * Node builtins only, so a test loads it under `node`. index.ts imports from
- * here rather than from `../_shared` itself, which would resolve beside its
- * installed symlink, where nothing is (see ../README.md).
+ * Node builtins and `_shared` only, so a test loads it under `node`. index.ts
+ * imports from here rather than from `../_shared` itself, which would resolve
+ * beside its installed symlink, where nothing is (see ../README.md).
  */
 
 /** `lib/config_cli.py`, the one reader of config.yml, resolved from this file. */
@@ -138,4 +141,173 @@ function canonical(path: string): string {
   } catch {
     return path;
   }
+}
+
+/** Destinations that discard, so a redirect naming one writes nothing. */
+const NULL_SINKS = new Set(["/dev/null", "/dev/stdout", "/dev/stderr"]);
+
+/** Scratch destinations a redirect may target without leaving planning. */
+export const SCRATCH_PREFIXES = ["/tmp/", "/private/tmp/", "/var/folders/"];
+
+/** Redirect operators that name a destination file. */
+const WRITING_REDIRECTS = new Set([">", ">>", ">|", "&>", "&>>"]);
+
+/** `git` subcommands that apply a patch to the worktree. */
+const GIT_APPLY = new Set(["apply", "am"]);
+
+const GIT_VALUE_FLAGS = new Set([
+  "-c", "-C", "--git-dir", "--work-tree", "--namespace", "--exec-path", "--config-env",
+]);
+
+function commandName(word: string): string {
+  return word.split("/").pop() ?? word;
+}
+
+function isScratchPath(path: string): boolean {
+  if (NULL_SINKS.has(path)) return true;
+  if (!path.startsWith("/")) return false;
+  return SCRATCH_PREFIXES.some((prefix) => path === prefix.slice(0, -1) || path.startsWith(prefix));
+}
+
+/** Redirect operators, including reads, so their fd digits and targets are not command words. */
+const REDIRECT_OPS = new Set([">>", "&>>", "&>", ">|", ">", "<<<", "<<", "<"]);
+
+const GROUPING = new Set(["(", "{"]);
+
+const GIT_DRY_RUN_FLAGS = new Set(["--dry-run", "--check", "--stat", "--numstat", "--summary", "--help"]);
+
+function isFdDigit(tok: Token): boolean {
+  return !tok.operator && !tok.quoted && /^[0-9]+$/.test(tok.value);
+}
+
+function writeTargets(tokens: readonly Token[]): string[] {
+  const targets: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (!tok.operator || !WRITING_REDIRECTS.has(tok.value)) continue;
+    const next = tokens[i + 1];
+    if (!next || next.operator) continue;
+    targets.push(next.value);
+  }
+  return targets;
+}
+
+/** Command words: grouping, `VAR=val`, redirect ops, fd digits, and redirect targets skipped. */
+function commandWords(tokens: readonly Token[]): string[] {
+  const words: string[] = [];
+  let i = 0;
+  while (i < tokens.length) {
+    const tok = tokens[i];
+    if (tok.operator && GROUPING.has(tok.value)) {
+      i++;
+      continue;
+    }
+    if (!tok.operator && !tok.quoted && /^[A-Za-z_][A-Za-z0-9_]*=/.test(tok.value)) {
+      i++;
+      continue;
+    }
+    break;
+  }
+  while (i < tokens.length) {
+    const tok = tokens[i];
+    if (isFdDigit(tok) && tokens[i + 1]?.operator && REDIRECT_OPS.has(tokens[i + 1].value)) {
+      i++;
+      continue;
+    }
+    if (tok.operator && REDIRECT_OPS.has(tok.value)) {
+      i++;
+      if (tokens[i]?.operator && tokens[i].value === "&") i++;
+      if (tokens[i] && !tokens[i].operator) i++;
+      continue;
+    }
+    if (!tok.operator) words.push(tok.value);
+    i++;
+  }
+  return words;
+}
+
+function gitSubcommand(words: readonly string[]): string | undefined {
+  if (commandName(words[0] ?? "") !== "git") return undefined;
+  let i = 1;
+  while (i < words.length && words[i].startsWith("-")) {
+    i += GIT_VALUE_FLAGS.has(words[i]) ? 2 : 1;
+  }
+  return words[i];
+}
+
+function sedInPlaceMutates(words: readonly string[], isPlan: (path: string) => boolean): boolean {
+  let i = 1;
+  let inplace = false;
+  let hasScriptFlag = false;
+  const operands: string[] = [];
+  while (i < words.length) {
+    const w = words[i];
+    if (w === "--") {
+      operands.push(...words.slice(i + 1));
+      break;
+    }
+    if (w === "--in-place" || w.startsWith("--in-place=")) {
+      inplace = true;
+      i++;
+      continue;
+    }
+    if (w.startsWith("-i") && !w.startsWith("--")) {
+      inplace = true;
+      if (w === "-i") {
+        const next = words[i + 1];
+        if (next !== undefined && !next.startsWith("-") && (next === "" || next.startsWith("."))) {
+          i += 2;
+          continue;
+        }
+      }
+      i++;
+      continue;
+    }
+    if (w === "-e" || w === "-f") {
+      hasScriptFlag = true;
+      i += 2;
+      continue;
+    }
+    if ((w.startsWith("-e") || w.startsWith("-f")) && w.length > 2 && !w.startsWith("--")) {
+      hasScriptFlag = true;
+      i++;
+      continue;
+    }
+    if (w.startsWith("-") && w !== "-") {
+      i++;
+      continue;
+    }
+    operands.push(w);
+    i++;
+  }
+  if (!inplace) return false;
+  // A lone positional is the file (`sed -i src/app.py`); otherwise the first is the script.
+  const files = hasScriptFlag || operands.length <= 1 ? operands : operands.slice(1);
+  return files.some((word) => !isScratchPath(word) && !isPlan(word));
+}
+
+function statementMutates(statement: string, isPlan: (path: string) => boolean): boolean {
+  const tokens = tokenize(statement);
+  if (writeTargets(tokens).some((path) => !isScratchPath(path) && !isPlan(path))) return true;
+  const words = commandWords(tokens);
+  const head = commandName(words[0] ?? "");
+  if (head === "sed") return sedInPlaceMutates(words, isPlan);
+  if (head === "git") {
+    if (!GIT_APPLY.has(gitSubcommand(words) ?? "")) return false;
+    return !words.some((word) => GIT_DRY_RUN_FLAGS.has(word));
+  }
+  if (head === "patch") return true;
+  if (head === "tee") {
+    return words.slice(1).some((word) => !word.startsWith("-") && !isScratchPath(word) && !isPlan(word));
+  }
+  return false;
+}
+
+/**
+ * A predicate telling a bash command that writes the worktree from one that
+ * does not: `sed -i`, `git apply`/`am`, `patch`, `tee` to a real file, or a
+ * redirect out of scratch and plans. `git fetch` is not one.
+ */
+export function mutatingBashTest(isPlan: (path: string) => boolean): (command: string) => boolean {
+  return (command) => statements(command).some((statement) => statementMutates(statement, isPlan));
 }

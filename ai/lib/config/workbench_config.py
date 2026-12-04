@@ -290,10 +290,10 @@ class ModelsConfig:
     tier name, or a model in the same grammar. The workbench writes it into each
     harness's settings at sync. Unset, each harness keeps its own default.
     ``auto`` routes instead: Claude Code runs ``opusplan`` (deep while planning,
-    standard otherwise), and Pi runs ``workbench/auto``, which stays on
-    standard for the agent loop (planning included: deep is a poor long loop)
-    and sends requests outside it (compaction summaries) to light. It needs
-    all three tiers set, each naming its provider.
+    standard otherwise), and Pi runs ``workbench/auto``, which sends planning
+    and investigation turns to deep, implementation to standard, compaction
+    summaries to light, and a user turn that asks to dig deeper to deep for
+    that turn only. It needs all three tiers set, each naming its provider.
     """
 
     deep: str | None = None

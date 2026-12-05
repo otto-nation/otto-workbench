@@ -216,6 +216,20 @@ class TestFormatPreflightData:
         assert "Security checks" in result
         assert "abc123 fix bug" in result
 
+    def test_uses_architecture_label_heading_when_provided(self):
+        data = PreflightData(
+            diff="",
+            commit_log="",
+            file_contents={},
+            file_permissions={},
+            instructions_md="",
+            architecture_md="## Private Constraints",
+            architecture_label="architecture.md (private)",
+        )
+        result = review.collect.build_project_context(data)
+        assert "#### architecture.md (private)" in result
+        assert "#### .agents/architecture.md" not in result
+
     def test_file_filter_scopes_file_contents(self):
         data = PreflightData(
             diff="full diff",

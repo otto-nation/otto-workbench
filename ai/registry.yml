@@ -107,6 +107,12 @@ tools:
     visibility: brief
     description: "Mechanical operations over a compiled knowledge base — status, lint, signals, archive, source hashes, index, browsing link, snapshots"
 
+  - name: resolve-architecture
+    parser: cli.resolve_architecture:build_parser
+    permission: true
+    visibility: brief
+    description: "Locate a repo's architecture.md (committed .agents/architecture.md or private <container>/architecture.md), or print the target path for a chosen mode"
+
   - name: standup
     parser: cli.standup:build_parser
     permission: true

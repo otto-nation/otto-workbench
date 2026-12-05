@@ -216,17 +216,25 @@ scaffold_project_claude() {
   # Scaffold architecture.md for stacks that benefit from architecture narrative
   for s in "${DETECTED_STACKS[@]}"; do
     local arch_tmpl="$CLAUDE_TEMPLATES_DIR/architecture/${s}.md"
-    if [[ -f "$arch_tmpl" && -f .claude/architecture.md && ! -f .agents/architecture.md ]]; then
-      warn "Legacy .claude/architecture.md exists; skipping .agents/architecture.md (move it to avoid two copies)"
+    [[ -f "$arch_tmpl" ]] || continue
+    local existing_arch="" resolve_status=0
+    # Always ask the resolver — including when .agents/architecture.md exists — so
+    # --force cannot overwrite committed while a private copy is also present, and
+    # so a resolver crash is not treated as "no file".
+    existing_arch="$("$WORKBENCH_DIR/ai/bin/resolve-architecture" .)" || resolve_status=$?
+    if [[ $resolve_status -ne 0 && $resolve_status -ne 2 ]]; then
+      warn "resolve-architecture failed (exit $resolve_status); skipping .agents/architecture.md"
       break
     fi
-    if [[ -f "$arch_tmpl" ]]; then
-      echo
-      mkdir -p .agents
-      info "Scaffolding .agents/architecture.md"
-      _scaffold_file "$arch_tmpl" ".agents/architecture.md" "architecture.md" "$force"
+    if [[ -n "$existing_arch" ]]; then
+      warn "Existing architecture.md at $existing_arch; skipping .agents/architecture.md (to avoid two copies)"
       break
     fi
+    echo
+    mkdir -p .agents
+    info "Scaffolding .agents/architecture.md"
+    _scaffold_file "$arch_tmpl" ".agents/architecture.md" "architecture.md" "$force"
+    break
   done
 
   _scaffold_gitignore

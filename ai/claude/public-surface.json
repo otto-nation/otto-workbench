@@ -32,6 +32,7 @@
     "command:promote-scan",
     "command:record-filed-issue",
     "command:report-agent-worktree",
+    "command:resolve-architecture",
     "command:retro-consume",
     "command:retro-scan",
     "command:reuse-mode-tracker",

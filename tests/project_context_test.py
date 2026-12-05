@@ -10,6 +10,9 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
+from conftest import _load_lib, add_worktree, run_checked, seed_repo
+
 LIB_DIR = Path(__file__).resolve().parent.parent / "ai" / "lib"
 REPO_ROOT = LIB_DIR.parent.parent
 sys.path.insert(0, str(LIB_DIR))
@@ -17,6 +20,15 @@ sys.path.insert(0, str(LIB_DIR))
 import core.project_context  # noqa: E402
 
 CLI = LIB_DIR / "core" / "project_context.py"
+
+_git_layout = _load_lib("git_layout")
+
+
+@pytest.fixture(autouse=True)
+def _clear_git_layout_cache():
+    _git_layout._CONTAINERS.clear()
+    yield
+    _git_layout._CONTAINERS.clear()
 
 
 def _git(root: Path, *args: str) -> None:
@@ -152,19 +164,222 @@ def test_hint_prefers_root_claude_md_and_pluralises():
     assert "fold them" in hint and "delete them" in hint
 
 
-def test_architecture_prefers_agents_over_legacy_claude(tmp_path):
-    _write(tmp_path, ".agents/architecture.md", "new\n")
-    _write(tmp_path, ".claude/architecture.md", "old\n")
+def test_architecture_finds_agents_in_non_git_directory(tmp_path):
+    _write(tmp_path, ".agents/architecture.md", "arch\n")
     path = core.project_context.architecture_path(tmp_path)
     assert path == tmp_path / ".agents" / "architecture.md"
-    assert path.read_text() == "new\n"
+    assert path.read_text() == "arch\n"
 
 
-def test_architecture_falls_back_to_legacy_claude(tmp_path):
+def test_resolve_architecture_non_git_relative_start_is_absolute(tmp_path, monkeypatch):
+    _write(tmp_path, ".agents/architecture.md", "arch\n")
+    monkeypatch.chdir(tmp_path)
+    ctx = core.project_context.resolve_architecture(Path("."))
+    assert ctx.path is not None
+    assert ctx.path.is_absolute()
+    assert ctx.path == (tmp_path / ".agents" / "architecture.md").resolve()
+
+
+def test_architecture_ignores_claude_architecture_md(tmp_path):
     _write(tmp_path, ".claude/architecture.md", "old\n")
-    path = core.project_context.architecture_path(tmp_path)
-    assert path == tmp_path / ".claude" / "architecture.md"
+    ctx = core.project_context.resolve_architecture(tmp_path)
+    assert not ctx.found
+    assert ctx.mode is core.project_context.ArchitectureMode.NONE
+    assert ctx.path is None
+    assert core.project_context.architecture_path(tmp_path) is None
 
 
 def test_architecture_missing_is_none(tmp_path):
     assert core.project_context.architecture_path(tmp_path) is None
+
+
+def test_resolve_architecture_finds_private_from_worktree_and_subdir(container):
+    priv = container / "architecture.md"
+    priv.write_text("# Private\n")
+    feat = add_worktree(container, "feat")
+    nested = feat / "pkg" / "sub"
+    nested.mkdir(parents=True)
+
+    from_wt = core.project_context.resolve_architecture(feat)
+    from_sub = core.project_context.resolve_architecture(nested)
+
+    assert from_wt.found and from_wt.path == priv
+    assert from_wt.mode is core.project_context.ArchitectureMode.PRIVATE
+    assert from_wt.label == "architecture.md (private)"
+    assert from_wt.worktree == feat
+    assert from_wt.container == container
+    assert not from_wt.conflict
+    assert from_sub.path == priv
+    assert core.project_context.architecture_path(feat) == priv
+
+
+def test_resolve_architecture_prefers_committed_over_private_and_flags_conflict(container):
+    feat = add_worktree(container, "feat")
+    committed = feat / ".agents" / "architecture.md"
+    _write(feat, ".agents/architecture.md", "# Committed\n")
+    priv = container / "architecture.md"
+    priv.write_text("# Private\n")
+
+    ctx = core.project_context.resolve_architecture(feat)
+
+    assert ctx.path == committed
+    assert ctx.mode is core.project_context.ArchitectureMode.COMMITTED
+    assert ctx.label == ".agents/architecture.md"
+    assert ctx.conflict is True
+    assert ctx.others == (priv,)
+
+
+def test_resolve_architecture_ignores_claude_architecture_md_in_worktree(container):
+    feat = add_worktree(container, "feat")
+    _write(feat, ".claude/architecture.md", "# Ignored\n")
+
+    alone = core.project_context.resolve_architecture(feat)
+    assert not alone.found
+    assert alone.mode is core.project_context.ArchitectureMode.NONE
+    assert alone.path is None
+    assert alone.others == ()
+    assert alone.conflict is False
+
+    priv = container / "architecture.md"
+    priv.write_text("# Private\n")
+    with_priv = core.project_context.resolve_architecture(feat)
+    assert with_priv.path == priv
+    assert with_priv.mode is core.project_context.ArchitectureMode.PRIVATE
+    assert with_priv.conflict is False
+    assert with_priv.others == ()
+
+
+def test_resolve_architecture_from_bare_container_with_default_worktree(container):
+    priv = container / "architecture.md"
+    priv.write_text("# Private\n")
+
+    ctx = core.project_context.resolve_architecture(container)
+
+    assert ctx.found and ctx.path == priv
+    assert ctx.mode is core.project_context.ArchitectureMode.PRIVATE
+    assert ctx.worktree == container / "main"
+    assert ctx.container == container
+
+
+def test_resolve_architecture_from_bare_container_with_no_worktree(tmp_path):
+    seed = seed_repo(tmp_path / "seed")
+    bare = tmp_path / "bare-container"
+    run_checked(["git", "clone", "-q", "--bare", str(seed), str(bare / ".git")])
+    priv = bare / "architecture.md"
+    priv.write_text("# Private\n")
+    # A stray .agents/architecture.md at the container root must never be read
+    # as committed because a bare container has no working tree.
+    _write(bare, ".agents/architecture.md", "# Stray\n")
+
+    ctx = core.project_context.resolve_architecture(bare)
+
+    assert ctx.path == priv
+    assert ctx.mode is core.project_context.ArchitectureMode.PRIVATE
+    assert ctx.worktree is None
+    assert ctx.container == bare
+    assert not ctx.conflict
+
+
+def test_resolve_architecture_ignores_directory_named_architecture_md(container):
+    (container / "architecture.md").mkdir()
+
+    ctx = core.project_context.resolve_architecture(container / "main")
+
+    assert not ctx.found
+    assert ctx.mode is core.project_context.ArchitectureMode.NONE
+    assert ctx.path is None
+
+
+def test_resolve_architecture_plain_clone_never_reads_parent_architecture_md(tmp_path):
+    repo = seed_repo(tmp_path / "repo")
+    # Parent directory belongs to somebody else, never a container.
+    (tmp_path / "architecture.md").write_text("# Unrelated\n")
+
+    ctx = core.project_context.resolve_architecture(repo)
+
+    assert not ctx.found
+    assert ctx.container is None
+    assert ctx.worktree == repo
+
+
+def test_architecture_target_committed_and_private_in_container(container):
+    feat = add_worktree(container, "feat")
+
+    committed = core.project_context.architecture_target(
+        feat,
+        core.project_context.ArchitectureMode.COMMITTED,
+    )
+    private = core.project_context.architecture_target(
+        feat,
+        core.project_context.ArchitectureMode.PRIVATE,
+    )
+
+    assert committed.ok and committed.path == feat / ".agents" / "architecture.md"
+    assert private.ok and private.path == container / "architecture.md"
+
+
+def test_architecture_target_resolves_from_worktree_subdir(container):
+    feat = add_worktree(container, "feat")
+    nested = feat / "a" / "b"
+    nested.mkdir(parents=True)
+
+    committed = core.project_context.architecture_target(
+        nested, core.project_context.ArchitectureMode.COMMITTED,
+    )
+    private = core.project_context.architecture_target(
+        nested, core.project_context.ArchitectureMode.PRIVATE,
+    )
+
+    assert committed.ok and committed.path == feat / ".agents" / "architecture.md"
+    assert private.ok and private.path == container / "architecture.md"
+
+
+def test_architecture_target_private_refuses_plain_clone(tmp_path):
+    repo = seed_repo(tmp_path / "repo")
+
+    target = core.project_context.architecture_target(
+        repo, core.project_context.ArchitectureMode.PRIVATE,
+    )
+
+    assert not target.ok
+    assert target.path is None
+    assert "wt-init" in target.error
+
+
+def test_architecture_target_committed_refuses_empty_container_and_non_git(tmp_path, monkeypatch):
+    seed = seed_repo(tmp_path / "seed")
+    bare = tmp_path / "empty-container"
+    run_checked(["git", "clone", "-q", "--bare", str(seed), str(bare / ".git")])
+    plain = tmp_path / "not-a-repo"
+    plain.mkdir()
+    monkeypatch.setenv("GIT_CEILING_DIRECTORIES", str(tmp_path))
+
+    from_bare = core.project_context.architecture_target(
+        bare, core.project_context.ArchitectureMode.COMMITTED,
+    )
+    from_plain = core.project_context.architecture_target(
+        plain, core.project_context.ArchitectureMode.COMMITTED,
+    )
+
+    assert not from_bare.ok and "no resolvable default worktree" in from_bare.error
+    assert not from_plain.ok and "git working tree" in from_plain.error
+
+
+def test_architecture_target_rejects_non_writable_mode(container):
+    with pytest.raises(ValueError, match="committed.*private"):
+        core.project_context.architecture_target(
+            container / "main", core.project_context.ArchitectureMode.NONE,
+        )
+
+
+def test_resolve_architecture_ignores_inherited_git_dir(container, tmp_path, monkeypatch):
+    other = seed_repo(tmp_path / "other")
+    _write(other, ".agents/architecture.md", "# Wrong repo\n")
+    priv = container / "architecture.md"
+    priv.write_text("# Right repo\n")
+    monkeypatch.setenv("GIT_DIR", str(other / ".git"))
+
+    ctx = core.project_context.resolve_architecture(container / "main")
+
+    assert ctx.path == priv
+    assert ctx.mode is core.project_context.ArchitectureMode.PRIVATE

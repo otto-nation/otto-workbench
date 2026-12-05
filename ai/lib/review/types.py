@@ -32,6 +32,7 @@ import config.workbench_config
 from agent.types import EFFORT_PRESETS
 from gh.types import PRContext, PRMetadata
 from core.phases import Effort, Mode, Phase
+from core.project_context import ARCHITECTURE_FILE, PRIVATE_ARCHITECTURE_FILE
 from pr.domains import ReviewStatus
 from pr.state import now_iso
 
@@ -671,6 +672,12 @@ class PreflightData:
     review_checklists: dict[str, str] = field(default_factory=dict)
     # Repo-relative path of the file instructions_md was read from (AGENTS.md).
     instructions_path: str = ""
+    # Display label of the file architecture_md was read from (.agents/architecture.md
+    # or architecture.md (private)). Not a filesystem path — the private copy
+    # lives at <container>/architecture.md.
+    architecture_label: str = ""
+    # True when both a committed and a private architecture.md exist.
+    architecture_conflict: bool = False
     review_profiles: list = field(default_factory=list)
     omitted_files: list[str] = field(default_factory=list)
     # Every collected file's byte size, kept or dropped. The contents of a
@@ -711,7 +718,30 @@ class PreflightData:
             self.delta_attribution is DeltaAttribution.ATTRIBUTED
             and not self.delta_files
         )
+
+    @property
+    def architecture_heading(self) -> str:
+        """Prompt heading for architecture_md, naming a committed/private split."""
+        label = self.architecture_label or ARCHITECTURE_FILE
+        if not self.architecture_conflict:
+            return label
+        return (
+            f"{label} (conflict: committed copy inlined; "
+            f"private {PRIVATE_ARCHITECTURE_FILE} also exists)"
+        )
+
     prior_head_sha: str = ""
+
+
+@dataclass(frozen=True)
+class _ProjectContext:
+    instructions_md: str
+    instructions_path: str
+    architecture_md: str
+    architecture_label: str
+    architecture_conflict: bool
+    review_checklists: dict[str, str]
+    profiles: list
 
 
 @dataclass

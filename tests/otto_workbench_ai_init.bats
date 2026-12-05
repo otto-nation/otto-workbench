@@ -126,3 +126,38 @@ _run_in() {
   [ "$(cat "$container/main/CLAUDE.md")" = "LEGACY RULES" ]
   [[ "$output" == *"CLAUDE.md shadows AGENTS.md"* ]]
 }
+
+@test "ai init skips scaffolding .agents/architecture.md when a private container copy exists" {
+  local container="$TMPDIR/c"
+  make_worktree_container "$container" "$SEED"
+  mkdir -p "$container/main/ansible"
+  printf '# Private\n' > "$container/architecture.md"
+
+  run _run_in "$container" ai init
+  [ "$status" -eq 0 ]
+  [ ! -e "$container/main/.agents/architecture.md" ]
+  [[ "$output" == *"Existing architecture.md"* ]]
+}
+
+@test "ai init --force does not overwrite committed architecture when a private copy also exists" {
+  local container="$TMPDIR/c"
+  make_worktree_container "$container" "$SEED"
+  mkdir -p "$container/main/ansible" "$container/main/.agents"
+  printf '# Committed\n' > "$container/main/.agents/architecture.md"
+  printf '# Private\n' > "$container/architecture.md"
+
+  run _run_in "$container" ai init --force
+  [ "$status" -eq 0 ]
+  [ "$(cat "$container/main/.agents/architecture.md")" = "# Committed" ]
+  [[ "$output" == *"Existing architecture.md"* ]]
+}
+
+@test "ai init scaffolds .agents/architecture.md for ansible when no architecture.md exists" {
+  local container="$TMPDIR/c"
+  make_worktree_container "$container" "$SEED"
+  mkdir -p "$container/main/ansible"
+
+  run _run_in "$container" ai init
+  [ "$status" -eq 0 ]
+  [ -f "$container/main/.agents/architecture.md" ]
+}

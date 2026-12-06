@@ -104,12 +104,15 @@ teardown() {
   [ "$status" -eq 1 ]
 }
 
-@test "detail-open does not hide the board or compact list" {
+@test "style.css: detail-open does not hide the board or compact list (compact.css hides the list on a phone)" {
   run grep -nE 'body\.detail-open[^;]*\.(board|msections)' "$WEB/public/style.css"
   [ "$status" -eq 1 ]
 }
 
-@test "compact detail is a sibling of the list, not a full-screen overlay" {
+@test "compact detail fills the page: the list hides while a PR is open, no overlay" {
   run grep -nE 'position:\s*fixed' "$WEB/public/compact.css"
+  [ "$status" -eq 1 ]
+  grep -qE 'body\.detail-open \.msections[^{]*\{[^}]*display:\s*none' "$WEB/public/compact.css"
+  run grep -nE 'body\.detail-open \.msections[^{]*\{[^}]*flex:' "$WEB/public/compact.css"
   [ "$status" -eq 1 ]
 }

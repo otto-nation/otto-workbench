@@ -135,6 +135,14 @@ DIR/
   The tree can be root-owned and read-only; the server never writes under it.
 - Verify: `cd DIR && sha256sum -c MANIFEST.sha256` (or `shasum -a 256 -c`).
 
+**Release tags.** A deploy pins an annotated `pr-board-YYYY.MM.DD[.N]` tag and builds from it. CI cuts the tag:
+on every push to `main` whose tests passed, the `pr-board-tag` job runs `ai/herdr/web/bin/pr-board-tag`, which
+builds the release tree of `HEAD` and of the newest such tag (with that tag's own `pr-board-release`) and
+compares their manifests ignoring `VERSION`. Identical: no tag. Different, or no tag yet: it pushes a new tag at
+that commit, taking the next `.N` suffix when today's name is taken, and never moves an existing tag. What
+counts as a change is therefore exactly what `pr-board-release` copies. A deploy that tracks tags learns of a new
+one by listing them; nothing here pushes to it.
+
 **8.2 Entrypoint**
 
 ```bash

@@ -243,6 +243,39 @@ jobs:
       - name: Check public surface compatibility
         run: bin/local/check-surface-compat --base origin/${{ github.base_ref || 'main' }}
 
+  # Cuts a pr-board-YYYY.MM.DD[.N] tag when a commit that passed both suites changed what the PR
+  # board ships, so a web change reaches the host's pin without anyone remembering to tag it. What
+  # counts as changed is whatever bin/pr-board-release copies (see bin/pr-board-tag). A tag pushed
+  # with the workflow token starts no other workflow, which is intended: the host side pulls tags.
+  pr-board-tag:
+    name: Tag PR board release
+    if: ${{ github.event_name == 'push' }}
+    needs: [test-bats, test-pytest]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    # One run at a time, never cancelled: a second run chooses its tag name from the first's.
+    concurrency:
+      group: pr-board-tag
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The latest tag's tree is rebuilt from its history, so every tag must be present.
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Tag the release when the shipped tree changed
+        run: |
+          name="$(ai/herdr/web/bin/pr-board-tag)"
+          if [[ -z "$name" ]]; then
+            echo "The PR board tree is unchanged since the latest release tag."
+            exit 0
+          fi
+          git push origin "refs/tags/${name}"
+          echo "Tagged ${name}"
+
   # Site job moved to .github/workflows/site.yml with paths filtering.
   # 99% of commits don't touch site/ — a dedicated workflow avoids running
   # the Node.js build on every PR.

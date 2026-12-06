@@ -32,3 +32,19 @@ def _tracked_ignored_repo(tmp_path):
     git_out(wt, "add", "-f", "build/tracked.txt")
     git_out(wt, "commit", "-qm", "tracked under an ignored path")
     return wt
+
+
+def _advance(wt, files, delete=(), paths=None):
+    """Commit *files* and the removal of *delete* — what a fast-forward leaves.
+
+    ``paths`` limits what is staged, so a file dirty before the commit stays
+    dirty after it.
+    """
+    for rel, text in files.items():
+        path = wt / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text)
+    for rel in delete:
+        (wt / rel).unlink()
+    git_out(wt, "add", "-A", "--", *(paths or ["."]))
+    git_out(wt, "commit", "-qm", "advance")

@@ -19,7 +19,8 @@ import fix.engine
 import git.land
 from git.land import CommitStatus
 
-from fix_containment_support import _repo
+from conftest import git_out
+from fix_containment_support import _advance, _repo
 from fix_engine_support import StubAdapter, _answer
 from review_threads_support import _fix_adapter
 
@@ -103,6 +104,47 @@ class TestExtraWorktreeRestore:
         _run(adapter, run_fix)
 
         assert (main_wt / "ref.py").read_text() == OPERATOR
+        saved = adapter.artifacts / "containment" / "extra-worktree" / "ref.py"
+        assert saved.read_text() == CLOBBER
+
+    def test_a_fast_forward_of_the_extra_tree_during_the_pass_is_not_reverted(
+        self, tmp_path,
+    ):
+        pr_wt, main_wt = _trees(
+            tmp_path, extra_files={"ref.py": ORIGINAL, "gone.py": "gone\n"},
+        )
+        adapter = ExtraAdapter(pr_wt, main_wt)
+
+        def run_fix(_phase, _prompt, **_k):
+            _advance(
+                main_wt, {"ref.py": "main-v2\n", "new.py": "new\n"},
+                delete=["gone.py"],
+            )
+            return _answer(adapter)(_phase, _prompt, **_k)
+
+        _run(adapter, run_fix)
+
+        assert (main_wt / "ref.py").read_text() == "main-v2\n"
+        assert (main_wt / "new.py").read_text() == "new\n"
+        assert not (main_wt / "gone.py").exists()
+        assert git_out(main_wt, "status", "--porcelain") == ""
+        assert not (adapter.artifacts / "containment").exists()
+
+    def test_an_agent_write_after_the_extra_tree_moved_restores_the_new_head(
+        self, tmp_path,
+    ):
+        pr_wt, main_wt = _trees(tmp_path)
+        adapter = ExtraAdapter(pr_wt, main_wt)
+
+        def run_fix(_phase, _prompt, **_k):
+            _advance(main_wt, {"ref.py": "main-v2\n"})
+            (main_wt / "ref.py").write_text(CLOBBER)
+            return _answer(adapter)(_phase, _prompt, **_k)
+
+        _run(adapter, run_fix)
+
+        assert (main_wt / "ref.py").read_text() == "main-v2\n"
+        assert git_out(main_wt, "status", "--porcelain") == ""
         saved = adapter.artifacts / "containment" / "extra-worktree" / "ref.py"
         assert saved.read_text() == CLOBBER
 

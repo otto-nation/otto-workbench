@@ -212,6 +212,47 @@ class TestHeadMoved:
         assert (wt / "b.py").read_text() == "dirty\n"
         assert (wt / "a.py").read_text() == "v2\n"
 
+    def test_an_agent_deleting_a_pre_pass_untracked_file_is_reverted_after_a_move(
+        self, tmp_path,
+    ):
+        wt = _repo(tmp_path, {"a.py": "v1\n"})
+        (wt / "u.txt").write_text("mine\n")
+        before = fix.containment.take(wt)
+        _advance(wt, {"a.py": "v2\n"}, paths=["a.py"])
+        (wt / "u.txt").unlink()
+
+        result, _art = self._restore(wt, before, tmp_path)
+
+        assert result.paths == ("u.txt",)
+        assert (wt / "u.txt").read_text() == "mine\n"
+
+    def test_an_agent_checkout_of_a_pre_pass_dirty_file_is_reverted_after_a_move(
+        self, tmp_path,
+    ):
+        wt = _repo(tmp_path, {"a.py": "v1\n", "b.py": "b1\n"})
+        (wt / "b.py").write_text("dirty\n")
+        before = fix.containment.take(wt)
+        _advance(wt, {"a.py": "v2\n"}, paths=["a.py"])
+        git_out(wt, "checkout", "--", "b.py")
+
+        result, _art = self._restore(wt, before, tmp_path)
+
+        assert result.paths == ("b.py",)
+        assert (wt / "b.py").read_text() == "dirty\n"
+
+    def test_an_agent_undoing_the_move_on_a_path_is_reverted(self, tmp_path):
+        wt = _repo(tmp_path, {"a.py": "v1\n"})
+        before = fix.containment.take(wt)
+        _advance(wt, {"a.py": "v2\n", "new.py": "new\n"})
+        (wt / "a.py").write_text("v1\n")
+        (wt / "new.py").unlink()
+
+        result, _art = self._restore(wt, before, tmp_path)
+
+        assert result.paths == ("a.py", "new.py")
+        assert (wt / "a.py").read_text() == "v2\n"
+        assert (wt / "new.py").read_text() == "new\n"
+
     def test_an_unreadable_moved_head_reverts_nothing(self, tmp_path, capsys):
         wt = _repo(tmp_path, {"a.py": "v1\n"})
         before = fix.containment.take(wt)

@@ -142,7 +142,7 @@ def worktree_tree(workdir: str | Path) -> WorktreeTree:
             "rev-parse", "--verify", "-q", "HEAD", cwd=workdir,
         )
         head = resolved.stdout.strip() if resolved.ok else ""
-        failed = _fill_index(workdir, env, resolved.ok)
+        failed = _fill_index(workdir, env, head)
         if failed is not None:
             _unread(workdir, failed)
             return WorktreeTree(ok=False)
@@ -155,12 +155,12 @@ def worktree_tree(workdir: str | Path) -> WorktreeTree:
 
 
 def _fill_index(
-    workdir: Path, env: dict[str, str], has_head: bool,
+    workdir: Path, env: dict[str, str], head: str,
 ) -> core.proc.CmdResult | None:
     """Seed (when HEAD exists) and fill the temp index; the failing step, if any."""
     steps = [("add", "-A", "--", ".")]
-    if has_head:
-        steps.insert(0, ("read-tree", "HEAD"))
+    if head:
+        steps.insert(0, ("read-tree", head))
     for step in steps:
         done = git.client.run(*step, cwd=workdir, env=env)
         if not done.ok:
@@ -286,7 +286,7 @@ def restore(
     )
     targets = {path: before_map.get(path) for path in changed}
     if before.head != after.head:
-        moved = _after_head_move(workdir, before, after, changed)
+        moved = _after_head_move(workdir, before, after)
         if moved is None:
             return _refuse(workdir, phase, trail)
         targets = moved
@@ -338,7 +338,7 @@ def _head_tree(workdir: Path, head: str) -> Snapshot:
 
 
 def _after_head_move(
-    workdir: Path, before: Snapshot, after: Snapshot, changed: list[str],
+    workdir: Path, before: Snapshot, after: Snapshot,
 ) -> dict[str, FileRecord | None] | None:
     """The paths to revert, and the record each goes back to, once HEAD moved.
 
@@ -357,11 +357,11 @@ def _after_head_move(
     old_map = old_head.by_path()
     new_map = new_head.by_path()
     targets: dict[str, FileRecord | None] = {}
-    for path in changed:
-        if after_map.get(path) == new_map.get(path):
-            continue
+    for path in sorted(set(before_map) | set(after_map) | set(new_map)):
         untouched = old_map.get(path) == new_map.get(path)
-        targets[path] = before_map.get(path) if untouched else new_map.get(path)
+        expected = before_map.get(path) if untouched else new_map.get(path)
+        if after_map.get(path) != expected:
+            targets[path] = expected
     return targets
 
 

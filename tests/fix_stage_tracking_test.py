@@ -323,3 +323,21 @@ class TestEscalateVocabulary:
         [outcome] = fix.stage_tracking.parse_escalate(path)
         assert outcome.outcome is FixOutcome.FIXED
         assert outcome.escalation is Escalation.RESOLVED
+
+
+class TestReviewFixes:
+    def test_indented_fence_in_diff_does_not_close_outer_fence(self):
+        body = "```diff\n ```\n- **Files:** old/path.py\n```\n"
+        marks = fix.stage_tracking._field_marks(body.splitlines())
+        assert all(m is None for m in marks)
+
+    def test_valid_plan_logs_no_evidence_warning(self, tmp_path, capsys):
+        path = _write(tmp_path / "p.md", fix.stage_tracking.PLAN_BOXES, body=(
+            "Files: a.py\nChange: x\nTest: t — y\n"))
+        path.write_text(_tick(path.read_text(), "fix"))
+        fix.tracking.parse(path, fix.stage_tracking.PLAN_BOXES)
+        assert "no test evidence" not in capsys.readouterr().err
+
+    def test_field_guide_keeps_why_suffix(self):
+        text = fix.tracking.instructions("item", fix.stage_tracking.ESCALATE_BOXES)
+        assert "- [x] needs a person — <why>\n" in text

@@ -336,7 +336,7 @@ _VERDICT_OK: dict[str, bool | None] = {
 _NUMBER_WORDS = {2: "two", 3: "three", 4: "four"}
 
 
-def _field_guide(boxes: tuple[_Box, ...]) -> str:
+def _field_guide(boxes: tuple[_Box, ...], reasoned: frozenset) -> str:
     """The lines under a box that carries fields, as the agent will find them.
 
     Built from `field_lines`, the same text the render writes, so the guide is
@@ -346,7 +346,7 @@ def _field_guide(boxes: tuple[_Box, ...]) -> str:
     for box in boxes:
         if not box.fields:
             continue
-        shown = "\n".join([f"- [x] {box.label}", *field_lines(box)])
+        shown = "\n".join([f"- [x] {box.label}{_suffix(box, reasoned)}", *field_lines(box)])
         lines = textwrap.indent(shown, "    ")
         guides.append(
             f"Under `{box.label}` the file carries these lines. Replace each "
@@ -378,7 +378,7 @@ def instructions(noun: str, boxes: tuple[_Box, ...] = _BOXES) -> str:
         f"{box.contract.format(noun=noun)}"
         for box in boxes
     )
-    guide = _field_guide(boxes)
+    guide = _field_guide(boxes, reasoned)
     count = _NUMBER_WORDS.get(len(boxes), str(len(boxes)))
     text = textwrap.dedent("""\
         Every {noun} above carries {count} boxes. Answer each one by ticking exactly
@@ -565,7 +565,7 @@ def _record_verdict(
             continue
         into.outcome = box.outcome
         into.reason = ticked[box.label]
-        if box.outcome is FixOutcome.FIXED and not into.reason:
+        if box.asks and box.outcome is FixOutcome.FIXED and not into.reason:
             core.log.warn(f"{into.id}: ticked fixed with no test evidence")
         return
 

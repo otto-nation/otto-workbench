@@ -80,11 +80,19 @@ def _field_marks(lines: list[str]) -> list[re.Match[str] | None]:
     """
     marks: list[re.Match[str] | None] = []
     fenced = False
+    indent = 0
     for line in lines:
+        stripped = line.lstrip()
         if _BOX_LINE_RE.match(line):
             fenced = False
-        elif line.lstrip().startswith(_FENCE):
-            fenced = not fenced
+        elif not fenced and stripped.startswith(_FENCE):
+            fenced = True
+            indent = len(line) - len(stripped)
+            marks.append(None)
+            continue
+        elif (fenced and stripped.rstrip() == _FENCE
+              and len(line) - len(stripped) <= indent):
+            fenced = False
             marks.append(None)
             continue
         marks.append(None if fenced else FIELD_RE.match(line))

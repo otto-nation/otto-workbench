@@ -262,6 +262,19 @@ class TestRunFixWithoutAGuard:
         assert result == agent.invoke.FixResult(0, None)
         assert result.ok
 
+    def test_the_result_names_the_model_the_backend_was_given(
+        self, monkeypatch, tmp_path,
+    ):
+        calls = []
+        self._invocation(monkeypatch, calls)
+        result = agent.invoke.run_fix(
+            Phase.CI_FIX, "fix it", cwd=tmp_path,
+            session_log=str(tmp_path / "s.jsonl"), produced=None,
+            model="anthropic/claude-test-1",
+        )
+        assert calls[0].model == "claude-test-1"
+        assert result.model == calls[0].model
+
     def test_the_phase_sizes_the_pass_when_the_caller_does_not(
         self, monkeypatch, tmp_path,
     ):
@@ -410,3 +423,12 @@ class TestRunFixRetryPolicy:
         )
         assert calls[0] == 15
         assert calls[1] == agent.phases.phase_retry_turns(Phase.FIX, 15)
+
+    def test_a_guarded_result_names_the_model_it_ran_on(self, monkeypatch, tmp_path):
+        monkeypatch.setattr(agent.backend, "invoke_fix", lambda inv: 0)
+        result = agent.invoke.run_fix(
+            Phase.CI_FIX, "fix it", cwd=tmp_path,
+            session_log=str(tmp_path / "s.jsonl"), produced=lambda: True,
+            model="anthropic/claude-test-1",
+        )
+        assert result.model == "claude-test-1"

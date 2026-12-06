@@ -75,6 +75,40 @@ def classify_test_evidence(reason: str) -> RegressionEvidence:
     return RegressionEvidence.NAMED
 
 
+class _Field(NamedTuple):
+    """One labelled line a box carries under it, and what the render leaves there."""
+
+    label: str
+    placeholder: str
+
+
+# The labelled lines a checklist can carry beside its boxes. The format is owned
+# here, with the box, so the render, the instructions a prompt shows and the
+# parser in `fix.stage_tracking` cannot describe three different files: the plan
+# stage once documented `- **Files:**` bullets while its parser read only plain
+# `Files:` lines, and every plan came back reading as empty.
+FILES = _Field("Files", "<paths>")
+CHANGE = _Field("Change", "<what to change>")
+TEST = _Field("Test", "<test id — asserts, or No test: why>")
+ANALYSIS = _Field(
+    "Analysis", "<options, a recommendation, the file:line evidence>",
+)
+FIELDS = (FILES, CHANGE, TEST, ANALYSIS)
+
+# A line carrying a field label, in the plain form the render writes and the
+# decorated forms an agent reaches for instead: indented, bulleted, bold
+# (`**Files:**` and `**Files**:`). The label has to open the line's content, so
+# a sentence that merely mentions `Test:` mid-line is not one.
+FIELD_RE = re.compile(
+    r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?(?P<label>%s)(?::\*\*|\*\*:|:)[ \t]*(?P<value>.*)$"
+    % "|".join(field.label for field in FIELDS)
+)
+
+# What the render leaves in a field nobody filled in. Reads back as no value, for
+# the same reason `_WHY` reads as no reason.
+FIELD_PLACEHOLDERS = frozenset(field.placeholder for field in FIELDS)
+
+
 class _Box(NamedTuple):
     """One box, in the label the file writes and the sentence the prompt uses.
 
@@ -89,6 +123,8 @@ class _Box(NamedTuple):
     # False for a box whose reason lives in labelled fields instead of after
     # the tick (the plan vocabulary's `fix` box).
     asks: bool = True
+    # The labelled lines the render writes under this box, in order.
+    fields: tuple[_Field, ...] = ()
 
 
 # The boxes offered for each item, in the order they are rendered and the order
@@ -176,12 +212,14 @@ _BOX_RE = box_pattern(_BOXES)
 # half of a wrapped aside is worse to read than the whole of one.
 _REASON_LEAD = re.compile(r"^[\s—–:.,;-]+")
 
-# Where a box's reason stops: the next box. The next section never appears in
+# Where a box's reason stops: the next box, or in a vocabulary that has labelled
+# fields the first of those lines. The next section never appears in
 # the text this is searched against — both call sites already slice `body`
 # down to one section (`text[match.end():end]`, `end` being the next match's
 # start) before handing it to `_ticked_reasons` — so matching a section heading
 # here would be unreachable.
 _REASON_END_RE = re.compile(r"^- \[[ xX]\] ", re.MULTILINE)
+_FIELD_LINE_RE = re.compile(FIELD_RE.pattern, re.MULTILINE)
 
 _LOCATION_RE = re.compile(r"^(?P<file>.+):(?P<line>\d+)$")
 
@@ -200,6 +238,11 @@ def _suffix(box: _Box, reasoned: frozenset) -> str:
     if not box.asks:
         return ""
     return f" — {_WHY}" if box.outcome in reasoned else ""
+
+
+def field_lines(box: _Box) -> list[str]:
+    """The placeholder lines the render writes under `box`, one per field."""
+    return [f"  {field.label}: {field.placeholder}" for field in box.fields]
 
 
 def render(
@@ -225,6 +268,7 @@ def render(
         section = heading + "\n\n" + (f"{body}\n\n" if body else "")
         for box in boxes:
             section += f"- [ ] {box.label}{_suffix(box, _reasoned_for(boxes))}\n"
+            section += "".join(f"{line}\n" for line in field_lines(box))
         sections.append(section)
     return "\n".join(sections)
 
@@ -289,13 +333,39 @@ _VERDICT_OK: dict[str, bool | None] = {
 }
 
 
+_NUMBER_WORDS = {2: "two", 3: "three", 4: "four"}
+
+
+def _field_guide(boxes: tuple[_Box, ...], reasoned: frozenset) -> str:
+    """The lines under a box that carries fields, as the agent will find them.
+
+    Built from `field_lines`, the same text the render writes, so the guide is
+    the file's own layout and not a description of it.
+    """
+    guides = []
+    for box in boxes:
+        if not box.fields:
+            continue
+        shown = "\n".join([f"- [x] {box.label}{_suffix(box, reasoned)}", *field_lines(box)])
+        lines = textwrap.indent(shown, "    ")
+        guides.append(
+            f"Under `{box.label}` the file carries these lines. Replace each "
+            "placeholder in place and keep every label as written — plain "
+            "text at the start of the line, no bullet, no bold. A value may "
+            f"run onto the lines below it:\n\n{lines}"
+        )
+    return "\n\n".join(guides)
+
+
 def instructions(noun: str, boxes: tuple[_Box, ...] = _BOXES) -> str:
     """How to answer the file, in the words `parse` reads back.
 
-    Every domain's prompt asks for the same three boxes, so the ask is rendered
+    Every domain's prompt asks for the same boxes, so the ask is rendered
     from `_BOXES` rather than restated once per template. `noun` is what the
     domain calls one item — "finding", "thread", "failure" — and what belongs
-    in each box is the domain's own to say, in its own template.
+    in each box is the domain's own to say, in its own template. The count in
+    the sentence is `len(boxes)`: a vocabulary with two boxes or four is not
+    told it has three.
 
     The alternative is the format written down four times: here, and in each
     prompt that describes it. Three fix passes drifted apart doing exactly that
@@ -308,23 +378,29 @@ def instructions(noun: str, boxes: tuple[_Box, ...] = _BOXES) -> str:
         f"{box.contract.format(noun=noun)}"
         for box in boxes
     )
-    return textwrap.dedent("""\
-        Every {noun} above carries three boxes. Answer each one by ticking exactly
+    guide = _field_guide(boxes, reasoned)
+    count = _NUMBER_WORDS.get(len(boxes), str(len(boxes)))
+    text = textwrap.dedent("""\
+        Every {noun} above carries {count} boxes. Answer each one by ticking exactly
         one of them with the Edit tool, in the tracking file, having read the file
         it points at first. Each box asks for your words after it — replace
         `<why>` with them:
 
         {boxes}
-
+        {guide}
         A behaviour change ticked `fixed` is expected to carry a test that fails
         without it. Write a regression test as part of the fix and name it in the
         box. Where one genuinely does not apply, say so in the box and say why —
         that is an answer, and an empty `<why>` is not.
 
-        Leave all three boxes unticked only for a {noun} you never got to. That
+        Leave every box unticked only for a {noun} you never got to. That
         reads as work still owed and the {noun} is handed to another pass, so use
         it for what you ran out of turns for — never as a way to pass over a
-        {noun} you read and had an answer for.""").format(noun=noun, boxes=listed)
+        {noun} you read and had an answer for.""").format(
+        noun=noun, count=count, boxes=listed,
+        guide=f"\n{guide}\n" if guide else "",
+    )
+    return text
 
 
 def write(
@@ -481,19 +557,21 @@ def _record_verdict(
     the claim is still answerable once the terminal has scrolled away.
     """
     pattern = _BOX_RE if boxes is _BOXES else box_pattern(boxes)
-    ticked = _ticked_reasons(body, pattern)
+    ticked = _ticked_reasons(
+        body, pattern, fields=any(box.fields for box in boxes),
+    )
     for box in boxes:
         if box.label not in ticked:
             continue
         into.outcome = box.outcome
         into.reason = ticked[box.label]
-        if box.outcome is FixOutcome.FIXED and not into.reason:
+        if box.asks and box.outcome is FixOutcome.FIXED and not into.reason:
             core.log.warn(f"{into.id}: ticked fixed with no test evidence")
         return
 
 
 def _ticked_reasons(
-    body: str, pattern: re.Pattern[str],
+    body: str, pattern: re.Pattern[str], *, fields: bool = False,
 ) -> dict[str, str]:
     """Every ticked box in `body`, as label to the whole reason written for it.
 
@@ -504,6 +582,11 @@ def _ticked_reasons(
     not hold and the second names the commit that settles it, so the operator
     was shown the claim with its evidence cut off and no sign anything was
     missing. The continuation is taken up to the next box or section instead.
+
+    `fields` is for a vocabulary whose boxes carry labelled lines (`Files:`,
+    `Analysis:`): those lines are the answer's other half and not part of the
+    reason, so it stops at the first of them. Left off for the others, where a
+    wrapped reason that happens to open a line with `Test:` is still the reason.
     """
     reasons: dict[str, str] = {}
     for box in pattern.finditer(body):
@@ -511,7 +594,11 @@ def _ticked_reasons(
             continue
         tail = body[box.end():]
         stop = _REASON_END_RE.search(tail)
-        rest = (box.group("rest") or "") + tail[:stop.start() if stop else None]
+        end = stop.start() if stop else len(tail)
+        field = _FIELD_LINE_RE.search(tail[:end]) if fields else None
+        if field:
+            end = field.start()
+        rest = (box.group("rest") or "") + tail[:end]
         reasons[box.group("label")] = _reason(rest)
     return reasons
 

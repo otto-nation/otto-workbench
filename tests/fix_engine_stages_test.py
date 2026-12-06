@@ -1,5 +1,6 @@
 """Plan and escalate stages in the shared engine, driven by StubAdapter."""
 
+import json
 import sys
 from pathlib import Path
 from unittest.mock import patch
@@ -10,11 +11,13 @@ if LIB_DIR not in sys.path:
 
 import agent.invoke
 import fix.containment
+import core.trail
 import fix.engine
 from core.phases import Phase
 from pr.fix import Escalation, FixOutcome, Handoff
 
 from fix_engine_support import StubAdapter, _answer, _run, head, landed, snapshots  # noqa: F401
+from fix_suite_support import _RecordingTrail
 
 REVIEWER = "UNIQUE_REVIEWER_ASK"
 
@@ -44,15 +47,20 @@ def _tick(path: Path, label: str, reason: str = "") -> None:
     path.write_text(text)
 
 
+def _fill_scaffold(text: str) -> str:
+    """Answer the fix box the way the scaffold asks: in place, on its own lines."""
+    return (
+        text.replace("<paths>", "a.py")
+        .replace("<what to change>", "edit f")
+        .replace("<test id — asserts, or No test: why>", "test_x")
+    )
+
+
 def _write_plan(adapter, plan):
     for path in sorted(adapter.artifacts.glob("plan-tracking-*.md")):
         _tick(path, plan)
         if plan == "fix":
-            path.write_text(path.read_text().replace(
-                "- [x] fix",
-                "- [x] fix\n\nFiles: a.py\nChange: edit f\nTest: test_x\n",
-                1,
-            ))
+            path.write_text(_fill_scaffold(path.read_text()))
 
 
 def _write_escalate(adapter, escalate, reason, analysis):
@@ -233,3 +241,190 @@ def test_unusable_plan_takes_today_s_path(tmp_path, landed, head):
     assert Phase.COMMENTS_PLAN in phases
     assert Phase.CI_FIX in phases
     assert run.outcomes[0].outcome is FixOutcome.FIXED
+
+
+# ── the plan stage falling back, and saying why ─────────────────────────────
+
+
+def _plan_failures(trail):
+    return [e for e in trail.events if e[0] == "failure" and e[1] == "plan_unusable"]
+
+
+def _plan_summaries(trail):
+    return [e for e in trail.events if e[0] == "info" and e[1] == "plan_stage_complete"]
+
+
+def _answer_legacy(adapter, plan_answer):
+    """A run_fix that lets `plan_answer` answer the plan and the engine answer the rest."""
+    def run_fix(phase, prompt, **kwargs):
+        if phase is Phase.COMMENTS_PLAN:
+            return plan_answer(phase, prompt, **kwargs)
+        return _answer(adapter)(phase, prompt, **kwargs)
+    return run_fix
+
+
+def _tick_plan_fix(adapter, fill=lambda text: text):
+    for path in sorted(adapter.artifacts.glob("plan-tracking-*.md")):
+        _tick(path, "fix")
+        path.write_text(fill(path.read_text()))
+    return agent.invoke.FixResult(0, None)
+
+
+def test_an_unticked_plan_is_trailed_with_its_reason_and_the_raw_file(
+    tmp_path, landed, head,
+):
+    adapter = StagedAdapter(tmp_path)
+    trail = _RecordingTrail()
+    _run(adapter, trail=trail, run_fix=_answer_legacy(
+        adapter, lambda *_a, **_k: agent.invoke.FixResult(0, None),
+    ))
+    [(_, _, detail, kwargs)] = _plan_failures(trail)
+    assert kwargs["data"]["cause"] == "no_usable_plan"
+    assert kwargs["data"]["items"] == {"i0": {"problems": ["unticked"]}}
+    assert "unticked" in detail
+    assert "<!-- fix:i0 -->" in kwargs["output"]
+    assert "- [ ] fix\n  Files: <paths>" in kwargs["output"]
+
+
+def test_a_ticked_fix_with_an_unfilled_scaffold_says_which_fields_are_missing(
+    tmp_path, landed, head,
+):
+    adapter = StagedAdapter(tmp_path)
+    trail = _RecordingTrail()
+    _run(adapter, trail=trail, run_fix=_answer_legacy(
+        adapter, lambda *_a, **_k: _tick_plan_fix(adapter),
+    ))
+    [(_, _, _, kwargs)] = _plan_failures(trail)
+    assert kwargs["data"]["items"] == {
+        "i0": {"problems": ["no_files", "no_change"]},
+    }
+    assert "- [x] fix\n  Files: <paths>" in kwargs["output"]
+
+
+def test_an_unsafe_path_is_named(tmp_path, landed, head):
+    adapter = StagedAdapter(tmp_path)
+    trail = _RecordingTrail()
+
+    def plan(*_a, **_k):
+        return _tick_plan_fix(
+            adapter, lambda text: _fill_scaffold(text).replace(
+                "Files: a.py", "Files: /etc/passwd"),
+        )
+    _run(adapter, trail=trail, run_fix=_answer_legacy(adapter, plan))
+    [(_, _, _, kwargs)] = _plan_failures(trail)
+    assert kwargs["data"]["items"] == {
+        "i0": {"problems": ["unsafe_path"], "unsafe_paths": ["/etc/passwd"]},
+    }
+
+
+def test_a_decline_without_a_reason_is_named(tmp_path, landed, head):
+    adapter = StagedAdapter(tmp_path)
+    trail = _RecordingTrail()
+
+    def plan(*_a, **_k):
+        for path in sorted(adapter.artifacts.glob("plan-tracking-*.md")):
+            _tick(path, "dismiss")
+        return agent.invoke.FixResult(0, None)
+    _run(adapter, trail=trail, run_fix=_answer_legacy(adapter, plan))
+    [(_, _, _, kwargs)] = _plan_failures(trail)
+    assert kwargs["data"]["items"] == {"i0": {"problems": ["no_reason"]}}
+
+
+def test_the_console_line_names_why_the_plan_was_unusable(tmp_path, landed, head):
+    adapter = StagedAdapter(tmp_path)
+    with patch("core.log.error") as error:
+        _run(adapter, trail=_RecordingTrail(), run_fix=_answer_legacy(
+            adapter, lambda *_a, **_k: _tick_plan_fix(adapter),
+        ))
+    [message] = [c.args[0] for c in error.call_args_list]
+    assert message == (
+        "plan stage returned unusable output — 1 item(s): no_files=1, "
+        "no_change=1 — running today's path"
+    )
+
+
+def test_a_plan_stage_that_raises_is_trailed_with_the_exception(
+    tmp_path, landed, head,
+):
+    adapter = StagedAdapter(tmp_path)
+    trail = _RecordingTrail()
+
+    def plan(*_a, **_k):
+        raise RuntimeError("agent exploded")
+    _run(adapter, trail=trail, run_fix=_answer_legacy(adapter, plan))
+    [(_, _, detail, kwargs)] = _plan_failures(trail)
+    assert kwargs["data"]["cause"] == "exception"
+    assert "agent exploded" in detail
+    assert "RuntimeError: agent exploded" in kwargs["output"]
+    assert "<!-- fix:i0 -->" in kwargs["output"]
+
+
+def test_a_missing_implement_phase_is_trailed(tmp_path, landed, head):
+    adapter = StagedAdapter(tmp_path)
+    adapter.implement_phase = None
+    trail = _RecordingTrail()
+    _run(adapter, trail=trail)
+    [(_, _, _, kwargs)] = _plan_failures(trail)
+    assert kwargs["data"]["cause"] == "no_implement_phase"
+
+
+def test_the_raw_plan_survives_as_a_trail_artifact(tmp_path, landed, head):
+    adapter = StagedAdapter(tmp_path)
+    trail = core.trail.Trail.start(script="test", context={})
+    _run(adapter, trail=trail, run_fix=_answer_legacy(
+        adapter, lambda *_a, **_k: _tick_plan_fix(adapter),
+    ))
+    raw = adapter.plan_tracking_path(1).read_text()
+    adapter.plan_tracking_path(1).write_text("overwritten by the next pass")
+    root = core.trail.artifacts_dir()
+    [artifact] = [p for p in root.rglob("*-plan_unusable.log")]
+    assert artifact.read_text() == raw
+
+
+def test_a_usable_plan_is_summarised(tmp_path, landed, head):
+    adapter = StagedAdapter(tmp_path)
+    trail = _RecordingTrail()
+    stub = _staged_fix(adapter)
+    _run(adapter, trail=trail, run_fix=stub)
+    assert _plan_failures(trail) == []
+    [(_, _, _, data)] = _plan_summaries(trail)
+    assert data == {
+        "items": 1, "planned": 1, "usable": 1, "invalid": {}, "model": "",
+    }
+
+
+def test_a_partly_usable_plan_summarises_the_item_it_lost(tmp_path, landed, head):
+    adapter = StagedAdapter(tmp_path, count=2)
+    trail = _RecordingTrail()
+    inner = _staged_fix(adapter)
+
+    def run_fix(phase, prompt, **kwargs):
+        result = inner(phase, prompt, **kwargs)
+        if phase is Phase.COMMENTS_PLAN:
+            for path in sorted(adapter.artifacts.glob("plan-tracking-*.md")):
+                before, mark, tail = path.read_text().partition("<!-- fix:i1 -->")
+                path.write_text(before + mark + tail.replace("- [x]", "- [ ]"))
+        return result
+    _run(adapter, trail=trail, run_fix=run_fix)
+    [(_, _, _, data)] = _plan_summaries(trail)
+    assert data["items"] == 2
+    assert data["planned"] == 1
+    assert data["usable"] == 1
+    assert data["invalid"] == {"i1": {"problems": ["unticked"]}}
+
+
+def test_the_saved_plan_names_the_model_that_wrote_it(tmp_path, landed, head):
+    adapter = StagedAdapter(tmp_path)
+    inner = _staged_fix(adapter)
+
+    def run_fix(phase, prompt, **kwargs):
+        result = inner(phase, prompt, **kwargs)
+        if phase is Phase.COMMENTS_PLAN:
+            return agent.invoke.FixResult(0, None, model="plan-model")
+        return result
+    trail = _RecordingTrail()
+    _run(adapter, trail=trail, run_fix=run_fix)
+    saved = json.loads((adapter.plans_dir / "i0.json").read_text())
+    assert saved["model"] == "plan-model"
+    [(_, _, _, data)] = _plan_summaries(trail)
+    assert data["model"] == "plan-model"

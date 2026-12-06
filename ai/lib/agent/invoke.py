@@ -216,11 +216,14 @@ class FixResult:
     having still checked items off, and a caller usually cares about both.
     ``stop`` is why the last attempt ended when that ending is truncation:
     MAX_TURNS even if boxes were ticked. It is not the retry decision.
+    ``model`` is the id the pass ran on, as the phase resolved it; empty when
+    the backend's own default ran, which names no id.
     """
 
     exit_code: int
     unproductive: Diagnosis | None
     stop: Diagnosis | None = None
+    model: str = ""
 
     @property
     def ok(self) -> bool:
@@ -299,7 +302,10 @@ def run_fix(
 
     if produced is None:
         invoke(prompt, turns)
-        return FixResult(exit_code, None, stop=_truncation(session_log))
+        return FixResult(
+            exit_code, None, stop=_truncation(session_log),
+            model=knobs.model or "",
+        )
 
     def retry_turns(diagnosis: Diagnosis, original: int) -> int:
         if diagnosis.kind is not DiagnosisKind.MAX_TURNS:
@@ -313,4 +319,7 @@ def run_fix(
         ceiling=spec.retry.ceiling,
         turns_fn=retry_turns,
     )
-    return FixResult(exit_code, unproductive, stop=_truncation(session_log))
+    return FixResult(
+        exit_code, unproductive, stop=_truncation(session_log),
+        model=knobs.model or "",
+    )

@@ -9,6 +9,10 @@ adapters leave that unset and never reach this module.
 from __future__ import annotations
 
 import traceback
+from collections import Counter
+from dataclasses import dataclass, field
+from enum import StrEnum
+from pathlib import Path
 
 import core.log
 import agent.phases
@@ -17,61 +21,161 @@ import fix.engine
 import fix.pass_resume
 from agent.registry import PHASES
 from fix.batches import Batch, BatchStage, chunks, run_batch, settle
-from fix.plan_model import PlanMode, PlanVerdict, StagedItem
+from core.trail import tfail, tinfo
+from fix.plan_model import ItemPlan, PlanMode, PlanVerdict, StagedItem, unsafe_relpath
 from fix.plan_store import save
 from fix.stage_tracking import (
-    IMPLEMENT_BOXES, PLAN_BOXES, parse_implement, parse_plan, plan_is_usable,
-    render_plan_body,
+    IMPLEMENT_BOXES, PLAN_BOXES, PlanProblem, parse_implement, parse_plan,
+    plan_is_usable, plan_problems, render_plan_body,
 )
 from fix.types import FixItem
 from pr.fix_checkpoint import CheckpointPhase
 from pr.fix import FixOutcome, Handoff, ItemOutcome
 
 
+class PlanFallback(StrEnum):
+    """Why the plan stage handed the pass back to today's path. Trail values."""
+
+    NO_IMPLEMENT_PHASE = "no_implement_phase"
+    EXCEPTION = "exception"
+    NO_USABLE_PLAN = "no_usable_plan"
+
+
+@dataclass
+class _PlanRun:
+    """What the plan stage produced so far, kept even when the stage then fails.
+
+    Filled in as chunks complete rather than returned at the end, so an
+    exception in the third chunk still leaves the first two's raw files for the
+    trail.
+    """
+
+    plans: dict[str, ItemPlan] = field(default_factory=dict)
+    raw: list[str] = field(default_factory=list)
+    model: str = ""
+
+
 def run_planned(adapter: fix.engine.FixAdapter, start: fix.engine._PassStart):
     """Plan, implement what the plan said to fix, else today's path."""
     items = list(start.items)
     if adapter.implement_phase is None:
-        core.log.error("plan stage has no implement_phase — running today's path")
-        return _legacy(adapter, start, items)
+        message = "plan stage has no implement_phase"
+        core.log.error(f"{message} — running today's path")
+        return _fell_back(
+            adapter, start, items, PlanFallback.NO_IMPLEMENT_PHASE, message,
+            _PlanRun(),
+        )
     staged = adapter.staged_items() or [StagedItem(item=item) for item in items]
     work = [entry.item for entry in staged]
     by_staged = {entry.item.id: entry for entry in staged}
+    ran = _PlanRun()
     try:
-        plans = _plan(adapter, start, work)
+        _plan(adapter, start, work, ran)
     except Exception as exc:
         core.log.error(
             f"plan stage failed — running today's path ({exc})\n"
             f"{traceback.format_exc()}"
         )
-        return _legacy(adapter, start, items)
+        return _fell_back(
+            adapter, start, items, PlanFallback.EXCEPTION,
+            f"plan stage failed: {exc}", ran,
+            error=traceback.format_exc(),
+        )
     usable = {
-        item_id: plan for item_id, plan in plans.items() if plan_is_usable(plan)
+        item_id: plan for item_id, plan in ran.plans.items()
+        if plan_is_usable(plan)
     }
+    problems = _problems(work, ran.plans)
     if work and not usable:
-        core.log.error("plan stage returned unusable output — running today's path")
-        return _legacy(adapter, start, items)
+        summary = _problem_summary(problems)
+        core.log.error(
+            f"plan stage returned unusable output — {summary} — "
+            "running today's path"
+        )
+        return _fell_back(
+            adapter, start, items, PlanFallback.NO_USABLE_PLAN,
+            f"plan stage returned unusable output — {summary}", ran,
+            reports=problems,
+        )
+    invalid = {
+        item_id: report for item_id, report in problems.items()
+        if item_id not in usable
+    }
+    tinfo(
+        start.trail, "plan_stage_complete",
+        f"plan stage: {len(usable)} of {len(work)} item(s) usable",
+        data={
+            "items": len(work), "planned": len(ran.plans),
+            "usable": len(usable), "invalid": invalid, "model": ran.model,
+        },
+    )
     return _act(adapter, start, work, by_staged, usable, items)
 
 
-def _plan(adapter, start, items) -> dict[str, object]:
+def _problems(
+    work: list[FixItem], plans: dict[str, ItemPlan],
+) -> dict[str, dict[str, list[str]]]:
+    """Per item that has no usable plan, what is wrong with it."""
+    reports: dict[str, dict[str, list[str]]] = {}
+    for item in work:
+        plan = plans.get(item.id)
+        found = plan_problems(plan)
+        if not found:
+            continue
+        report = {"problems": [problem.value for problem in found]}
+        if plan is not None and PlanProblem.UNSAFE_PATH in found:
+            report["unsafe_paths"] = [
+                path for path in plan.files if unsafe_relpath(path)
+            ]
+        reports[item.id] = report
+    return reports
+
+
+def _problem_summary(reports: dict[str, dict[str, list[str]]]) -> str:
+    """`2 item(s): no_files=2, no_change=1`, for the console and the event detail."""
+    counts = Counter(
+        problem for report in reports.values() for problem in report["problems"]
+    )
+    named = ", ".join(f"{problem}={n}" for problem, n in counts.items())
+    return f"{len(reports)} item(s): {named}"
+
+
+def _fell_back(
+    adapter, start, items, cause: PlanFallback, detail: str, ran: _PlanRun, *,
+    error: str = "", reports: dict | None = None,
+):
+    """Record why the plan stage was abandoned, then run today's path.
+
+    The raw plan-tracking text goes in as the event's artifact: the next pass
+    overwrites `plan-tracking-N.md`, and what the agent actually wrote is the one
+    piece of evidence that says whether the fault was its answer or our reading
+    of it.
+    """
+    raw = "\n\n".join(ran.raw)
+    output = "\n\n".join(part for part in (error, raw) if part)
+    data = {"cause": cause.value, "model": ran.model}
+    if reports is not None:
+        data["items"] = reports
+    tfail(start.trail, "plan_unusable", detail, output=output, data=data)
+    return _legacy(adapter, start, items)
+
+
+def _plan(adapter, start, items, ran: _PlanRun) -> None:
     phase = adapter.plan_phase
     assert phase is not None
     batched = chunks(items, agent.phases.phase_chunk_size(phase))
     if batched == [[]]:
         batched = []
-    plans: dict[str, object] = {}
     name = PHASES[phase].label
     with fix.containment.around(
         adapter.workdir, adapter.artifacts, "plan", start.trail,
     ):
         for n, chunk in enumerate(batched, start=1):
             label = name if len(batched) == 1 else f"{name} (batch {n}/{len(batched)})"
-            plans.update(_plan_chunk(adapter, start, phase, chunk, n, label))
-    return plans
+            _plan_chunk(adapter, start, phase, chunk, n, label, ran)
 
 
-def _plan_chunk(adapter, start, phase, chunk, n, label) -> dict[str, object]:
+def _plan_chunk(adapter, start, phase, chunk, n, label, ran: _PlanRun) -> None:
     stage = BatchStage(
         phase=phase,
         template=PHASES[phase].template_for(),
@@ -81,15 +185,25 @@ def _plan_chunk(adapter, start, phase, chunk, n, label) -> dict[str, object]:
         session_log=adapter.plan_session_log(n),
         use_adapter_model=False,
     )
-    run_batch(adapter, chunk, label, stage=stage)
+    try:
+        ran_batch = run_batch(adapter, chunk, label, stage=stage)
+    finally:
+        _keep_raw(adapter.plan_tracking_path(n), ran)
+    ran.model = ran_batch.model
     parsed = parse_plan(
         adapter.plan_tracking_path(n), chunk,
         head_sha=start.head_before,
+        model=ran_batch.model,
         pr_files=adapter.pr_files(),
     )
     for plan in parsed.values():
         save(plan, adapter.plans_dir)
-    return parsed
+    ran.plans.update(parsed)
+
+
+def _keep_raw(path: Path, ran: _PlanRun) -> None:
+    if path.exists():
+        ran.raw.append(path.read_text())
 
 
 def _act(adapter, start, work, by_staged, usable, original):

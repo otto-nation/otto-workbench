@@ -100,6 +100,8 @@ class Batch:
     # MAX_TURNS when this invocation hit the cap, even if it ticked boxes.
     # Distinct from `unproductive`, which is the retry decision.
     stop: Diagnosis | None = None
+    # The model id this invocation ran on; empty when the backend's default did.
+    model: str = ""
 
 
 @dataclass(frozen=True)
@@ -296,6 +298,7 @@ def _invoke(
         max_budget=budget or 0.0,
         scope=batch_scope(adapter, before),
         stop=result.stop,
+        model=result.model,
     )
 
 

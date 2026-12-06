@@ -10,6 +10,7 @@ reads as ``DEFERRED``.
 from __future__ import annotations
 
 import re
+from enum import StrEnum
 from pathlib import Path
 
 import fix.tracking
@@ -17,14 +18,18 @@ from fix.plan_model import (
     CHANGE_CAP, PLAN_SCHEMA, ItemPlan, PlanMode, PlanVerdict, classify_paths,
     item_digest, unsafe_relpath,
 )
-from fix.tracking import _Box, _SECTION_RE, _ticked_reasons, box_pattern
+from fix.tracking import (
+    ANALYSIS, CHANGE, FIELD_PLACEHOLDERS, FIELD_RE, FILES, TEST, _Box,
+    _SECTION_RE, _ticked_reasons, box_pattern,
+)
 from fix.types import FixItem
 from pr.fix import Escalation, FixOutcome, Handoff, ItemOutcome
 
 PLAN_BOXES: tuple[_Box, ...] = (
     _Box("fix", FixOutcome.FIXED,
-         "you know what to change. Fill Files, Change and Test below",
-         asks=False),
+         "you know what to change. Replace the placeholders on the `Files:`, "
+         "`Change:` and `Test:` lines under it",
+         asks=False, fields=(FILES, CHANGE, TEST)),
     _Box("already addressed", FixOutcome.ALREADY_ADDRESSED,
          "the code already does this. Replace `<why>` with file:line"),
     _Box("dismiss", FixOutcome.DISMISSED,
@@ -47,7 +52,9 @@ ESCALATE_BOXES: tuple[_Box, ...] = (
          "you fixed it. Replace `<why>` with the test that fails without it"),
     _Box("needs a person", FixOutcome.NEEDS_HUMAN,
          "it still needs the operator. Replace `<why>` with one sentence "
-         "the reviewer-facing row prints"),
+         "the reviewer-facing row prints, and the placeholder on the "
+         "`Analysis:` line under it with what the operator needs to decide",
+         fields=(ANALYSIS,)),
 )
 
 _PLAN_OUTCOME = {
@@ -57,52 +64,88 @@ _PLAN_OUTCOME = {
     "needs a person": PlanVerdict.NEEDS_HUMAN,
 }
 
-_FIELD_RE = re.compile(r"^(Files|Change|Test|Analysis):\s*(.*)$")
 _BOX_LINE_RE = re.compile(r"^- \[[ xX]\] ")
+_FENCE = "```"
 _PLAN_BOX_RE = box_pattern(PLAN_BOXES)
 
 
-def _field_end(lines: list[str], start: int) -> int:
-    """Index of the first line after `start` that ends the field running there."""
-    i = start + 1
-    while i < len(lines) and not _is_field_boundary(lines[i]):
-        i += 1
-    return i
+def _field_marks(lines: list[str]) -> list[re.Match[str] | None]:
+    """The field match for each line, None for any that is not an answer.
 
-
-def _is_field_boundary(line: str) -> bool:
-    return bool(_FIELD_RE.match(line) or _BOX_LINE_RE.match(line))
+    Lines inside a code fence are quoted code, not the agent's words: the item's
+    own context sits above the boxes in fences, and an indented `Files: list[str]`
+    there must not read as a field now that indentation is accepted. A box line
+    ends any fence still open, so a context block left unclosed cannot hide the
+    answer below it.
+    """
+    marks: list[re.Match[str] | None] = []
+    fenced = False
+    indent = 0
+    for line in lines:
+        stripped = line.lstrip()
+        if _BOX_LINE_RE.match(line):
+            fenced = False
+        elif not fenced and stripped.startswith(_FENCE):
+            fenced = True
+            indent = len(line) - len(stripped)
+            marks.append(None)
+            continue
+        elif (fenced and stripped.rstrip() == _FENCE
+              and len(line) - len(stripped) <= indent):
+            fenced = False
+            marks.append(None)
+            continue
+        marks.append(None if fenced else FIELD_RE.match(line))
+    return marks
 
 
 def _fields(body: str) -> dict[str, str]:
-    """Labelled fields in `body`, each running to the next field, box, or end."""
+    """Labelled fields in `body`, each running to the next field, box, or end.
+
+    A field still holding the placeholder the render wrote reads as empty, and
+    never replaces a value written for the same label elsewhere: an agent that
+    fills a line above the box leaves the scaffold's own line below it untouched.
+    """
     found: dict[str, str] = {}
     lines = body.splitlines()
+    marks = _field_marks(lines)
     i = 0
     while i < len(lines):
-        match = _FIELD_RE.match(lines[i])
-        if not match:
+        match = marks[i]
+        if match is None:
             i += 1
             continue
-        end = _field_end(lines, i)
-        first = match.group(2)
+        end = i + 1
+        while (end < len(lines) and marks[end] is None
+               and not _BOX_LINE_RE.match(lines[end])):
+            end += 1
+        first = match.group("value")
         chunks = ([first] if first.strip() else []) + lines[i + 1:end]
-        found[match.group(1)] = "\n".join(chunks).strip()
+        text = "\n".join(chunks).strip()
+        label = match.group("label")
+        if text in FIELD_PLACEHOLDERS:
+            found.setdefault(label, "")
+        else:
+            found[label] = text
         i = end
     return found
 
 
 def _file_list(raw: str) -> tuple[str, ...]:
+    """Paths in a Files value: comma or line separated, bulleted, backticked."""
     names: list[str] = []
     for line in raw.replace(",", "\n").splitlines():
-        name = line.strip().removeprefix("- ").strip()
+        name = line.strip()
+        for bullet in ("- ", "* "):
+            name = name.removeprefix(bullet)
+        name = name.strip().strip("`").strip()
         if name:
             names.append(name)
     return tuple(names)
 
 
 def _plan_verdict(body: str) -> tuple[PlanVerdict, str] | None:
-    ticked = _ticked_reasons(body, _PLAN_BOX_RE)
+    ticked = _ticked_reasons(body, _PLAN_BOX_RE, fields=True)
     for box in PLAN_BOXES:
         if box.label in ticked:
             return _PLAN_OUTCOME[box.label], ticked[box.label]
@@ -202,11 +245,16 @@ def parse_escalate(path: Path) -> list[ItemOutcome]:
 
 
 def render_plan_body(plan: ItemPlan) -> str:
-    """What the implementer is shown for one item — the plan, nothing else."""
+    """What the implementer is shown for one item — the plan, nothing else.
+
+    A `fix` plan has no reason of its own: its words are the fields below, and a
+    `Reason:` line would be an empty one.
+    """
     files = ", ".join(plan.files)
+    reason = f"Reason: {plan.reason}\n" if plan.reason else ""
     return (
         f"Verdict: {plan.verdict.value}\n"
-        f"Reason: {plan.reason}\n"
+        f"{reason}"
         f"Files: {files}\n"
         f"Change: {plan.change}\n"
         f"Test: {plan.test}\n"
@@ -218,3 +266,38 @@ def plan_is_usable(plan: ItemPlan) -> bool:
     if not plan.valid:
         return False
     return not any(unsafe_relpath(path) for path in plan.files)
+
+
+class PlanProblem(StrEnum):
+    """Why an item has no usable plan. Persisted in trail events; do not rename."""
+
+    UNTICKED = "unticked"
+    NO_FILES = "no_files"
+    NO_CHANGE = "no_change"
+    NO_REASON = "no_reason"
+    UNSAFE_PATH = "unsafe_path"
+    INVALID = "invalid"
+
+
+def plan_problems(plan: ItemPlan | None) -> list[PlanProblem]:
+    """What stops `plan` being handed to the implementer; empty when it may be.
+
+    None is an item whose section the agent never ticked. A plan that is
+    unusable for a reason none of the specific ones names is INVALID, so the
+    answer is never empty for a plan `plan_is_usable` refuses.
+    """
+    if plan is None:
+        return [PlanProblem.UNTICKED]
+    problems: list[PlanProblem] = []
+    if plan.verdict is PlanVerdict.FIX:
+        if not plan.files:
+            problems.append(PlanProblem.NO_FILES)
+        if not plan.change.strip():
+            problems.append(PlanProblem.NO_CHANGE)
+    elif not plan.reason.strip():
+        problems.append(PlanProblem.NO_REASON)
+    if any(unsafe_relpath(path) for path in plan.files):
+        problems.append(PlanProblem.UNSAFE_PATH)
+    if not problems and not plan_is_usable(plan):
+        problems.append(PlanProblem.INVALID)
+    return problems

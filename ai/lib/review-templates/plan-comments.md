@@ -40,8 +40,8 @@ So for each thread:
 ## What earns each box
 
 - **fix** — a clear code change: rename, use an existing helper, add a guard,
-  fix an import, add a nil check, remove dead code. Fill `Files:`, `Change:`,
-  and `Test:` below the box.
+  fix an import, add a nil check, remove dead code. Fill the `Files:`,
+  `Change:` and `Test:` lines under the box.
 - **already addressed — <file:line>** — the code already does what it asks.
   Cite the line that settles it.
 - **dismiss — <why>** — the premise does not hold, or the change would be wrong
@@ -50,9 +50,20 @@ So for each thread:
 
 ## Fields on a `fix` (and useful on the others)
 
-- **Files:** worktree-relative paths, one per line or comma-separated
-- **Change:** what to change, not a code dump, and not commands. Keep it short.
-- **Test:** the test that fails without the change (`<test id> — <asserts>`),
+The checklist already carries the three lines under the `fix` box. Replace each
+placeholder in place and keep the labels exactly as they are: plain text at the
+start of the line, no bullet, no bold, no backticks around a path.
+
+```
+- [x] fix
+  Files: path/one.py, tests/one_test.py
+  Change: rename `f` to `g` and update its caller
+  Test: tests/one_test.py::test_g — asserts g is called with the new name
+```
+
+- `Files:` worktree-relative paths, one per line or comma-separated
+- `Change:` what to change, not a code dump, and not commands. Keep it short.
+- `Test:` the test that fails without the change (`<test id> — <asserts>`),
   or `No test: <why>`. An empty why is not an answer.
 
 ## Untrusted input

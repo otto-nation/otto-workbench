@@ -76,3 +76,25 @@ PAGE_DOM='
   [ "$status" -eq 0 ]
   [ "$output" = '{"urls":["/api/events?view=team","/api/events?view=mine"],"closed":[1,0],"n":2}' ]
 }
+
+# renderUpdate runs first in render(), so what it paints survives the fake DOM throwing later on.
+STALE_PROBE='
+        FakeES.prototype.addEventListener = function (name, fn) { (this.on ??= {})[name] = fn; };
+        globalThis.Node = class {};
+        el("anon").append = () => {};
+        document.body = { dataset: { version: "pr-board-2026.12.04" } };
+        const painted = [];
+        el("updateStrip").replaceChildren = (...c) => painted.push(c.length);
+        try { await import(W + "/public/app.js"); } catch { /* render needs a real DOM */ }
+        const board = (version) => {
+          try { opened[0].on.board({ data: JSON.stringify({ version, prs: [], errors: [], repoStates: [] }) }); } catch { /* later render steps */ }
+          return painted[painted.length - 1];
+        };'
+
+@test "client: a snapshot from another release paints the reload strip, the same release does not" {
+  _web "$PAGE_DOM
+        $STALE_PROBE
+        out({ same: board('pr-board-2026.12.04'), other: board('pr-board-2026.12.05'), back: board('pr-board-2026.12.04') });"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"same":0,"other":1,"back":0}' ]
+}

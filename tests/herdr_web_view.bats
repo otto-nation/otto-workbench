@@ -494,3 +494,10 @@ DETAIL_FIX='const presentation = {
   [ "$status" -eq 0 ]
   [ "$output" = '{"pop":"fpop","classes":["frow","fsep","section-label","frow"],"rows":[{"name":"cam","meta":["5"],"hide":"Hide"},{"name":"dependabot[bot]","meta":["2"],"hide":"Hide"}],"bots":"Bots"}' ]
 }
+
+@test "view: isStale is true only when both versions are known and differ" {
+  _web "const v = await import(W + '/lib/view.js');
+        out([v.isStale('a', 'b'), v.isStale('a', 'a'), v.isStale('a', undefined), v.isStale('', 'b'), v.isStale(undefined, undefined), v.isStale('dev', 'dev')]);"
+  [ "$status" -eq 0 ]
+  [ "$output" = '[true,false,false,false,false,false]' ]
+}

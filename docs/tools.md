@@ -121,6 +121,7 @@ Complete catalog of workbench scripts, installed tools, and shell aliases. Gener
 | `generate-config-schema` | Generates config.schema.json and the docs key reference from WorkbenchConfig |
 | `generate-mcp-tools-fixture` | Generates tests/fixtures/mcp_tools.json from the pr tool schema and the registries |
 | `validate-mcp-tools-fixture` | Validates that tests/fixtures/mcp_tools.json matches the tools the MCP server discovers |
+| `verify-fix` | The checks a fix pass runs on its own edits — every validator, then the tests its working tree reaches directly (fix.verify_command) |
 | `generate-herdr-app-themes` | Generates the herdr-app theme JSON files from the palettes in ai/herdr/app/palettes, and the mods' brand.generated.js (--terminal DIR, --mods-lib DIR) |
 | `generate-public-surface` | Generates the per-package public surface snapshot from the registries, config schema, and shipped artifacts |
 | `validate-public-surface` | Validates that the committed public surface snapshots match the registries, config schema, and shipped artifacts they are generated from |

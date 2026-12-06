@@ -3,10 +3,11 @@ issues:
   provider: github
 fix:
   # What a fix pass runs against its own edits before it writes the commit body
-  # claiming they worked. `--changed` selects what the working tree reaches,
-  # diffed from WORKBENCH_FIX_BASE — the commit the pass started from — so a
-  # pass verifies the tests its own edits reach directly (`--direct`: a test's
-  # own imports, one hop through its support modules); the transitive closure
-  # and the branch as a whole stay the pre-push gate's job.
-  verify_command: bin/local/run-tests --changed --direct
-  verify_timeout: 900
+  # claiming they worked: every validator, then the tests the working tree
+  # reaches directly (`--direct`: a test's own imports, one hop through its
+  # support modules), diffed from WORKBENCH_FIX_BASE — the commit the pass
+  # started from. The transitive closure and the branch as a whole stay the
+  # pre-push gate's job. See bin/local/verify-fix.
+  verify_command: bin/local/verify-fix
+  # Covers the validators (about 150s) as well as the selected tests.
+  verify_timeout: 1200

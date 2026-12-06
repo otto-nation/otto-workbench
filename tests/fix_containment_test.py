@@ -87,6 +87,22 @@ class TestSnapshot:
         assert second != first
         assert fix.containment.take(wt).head == second
 
+    def test_the_index_is_seeded_from_the_sha_the_snapshot_records(self, tmp_path):
+        wt = _repo(tmp_path, {"a.py": "one\n"})
+        head = git_out(wt, "rev-parse", "HEAD").strip()
+        seen = []
+        real = fix.containment.git.client.run
+
+        def spy(*args, **kwargs):
+            seen.append(args)
+            return real(*args, **kwargs)
+
+        with patch.object(fix.containment.git.client, "run", spy):
+            snap = fix.containment.take(wt)
+        assert snap.head == head
+        assert ("read-tree", head) in seen
+        assert ("read-tree", "HEAD") not in seen
+
     def test_an_unborn_repo_records_no_head(self, tmp_path):
         wt = tmp_path / "unborn"
         wt.mkdir()

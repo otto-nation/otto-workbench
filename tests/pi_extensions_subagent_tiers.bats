@@ -143,6 +143,20 @@ _resolve() {
   [ "$output" = '{"vendor":true,"pin":false,"ours":false,"namesDeep":true,"namesOpusTarget":true}' ]
 }
 
+@test "the tier guideline says a user-named model goes in as provider/id and a bare id fails" {
+  run node --input-type=module -e "
+    const { subagentTierGuidelines } = await import('$ROUTER/subagent.ts');
+    const ours = subagentTierGuidelines(JSON.parse(process.argv[1])).join('\\n');
+    console.log(JSON.stringify({
+      providerId: ours.includes('A model the user named outright goes in as \`provider/id\`'),
+      bareId: ours.includes(\"a bare id with no \`/\` that is not a tier or alias inherits the session's provider (\`workbench\` under \`workbench/auto\`) and fails\"),
+      preferTiers: ours.includes('When the user named no model, prefer the tier names'),
+    }));
+  " "$TIERS_JSON"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"providerId":true,"bareId":true,"preferTiers":true}' ]
+}
+
 @test "parsePartialTiers keeps a tier that names no provider" {
   run node --input-type=module -e "
     const { parsePartialTiers } = await import('$TIERS');

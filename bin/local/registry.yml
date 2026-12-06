@@ -254,6 +254,11 @@ tools:
     visibility: brief
     description: "Generates tests/fixtures/mcp_tools.json from the pr tool schema and the registries"
 
+  - name: validate-mcp-tools-fixture
+    permission: false
+    visibility: brief
+    description: "Validates that tests/fixtures/mcp_tools.json matches the tools the MCP server discovers"
+
   - name: generate-herdr-app-themes
     permission: false
     visibility: brief

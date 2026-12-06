@@ -112,6 +112,13 @@ Therefore, at step 2 above, audit the diff:
 3. Any finding reported skipped or declined whose code moved is unreviewed work — review
    it now, or revert that hunk. Do not take the annotation as a statement that nothing
    happened
+4. Read each *applied* finding that removes or reverses behaviour against what the
+   operator approved — the spec, the plan, their stated direction. The reviewer and the
+   fix agent see the diff and the findings, never that conversation, so a should-fix
+   that undoes a chosen behaviour is applied without a flag (observed 2026-12 through
+   `pr review --self --fix`: automatic expansion on launch was removed as a finding
+   after the operator had specified it). Revert that hunk and say why on the PR;
+   the finding was a question about intent, which only the operator can answer
 
 A `commit failed` line means HEAD did not move and the work is staged — inspect
 `git status`. Ticked boxes without a SHA are not fixes.

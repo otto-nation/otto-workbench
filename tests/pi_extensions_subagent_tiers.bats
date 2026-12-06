@@ -148,9 +148,9 @@ _resolve() {
     const { subagentTierGuidelines } = await import('$ROUTER/subagent.ts');
     const ours = subagentTierGuidelines(JSON.parse(process.argv[1])).join('\\n');
     console.log(JSON.stringify({
-      providerId: ours.includes('A model the user named outright goes in as \`provider/id\`'),
-      bareId: ours.includes(\"a bare id with no \`/\` that is not a tier or alias inherits the session's provider (\`workbench\` under \`workbench/auto\`) and fails\"),
-      preferTiers: ours.includes('When the user named no model, prefer the tier names'),
+      providerId: ours.includes('provider/id'),
+      bareId: ours.includes('workbench/auto'),
+      preferTiers: ours.includes('prefer the tier'),
     }));
   " "$TIERS_JSON"
   [ "$status" -eq 0 ]

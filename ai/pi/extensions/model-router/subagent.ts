@@ -194,7 +194,7 @@ export function subagentTierGuidelines(tiers: PartialTiers): string[] {
       "or any other hardcoded model name: those aliases are rewritten to the matching " +
       "tier unless the user named that model on this turn. A model the user named " +
       "outright goes in as `provider/id` and is passed through; a bare id with no `/` " +
-      "that is not a tier or alias inherits the session's provider (`workbench` under " +
+      "that is not a tier inherits the session's provider (`workbench` under " +
       "`workbench/auto`) and fails. When the user named no model, prefer the tier " +
       "names. Omit `model` to inherit the session model, " +
       "and omit it when the session is a local model (oss-120b) so children stay on " +

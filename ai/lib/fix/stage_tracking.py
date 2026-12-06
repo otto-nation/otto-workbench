@@ -10,6 +10,7 @@ reads as ``DEFERRED``.
 from __future__ import annotations
 
 import re
+from enum import StrEnum
 from pathlib import Path
 
 import fix.tracking
@@ -258,3 +259,37 @@ def plan_is_usable(plan: ItemPlan) -> bool:
         return False
     return not any(unsafe_relpath(path) for path in plan.files)
 
+
+class PlanProblem(StrEnum):
+    """Why an item has no usable plan. Persisted in trail events; do not rename."""
+
+    UNTICKED = "unticked"
+    NO_FILES = "no_files"
+    NO_CHANGE = "no_change"
+    NO_REASON = "no_reason"
+    UNSAFE_PATH = "unsafe_path"
+    INVALID = "invalid"
+
+
+def plan_problems(plan: ItemPlan | None) -> list[PlanProblem]:
+    """What stops `plan` being handed to the implementer; empty when it may be.
+
+    None is an item whose section the agent never ticked. A plan that is
+    unusable for a reason none of the specific ones names is INVALID, so the
+    answer is never empty for a plan `plan_is_usable` refuses.
+    """
+    if plan is None:
+        return [PlanProblem.UNTICKED]
+    problems: list[PlanProblem] = []
+    if plan.verdict is PlanVerdict.FIX:
+        if not plan.files:
+            problems.append(PlanProblem.NO_FILES)
+        if not plan.change.strip():
+            problems.append(PlanProblem.NO_CHANGE)
+    elif not plan.reason.strip():
+        problems.append(PlanProblem.NO_REASON)
+    if any(unsafe_relpath(path) for path in plan.files):
+        problems.append(PlanProblem.UNSAFE_PATH)
+    if not problems and not plan_is_usable(plan):
+        problems.append(PlanProblem.INVALID)
+    return problems

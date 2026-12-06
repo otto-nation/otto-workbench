@@ -268,6 +268,16 @@ def cmd_focus(argv: list[str], ctx: pr.context.ResolvedContext, **kw) -> int:
 # ── CLI ─────────────────────────────────────────────────────────────────────
 
 # Custom handlers for commands that need more than passthrough.
+#
+# Each is called as ``handler(argv, ctx, **kw)``. A command not listed here is a
+# delegate, called as ``handler(argv)``, so a handler that takes ``ctx`` and is
+# missing from this table registers cleanly and fails with a TypeError only when
+# run (tests/pr_cli_handlers_test.py holds the two tables to each other).
+#
+# ``ctx.worktree_root`` is None for a PR with no local checkout, whether or not
+# ``--repo-dir`` was passed. A handler that needs only a directory — for config,
+# backend preflight or a subprocess cwd — falls back to ``kw["original_repo_dir"]``
+# rather than calling ``ctx.require_worktree()``, which exits.
 _CUSTOM = {
     "create":   cmd_create,
     "status":   cmd_status,

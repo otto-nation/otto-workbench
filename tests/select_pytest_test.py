@@ -227,6 +227,15 @@ def test_a_change_to_a_tests_dir_support_module_selects_its_suites():
     }
 
 
+@pytest.mark.parametrize("changed", ["ai/bin/resolve-architecture", "ai/claude/bin/claude-bash-guard"])
+def test_a_new_entry_point_selects_the_suite_that_counts_them(changed):
+    """`SHIM_COUNT` goes stale on `main` when adding a script under a bin
+    directory selects nothing that counts them."""
+    mapping = sp.dependency_map()
+    assert sp._selects("tests/validate_entry_points_test.py",
+                       mapping["tests/validate_entry_points_test.py"], [changed])
+
+
 def test_a_script_subject_carries_the_scripts_own_imports():
     """A test naming a bin/ script is testing what that script imports.
 

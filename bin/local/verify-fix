@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# The checks a fix pass runs on its own edits before it commits them — this
+# repo's `fix.verify_command` (.workbench.yml).
+#
+# Two gates, in order: every convention validator, then the tests the working
+# tree reaches directly. The validators come first because a pass's edits can
+# break one without touching a test — a nesting depth, a composed doc left stale
+# by a contract edit — and a verify that ran tests alone reported `green` over
+# a tree that pre-push then refused. The validators carry no test names, so a
+# red validator run is never labelled pre-existing against the base: the pass
+# stays red, which is the safe direction.
+#
+# The base re-run of a red verdict (WORKBENCH_FIX_BASELINE) skips the validators.
+# It only happens once the pass's own run named failing tests, which means the
+# validators already passed on the pass tree; running them again at the base
+# spends the budget on a question nobody asked and can fail it for a violation
+# the pass itself fixed.
+#
+# Usage: bin/local/verify-fix
+# Environment: WORKBENCH_FIX_BASE, WORKBENCH_FIX_PATHS_FILE and
+#              WORKBENCH_FIX_BASELINE, exported by the fix engine, reach
+#              run-tests unchanged.
+# Exit status: the first failing gate's own; 0 only when both pass.
+
+set -euo pipefail
+
+_SELF="$(readlink "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")"
+REPO_ROOT="$(cd "$(dirname "$_SELF")/../.." && pwd)"
+
+if [[ $# -gt 0 ]]; then
+  if [[ $# -eq 1 && ( "$1" == "-h" || "$1" == "--help" ) ]]; then
+    sed -n '2,/^$/p' "$_SELF" | sed 's/^# \{0,1\}//'; exit 0
+  fi
+  echo "verify-fix takes no arguments, got: $1" >&2; exit 2
+fi
+
+[[ -n "${WORKBENCH_FIX_BASELINE:-}" ]] || "$REPO_ROOT/bin/local/validate-all" --quiet
+exec "$REPO_ROOT/bin/local/run-tests" --changed --direct

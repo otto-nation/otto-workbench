@@ -247,6 +247,11 @@ def preflight(models: PhaseModels, trail, cwd: str) -> bool:
     requesting it; ``cwd`` is the worktree whose tools the run would use, for a
     backend that has to ask them what they serve. Returns False to abort —
     backends fail open when they cannot tell.
+
+    ``trail`` is a real ``core.trail.Trail``, not a stand-in that records
+    decisions: the backends also write ``trail.info`` (Claude and Vertex) and
+    ``trail.warn`` (a Pi check that fails open). A command running this outside
+    a full run starts one with ``Trail.start(..., record=False)``.
     """
     return _get_module().preflight(models, trail, cwd)
 

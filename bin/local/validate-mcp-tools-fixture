@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# Validates that tests/fixtures/mcp_tools.json matches the tool set the MCP
+# server discovers.
+#
+# The golden file is checked by tests/mcp_server_test.py as well, but pre-push
+# skips pytest when a diff reaches more files than its cap, and a change to a
+# `pr` subcommand reaches nearly all of them. Validators always run, so the
+# staleness surfaces before the push instead of in CI.
+#
+# Freshness only; the generator owns what the fixture should say.
+#
+# Usage: bin/local/validate-mcp-tools-fixture [--quiet]
+# Exit codes: 0 if the fixture is current; 1 if stale; 2 on a usage error.
+
+set -euo pipefail
+
+_SELF="$(readlink "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")"
+REPO_ROOT="${REPO_ROOT:-$(cd "$(dirname "$_SELF")/../.." && pwd)}"
+
+usage() {
+  cat <<EOF
+Usage: $(basename "$0") [--quiet]
+
+Check that tests/fixtures/mcp_tools.json matches the tools the MCP server discovers.
+
+Options:
+  --quiet     Suppress output on success
+  -h, --help  Show this help
+EOF
+}
+
+QUIET=false
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --quiet) QUIET=true; shift ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
+  esac
+done
+
+# The generator prints the reason itself, and a failure to run it at all
+# surfaces as its own error — this script adds nothing to either.
+"$REPO_ROOT/bin/local/generate-mcp-tools-fixture" --check
+$QUIET || echo "✓ mcp tools fixture current"

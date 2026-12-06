@@ -192,8 +192,11 @@ export function subagentTierGuidelines(tiers: PartialTiers): string[] {
       "(`deep`, `standard`, `light`) as `model` on the subagent tool. The workbench " +
       "resolves those names to `models.*` in config.yml. Do not pass opus, grok, gemini, " +
       "or any other hardcoded model name: those aliases are rewritten to the matching " +
-      "tier unless the user named that model on this turn. A `provider/id` the user " +
-      "named outright is passed through. Omit `model` to inherit the session model, " +
+      "tier unless the user named that model on this turn. A model the user named " +
+      "outright goes in as `provider/id` and is passed through; a bare id with no `/` " +
+      "that is not a tier inherits the session's provider (`workbench` under " +
+      "`workbench/auto`) and fails. When the user named no model, prefer the tier " +
+      "names. Omit `model` to inherit the session model, " +
       "and omit it when the session is a local model (oss-120b) so children stay on " +
       "that server.\n" +
       rows.join("\n"),

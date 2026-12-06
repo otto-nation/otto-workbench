@@ -72,7 +72,7 @@ Pi has no \`Skill\` tool. Where a Superpowers instruction says to invoke a skill
 
 Pi ships no standard subagent tool. If one such as \`subagent\` is available, use it for Superpowers subagent workflows; otherwise do the work in this session or explain the missing capability, rather than inventing \`Task\` calls. Where \`references/pi-tools.md\` names \`pi-subagents\`, read it as whichever subagent tool is installed.
 
-Superpowers names model tiers (cheap, standard, most capable), not models. Pass the workbench tier (\`deep\`, \`standard\`, \`light\`) as \`model\` on the subagent tool — those resolve to \`models.*\` in config.yml. Do not pass opus, grok, gemini, or a concrete model id unless the user named that model on this turn. Omit \`model\` when this session pins subagents to the parent model, or when the session is a local model (oss-120b).
+Superpowers names model tiers (cheap, standard, most capable), not models. Pass the workbench tier (\`deep\`, \`standard\`, \`light\`) as \`model\` on the subagent tool — those resolve to \`models.*\` in config.yml. Do not pass opus, grok, gemini, or a concrete model id unless the user named that model on this turn; then pass it as \`provider/id\` (a bare id inherits \`workbench\` under \`workbench/auto\` and fails). Omit \`model\` when this session pins subagents to the parent model, or when the session is a local model (oss-120b).
 
 Pi ships no standard task-list tool. If an installed todo/task tool is available, use it; otherwise track work in a plan file or a repo-local \`TODO.md\`. Treat \`TodoWrite\` references as this task-tracking action.
 

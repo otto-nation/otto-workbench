@@ -13,9 +13,12 @@ skip: "Do not use when doing the work directly in this session with no agent dis
 The central rule for briefing, running, concurrently running, and reviewing AI
 agents. Routing between models is the harness's job: pass a workbench tier
 (`deep`, `standard`, `light`) as `model` on the subagent tool, never opus, grok,
-gemini, or a `provider/id`, unless the user named that model on this turn.
-Rebase-output, fix-pass, and test specifics live with their owners (pointers
-below).
+gemini, or a `provider/id` of your own choosing. The exception is a model the
+user named on this turn: it goes in outright as `provider/id`, because a bare id
+with no `/` that is not a tier inherits the session's provider
+(`workbench` under `workbench/auto`) and fails. Where the user named no model,
+use the tier name. Rebase-output, fix-pass, and test specifics live with their
+owners (pointers below).
 
 ## Implementation
 

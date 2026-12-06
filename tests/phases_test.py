@@ -84,5 +84,5 @@ class TestVocabularyIsClosed:
         assert {a.value for a in AgentKind} == {"reviewer", "reviewer-lite"}
         assert {m.value for m in Mode} == {"pr", "self"}
         assert {d.value for d in PhaseDomain} == {
-            "review", "comments", "ci", "rebase", "describe",
+            "review", "comments", "ci", "rebase", "describe", "focus",
         }

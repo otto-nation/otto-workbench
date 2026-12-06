@@ -77,6 +77,7 @@ class ReviewFlags:
     issue_link: str = ""
     # The operator's --focus texts and --focus-file contents, already validated.
     focus: tuple[str, ...] = ()
+    expand_focus: bool = False
     max_parallel: int | None = None
     max_cost: float | None = None
     model: str | None = None
@@ -268,6 +269,7 @@ def run_pr_review(
             max_groups=flags.max_groups, skip_phases=flags.skip_phases,
             disprove=flags.disprove, generated=flags.generated,
             recover_sha=recover_sha, focus=flags.focus,
+            expand_focus=flags.expand_focus,
         )
         wall_ms = review.invoke.run(request)
 
@@ -399,6 +401,7 @@ def run_self_review(
         max_groups=flags.max_groups, skip_phases=flags.skip_phases,
         disprove=flags.disprove, generated=flags.generated,
         recover_sha=recover_sha, fix_pass=flags.fix, focus=flags.focus,
+        expand_focus=flags.expand_focus,
         may_publish=flags.may_publish,
         full_review=flags.force,
         resume_fix=resume_fix,

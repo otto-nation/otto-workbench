@@ -123,6 +123,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--focus", action="append", default=[], metavar="TEXT",
                         help="An operator focus area (repeatable); review reads "
                              "--focus-file and forwards its text here")
+    parser.add_argument("--expand-focus", action="store_true",
+                        help="Expand --focus text with the deep model before reviewing")
     parser.add_argument(
         "--max-parallel", type=int, default=DEFAULT_MAX_PARALLEL,
         help="Max concurrent group reviews (default: from the machine slot pool, cap 4)",

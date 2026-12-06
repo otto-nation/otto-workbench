@@ -1020,6 +1020,7 @@ Exit codes: `0` ok · `1` failure · `2` usage · `75` tempfail · `130` cancell
 | `--issue` `<url>` | Related issue to include in the review prompt. |
 | `--focus` `<text>` | An area the review must cover (repeatable; each text at most 4096 bytes; at most 5 texts). |
 | `--focus-file` `<path>` | A file whose contents are a focus area (repeatable; each file at most 4096 bytes; at most 5 texts). |
+| `--expand-focus` | Expand --focus text with the configured deep model before reviewing. |
 | `--base`, `--onto` `<base>` | Branch to review against, as a bare name. Default: the PR's base, else the branch this one is stacked on, else the repo's default branch. |
 | `--max-parallel` `<n>` | Max concurrent group reviews (default: from the machine slot pool, cap 4). |
 | `--max-cost` `<usd>` | Max total review cost in USD. |
@@ -1150,6 +1151,16 @@ Exit codes: `0` ok · `1` failure · `2` usage — writes nothing remotely; [con
 | `--json` | Print the choices document. |
 
 Exit codes: `0` ok · `1` failure · `2` usage — writes nothing remotely; [contract](ai-automation.md#pr-models-contract)
+
+**`pr focus`** — Expand a terse review focus into a thorough prompt (JSON)
+
+| Flag | Description |
+|------|-------------|
+| `--focus` `<text>` | An area the review must cover (repeatable; each text at most 4096 bytes; at most 5 texts). |
+| `--focus-file` `<path>` | A file whose contents are a focus area (repeatable; each file at most 4096 bytes; at most 5 texts). |
+| `--json` | Print the expanded focus as JSON. |
+
+Exit codes: `0` ok · `1` failure · `2` usage — writes nothing remotely; [contract](ai-automation.md#pr-focus-contract)
 
 **`pr batch plan`** — Show which PRs need which steps
 
@@ -1403,6 +1414,7 @@ resolution, model selection, and Vertex quota preflight are in
 | `--issue` `<url>` | Related issue to include in the review prompt. |
 | `--focus` `<text>` | An area the review must cover (repeatable; each text at most 4096 bytes; at most 5 texts). |
 | `--focus-file` `<path>` | A file whose contents are a focus area (repeatable; each file at most 4096 bytes; at most 5 texts). |
+| `--expand-focus` | Expand --focus text with the configured deep model before reviewing. |
 | `--base`, `--onto` `<base>` | Branch to review against, as a bare name. Default: the PR's base, else the branch this one is stacked on, else the repo's default branch. |
 | `--max-parallel` `<n>` | Max concurrent group reviews (default: from the machine slot pool, cap 4). |
 | `--max-cost` `<usd>` | Max total review cost in USD. |

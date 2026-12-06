@@ -125,7 +125,8 @@
               "rebase",
               "prepush_fix",
               "describe",
-              "create"
+              "create",
+              "focus"
             ]
           }
         }

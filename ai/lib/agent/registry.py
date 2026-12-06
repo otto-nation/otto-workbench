@@ -327,6 +327,13 @@ _SPECS: tuple[PhaseSpec, ...] = (
         shape=PhaseShape.PROMPT,
         scales_with_omitted=False,
     ),
+    PhaseSpec(
+        Phase.FOCUS, PhaseDomain.FOCUS, "Focus expand",
+        tier=Tier.DEEP,
+        thinking=Thinking.MEDIUM,
+        shape=PhaseShape.PROMPT,
+        scales_with_omitted=False,
+    ),
 )
 
 PHASES: dict[Phase, PhaseSpec] = {s.phase: s for s in _SPECS}
@@ -378,7 +385,7 @@ def is_read_only_fix_phase(phase: str) -> bool:
 
 # Deep comments stages that refuse the light tier, same as the review domain.
 LIGHT_FLOOR_PHASES: frozenset[Phase] = frozenset(
-    {Phase.COMMENTS_PLAN, Phase.COMMENTS_ESCALATE}
+    {Phase.COMMENTS_PLAN, Phase.COMMENTS_ESCALATE, Phase.FOCUS}
 )
 
 # The phases whose retry budget `agent.phases.phase_retry_turns` actually

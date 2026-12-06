@@ -41,6 +41,7 @@ class PhaseDomain(StrEnum):
     CI = "ci"
     REBASE = "rebase"
     DESCRIBE = "describe"
+    FOCUS = "focus"
 
 
 class PhaseShape(StrEnum):
@@ -95,6 +96,8 @@ class Phase(StrEnum):
     DESCRIBE = "describe"
     # PR title and body for a new PR — `pr create`
     CREATE = "create"
+    # Expand operator --focus text with the deep model — `pr focus` / `--expand-focus`
+    FOCUS = "focus"
 
     @property
     def model_env_key(self) -> str:

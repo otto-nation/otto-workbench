@@ -416,7 +416,7 @@ def test_main_reports_contention_and_exits_75(mock_resolve, worktree, capsys):
 _RESOLVES_LOCALLY = {
     "create": False, "status": True, "ci": False, "review": False,
     "comments": False, "fix": False, "rebase": False, "update": False, "push": True, "describe": False,
-    "stack": True, "board": False, "models": False, "batch": False, "target": True, "gc": False,
+    "stack": True, "board": False, "models": False, "focus": True, "batch": False, "target": True, "gc": False,
 }
 
 # Which commands fetch and fast-forward the worktree first. The old
@@ -425,7 +425,7 @@ _RESOLVES_LOCALLY = {
 _FETCHES = {
     "create": False, "status": False, "ci": True, "review": True,
     "comments": True, "fix": True, "rebase": False, "update": False, "push": False, "describe": True,
-    "stack": False, "board": False, "models": False, "batch": False, "target": False, "gc": False,
+    "stack": False, "board": False, "models": False, "focus": False, "batch": False, "target": False, "gc": False,
 }
 
 # Which bare invocations may create a worktree. Flag variants that flip this
@@ -434,7 +434,7 @@ _FETCHES = {
 _CREATES_WORKTREE = {
     "create": False, "status": False, "ci": False, "review": False,
     "comments": False, "fix": True, "rebase": True, "update": True, "push": False, "describe": False,
-    "stack": False, "board": False, "models": False, "batch": False, "target": False, "gc": False,
+    "stack": False, "board": False, "models": False, "focus": False, "batch": False, "target": False, "gc": False,
 }
 
 
@@ -512,6 +512,7 @@ _DECLARED_LOCKS = {
     ("stack", ()): _NO,
     ("board", ()): _NO,
     ("models", ()): _NO,
+    ("focus", ()): _NO,
     ("batch", ()): _NO,
     ("batch", ("run", "--checkout", "/r")): _NO,
     ("batch", ("run", "--continue", "r")): _NO,

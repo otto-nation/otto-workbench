@@ -140,7 +140,7 @@ CONTRACT = core.command_contract.CommandContract(
             ("--max-parallel", "--max-cost", "--model", "--effort",
              "--max-groups", "--generated")),
         core.command_contract.FlagGroup(
-            "Steering", ("--issue", "--focus", "--focus-file")),
+            "Steering", ("--issue", "--focus", "--focus-file", "--expand-focus")),
         core.command_contract.FlagGroup(
             "Output", ("--json-summary", "-V")),
         core.command_contract.FlagGroup(
@@ -182,7 +182,7 @@ CONTRACT = core.command_contract.CommandContract(
             "flag conflicts (--fix without --self, --push without "
             "--fix, --recover with --force, --no-post with --post, "
             "--track with a mode or without --self); no target; a "
-            "removed subcommand; bad --focus; unresolvable --base; "
+            "removed subcommand; bad --focus; --expand-focus without --focus; unresolvable --base; "
             "every agent failed; no PR/review file for a mode; --publish "
             "with no pending draft or a moved head; --post of a too-large "
             "draft; a mode with --fix; --fix on a drifted recover; owner "
@@ -285,6 +285,10 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--issue", metavar="URL",
                         help="Related issue to include in the review prompt")
     review.focus.add_focus_args(parser)
+    parser.add_argument(
+        "--expand-focus", action="store_true",
+        help="Expand --focus text with the configured deep model before reviewing",
+    )
     # `--onto` is accepted for symmetry with `pr rebase`, which spells the same
     # question that way. The value differs in kind from that one, though: this
     # is a bare branch name resolved as `origin/<name>`, where rebase takes any
@@ -339,6 +343,7 @@ def _flags(args, argv: list[str], generator_version: str) -> review.run.ReviewFl
         issue_link=args.issue or "",
         # getattr: suites build `args` by hand, without `_main_body`'s validation.
         focus=getattr(args, "focus_texts", ()),
+        expand_focus=getattr(args, "expand_focus", False),
         max_parallel=args.max_parallel,
         max_cost=args.max_cost,
         model=args.model,
@@ -721,6 +726,10 @@ def _main_body(parsed, argv: list[str], json_stdout_fd: int | None) -> int:
         review.focus.operator_areas(parsed.focus_texts)
     except review.focus.FocusInputError as exc:
         core.log.error(str(exc))
+        return 1
+
+    if getattr(parsed, "expand_focus", False) and not parsed.focus_texts:
+        core.log.error("--expand-focus requires --focus or --focus-file")
         return 1
 
     # One line, and the whole of it: the review's `generator:` marker names

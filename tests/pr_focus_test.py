@@ -1,0 +1,220 @@
+"""`pr focus --json` wiring: usage exits, PR vs local metadata, fail-closed expansion."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from conftest import make_ctx
+
+import cli.pr_focus
+import gh.client
+import review.collect
+import review.focus_expand
+from cli.needs import LOCAL, NO_LOCK, Need
+from cli.registry import COMMANDS
+from core.exit_codes import ExitCode
+from core.tool_parser import EXIT_USAGE
+from gh.types import PRMetadata
+from review.focus_expand import ExpandedFocus, FocusExpandError
+
+
+def _stub_expand(monkeypatch, text="Auth races\nCheck both stores.", model="claude-opus-4-5"):
+    seen = {}
+
+    def expand(src, ctx, **kwargs):
+        seen["text"] = src
+        seen["ctx"] = ctx
+        seen["kwargs"] = kwargs
+        return ExpandedFocus(text=text, model=model)
+
+    monkeypatch.setattr(review.focus_expand, "expand_focus_text", expand)
+    monkeypatch.setattr("agent.backend.preflight", lambda *a, **k: True)
+    monkeypatch.setattr("agent.phases.reject_removed_provider_env", lambda: None)
+    return seen
+
+
+def test_missing_json_exits_2(capsys):
+    code = cli.pr_focus.cmd_focus(["--focus", "auth"], make_ctx())
+    assert code == EXIT_USAGE
+    assert "pr focus needs --json" in capsys.readouterr().err
+
+
+def test_missing_focus_exits_2(capsys):
+    code = cli.pr_focus.cmd_focus(["--json"], make_ctx())
+    assert code == EXIT_USAGE
+    assert "exactly one --focus" in capsys.readouterr().err
+
+
+def test_two_focus_texts_exit_2(capsys):
+    code = cli.pr_focus.cmd_focus(
+        ["--json", "--focus", "a", "--focus", "b"], make_ctx(),
+    )
+    assert code == EXIT_USAGE
+    assert "exactly one --focus" in capsys.readouterr().err
+
+
+def test_empty_focus_exits_2(capsys):
+    code = cli.pr_focus.cmd_focus(["--json", "--focus", ""], make_ctx())
+    assert code == EXIT_USAGE
+    assert "empty" in capsys.readouterr().err
+
+
+def test_pr_mode_reads_github_and_prints_compact_json(monkeypatch, capsys):
+    seen = _stub_expand(monkeypatch)
+
+    def fake_view(pr, *fields, repo="", cwd=None):
+        seen["view"] = (pr, fields, repo, cwd)
+        return {
+            "title": "Fix auth",
+            "body": "Harden the lock.",
+            "files": [{"path": "auth.go"}],
+        }
+
+    monkeypatch.setattr(gh.client, "pr_view", fake_view)
+    code = cli.pr_focus.cmd_focus(
+        ["--json", "--focus", "auth races"], make_ctx(pr_number=7, repo="o/r"),
+    )
+    assert code == 0
+    out = capsys.readouterr().out
+    doc = json.loads(out)
+    assert doc == {
+        "schema": 1,
+        "focus": "Auth races\nCheck both stores.",
+        "model": "claude-opus-4-5",
+    }
+    assert "\n  " not in out
+    assert seen["view"][0] == 7
+    assert seen["view"][2] == "o/r"
+    assert seen["text"] == "auth races"
+    assert seen["ctx"].title == "Fix auth"
+    assert seen["ctx"].files == ("auth.go",)
+    assert seen["kwargs"]["repo"] == "o/r"
+    assert seen["kwargs"]["pr"] == "7"
+
+
+def test_local_branch_falls_back_to_git_metadata(monkeypatch, capsys):
+    seen = _stub_expand(monkeypatch)
+
+    def fake_meta(wt_path, base=None):
+        seen["meta"] = (wt_path, base)
+        return PRMetadata(
+            title="branch title", body="", head="feat", base="main",
+            head_sha="abc", additions=1, deletions=0, changed_files=1,
+            files=[{"path": "a.py", "additions": 1, "deletions": 0}],
+        )
+
+    monkeypatch.setattr(review.collect, "fetch_branch_metadata", fake_meta)
+    monkeypatch.setattr(gh.client, "pr_view", lambda *a, **k: pytest.fail("used GitHub"))
+    code = cli.pr_focus.cmd_focus(
+        ["--json", "--focus", "auth"],
+        make_ctx(pr_number=None, worktree_root=Path("/wt")),
+    )
+    assert code == 0
+    assert seen["meta"][0] == "/wt"
+    assert seen["ctx"].title == "branch title"
+    assert seen["ctx"].files == ("a.py",)
+    assert json.loads(capsys.readouterr().out)["focus"].startswith("Auth races")
+
+
+def test_github_fetch_failure_exits_1(monkeypatch, capsys):
+    _stub_expand(monkeypatch)
+    monkeypatch.setattr(gh.client, "pr_view", lambda *a, **k: {})
+    code = cli.pr_focus.cmd_focus(["--json", "--focus", "auth"], make_ctx())
+    captured = capsys.readouterr()
+    assert code == 1
+    assert "failed to fetch PR" in captured.err
+    assert captured.out == ""
+
+
+def test_expand_error_exits_1_with_empty_stdout(monkeypatch, capsys):
+    monkeypatch.setattr("agent.backend.preflight", lambda *a, **k: True)
+    monkeypatch.setattr("agent.phases.reject_removed_provider_env", lambda: None)
+    monkeypatch.setattr(
+        gh.client, "pr_view",
+        lambda *a, **k: {"title": "t", "body": "", "files": []},
+    )
+    monkeypatch.setattr(
+        review.focus_expand, "expand_focus_text",
+        lambda *a, **k: (_ for _ in ()).throw(FocusExpandError("nope")),
+    )
+    code = cli.pr_focus.cmd_focus(["--json", "--focus", "auth"], make_ctx())
+    assert code == 1
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert "nope" in captured.err
+
+
+def test_focus_file_is_accepted(monkeypatch, tmp_path, capsys):
+    seen = _stub_expand(monkeypatch)
+    monkeypatch.setattr(
+        gh.client, "pr_view",
+        lambda *a, **k: {"title": "t", "body": "", "files": []},
+    )
+    path = tmp_path / "notes.md"
+    path.write_text("from file\n")
+    code = cli.pr_focus.cmd_focus(
+        ["--json", "--focus-file", str(path)], make_ctx(),
+    )
+    assert code == 0
+    assert seen["text"] == "from file"
+
+
+def test_registry_declares_a_lock_free_local_read():
+    spec = COMMANDS["focus"]
+    assert spec.need == Need(LOCAL, update=False, locks=NO_LOCK)
+    assert spec.takes_target is False
+    assert spec.script is None
+    assert spec.parses_own_argv is False
+
+
+def test_pr_dispatches_focus_through_custom_with_ctx(monkeypatch):
+    import cli.pr
+    seen = {}
+
+    def fake(argv, ctx, **kw):
+        seen["argv"] = list(argv)
+        seen["ctx"] = ctx
+        seen["kw"] = kw
+        return 0
+
+    monkeypatch.setattr("cli.pr_focus.cmd_focus", fake)
+    ctx = make_ctx()
+    rc = cli.pr.cmd_focus(["--json", "--focus", "auth"], ctx, original_repo_dir="/w")
+    assert rc == 0
+    assert seen["ctx"] is ctx
+    assert seen["kw"]["original_repo_dir"] == "/w"
+    assert "focus" in cli.pr._CUSTOM
+
+
+def test_pr_without_worktree_uses_original_repo_dir(monkeypatch, tmp_path):
+    seen = _stub_expand(monkeypatch)
+    monkeypatch.setattr(
+        gh.client, "pr_view",
+        lambda *a, **k: {"title": "t", "body": "", "files": []},
+    )
+    code = cli.pr_focus.cmd_focus(
+        ["--json", "--focus", "auth"], make_ctx(pr_number=7, repo="o/r", worktree_root=None),
+        original_repo_dir=str(tmp_path),
+    )
+    assert code == 0
+    assert seen["kwargs"]["cwd"] == tmp_path
+
+
+def test_preflight_gets_a_trail_with_info_and_warn(monkeypatch, tmp_path):
+    _stub_expand(monkeypatch)
+    got = {}
+    monkeypatch.setattr(
+        "agent.backend.preflight",
+        lambda models, trail, cwd: got.setdefault("trail", trail) and True,
+    )
+    monkeypatch.setattr(
+        gh.client, "pr_view",
+        lambda *a, **k: {"title": "t", "body": "", "files": []},
+    )
+    cli.pr_focus.cmd_focus(
+        ["--json", "--focus", "auth"], make_ctx(pr_number=7, repo="o/r", worktree_root=None),
+        original_repo_dir=str(tmp_path),
+    )
+    assert callable(got["trail"].info) and callable(got["trail"].warn)

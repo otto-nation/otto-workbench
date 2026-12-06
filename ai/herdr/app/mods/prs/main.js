@@ -8,9 +8,13 @@ import { renderBatchTab } from "./workflows_view.js";
 import { renderFileList, renderDiff } from "./files_view.js";
 import { MONO, LAYOUT } from "./_lib/tokens.js";
 import { actionBarWarn, actionsFor, prArgv } from "./_lib/actions.js";
+import {
+  EXPAND_TIMEOUT_MS, expandButtonState, expandErrorMessage, focusArgv,
+  initialFocusState, onFocusInputChange, parseExpandResult, resolveLaunchFocus,
+} from "./_lib/focus_expand.js";
 import { overlayAfter, overlayActionForExit } from "./_lib/board_overlay.js";
 import { fixesFor } from "./_lib/pr_fixes.js";
-import { readReview, loadFilesIncremental, loadPatch, toolCall } from "./_lib/board_data.js";
+import { readReview, loadFilesIncremental, loadPatch, toolCall, invoke } from "./_lib/board_data.js";
 import { patchRows, summarize } from "./_lib/diff.js";
 import { COPIED_MS } from "./_lib/pr_link.js";
 import { switchArgv, parseSwitch, openForReviewState, spaceFor } from "./_lib/worktree.js";
@@ -55,7 +59,12 @@ export default class PrsBoard extends Board {
       fetchChoices(exec, { on: this.detail?.on ?? null, cwd: this.detail?.cwd })
     ));
     this.focusInput = InputState.new({ placeholder: "Focus" });
-    this.focusInput.on("change", () => this.acx.notify());
+    this.focusState = initialFocusState();
+    this.focusReqId = 0;
+    this.focusInput.on("change", () => {
+      this.focusState = onFocusInputChange(this.focusState, this.focusInput.value());
+      this.acx.notify();
+    });
     this.onDetailSwitch = (pr) => {
       const prev = this.detail;
       if (prev && (prev.repo !== pr.repoSlug || prev.number !== pr.number)) {
@@ -81,6 +90,8 @@ export default class PrsBoard extends Board {
     this.opening = false;
     this.copied = null;
     this.focusInput?.set_value("");
+    this.focusState = initialFocusState();
+    this.focusReqId += 1;
     this.models.reset();
   }
 
@@ -139,15 +150,71 @@ export default class PrsBoard extends Board {
     });
   }
 
+  launchFocus() {
+    const d = this.detail;
+    return resolveLaunchFocus(
+      this.focusState, this.focusInput?.value?.() ?? "", d?.features ?? [],
+    );
+  }
+
   actions() {
     const d = this.detail;
+    const { focus, expandFocus } = this.launchFocus();
     return actionsFor({
       repo: d.repo, number: d.number, repoDir: d.cwd, run: (d.runs ?? [])[0] ?? null,
       headMoved: d.headMoved, batchBusy: d.batchBusy || this.launching, live: this.launching ? null : (this.live ?? d.live),
       starting: this.launcher.starting && Boolean(this.selectedPr) && this.launcher.involvesPr(this.selectedPr),
       finished: this.finishedId, features: d.features, own: d.own, lock: d.lock,
-      focus: this.focusInput?.value?.() ?? "",
+      focus, expandFocus,
     });
+  }
+
+  expandFocus() {
+    const d = this.detail;
+    if (!d) return;
+    const text = (this.focusInput?.value?.() ?? "").trim();
+    const button = expandButtonState({
+      rawInput: text, expanding: false, features: d.features ?? [], repoDir: d.cwd,
+      mode: this.focusState.mode,
+    });
+    if (!button.enabled) return;
+    const reqId = ++this.focusReqId;
+    this.focusState = { mode: "expanding", source: text, text: null, model: null, error: null };
+    this.acx.notify();
+    this.acx.spawn(async () => {
+      const argv = focusArgv(d.number, d.cwd, text);
+      const [cmd, ...args] = argv;
+      const ran = await invoke(exec, { cwd: d.cwd, on: d.on }, cmd, args, { timeout: EXPAND_TIMEOUT_MS });
+      if (reqId !== this.focusReqId) return;
+      if ((this.focusInput?.value?.() ?? "").trim() !== text) return;
+      if (this.detail?.repo !== d.repo || this.detail?.number !== d.number) return;
+      if (!ran.ok) {
+        this.focusState = {
+          mode: "error", source: text, text: null, model: null,
+          error: expandErrorMessage(ran.error),
+        };
+        this.acx.notify();
+        return;
+      }
+      const parsed = parseExpandResult(ran.stdout);
+      if (!parsed.ok) {
+        this.focusState = {
+          mode: "error", source: text, text: null, model: null,
+          error: expandErrorMessage(parsed.error),
+        };
+      } else {
+        this.focusState = {
+          mode: "expanded", source: text, text: parsed.focus, model: parsed.model, error: null,
+        };
+      }
+      this.acx.notify();
+    });
+  }
+
+  useOriginalFocus() {
+    const text = (this.focusInput?.value?.() ?? "").trim();
+    this.focusState = { mode: "original", source: text, text: null, model: null, error: null };
+    this.acx.notify();
   }
 
   // Post actions ask first; everything else runs at once.
@@ -180,9 +247,9 @@ export default class PrsBoard extends Board {
     this.acx.spawn(async (cx) => {
       let res;
       try {
-        const focus = this.focusInput?.value?.() ?? "";
+        const { focus, expandFocus } = this.launchFocus();
         const rawArgv = (action.id === "review" || action.id === "rerun")
-          ? prArgv(action.id, d.number, cwd, { focus })
+          ? prArgv(action.id, d.number, cwd, { focus, expandFocus })
           : action.argv;
         const argv = hcRunArgv({
           repo: d.repo, number: d.number, action: action.id, cwd, on,
@@ -455,6 +522,18 @@ export default class PrsBoard extends Board {
         onCancel: () => { this.confirm = null; this.acx.notify(); },
         trailing: this.models.render(),
         focusInput: this.focusInput,
+        focusExpand: {
+          button: expandButtonState({
+            rawInput: this.focusInput?.value?.() ?? "",
+            expanding: this.focusState?.mode === "expanding",
+            features: this.detail?.features ?? [],
+            repoDir: this.detail?.cwd,
+            mode: this.focusState?.mode ?? "raw",
+          }),
+          state: this.focusState,
+          onExpand: () => this.expandFocus(),
+          onUseOriginal: () => this.useOriginalFocus(),
+        },
       }),
       outputPanel: this.output && renderOutput({
         ...this.output,

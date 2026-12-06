@@ -528,7 +528,8 @@
     "batch-session",
     "target-session",
     "queue-lanes",
-    "cache-age"
+    "cache-age",
+    "focus-expand"
   ],
   "stamp": ""
 }

@@ -428,7 +428,7 @@ competes with `job_start`/`run_in_background` as a way to spawn work.
   The board has This/All spaces; Team shows others' PRs and Mine shows yours, never the same PR on both; Team, Mine and the Batch page share one filter bar: Show (Drafts per tab, hidden by default; Landed; Empty lanes; Hide bots on Team), Repo when there is a choice, Label, and Author on Team; each value is included or hidden; active filters are removable tags with Clear on the same row; lanes with no PRs are hidden unless Empty lanes is on; in All spaces a Repo group filters by repository; a click opens the PR (the herdr panel fills with it; fullscreen keeps the list beside it unless the PR is expanded, then the window is that PR; the web keeps the list) with the latest run as a card, a History toggle for the stack, a click into the review, and actions:
   review, re-run, recover, post, dismiss, cancel, and watch. Each but cancel and watch runs
   `pr review --pr N --repo-dir DIR` as a labelled `hc` terminal; watch shows the run output in the pane and can open it as a tab.
-  Files is an outline toggle that lists the PR's changed files (from `gh api …/pulls/N/files`, page 1 first then the rest in parallel) and shows a file's diff inline (first 1,500 lines); files marked `linguist-generated` in `.gitattributes` sort last and are left out of the header's file and line counts; Session checks the PR out with `wt switch pr:N` and selects, or opens, a space on that worktree (this machine only). Review is `pr review` with optional `--focus`; a click paints the next lane at once (`pendingLane`) until `pr board` confirms. On Team, Review Ready (an unposted run) outranks Needs My Review.
+  Files is an outline toggle that lists the PR's changed files (from `gh api …/pulls/N/files`, page 1 first then the rest in parallel) and shows a file's diff inline (first 1,500 lines); files marked `linguist-generated` in `.gitattributes` sort last and are left out of the header's file and line counts; Session checks the PR out with `wt switch pr:N` and selects, or opens, a space on that worktree (this machine only). Review is `pr review` with optional `--focus` (Expand / `--expand-focus` when board `features` include `focus-expand`); a click paints the next lane at once (`pendingLane`) until `pr board` confirms. On Team, Review Ready (an unposted run) outranks Needs My Review.
   Mine's Batch button (with "running" beside it while runs are active) opens a Batch page: running runs with Log/Cancel/Kill, a Start form (your shown PRs by repo, under the shared filters, plus steps and AI and push options; it starts one `pr batch run` per repo), and recent runs to look back, where an expanded run offers Open trail when that run has a trail id; Cancel and Kill remain (`pr batch cancel`); a PR's detail header offers Open session only on Mine for its target (`pr target session`); cards show their batch state and a PR's detail has a Batch tab; run, step and item states are `_lib/batch.js` `runStatus`/`stepStatus` and `pr_status.js` `itemStatus`. Cards show state tags (Merged, In merge queue, Draft) top right and every problem as status text in any lane (× Conflicts, × CI failing, … CI running, · CI unknown, · CI loading, ! owed feedback, ! Changes requested), then a running review and the batch state; positive state (CI passing, Approved) shows only in a PR's detail, and every view reads `_lib/pr_status.js` `presentationOf` on `pr board`'s per-row `presentation`; a draft keeps its real CI. Status is fetched in concurrent batches. The web reads the same `pr board` document through the same `_lib` store and model, so it shows owed feedback and lanes as the app does, and publishes each repo as it loads. Owed (Has Comments) is read only while a view shows Mine and is on screen; until it lands the lane reads "Loading comments…", and a failed read shows its reason. The lanes and each lane's Batch shortcut are described in `ai/herdr/app/mods/AGENTS.md`. While repos load, after a second the header reads "… Loading N of M repos" over a thin progress line, a strip beside the filters marks each repo queued (·), loading (…), stale (!) or failed (×); the header's stale · age, failed or N failed is `_lib/load_state.js` `errorsStatus`, shared with the web, and lanes show static dashed placeholders until the first repo lands.
 - **PR board on the web** (`ai/herdr/web/`): the same board in a browser or on a phone, for the repos the
   agent's herdr-core terminals sit in. A Bun server (`bun ai/herdr/web/server/main.js`) reuses
@@ -755,9 +755,9 @@ line gets one repair turn; a second miss is published that way with a warning.
 A re-review without `--focus` keeps the prior requested areas and stays
 incremental. A different `--focus` replaces them and runs full — that round
 has no change set. `--issue` puts the issue's link and body in the prompt,
-capped at 8 KB, and synthesis sees it.
+capped at 8 KB, and synthesis sees it. `pr review --expand-focus` expands `--focus` with `Phase.FOCUS` (`models.deep`); `pr focus --json` previews it.
 
-Module detail: [`review/focus.py`](ai-libraries.md#reviewfocuspy).
+Module detail: [`review/focus.py`](ai-libraries.md#reviewfocuspy), [`review/focus_expand.py`](ai-libraries.md#reviewfocus_expandpy).
 
 ### When a re-review is independent of its prior
 
@@ -1176,7 +1176,7 @@ Run the configured review agent on a PR, or handle a mode (--post an existing re
 | Code | Meaning | Next |
 |---|---|---|
 | `0` | review completed (a partial run included), --version printed, a mode succeeded, or --track drafted/filed |  |
-| `1` | flag conflicts (--fix without --self, --push without --fix, --recover with --force, --no-post with --post, --track with a mode or without --self); no target; a removed subcommand; bad --focus; unresolvable --base; every agent failed; no PR/review file for a mode; --publish with no pending draft or a moved head; --post of a too-large draft; a mode with --fix; --fix on a drifted recover; owner boundary |  |
+| `1` | flag conflicts (--fix without --self, --push without --fix, --recover with --force, --no-post with --post, --track with a mode or without --self); no target; a removed subcommand; bad --focus; --expand-focus without --focus; unresolvable --base; every agent failed; no PR/review file for a mode; --publish with no pending draft or a moved head; --post of a too-large draft; a mode with --fix; --fix on a drifted recover; owner boundary |  |
 | `2` | bad flags; --if-changed without --schema-version |  |
 | `4` | the branch looks superseded; refused before reviewing; JSON names override --force-superseded | `pr review --force-superseded … to review it anyway` |
 | `75` | another pr run holds this branch or checkout, or no otto-queue slot came in time; retry once it finishes |  |
@@ -1463,7 +1463,7 @@ The PR board document (JSON). Requires the global --schema-version (the versions
 - `pr --schema-version 1 board --checkout ~/git/o/r/main --phase listing` — print the listing document
 - `pr --schema-version 1 board --checkout ~/git/o/r/main --phase status --prs 12,15` — status for named PRs
 
-> Writes nothing remotely. --schema-version is a global flag. complete is false for status --prs and owed (clients merge by (repo, number)). Clients hide a row whose effective team lane is landed. The full document carries features (this build's pr capabilities a board consumer drives; currently review-publish, batch-session, target-session, queue-lanes and cache-age).
+> Writes nothing remotely. --schema-version is a global flag. complete is false for status --prs and owed (clients merge by (repo, number)). Clients hide a row whose effective team lane is landed. The full document carries features (this build's pr capabilities a board consumer drives; currently review-publish, batch-session, target-session, queue-lanes, cache-age and focus-expand).
 
 #### pr models contract
 
@@ -1487,6 +1487,29 @@ The models a phase can be set to (JSON). Requires --json; without it exits 2. --
 **JSON on stdout:** schema 1: phases, tiers, enabled, catalogue
 
 > Writes nothing remotely. --repo-dir is a global flag. stdout is {schema, phases, tiers, enabled, catalogue}. A catalogue that cannot be read is catalogue.ok false with the reason.
+
+#### pr focus contract
+
+Expand a terse review focus into a thorough prompt (JSON). Requires --json and one --focus / --focus-file. --repo-dir and --pr are global flags.
+
+**Writes remotely:** nothing.
+
+**Exit codes**
+
+| Code | Meaning | Next |
+|---|---|---|
+| `0` | the expanded focus printed |  |
+| `1` | GitHub or git metadata could not be read, or expansion failed |  |
+| `2` | no --json, not exactly one --focus / --focus-file, or the focus text is empty, oversized or unreadable |  |
+
+**Examples**
+
+- `pr --pr 42 focus --focus 'auth races' --json` — expand against PR 42's title, body, and changed files
+- `pr focus --focus-file notes.md --json` — expand against the current branch's local change
+
+**JSON on stdout:** schema 1: focus, model
+
+> Writes nothing remotely. --repo-dir and --pr are global flags. stdout is {schema, focus, model}. Fail-closed: unusable model output is an error, not the raw text.
 
 #### pr batch contract
 

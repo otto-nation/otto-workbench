@@ -66,6 +66,7 @@ class TestPhaseDomains:
             Phase.PREPUSH_FIX: PhaseDomain.REBASE,
             Phase.DESCRIBE: PhaseDomain.DESCRIBE,
             Phase.CREATE: PhaseDomain.DESCRIBE,
+            Phase.FOCUS: PhaseDomain.FOCUS,
         }
         assert {p: s.domain for p, s in PHASES.items()} == expected
 
@@ -110,6 +111,7 @@ class TestPhaseThinkingDefaults:
             Phase.PREPUSH_FIX: None,
             Phase.DESCRIBE: None,
             Phase.CREATE: None,
+            Phase.FOCUS: Thinking.MEDIUM,
         }
         assert {p: s.thinking for p, s in PHASES.items()} == expected
 
@@ -232,6 +234,7 @@ class TestPhaseShapes:
         stateless = {p for p, s in PHASES.items() if s.shape is PhaseShape.PROMPT}
         assert stateless == {
             Phase.COMMENTS_TRIAGE, Phase.REBASE, Phase.DESCRIBE, Phase.CREATE,
+            Phase.FOCUS,
         }
 
     def test_every_shape_the_vocabulary_names_is_in_use(self):
@@ -471,3 +474,18 @@ class TestCommentsPlanImplementEscalate:
         assert Phase.COMMENTS_ESCALATE not in READ_ONLY_FIX_PHASES
         assert not agent.registry.is_read_only_fix_phase("")
         assert not agent.registry.is_read_only_fix_phase("nope")
+
+
+class TestFocusPhase:
+    """Stateless deep expansion of operator focus text."""
+
+    def test_focus_is_deep_medium_prompt_outside_review_with_light_floor(self):
+        spec = PHASES[Phase.FOCUS]
+        assert spec.domain is PhaseDomain.FOCUS
+        assert spec.tier is Tier.DEEP
+        assert spec.thinking is Thinking.MEDIUM
+        assert spec.shape is PhaseShape.PROMPT
+        assert spec.label == "Focus expand"
+        assert spec.scales_with_omitted is False
+        assert Phase.FOCUS in LIGHT_FLOOR_PHASES
+        assert Phase.FOCUS not in REVIEW_PHASES

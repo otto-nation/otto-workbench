@@ -234,7 +234,7 @@ Every key any of them accepts:
 | `reaper.max_minutes.tasks` | integer | `45` |
 | `queue.heavy_repos` | list of string | `[]` |
 
-`<phase>` is one of: `single`, `holistic`, `scout`, `group`, `synthesis`, `disprove`, `fix`, `fix_verify`, `comments_fix`, `comments_verify`, `comments_triage`, `comments_plan`, `comments_implement`, `comments_escalate`, `ci_fix`, `ci_verify`, `rebase`, `prepush_fix`, `describe`, `create`
+`<phase>` is one of: `single`, `holistic`, `scout`, `group`, `synthesis`, `disprove`, `fix`, `fix_verify`, `comments_fix`, `comments_verify`, `comments_triage`, `comments_plan`, `comments_implement`, `comments_escalate`, `ci_fix`, `ci_verify`, `rebase`, `prepush_fix`, `describe`, `create`, `focus`
 
 `batch.watch`, `batch.watch_checkouts` and `batch.watch_interval` may only be written at global scope: watch runs once per machine on its timer, from no repo in particular, so a repo's value would never be the one it read.
 

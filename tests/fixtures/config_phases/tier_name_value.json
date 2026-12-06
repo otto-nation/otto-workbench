@@ -484,6 +484,29 @@
         "via": null
       },
       "error": null
+    },
+    "focus": {
+      "domain": "focus",
+      "tier": "deep",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-opus-5",
+        "level": "high"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.deep",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "high",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.deep",
+        "scope": "global",
+        "via": null
+      },
+      "error": null
     }
   }
 }

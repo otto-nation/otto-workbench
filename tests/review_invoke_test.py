@@ -231,6 +231,13 @@ def test_focus_crosses_the_spawn_once_per_area(tmp_path, monkeypatch):
     assert not any(token.startswith("--focus") for token in unfocused)
 
 
+def test_expand_focus_is_omitted_by_default_and_forwarded_when_set(tmp_path, monkeypatch):
+    argv = review.invoke.build_argv(_request(tmp_path, focus=("auth",), expand_focus=True))
+    assert "--expand-focus" in argv
+    assert _orchestrate_args(argv[1:], monkeypatch, tmp_path).expand_focus is True
+    assert "--expand-focus" not in review.invoke.build_argv(_request(tmp_path, focus=("auth",)))
+
+
 # passes-at-base: no such field there, so the assertion is vacuous rather than satisfied — against the change, emitting `--base` unconditionally fails it
 def test_an_unresolved_base_is_left_off_the_argv(tmp_path):
     """Absent rather than empty: review-orchestrate defaults it, and `--base ""`

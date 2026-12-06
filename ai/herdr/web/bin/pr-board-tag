@@ -1,0 +1,98 @@
+#!/usr/bin/env bash
+# pr-board-tag — cut a PR board release tag when the shipped tree differs from the latest one.
+#
+# Usage:
+#   ai/herdr/web/bin/pr-board-tag [--dry-run] [--date YYYY.MM.DD]
+#
+#   --dry-run       print the tag that would be created, create nothing
+#   --date DATE     the date part of the tag (default: today, UTC)
+#
+# Builds the release tree of HEAD and of the newest pr-board-YYYY.MM.DD[.N] tag with that tag's own
+# bin/pr-board-release, and compares their MANIFEST.sha256 files ignoring VERSION. What counts as the
+# board changing is therefore whatever pr-board-release copies, with no second list to drift from it.
+# Different, or no tag yet: creates an annotated tag at HEAD and prints its name. Identical: prints
+# nothing. The tag is local; pushing it is the caller's job. Needs a checkout with its tags and git
+# history of the latest tag (the workflow checks out with fetch-depth 0).
+#
+# Never moves or replaces an existing tag: a taken name gets the next .N suffix.
+#
+# Side effects: creates a tag in the current repository (not with --dry-run); temp dirs, removed on exit.
+# Exit codes: 0 done (printed a tag or nothing); 1 a build or git step failed; 2 bad arguments.
+
+set -euo pipefail
+
+SELF="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")"
+REPO="$(cd "$(dirname "$SELF")/../../../.." && pwd)"
+
+readonly TAG_PATTERN='^pr-board-[0-9]{4}\.[0-9]{2}\.[0-9]{2}(\.[0-9]+)?$'
+
+usage() { sed -n '2,21p' "$SELF" | sed 's/^# \{0,1\}//'; }
+
+dry_run=false date_part=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dry-run) dry_run=true; shift ;;
+    --date) [[ -n "${2:-}" ]] || { echo "Error: --date requires an argument" >&2; exit 2; }; date_part="$2"; shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "Error: unknown argument $1" >&2; exit 2 ;;
+  esac
+done
+[[ -n "$date_part" ]] || date_part="$(date -u +%Y.%m.%d)"
+[[ "$date_part" =~ ^[0-9]{4}\.[0-9]{2}\.[0-9]{2}$ ]] || { echo "Error: --date must be YYYY.MM.DD" >&2; exit 2; }
+
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+git_repo() { git -C "$REPO" "$@"; }
+
+latest_tag() {
+  local tags
+  tags="$(git_repo tag --list 'pr-board-*')"
+  grep -E "$TAG_PATTERN" <<< "$tags" | sort -V | tail -n 1 || true
+}
+
+# Manifest of a tree without its VERSION line, which differs by construction.
+manifest_of() {
+  grep -v '  VERSION$' "$1/MANIFEST.sha256"
+}
+
+# Builds the release of the checkout at $1 into $2 with that checkout's own script.
+build() {
+  "$1/ai/herdr/web/bin/pr-board-release" --out "$2" --ref compare > /dev/null \
+    || { echo "Error: could not build the release tree from $1" >&2; exit 1; }
+}
+
+changed() {
+  local latest="$1"
+  [[ -n "$latest" ]] || return 0
+  mkdir -p "$tmp/old-src"
+  git_repo archive "refs/tags/$latest" | tar -x -C "$tmp/old-src" \
+    || { echo "Error: could not export $latest" >&2; exit 1; }
+  build "$tmp/old-src" "$tmp/old"
+  build "$REPO" "$tmp/new"
+  # Files first: a manifest that failed to read inside a process substitution would compare equal.
+  manifest_of "$tmp/old" > "$tmp/old.manifest" || { echo "Error: no manifest for $latest" >&2; exit 1; }
+  manifest_of "$tmp/new" > "$tmp/new.manifest" || { echo "Error: no manifest for HEAD" >&2; exit 1; }
+  ! cmp -s "$tmp/old.manifest" "$tmp/new.manifest"
+}
+
+# The first free name for today: pr-board-DATE, then DATE.1, DATE.2, and so on.
+free_name() {
+  local name="pr-board-$date_part" n=0
+  while git_repo rev-parse -q --verify "refs/tags/$name" > /dev/null; do
+    n=$((n + 1))
+    name="pr-board-$date_part.$n"
+  done
+  echo "$name"
+}
+
+latest="$(latest_tag)"
+# changed returns 1 for "identical", which is a success of this script, not a failure.
+if ! changed "$latest"; then exit 0; fi
+name="$(free_name)"
+if [[ "$dry_run" == false ]]; then
+  git_repo -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+    tag -a "$name" -m "PR board release $name" \
+    || { echo "Error: could not create tag $name" >&2; exit 1; }
+fi
+echo "$name"

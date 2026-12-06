@@ -15,6 +15,7 @@ LIB_DIR = str(Path(__file__).resolve().parent.parent / "ai" / "lib")
 if LIB_DIR not in sys.path:
     sys.path.insert(0, LIB_DIR)
 
+import fix.stage_tracking  # noqa: E402
 import fix.tracking  # noqa: E402
 from fix.types import FixItem  # noqa: E402
 from pr.fix import FixOutcome  # noqa: E402
@@ -323,6 +324,31 @@ class TestInstructions:
         assert "Every thread above carries three boxes" in text
         assert "finding" not in text
         assert "{noun}" not in text
+
+    def test_the_box_count_is_the_vocabulary_s_own(self):
+        two = fix.tracking.instructions("thread", fix.stage_tracking.IMPLEMENT_BOXES)
+        three = fix.tracking.instructions("thread")
+        four = fix.tracking.instructions("thread", fix.stage_tracking.PLAN_BOXES)
+        assert "Every thread above carries two boxes." in two
+        assert "Every thread above carries three boxes." in three
+        assert "Every thread above carries four boxes." in four
+        for text in (two, three, four):
+            assert "all three" not in text
+
+    def test_a_vocabulary_with_fields_shows_the_lines_the_render_writes(self):
+        text = fix.tracking.instructions("thread", fix.stage_tracking.PLAN_BOXES)
+        assert (
+            "    - [x] fix\n"
+            "      Files: <paths>\n"
+            "      Change: <what to change>\n"
+            "      Test: <test id — asserts, or No test: why>\n"
+        ) in text
+        assert "plain text at the start of the line, no bullet, no bold" in text
+
+    def test_a_vocabulary_without_fields_shows_none(self):
+        text = fix.tracking.instructions("thread")
+        assert "Files:" not in text
+        assert "placeholder in place" not in text
 
     def test_an_answer_spelled_the_way_the_instruction_shows_parses_back(self, tmp_path):
         """The instruction is only true while the parse agrees with it.

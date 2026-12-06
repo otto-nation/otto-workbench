@@ -23,9 +23,10 @@ file, under `plans/`), the attempt, and the gate's detail.
 - If you can fix it, do so and tick `fixed — <test>` with the test that fails
   without the change.
 - Otherwise tick `needs a person — <one sentence>`. That sentence is what the
-  reviewer-facing row prints. Under `Analysis:` write what the operator needs
-  in order to decide quickly (options, a recommendation, the file:line
-  evidence). Analysis stays local; do not put it in the box.
+  reviewer-facing row prints. On the `Analysis:` line under that box, replace the
+  placeholder with what the operator needs in order to decide quickly (options,
+  a recommendation, the file:line evidence). Keep the label as it is, plain text
+  at the start of the line. Analysis stays local; do not put it in the box.
 
 If you conclude it needs a person, revert your edits for it.
 

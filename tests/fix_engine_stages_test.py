@@ -44,15 +44,20 @@ def _tick(path: Path, label: str, reason: str = "") -> None:
     path.write_text(text)
 
 
+def _fill_scaffold(text: str) -> str:
+    """Answer the fix box the way the scaffold asks: in place, on its own lines."""
+    return (
+        text.replace("<paths>", "a.py")
+        .replace("<what to change>", "edit f")
+        .replace("<test id — asserts, or No test: why>", "test_x")
+    )
+
+
 def _write_plan(adapter, plan):
     for path in sorted(adapter.artifacts.glob("plan-tracking-*.md")):
         _tick(path, plan)
         if plan == "fix":
-            path.write_text(path.read_text().replace(
-                "- [x] fix",
-                "- [x] fix\n\nFiles: a.py\nChange: edit f\nTest: test_x\n",
-                1,
-            ))
+            path.write_text(_fill_scaffold(path.read_text()))
 
 
 def _write_escalate(adapter, escalate, reason, analysis):

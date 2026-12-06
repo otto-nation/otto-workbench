@@ -1,6 +1,7 @@
 """The git PATH shim refuses mutating subcommands in the fix worktree."""
 
 import os
+import shutil
 import subprocess
 import sys
 import types
@@ -203,8 +204,18 @@ class TestShim:
             'exec "$real" "$@"\n'
         )
         script.chmod(0o755)
+        # The wrapper's own PATH walk must meet exactly one other `git`. The
+        # ambient PATH may hold a second PATH-walking git shim (a hook timer,
+        # say); two of them find each other and recurse until the counter
+        # trips, which says nothing about the guard. So the PATH here is the
+        # wrapper, the system git, and the system directories bash needs.
+        system_git = shutil.which("git", path=os.defpath)
+        assert system_git, f"no system git under {os.defpath}"
+        real_dir = tmp_path / "real"
+        real_dir.mkdir()
+        (real_dir / "git").symlink_to(system_git)
         env = dict(os.environ)
-        env["PATH"] = str(wrap) + os.pathsep + env.get("PATH", "")
+        env["PATH"] = os.pathsep.join((str(wrap), str(real_dir), os.defpath))
         with agent.git_guard.guarded(env, str(wt)) as genv:
             result = _git(
                 genv, ("-C", str(wt), "rev-parse", "--show-toplevel"),

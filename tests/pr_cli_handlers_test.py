@@ -26,7 +26,10 @@ DELEGATED = sorted(
     if spec.handler and name not in cli.pr._CUSTOM
 )
 
-LAZY_HOPS = ("create", "board", "models", "target", "focus")
+# The keywords `cli.pr._dispatch` passes every _CUSTOM handler. Copied here
+# because dispatch spells them inline; a keyword added there is added here.
+DISPATCH_KWARGS = dict(trail=None, bin_dir=None, original_pr=None, original_branch=None,
+                       original_repo_dir=None, schema_version=None)
 
 
 def test_every_custom_handler_names_a_registered_command():
@@ -59,15 +62,23 @@ def test_a_delegated_handler_is_callable_with_argv_alone(command):
 @pytest.mark.parametrize("command", sorted(cli.pr._CUSTOM))
 def test_a_custom_handler_accepts_the_kwargs_dispatch_passes(command):
     handler = cli.pr._CUSTOM[command]
-    kwargs = dict(trail=None, bin_dir=None, original_pr=None, original_branch=None,
-                  original_repo_dir=None, schema_version=None)
     try:
-        inspect.signature(handler).bind([], object(), **kwargs)
+        inspect.signature(handler).bind([], object(), **DISPATCH_KWARGS)
     except TypeError as exc:
         pytest.fail(f"pr {command}: _dispatch calls it with ctx and kwargs ({exc})")
-    if command in LAZY_HOPS:
-        target = cli.dispatch.resolve(COMMANDS[command].handler)
-        try:
-            inspect.signature(target).bind([], object(), **kwargs)
-        except TypeError as exc:
-            pytest.fail(f"pr {command}: {COMMANDS[command].handler} cannot take them ({exc})")
+
+
+@pytest.mark.parametrize("command", sorted(cli.pr._CUSTOM))
+def test_a_wrapper_that_hops_to_its_registered_handler_passes_it_the_same_call(command):
+    """`cmd_focus` and its siblings forward to `COMMANDS[name].handler`. A hop
+    target that takes `ctx` is called the way `_dispatch` calls the wrapper."""
+    spec = COMMANDS[command]
+    if not spec.handler:
+        pytest.skip("no registered handler to hop to")
+    target = cli.dispatch.resolve(spec.handler)
+    if "ctx" not in inspect.signature(target).parameters:
+        pytest.skip("a delegate taking argv alone, called by the wrapper its own way")
+    try:
+        inspect.signature(target).bind([], object(), **DISPATCH_KWARGS)
+    except TypeError as exc:
+        pytest.fail(f"pr {command}: {spec.handler} cannot take the dispatch call ({exc})")

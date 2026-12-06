@@ -78,6 +78,14 @@ STUB
   [ ! -s "$CALLS" ]
 }
 
+@test "an explicit empty argument is a usage error and runs nothing" {
+  _stub validate-all 0
+  _stub run-tests 0
+  run "$FAKE_ROOT/bin/local/verify-fix" ""
+  [ "$status" -eq 2 ]
+  [ ! -s "$CALLS" ]
+}
+
 @test "the repo's fix.verify_command is this script" {
   run grep -E '^  verify_command: bin/local/verify-fix$' "$REPO_ROOT/.workbench.yml"
   [ "$status" -eq 0 ]

@@ -51,17 +51,23 @@ pytestmark = pytest.mark.skipif(not _memory_capped_scopes(),
 @pytest.fixture
 def capped_slice():
     parent = f"ottoqueuetest{os.getpid()}.slice"
-    child = f"ottoqueuetest{os.getpid()}-agent.slice"
+    agent = f"ottoqueuetest{os.getpid()}-agent.slice"
+    heavy = f"ottoqueuetest{os.getpid()}-heavy.slice"
     unit_dir = Path(os.environ["XDG_RUNTIME_DIR"]) / "systemd" / "user"
     unit_dir.mkdir(parents=True, exist_ok=True)
     parent_unit = unit_dir / parent
-    child_unit = unit_dir / child
+    agent_unit = unit_dir / agent
+    heavy_unit = unit_dir / heavy
     parent_unit.write_text(f"[Slice]\nMemoryMax={2 * CAP}\nMemorySwapMax=0\n")
-    child_unit.write_text(f"[Slice]\nMemoryMax={CAP}\nMemoryHigh=infinity\nMemorySwapMax=0\n")
+    # Both children: `_job_slice` refuses the parent unless every class's
+    # child unit is installed and MemoryMax-capped.
+    agent_unit.write_text(f"[Slice]\nMemoryMax={CAP}\nMemoryHigh=infinity\nMemorySwapMax=0\n")
+    heavy_unit.write_text(f"[Slice]\nMemoryMax={CAP}\nMemoryHigh=infinity\nMemorySwapMax=0\n")
     subprocess.run(["systemctl", "--user", "daemon-reload"], check=True, timeout=30)
     yield parent
-    subprocess.run(["systemctl", "--user", "stop", child, parent], timeout=30)
-    child_unit.unlink(missing_ok=True)
+    subprocess.run(["systemctl", "--user", "stop", agent, heavy, parent], timeout=30)
+    agent_unit.unlink(missing_ok=True)
+    heavy_unit.unlink(missing_ok=True)
     parent_unit.unlink(missing_ok=True)
     subprocess.run(["systemctl", "--user", "daemon-reload"], timeout=30)
 

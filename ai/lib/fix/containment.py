@@ -14,6 +14,14 @@ not revert a write. ``around_each`` snapshots those trees around the pass and
 restores any path whose content changed, leaving the operator's pre-existing
 dirt intact when the agent did not touch it.
 
+A snapshot also records the ``HEAD`` it was taken at. The default-branch
+worktree is fast-forwarded by other processes while a pass runs, and that moves
+files the agent never wrote. When ``HEAD`` moved between two snapshots, a path
+that is clean at the new ``HEAD`` is left alone; a path the agent still changed
+goes back to the pre-pass bytes only if the move did not touch it, and to the
+new ``HEAD``'s content otherwise. A ``HEAD`` tree that cannot be read reverts
+nothing, as an unread snapshot does.
+
 The snapshot uses a temporary ``GIT_INDEX_FILE`` seeded from ``HEAD`` so it
 never touches the operator's real index or stash, and so a tracked file under
 an ignored path is still seen. Blobs it writes live in the object database
@@ -91,6 +99,9 @@ class Snapshot:
     # Git tree sha of this snapshot when ``take`` wrote one; empty for a
     # ``read_tree`` of an arbitrary treeish, or a failed read.
     tree: str = ""
+    # The commit HEAD pointed at when the snapshot was taken; empty for an
+    # unborn repo, a ``read_tree``, or a failed read.
+    head: str = ""
 
     def by_path(self) -> dict[str, FileRecord]:
         """Index records by path."""
@@ -111,6 +122,8 @@ class WorktreeTree:
 
     sha: str = ""
     ok: bool = True
+    # The commit HEAD pointed at; empty when the repo is unborn.
+    head: str = ""
 
 
 def worktree_tree(workdir: str | Path) -> WorktreeTree:
@@ -118,16 +131,18 @@ def worktree_tree(workdir: str | Path) -> WorktreeTree:
 
     The temporary index is seeded from ``HEAD`` when there is one, so a tracked
     file under a ``.gitignore`` path still has an entry that ``add -A`` updates.
-    An unborn repo skips the seed. Failed reads return ``WorktreeTree(ok=False)``
-    and warn; callers must not treat that as an empty tree.
+    An unborn repo skips the seed and records no ``head``. Failed reads return
+    ``WorktreeTree(ok=False)`` and warn; callers must not treat that as an empty
+    tree.
     """
     workdir = Path(workdir)
     with tempfile.TemporaryDirectory(prefix="fix-snap-") as tmp:
         env = os.environ | {"GIT_INDEX_FILE": str(Path(tmp) / "index")}
-        has_head = git.client.run(
+        resolved = git.client.run(
             "rev-parse", "--verify", "-q", "HEAD", cwd=workdir,
-        ).ok
-        failed = _fill_index(workdir, env, has_head)
+        )
+        head = resolved.stdout.strip() if resolved.ok else ""
+        failed = _fill_index(workdir, env, head)
         if failed is not None:
             _unread(workdir, failed)
             return WorktreeTree(ok=False)
@@ -136,16 +151,16 @@ def worktree_tree(workdir: str | Path) -> WorktreeTree:
         if not written.ok or not sha:
             _unread(workdir, written)
             return WorktreeTree(ok=False)
-        return WorktreeTree(sha=sha)
+        return WorktreeTree(sha=sha, head=head)
 
 
 def _fill_index(
-    workdir: Path, env: dict[str, str], has_head: bool,
+    workdir: Path, env: dict[str, str], head: str,
 ) -> core.proc.CmdResult | None:
     """Seed (when HEAD exists) and fill the temp index; the failing step, if any."""
     steps = [("add", "-A", "--", ".")]
-    if has_head:
-        steps.insert(0, ("read-tree", "HEAD"))
+    if head:
+        steps.insert(0, ("read-tree", head))
     for step in steps:
         done = git.client.run(*step, cwd=workdir, env=env)
         if not done.ok:
@@ -174,7 +189,7 @@ def take(workdir: str | Path) -> Snapshot:
     snap = read_tree(workdir, tree.sha)
     if not snap.ok:
         return snap
-    return Snapshot(files=snap.files, ok=True, tree=tree.sha)
+    return Snapshot(files=snap.files, ok=True, tree=tree.sha, head=tree.head)
 
 
 @dataclass
@@ -253,22 +268,15 @@ def restore(
     """Put *before*'s contents back for every path *after* disagrees on.
 
     Saves the clobbered post-phase bytes under ``artifacts/containment/<phase>``
-    first. A snapshot that failed to read reverts nothing and warns.
+    first. A snapshot that failed to read reverts nothing and warns. When
+    ``HEAD`` moved between the snapshots, what the move itself changed is not
+    a phase write; see ``_after_head_move``.
     """
     workdir = Path(workdir)
     # `ok` alone suffices: both snapshots come from the same take(), and any
     # git failure there sets ok=False.
     if not before.ok or not after.ok:
-        core.log.warn(
-            f"could not snapshot the worktree around the {phase} phase — "
-            "leaving it as-is (unknown is not nothing changed)"
-        )
-        twarn(
-            trail, "fix_containment_unread",
-            f"{phase} phase snapshot unread; nothing reverted",
-            data={"phase": phase, "workdir": str(workdir)},
-        )
-        return Reverted(paths=(), saved_to=None)
+        return _refuse(workdir, phase, trail)
 
     before_map = before.by_path()
     after_map = after.by_path()
@@ -276,6 +284,13 @@ def restore(
         path for path in set(before_map) | set(after_map)
         if before_map.get(path) != after_map.get(path)
     )
+    targets = {path: before_map.get(path) for path in changed}
+    if before.head != after.head:
+        moved = _after_head_move(workdir, before, after)
+        if moved is None:
+            return _refuse(workdir, phase, trail)
+        targets = moved
+        changed = sorted(targets)
     if not changed:
         return Reverted(paths=(), saved_to=None)
 
@@ -283,7 +298,7 @@ def restore(
     saved_to.mkdir(parents=True, exist_ok=True)
     for path in changed:
         save_clobber(workdir, saved_to, path)
-        _put_back(workdir, before_map.get(path), path)
+        _put_back(workdir, targets[path], path)
 
     named = ", ".join(changed)
     core.log.warn(
@@ -301,6 +316,53 @@ def restore(
         },
     )
     return Reverted(paths=tuple(changed), saved_to=saved_to)
+
+
+def _refuse(workdir: Path, phase: str, trail: Trail | None) -> Reverted:
+    """Revert nothing: a snapshot or HEAD tree could not be read."""
+    core.log.warn(
+        f"could not snapshot the worktree around the {phase} phase — "
+        "leaving it as-is (unknown is not nothing changed)"
+    )
+    twarn(
+        trail, "fix_containment_unread",
+        f"{phase} phase snapshot unread; nothing reverted",
+        data={"phase": phase, "workdir": str(workdir)},
+    )
+    return Reverted(paths=(), saved_to=None)
+
+
+def _head_tree(workdir: Path, head: str) -> Snapshot:
+    """The blobs at *head*; an unborn repo (no head) holds none."""
+    return read_tree(workdir, head) if head else Snapshot(ok=True)
+
+
+def _after_head_move(
+    workdir: Path, before: Snapshot, after: Snapshot,
+) -> dict[str, FileRecord | None] | None:
+    """The paths to revert, and the record each goes back to, once HEAD moved.
+
+    A path already clean at the new HEAD was written by the move, not the
+    phase. Of the rest, one the move did not touch was dirty before the pass
+    and the phase changed it again, so it goes back to its pre-pass record; one
+    the move did touch goes to the new HEAD's record (``None`` deletes it). The
+    result is None when either HEAD's tree cannot be read.
+    """
+    old_head = _head_tree(workdir, before.head)
+    new_head = _head_tree(workdir, after.head)
+    if not old_head.ok or not new_head.ok:
+        return None
+    before_map = before.by_path()
+    after_map = after.by_path()
+    old_map = old_head.by_path()
+    new_map = new_head.by_path()
+    targets: dict[str, FileRecord | None] = {}
+    for path in sorted(set(before_map) | set(after_map) | set(new_map)):
+        untouched = old_map.get(path) == new_map.get(path)
+        expected = before_map.get(path) if untouched else new_map.get(path)
+        if after_map.get(path) != expected:
+            targets[path] = expected
+    return targets
 
 
 def _unread(workdir: Path, result: core.proc.CmdResult) -> None:

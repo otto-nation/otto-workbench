@@ -5,9 +5,10 @@ two-line fixture, and the pass committed it. These cases drive a real git repo
 and a fake agent — they do not mock the restore function they exist to hold.
 """
 
+import dataclasses
 import sys
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from conftest import git_out
 
@@ -24,7 +25,7 @@ import review.fix
 from config.workbench_config import FixConfig, WorkbenchConfig
 from git.land import CommitStatus
 
-from fix_containment_support import _repo, _tracked_ignored_repo
+from fix_containment_support import _advance, _repo, _tracked_ignored_repo
 from fix_engine_support import StubAdapter, _answer
 from review_fix_pass_support import (
     _PUSHED, _committed_paths, _make_job, git_wt, _answer as _review_answer,
@@ -77,6 +78,40 @@ class TestSnapshot:
         assert snap.ok is False
         assert snap.files == ()
 
+    def test_the_snapshot_records_the_head_it_was_taken_at(self, tmp_path):
+        wt = _repo(tmp_path, {"a.py": "one\n"})
+        first = git_out(wt, "rev-parse", "HEAD").strip()
+        assert fix.containment.take(wt).head == first
+        _advance(wt, {"a.py": "two\n"})
+        second = git_out(wt, "rev-parse", "HEAD").strip()
+        assert second != first
+        assert fix.containment.take(wt).head == second
+
+    def test_the_index_is_seeded_from_the_sha_the_snapshot_records(self, tmp_path):
+        wt = _repo(tmp_path, {"a.py": "one\n"})
+        head = git_out(wt, "rev-parse", "HEAD").strip()
+        seen = []
+        real = fix.containment.git.client.run
+
+        def spy(*args, **kwargs):
+            seen.append(args)
+            return real(*args, **kwargs)
+
+        with patch.object(fix.containment.git.client, "run", spy):
+            snap = fix.containment.take(wt)
+        assert snap.head == head
+        assert ("read-tree", head) in seen
+        assert ("read-tree", "HEAD") not in seen
+
+    def test_an_unborn_repo_records_no_head(self, tmp_path):
+        wt = tmp_path / "unborn"
+        wt.mkdir()
+        git_out(wt, "init", "-q", "-b", "main")
+        (wt / "a.py").write_text("x\n")
+        snap = fix.containment.take(wt)
+        assert snap.ok
+        assert snap.head == ""
+
 
 class TestRestore:
     def test_a_failed_snapshot_reverts_nothing(self, tmp_path, capsys):
@@ -116,6 +151,156 @@ class TestRestore:
             wt, before, after, artifacts=tmp_path / "art", phase="verify", trail=None,
         )
         assert (wt / "img.bin").read_bytes() == blob
+
+
+class TestHeadMoved:
+    """HEAD advancing mid-phase is not the phase's write.
+
+    The shared default-branch worktree is fast-forwarded by another process
+    while a comments pass runs. Reverting every path whose bytes differ from
+    the snapshot would put the old checkout back over the new one.
+    """
+
+    def _restore(self, wt, before, tmp_path, trail=None):
+        after = fix.containment.take(wt)
+        return fix.containment.restore(
+            wt, before, after, artifacts=tmp_path / "art", phase="extra-worktree",
+            trail=trail,
+        ), tmp_path / "art"
+
+    def test_a_fast_forward_leaves_the_new_checkout_alone(self, tmp_path):
+        wt = _repo(tmp_path, {"a.py": "v1\n", "old.py": "old\n", "keep.py": "k\n"})
+        before = fix.containment.take(wt)
+        _advance(wt, {"a.py": "v2\n", "new.py": "new\n"}, delete=["old.py"])
+
+        result, art = self._restore(wt, before, tmp_path)
+
+        assert result.paths == ()
+        assert result.saved_to is None
+        assert (wt / "a.py").read_text() == "v2\n"
+        assert (wt / "new.py").read_text() == "new\n"
+        assert not (wt / "old.py").exists()
+        assert git_out(wt, "status", "--porcelain") == ""
+        assert not (art / "containment").exists()
+
+    def test_an_agent_write_after_the_move_restores_the_new_head_content(
+        self, tmp_path,
+    ):
+        wt = _repo(tmp_path, {"a.py": "v1\n"})
+        before = fix.containment.take(wt)
+        _advance(wt, {"a.py": "v2\n"})
+        (wt / "a.py").write_text(CLOBBER)
+        (wt / "stray.py").write_text("stray\n")
+
+        result, _art = self._restore(wt, before, tmp_path)
+
+        assert result.paths == ("a.py", "stray.py")
+        assert (wt / "a.py").read_text() == "v2\n"
+        assert not (wt / "stray.py").exists()
+        assert (result.saved_to / "a.py").read_text() == CLOBBER
+        assert (result.saved_to / "stray.py").read_text() == "stray\n"
+        assert git_out(wt, "status", "--porcelain") == ""
+
+    def test_a_file_dirty_before_the_pass_survives_a_move_elsewhere(self, tmp_path):
+        wt = _repo(tmp_path, {"a.py": "v1\n", "b.py": "b1\n"})
+        (wt / "b.py").write_text("dirty\n")
+        before = fix.containment.take(wt)
+        _advance(wt, {"a.py": "v2\n"}, paths=["a.py"])
+
+        result, _art = self._restore(wt, before, tmp_path)
+
+        assert result.paths == ()
+        assert (wt / "b.py").read_text() == "dirty\n"
+        assert (wt / "a.py").read_text() == "v2\n"
+
+    def test_a_dirty_file_the_agent_rewrites_after_a_move_goes_back_to_dirty(
+        self, tmp_path,
+    ):
+        wt = _repo(tmp_path, {"a.py": "v1\n", "b.py": "b1\n"})
+        (wt / "b.py").write_text("dirty\n")
+        before = fix.containment.take(wt)
+        _advance(wt, {"a.py": "v2\n"}, paths=["a.py"])
+        (wt / "b.py").write_text(CLOBBER)
+
+        result, _art = self._restore(wt, before, tmp_path)
+
+        assert result.paths == ("b.py",)
+        assert (wt / "b.py").read_text() == "dirty\n"
+        assert (wt / "a.py").read_text() == "v2\n"
+
+    def test_an_agent_deleting_a_pre_pass_untracked_file_is_reverted_after_a_move(
+        self, tmp_path,
+    ):
+        wt = _repo(tmp_path, {"a.py": "v1\n"})
+        (wt / "u.txt").write_text("mine\n")
+        before = fix.containment.take(wt)
+        _advance(wt, {"a.py": "v2\n"}, paths=["a.py"])
+        (wt / "u.txt").unlink()
+
+        result, _art = self._restore(wt, before, tmp_path)
+
+        assert result.paths == ("u.txt",)
+        assert (wt / "u.txt").read_text() == "mine\n"
+
+    def test_an_agent_checkout_of_a_pre_pass_dirty_file_is_reverted_after_a_move(
+        self, tmp_path,
+    ):
+        wt = _repo(tmp_path, {"a.py": "v1\n", "b.py": "b1\n"})
+        (wt / "b.py").write_text("dirty\n")
+        before = fix.containment.take(wt)
+        _advance(wt, {"a.py": "v2\n"}, paths=["a.py"])
+        git_out(wt, "checkout", "--", "b.py")
+
+        result, _art = self._restore(wt, before, tmp_path)
+
+        assert result.paths == ("b.py",)
+        assert (wt / "b.py").read_text() == "dirty\n"
+
+    def test_an_agent_undoing_the_move_on_a_path_is_reverted(self, tmp_path):
+        wt = _repo(tmp_path, {"a.py": "v1\n"})
+        before = fix.containment.take(wt)
+        _advance(wt, {"a.py": "v2\n", "new.py": "new\n"})
+        (wt / "a.py").write_text("v1\n")
+        (wt / "new.py").unlink()
+
+        result, _art = self._restore(wt, before, tmp_path)
+
+        assert result.paths == ("a.py", "new.py")
+        assert (wt / "a.py").read_text() == "v2\n"
+        assert (wt / "new.py").read_text() == "new\n"
+
+    def test_an_unreadable_moved_head_reverts_nothing(self, tmp_path, capsys):
+        wt = _repo(tmp_path, {"a.py": "v1\n"})
+        before = fix.containment.take(wt)
+        (wt / "a.py").write_text(CLOBBER)
+        after = dataclasses.replace(fix.containment.take(wt), head="0" * 40)
+        trail = Mock()
+
+        result = fix.containment.restore(
+            wt, before, after, artifacts=tmp_path / "art", phase="extra-worktree",
+            trail=trail,
+        )
+
+        assert result.paths == ()
+        assert (wt / "a.py").read_text() == CLOBBER
+        assert "leaving it as-is" in capsys.readouterr().err
+        assert trail.warn.call_args.args[0] == "fix_containment_unread"
+
+    # passes-at-base: the unmoved path is the existing one this must not slow
+    def test_an_unmoved_head_never_reads_a_head_tree(self, tmp_path):
+        wt = _repo(tmp_path, {"a.py": "v1\n"})
+        before = fix.containment.take(wt)
+        (wt / "a.py").write_text(CLOBBER)
+        after = fix.containment.take(wt)
+        with patch.object(
+            fix.containment, "read_tree", side_effect=AssertionError("read"),
+        ):
+            result = fix.containment.restore(
+                wt, before, after, artifacts=tmp_path / "art", phase="verify",
+                trail=None,
+            )
+        assert result.paths == ("a.py",)
+        assert (wt / "a.py").read_text() == "v1\n"
 
 
 class TestVerifyOverwrite:

@@ -7,7 +7,7 @@ only starts the worker and wraps a job's command.
 |---|---|---|
 | Worker | `otto-queue-worker.service`, a systemd user service | `com.otto-workbench.queue`, a launchd agent |
 | Started by `wake` | `systemctl --user start --no-block` | `launchctl kickstart gui/<uid>/…` |
-| A job runs | in a transient scope in `workbench.slice` | as the worker's child, in its own session |
+| A job runs | in a transient scope in `workbench-agent.slice` or `workbench-heavy.slice` | as the worker's child, in its own session |
 
 `wake` confirms the worker by its lock (`otto_queue.lease.worker_alive`), not
 by the start command's exit status. Starting a unit that is still running out
@@ -24,8 +24,9 @@ the admitted slot's descriptor, and stopping the worker unit does not stop it.
 `OOMPolicy=continue` keeps an OOM kill to the process the kernel chose, so the
 runner survives to record it. systemd 252 and older reject that assignment on
 a scope; those releases don't stop the scope on OOM anyway, so the wrapper
-omits the property when the probe rejects it. A slice name must not contain
-`-`: systemd reads `a-b.slice` as a child of `a.slice`.
+omits the property when the probe rejects it. Slice names use systemd's `-`
+hierarchy on purpose: `workbench-agent.slice` and `workbench-heavy.slice` are
+children of `workbench.slice`.
 """
 
 # doc-group: queue
@@ -44,8 +45,11 @@ import core.log
 import core.proc
 import core.timeouts
 import otto_queue.lease
+from otto_queue.model import EntryClass
 
 SLICE = "workbench.slice"
+SLICE_AGENT = "workbench-agent.slice"
+SLICE_HEAVY = "workbench-heavy.slice"
 SYSTEMD_UNIT = "otto-queue-worker.service"
 LAUNCHD_LABEL = "com.otto-workbench.queue"
 SCOPE_PROPERTIES = ("OOMPolicy=continue",)
@@ -58,6 +62,7 @@ RESTART_EVERY_S = 1.0
 
 # None until a probe; then whether this process's systemd-run accepted OOMPolicy=.
 _oom_policy_ok: bool | None = None
+_scopes_usable_cache: dict[str, bool] = {}
 
 
 @dataclass(frozen=True)
@@ -127,6 +132,18 @@ def _await_alive(root: Path, until: float, poll_s: float) -> bool:
     return otto_queue.lease.worker_alive(root)
 
 
+def slice_for_class(entry_class: EntryClass, parent: str = SLICE) -> str:
+    """Child slice under *parent* for *entry_class*."""
+    stem = parent[:-6] if parent.endswith(".slice") else parent
+    suffix = "heavy" if entry_class is EntryClass.HEAVY else "agent"
+    return f"{stem}-{suffix}.slice"
+
+
+def ticket_unit(entry_id: int, seq: int = 1) -> str:
+    """Unique transient scope unit name for *entry_id*'s *seq*-th subprocess."""
+    return f"otto-queue-ticket-{entry_id}-{seq}"
+
+
 def scope_argv(argv: list[str], *, slice_name: str, unit: str) -> list[str]:
     """*argv* run in a transient scope named *unit* inside *slice_name*."""
     return _systemd_run_argv(argv, slice_name=slice_name, unit=unit,
@@ -134,12 +151,23 @@ def scope_argv(argv: list[str], *, slice_name: str, unit: str) -> list[str]:
 
 
 def scopes_usable(slice_name: str, *, root: Path = Path("/"),
-                  cgroup_root: Path | None = None) -> bool:
-    """Whether `systemd-run --user --scope`, with the properties jobs use, works here."""
+                  cgroup_root: Path | None = None, quiet: bool = False,
+                  use_cache: bool = False) -> bool:
+    """Whether `systemd-run --user --scope`, with the properties jobs use, works here.
+
+    False when *slice_name* is not installed: systemd-run would create it as a
+    transient child of its parent, inheriting the parent's cap.
+    """
+    cacheable = use_cache and root == Path("/") and cgroup_root is None
+    if cacheable and slice_name in _scopes_usable_cache:
+        return _scopes_usable_cache[slice_name]
     fs = root / "sys/fs/cgroup" if cgroup_root is None else cgroup_root
-    if not _memory_delegated(root, fs):
-        return False
-    return _probe_scopes(slice_name)
+    usable = (_memory_delegated(root, fs, quiet=quiet)
+              and _slice_installed(slice_name, root=root, cgroup_root=fs)
+              and _probe_scopes(slice_name))
+    if cacheable:
+        _scopes_usable_cache[slice_name] = usable
+    return usable
 
 
 def _scope_properties() -> list[str]:
@@ -182,13 +210,14 @@ def _probe_scopes(slice_name: str) -> bool:
     return _run_probe(_probe_argv(slice_name, ()))
 
 
-def _memory_delegated(root: Path, cgroup_root: Path) -> bool:
+def _memory_delegated(root: Path, cgroup_root: Path, *, quiet: bool = False) -> bool:
     """Whether the user manager's `cgroup.controllers` lists `memory`."""
     manager = core.cgroup.user_manager_cgroup(root)
     if manager is None:
-        core.log.warn(
-            "workbench.slice scopes need the user manager's memory controller; "
-            "this process is not in a user@N.service cgroup")
+        if not quiet:
+            core.log.warn(
+                "workbench.slice scopes need the user manager's memory controller; "
+                "this process is not in a user@N.service cgroup")
         return False
     path = cgroup_root.joinpath(*manager.parts[1:]) / "cgroup.controllers"
     try:
@@ -197,7 +226,49 @@ def _memory_delegated(root: Path, cgroup_root: Path) -> bool:
         text = ""
     if "memory" in text.split():
         return True
-    core.log.warn(
-        f"memory controller is not delegated to {manager}; "
-        "jobs would not be capped by workbench.slice")
+    if not quiet:
+        core.log.warn(
+            f"memory controller is not delegated to {manager}; "
+            "jobs would not be capped by workbench.slice")
     return False
+
+
+def _slice_unit_dirs(root: Path) -> tuple[Path, ...]:
+    dirs = (
+        root / "etc/systemd/user",
+        root / "usr/lib/systemd/user",
+        root / "lib/systemd/user",
+    )
+    if root != Path("/"):
+        return dirs
+    extra = [Path.home() / ".config" / "systemd" / "user"]
+    if (config_home := os.environ.get("XDG_CONFIG_HOME")):
+        extra.append(Path(config_home) / "systemd" / "user")
+    if (runtime := os.environ.get("XDG_RUNTIME_DIR")):
+        extra.append(Path(runtime) / "systemd" / "user")
+    return (*dirs, *extra)
+
+
+def _unit_caps_memory(path: Path) -> bool:
+    try:
+        text = path.read_text()
+    except OSError:
+        return False
+    for line in text.splitlines():
+        if line.startswith("MemoryMax="):
+            return line.split("=", 1)[1].strip() not in ("", "infinity")
+    return False
+
+
+def _slice_installed(slice_name: str, *, root: Path, cgroup_root: Path) -> bool:
+    """Whether *slice_name* is a loaded unit with its own MemoryMax, not a transient."""
+    if any(_unit_caps_memory(directory / slice_name) for directory in _slice_unit_dirs(root)):
+        return True
+    manager = core.cgroup.user_manager_cgroup(root)
+    if manager is None:
+        return False
+    node = cgroup_root.joinpath(*manager.parts[1:]) / core.cgroup.slice_path(slice_name)
+    try:
+        return (node / "memory.max").read_text().strip().isdigit()
+    except OSError:
+        return False

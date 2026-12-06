@@ -28,6 +28,7 @@ KIND_CASES = (
     ("all 4 heavy slots are taken", WaitKind.SLOTS),
     ("behind entry 107, which queued first", WaitKind.BEHIND),
     ("stuck: job #436 queued 10h 7m 12s, worker alive, never claimed", WaitKind.STUCK),
+    ("untracked heavy process: golangci-lint (pid 99, user agent-maximum)", WaitKind.HOG),
 )
 
 FIRST_BLOCK = (
@@ -109,3 +110,24 @@ def test_admitted_without_a_wait_prints_nothing():
     lines: list[str] = []
     WaitReporter(107, "heavy", lines.append, clock=FakeClock()).admitted()
     assert lines == []
+
+
+HOG_REASON = "untracked heavy process: golangci-lint (pid 99, user agent-maximum)"
+HOG_DETAIL = "untracked heavy process: golangci-lint (pid 99, user agent-maximum, 12s)"
+
+
+def test_hog_wait_prints_the_full_reason_not_the_kind_value():
+    lines: list[str] = []
+    reporter = WaitReporter(107, "heavy", lines.append, clock=FakeClock())
+    reporter.waiting(HOG_REASON)
+    assert lines[0] == (
+        f"otto-queue: queued as entry 107 (heavy). Waiting for room: {HOG_REASON}.")
+    assert "an untracked heavy process." not in lines[0]
+
+
+def test_hog_wait_prints_age_when_detail_is_given():
+    lines: list[str] = []
+    reporter = WaitReporter(107, "heavy", lines.append, clock=FakeClock())
+    reporter.waiting(HOG_REASON, detail=HOG_DETAIL)
+    assert lines[0] == (
+        f"otto-queue: queued as entry 107 (heavy). Waiting for room: {HOG_DETAIL}.")

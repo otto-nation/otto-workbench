@@ -29,6 +29,7 @@ import git.regenerate
 import git.topology
 import rebase.conflicts
 from batch.model import Step
+from otto_queue.model import EntryClass
 
 
 def step_argv(step: Step, pr_bin: str, worktree: str, *, remote_sha: str = "",
@@ -87,12 +88,16 @@ def queues_itself(step: Step) -> bool:
     return step in (Step.REVIEW, Step.COMMENTS, Step.REBASE, Step.CI)
 
 
-def is_heavy(step: Step, ai: bool) -> bool:
-    """Whether the ticket is HEAVY: review and comments always carry
-    `--fix`; rebase and CI are HEAVY only with AI. Must agree with
-    `cli.needs.ticket_class`; held by `test_is_heavy_matches_ticket_class`.
+def step_class(step: Step, ai: bool) -> EntryClass:
+    """Queue class for one batch *step*.
+
+    Review and comments always carry `--fix`; rebase and CI are AGENT only
+    with AI. Must agree with `cli.needs.ticket_class`; held by
+    `test_step_class_matches_ticket_class`.
     """
-    return step in (Step.REVIEW, Step.COMMENTS) or ai
+    if step in (Step.REVIEW, Step.COMMENTS) or ai:
+        return EntryClass.AGENT
+    return EntryClass.LIGHT
 
 
 @dataclass(frozen=True)

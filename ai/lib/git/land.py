@@ -33,8 +33,8 @@ Three rules the passes disagreed on, settled here:
    a reply deferred a round, and `PUSH_HELD`, `PUSH_LOST` and `PUSH_UNVERIFIED`
    all leave a SHA that only exists locally.
 
-The commit is ungated and the push is gated, which is the split every caller
-wants and only one of them implemented. A local commit asserts nothing to
+The commit takes a nested heavy hold (listed repos) and the push is gated,
+which is the split every caller wants and only one of them implemented. A local commit asserts nothing to
 anybody: it makes the pass's work reviewable and durable, and it keeps the next
 round from reading its own dirty tree as a refused commit. The push is the
 outward act, so it waits for the same permission every posted comment waits for.
@@ -84,11 +84,13 @@ name:
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+import os
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
 
+import core.heavy_gate
 import git.client
 import core.log
 import core.proc
@@ -535,6 +537,8 @@ def _retry_after_hook(
     limit: list[str],
     paths: Iterable[str] | None,
     whole_tree: bool,
+    wrap: Callable[[list[str]], list[str]] | None = None,
+    env: dict[str, str] | None = None,
 ) -> CmdResult:
     """Re-stage a pre-commit rewrite and retry the commit once, or the original."""
     if committed_nothing(committed):
@@ -544,7 +548,32 @@ def _retry_after_hook(
         return committed
     if not git.client.ok("add", "--", *_pathspecs(restage), cwd=wt_path):
         return committed
-    return git.client.run("commit", "-m", message, *limit, cwd=wt_path)
+    return git.client.run(
+        "commit", "-m", message, *limit, cwd=wt_path, wrap=wrap, env=env,
+    )
+
+
+def _held_commit(
+    wt_path: str | Path, message: str, limit: list[str],
+    paths: Iterable[str] | None, whole_tree: bool,
+) -> CmdResult:
+    """`git commit` plus one hook-rewrite retry, under a nested heavy hold."""
+    with core.heavy_gate.hold(
+        core.heavy_gate.HeavyWork.COMMIT, cwd=wt_path,
+        label=f"git commit ({Path(wt_path).name})",
+    ) as slot:
+        env = {**os.environ, **slot.env} if slot.env else None
+        committed = git.client.run(
+            "commit", "-m", message, *limit, cwd=wt_path,
+            wrap=slot.wrap_argv, env=env,
+        )
+        if not committed.ok:
+            committed = _retry_after_hook(
+                wt_path, committed, message, limit, paths, whole_tree,
+                wrap=slot.wrap_argv, env=env,
+            )
+        slot.record(committed.returncode)
+        return committed
 
 
 def _commit(
@@ -567,11 +596,10 @@ def _commit(
     # A pathspec commit when the scope is explicit, so content the operator
     # staged before the pass started stays staged instead of riding along.
     limit = [] if whole_tree else ["--", *scope]
-    committed = git.client.run("commit", "-m", message, *limit, cwd=wt_path)
-    if not committed.ok:
-        committed = _retry_after_hook(
-            wt_path, committed, message, limit, paths, whole_tree,
-        )
+    try:
+        committed = _held_commit(wt_path, message, limit, paths, whole_tree)
+    except core.heavy_gate.GateUnavailable as exc:
+        return _Commit(outcome=LandResult(CommitStatus.COMMIT_FAILED, error=str(exc)))
     if not committed.ok:
         if committed_nothing(committed):
             return _Commit(outcome=LandResult(CommitStatus.NO_CHANGES))

@@ -1,0 +1,7 @@
+[Unit]
+Description=otto-workbench serialized heavy jobs and tickets
+
+[Slice]
+MemoryHigh=3800M
+MemoryMax=4G
+MemorySwapMax=0

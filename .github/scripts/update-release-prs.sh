@@ -39,7 +39,7 @@ try_api_update() {
     return 0
   }
 
-  if echo "$http_status" | grep -qi "merge conflict"; then
+  if grep -qi "merge conflict" <<< "$http_status"; then
     return 1
   fi
 

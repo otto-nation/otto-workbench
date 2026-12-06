@@ -22,7 +22,7 @@ import core.timeouts  # noqa: E402
 import otto_queue.ticket  # noqa: E402
 from cli.queue_gate import QUEUED_MARKER, class_for, gate, label_for  # noqa: E402
 from otto_queue.ledger import Ledger  # noqa: E402
-from otto_queue.model import EntryClass, EntryKind, EntryState, NewEntry  # noqa: E402
+from otto_queue.model import ENTRY_CLASS_ENV, EntryClass, EntryKind, EntryState, NewEntry  # noqa: E402
 from otto_queue.ticket import TicketOutcome, TicketResult  # noqa: E402
 
 PY = sys.executable
@@ -38,47 +38,51 @@ def _clear_gate_env(monkeypatch):
     monkeypatch.delenv(otto_queue.ticket.ACTION_ENV, raising=False)
     monkeypatch.delenv(otto_queue.ticket.ADOPT_ENV, raising=False)
     monkeypatch.delenv(otto_queue.ticket.LEASE_FD_ENV, raising=False)
+    monkeypatch.delenv(ENTRY_CLASS_ENV, raising=False)
 
 
 _CLASS_CASES = (
-    ("create", [], EntryClass.HEAVY),
+    ("create", [], EntryClass.AGENT),
     ("create", ["--dry-run"], None),
-    ("create", ["--title", "t"], EntryClass.HEAVY),
-    ("create", ["--title", "t", "--body", "b"], EntryClass.HEAVY),
-    ("create", ["--no-verify"], EntryClass.LIGHT),
+    ("create", ["--title", "t"], EntryClass.AGENT),
+    ("create", ["--title", "t", "--body", "b"], EntryClass.AGENT),
+    ("create", ["--no-verify"], EntryClass.AGENT),
     ("status", [], None),
     ("ci", [], EntryClass.LIGHT),
-    ("ci", ["--fix"], EntryClass.HEAVY),
-    ("review", [], EntryClass.HEAVY),
-    ("review", ["--self", "--fix"], EntryClass.HEAVY),
+    ("ci", ["--fix"], EntryClass.AGENT),
+    ("review", [], EntryClass.AGENT),
+    ("review", ["--self", "--fix"], EntryClass.AGENT),
     ("review", ["--post"], EntryClass.LIGHT),
     ("review", ["--publish", "approve"], EntryClass.LIGHT),
     ("review", ["--repair"], EntryClass.LIGHT),
     ("review", ["--summary"], EntryClass.LIGHT),
     ("review", ["--dismiss"], EntryClass.LIGHT),
     ("review", ["--list"], None),
-    ("review", ["--recover"], EntryClass.HEAVY),
+    ("review", ["--recover"], EntryClass.AGENT),
     ("review", ["--self", "--track"], EntryClass.LIGHT),
-    ("review", ["--self", "--track", "--fix"], EntryClass.HEAVY),
+    ("review", ["--self", "--track", "--fix"], EntryClass.AGENT),
     ("comments", [], EntryClass.LIGHT),
-    ("comments", ["--fix"], EntryClass.HEAVY),
+    ("comments", ["--fix"], EntryClass.AGENT),
     ("comments", ["--triage"], EntryClass.LIGHT),
-    ("comments", ["--fix", "--finish"], EntryClass.HEAVY),
+    ("comments", ["--fix", "--finish"], EntryClass.AGENT),
     ("comments", ["--triage", "--finish"], EntryClass.LIGHT),
     ("comments", ["--finish"], EntryClass.LIGHT),
     ("comments", ["--finish", "--post"], EntryClass.LIGHT),
     ("comments", ["--reply", "1"], EntryClass.LIGHT),
     ("comments", ["--settle", "1"], EntryClass.LIGHT),
-    ("fix", [], EntryClass.HEAVY),
-    ("rebase", [], EntryClass.HEAVY),
+    ("fix", [], EntryClass.AGENT),
+    ("rebase", [], EntryClass.AGENT),
     ("rebase", ["--abort"], EntryClass.LIGHT),
     ("rebase", ["--push-only"], EntryClass.HEAVY),
     ("rebase", ["--push-only", "--no-verify"], EntryClass.LIGHT),
     ("rebase", ["--no-push"], EntryClass.LIGHT),
-    ("rebase", ["--fix"], EntryClass.HEAVY),
-    ("rebase", ["--fix", "--no-verify"], EntryClass.HEAVY),
+    ("rebase", ["--fix"], EntryClass.AGENT),
+    ("rebase", ["--fix", "--no-verify"], EntryClass.AGENT),
     ("push", [], EntryClass.HEAVY),
     ("push", ["--no-verify"], EntryClass.LIGHT),
+    ("update", [], EntryClass.AGENT),
+    ("update", ["--stop-on-conflict"], EntryClass.HEAVY),
+    ("update", ["--strategy", "merge"], EntryClass.HEAVY),
     ("describe", [], EntryClass.LIGHT),
     ("describe", ["--body", "x"], EntryClass.LIGHT),
     ("describe", ["--body-file", "f"], EntryClass.LIGHT),
@@ -126,6 +130,25 @@ def test_gate_skips_when_the_queued_marker_is_set(monkeypatch):
     monkeypatch.setattr(otto_queue.ticket, "run_ticket", lambda *_a, **_k: (_ for _ in ()).throw(AssertionError("ran")))
     assert gate("create", [], reexec=(PY, "-c", "pass"),
                 entry_class=EntryClass.LIGHT, label="L") is None
+    assert QUEUED_MARKER not in os.environ
+
+
+def test_gate_queued_marker_inside_agent_does_not_skip_heavy(monkeypatch):
+    monkeypatch.setenv(QUEUED_MARKER, "1")
+    monkeypatch.setenv(otto_queue.ticket.ENTRY_ENV, "7")
+    monkeypatch.setenv(ENTRY_CLASS_ENV, "agent")
+    seen = {}
+
+    def fake_run(request, _policy, **_kw):
+        seen["class"] = request.entry_class
+        seen["marker"] = os.environ.get(QUEUED_MARKER)
+        return TicketResult(0, TicketOutcome.RAN, 1)
+
+    monkeypatch.setattr(otto_queue.ticket, "run_ticket", fake_run)
+    assert gate("create", [], reexec=(PY, "-c", "pass"),
+                entry_class=EntryClass.HEAVY, label="L") == 0
+    assert seen["class"] is EntryClass.HEAVY
+    assert seen["marker"] == "1:7"
 
 
 def test_gate_sets_the_marker_and_returns_the_ticket_status(monkeypatch):
@@ -315,7 +338,7 @@ def test_pr_main_queues_before_locks(monkeypatch):
     code = cli.pr.main(["comments", "--fix"], bin_dir=BIN_DIR)
     assert code == 9
     assert seen["argv"] == (sys.executable, str(BIN_DIR / "pr"), "comments", "--fix")
-    assert seen["class"] is EntryClass.HEAVY
+    assert seen["class"] is EntryClass.AGENT
     assert seen["label"].startswith("pr comments --fix")
     assert seen["marker"] == "1"
 
@@ -546,3 +569,12 @@ def test_gate_closes_inherited_fd_on_refused_adoption(monkeypatch):
         raise AssertionError("fd still open")
     except OSError:
         pass
+
+
+def test_gate_skips_reexec_child_of_unqueued_nested_run(monkeypatch):
+    """Unopenable ledger inside an agent entry: the re-exec carries the same entry, so it must not re-gate."""
+    monkeypatch.setenv("OTTO_QUEUE_ENTRY", "7")
+    monkeypatch.setenv("OTTO_QUEUE_CLASS", "agent")
+    monkeypatch.setenv(QUEUED_MARKER, "1:7")
+    assert gate("push", [], reexec=(PY, "-c", "pass"),
+                entry_class=EntryClass.HEAVY, label="L") is None

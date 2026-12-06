@@ -23,11 +23,13 @@ from __future__ import annotations
 import contextlib
 import fcntl
 import os
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
 import core.flock_wait
 import otto_queue.paths
+from otto_queue.model import EntryClass
 
 
 class LeaseHeld(RuntimeError):
@@ -125,6 +127,8 @@ class WorkerLock:
         Call exactly once: a second close may close a reused fd number.
         """
         with contextlib.suppress(OSError):
+            os.ftruncate(self.fd, 0)
+        with contextlib.suppress(OSError):
             os.close(self.fd)
 
 
@@ -134,6 +138,9 @@ def take_worker(root: Path) -> WorkerLock | None:
     path.parent.mkdir(parents=True, exist_ok=True)
     fd = os.open(path, os.O_RDWR | os.O_CREAT | os.O_CLOEXEC, 0o644)
     if core.flock_wait.acquire(fd, WORKER_TAKE_WAIT_S):
+        # One pwrite, no truncate: the content is constant, so a lock-free
+        # reader never sees an empty file for a live new worker.
+        os.pwrite(fd, (",".join(c.value for c in EntryClass) + "\n").encode(), 0)
         return WorkerLock(fd)
     os.close(fd)
     return None
@@ -162,3 +169,26 @@ def worker_alive(root: Path) -> bool:
         return False
     finally:
         os.close(fd)
+
+
+_LEGACY_WORKER_CLASSES = frozenset({EntryClass.HEAVY.value, EntryClass.LIGHT.value})
+
+
+def worker_supports(root: Path, entry_class: EntryClass) -> bool:
+    """Whether the live worker serves *entry_class* (True when no worker is alive)."""
+    if not worker_alive(root):
+        return True
+    raw = ""
+    for attempt in range(3):
+        try:
+            raw = otto_queue.paths.worker_lock_path(root).read_text().strip()
+        except OSError:
+            return entry_class.value in _LEGACY_WORKER_CLASSES
+        if raw:
+            break
+        if attempt < 2:
+            time.sleep(0.01)  # release truncates before closing; re-check
+    if not raw:
+        return entry_class.value in _LEGACY_WORKER_CLASSES
+    supported = {part.strip() for part in raw.split(",") if part.strip()}
+    return entry_class.value in supported

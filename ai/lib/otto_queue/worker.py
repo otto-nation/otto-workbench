@@ -69,7 +69,9 @@ class Launcher:
         if self.slice_name is None:
             return inner
         unit = f"otto-queue-{entry.id}-{entry.attempts + 1}"
-        return otto_queue.supervisor.scope_argv(inner, slice_name=self.slice_name, unit=unit)
+        slice_name = otto_queue.supervisor.slice_for_class(
+            entry.entry_class, parent=self.slice_name)
+        return otto_queue.supervisor.scope_argv(inner, slice_name=slice_name, unit=unit)
 
 
 @dataclass(frozen=True)

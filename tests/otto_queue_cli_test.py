@@ -23,6 +23,7 @@ import core.proc  # noqa: E402
 import core.timeouts  # noqa: E402
 import otto_queue.lease  # noqa: E402
 import otto_queue.paths  # noqa: E402
+import otto_queue.supervisor  # noqa: E402
 import otto_queue.ticket  # noqa: E402
 from otto_queue.ledger import Ledger, LedgerBusy  # noqa: E402
 from otto_queue.model import EntryClass, EntryKind, EntryState, NewEntry  # noqa: E402
@@ -147,6 +148,7 @@ def test_status_json_slots_prints_one_leading_line(capsys):
         policy = cli.otto_queue.machine_policy()
         assert header["slots"] == {
             "heavy": {"running": 1, "limit": policy.limit(EntryClass.HEAVY)},
+            "agent": {"running": 0, "limit": policy.limit(EntryClass.AGENT)},
             "light": {"running": 0, "limit": policy.limit(EntryClass.LIGHT)},
         }
         assert header["schema"] == 1
@@ -161,7 +163,7 @@ def test_status_text_shows_the_budget_and_each_entry(capsys):
     _light(0)
     assert cli.otto_queue.main(["status"]) == 0
     first, second = capsys.readouterr().out.splitlines()
-    assert first.startswith("heavy 0/") and "light 0/" in first
+    assert first.startswith("heavy 0/") and "agent 0/" in first and "light 0/" in first
     assert "#1" in second and "done" in second and "exit 0" in second
 
 
@@ -331,13 +333,27 @@ def test_status_shows_a_jobs_kind_and_retry_time(capsys):
     assert "job" in line and "retry in 10m, attempt 2" in line
 
 
-def test_status_json_marks_an_unclaimed_job_the_worker_is_not_starting(capsys):
+def _status_policy(*, hogs=None):
+    from admission_support import CFG, HEALTHY
+    import otto_queue.admission
+    return otto_queue.admission.QueuePolicy(
+        CFG, host=lambda: HEALTHY, hogs=hogs or (lambda _t: ()), platform="linux", cores=4)
+
+
+def _queued_job(*, entry_class=EntryClass.HEAVY, age_s=3600):
     root = otto_queue.paths.queue_root()
     ledger = Ledger.open()
     job = ledger.resolve(
-        NewEntry(argv=("true",), cwd="/", kind=EntryKind.JOB, label="maintenance"),
+        NewEntry(argv=("true",), cwd="/", kind=EntryKind.JOB, entry_class=entry_class,
+                 label="maintenance"),
         force=False, pid=None).entry
-    set_columns(root, job.id, created_at=time.time() - 3600)
+    set_columns(root, job.id, created_at=time.time() - age_s)
+    return root, job
+
+
+def test_status_json_marks_an_unclaimed_job_the_worker_is_not_starting(capsys, monkeypatch):
+    monkeypatch.setattr(cli.otto_queue, "machine_policy", _status_policy)
+    root, _job = _queued_job()
     worker = otto_queue.lease.take_worker(root)
     try:
         assert cli.otto_queue.main(["status", "--json"]) == 0
@@ -347,13 +363,9 @@ def test_status_json_marks_an_unclaimed_job_the_worker_is_not_starting(capsys):
     assert "stuck" in row and "never claimed" in row["stuck"]
 
 
-def test_status_marks_an_unclaimed_job_the_worker_is_not_starting(capsys):
-    root = otto_queue.paths.queue_root()
-    ledger = Ledger.open()
-    job = ledger.resolve(
-        NewEntry(argv=("true",), cwd="/", kind=EntryKind.JOB, label="maintenance"),
-        force=False, pid=None).entry
-    set_columns(root, job.id, created_at=time.time() - 3600)
+def test_status_marks_an_unclaimed_job_the_worker_is_not_starting(capsys, monkeypatch):
+    monkeypatch.setattr(cli.otto_queue, "machine_policy", _status_policy)
+    root, _job = _queued_job()
     worker = otto_queue.lease.take_worker(root)
     try:
         assert cli.otto_queue.main(["status"]) == 0
@@ -361,3 +373,62 @@ def test_status_marks_an_unclaimed_job_the_worker_is_not_starting(capsys):
         worker.release()
     line = capsys.readouterr().out.splitlines()[1]
     assert "stuck" in line and "never claimed" in line
+
+
+def test_status_does_not_mark_heavy_stuck_when_a_hog_blocks_admit(capsys, monkeypatch):
+    from otto_queue.hogs import Hog
+    hog = Hog(99, "golangci-lint", "agent-maximum", 12)
+    monkeypatch.setattr(
+        cli.otto_queue, "machine_policy",
+        lambda: _status_policy(hogs=lambda _t: (hog,)))
+    root, _job = _queued_job()
+    worker = otto_queue.lease.take_worker(root)
+    try:
+        assert cli.otto_queue.main(["status"]) == 0
+        text = capsys.readouterr().out
+        assert cli.otto_queue.main(["status", "--json"]) == 0
+        row = json.loads(capsys.readouterr().out.splitlines()[0])
+    finally:
+        worker.release()
+    assert "never claimed" not in text
+    assert "stuck" not in row
+
+
+def test_status_still_marks_agent_stuck_when_a_hog_blocks_heavy(capsys, monkeypatch):
+    from otto_queue.hogs import Hog
+    hog = Hog(99, "golangci-lint", "agent-maximum", 12)
+    monkeypatch.setattr(
+        cli.otto_queue, "machine_policy",
+        lambda: _status_policy(hogs=lambda _t: (hog,)))
+    root, _job = _queued_job(entry_class=EntryClass.AGENT)
+    worker = otto_queue.lease.take_worker(root)
+    try:
+        assert cli.otto_queue.main(["status"]) == 0
+        assert cli.otto_queue.main(["status", "--json"]) == 0
+    finally:
+        worker.release()
+    out = capsys.readouterr().out
+    assert "never claimed" in out
+    row = json.loads([ln for ln in out.splitlines() if ln.startswith("{")][0])
+    assert "stuck" in row and "never claimed" in row["stuck"]
+
+
+def test_job_slice_requires_every_child_slice(monkeypatch):
+    monkeypatch.setattr(cli.otto_queue.sys, "platform", "linux")
+    seen = []
+
+    def usable(name, **_k):
+        seen.append(name)
+        return name != "workbench-heavy.slice"
+
+    monkeypatch.setattr(otto_queue.supervisor, "scopes_usable", usable)
+    assert cli.otto_queue._job_slice("workbench.slice") is None
+    assert "workbench-agent.slice" in seen
+    assert "workbench-heavy.slice" in seen
+    assert "workbench.slice" not in seen
+
+
+def test_job_slice_when_children_are_usable(monkeypatch):
+    monkeypatch.setattr(cli.otto_queue.sys, "platform", "linux")
+    monkeypatch.setattr(otto_queue.supervisor, "scopes_usable", lambda *_a, **_k: True)
+    assert cli.otto_queue._job_slice("workbench.slice") == "workbench.slice"

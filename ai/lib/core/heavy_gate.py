@@ -1,0 +1,77 @@
+"""Process-wide registry for a nested heavy-queue hold.
+
+Layer 1 on purpose: `git` and `fix` acquire a hold without importing
+`otto_queue`. `cli` installs the factory that actually waits for a slot.
+With no factory (tests, or a caller that never loaded `cli`) `hold` is a
+no-op, so existing call sites keep working.
+"""
+
+# doc-group: platform
+
+from __future__ import annotations
+
+from collections.abc import Callable, Iterator, Mapping
+from contextlib import AbstractContextManager, contextmanager
+from enum import StrEnum
+from pathlib import Path
+from typing import Protocol
+
+GateFactory = Callable[..., AbstractContextManager["HeavyHold"]]
+
+
+class HeavyWork(StrEnum):
+    """The compute/hook boundary asking for a nested heavy slot."""
+
+    COMMIT = "commit"
+    PUSH = "push"
+    VERIFY = "verify"
+    REGEN = "regen"
+
+
+class GateUnavailable(RuntimeError):
+    """A nested heavy slot could not be obtained."""
+
+
+class HeavyHold(Protocol):
+    """One admitted hold. Callers merge `env` and pass `wrap_argv` to children."""
+
+    env: Mapping[str, str]
+
+    def wrap_argv(self, argv: list[str]) -> list[str]: ...
+
+    def record(self, exit_status: int) -> None: ...
+
+
+class _NoHold:
+    """Identity hold used when nothing is installed or hooks are off."""
+
+    def __init__(self) -> None:
+        self.env: dict[str, str] = {}
+
+    def wrap_argv(self, argv: list[str]) -> list[str]:
+        return list(argv)
+
+    def record(self, exit_status: int) -> None:
+        return None
+
+
+NO_HOLD: HeavyHold = _NoHold()
+
+_factory: GateFactory | None = None
+
+
+def install(factory: GateFactory | None) -> None:
+    """Install or clear the process-wide hold factory."""
+    global _factory
+    _factory = factory
+
+
+@contextmanager
+def hold(work: HeavyWork, *, cwd: str | Path, label: str,
+         hooks: bool = True) -> Iterator[HeavyHold]:
+    """Yield a hold for *work*, or `NO_HOLD` when nothing would wait."""
+    if _factory is None or not hooks:
+        yield NO_HOLD
+        return
+    with _factory(work, cwd=cwd, label=label, hooks=hooks) as slot:
+        yield slot

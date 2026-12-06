@@ -18,5 +18,5 @@ out=$(PATH="/usr/bin:/bin" bash "$here/run.sh" 2>&1)
 rc=$?
 [ "$rc" -ne 0 ] || fail "run.sh must fail when uv is missing"
 [ "$rc" -ne 127 ] || fail "run.sh exited 127 — detect the missing tool instead"
-printf '%s' "$out" | grep -qi "uv" || fail "the error must name uv"
+grep -qi "uv" <<< "$out" || fail "the error must name uv"
 echo "verify: ok"

@@ -85,3 +85,19 @@ def test_an_unopenable_ledger_gives_none_empty_and_a_noop_cancel(tmp_path, monke
                     entry_class=EntryClass.HEAVY) is None
     assert q.states([1]) == {}
     assert len(seen) == 1
+
+
+def test_accept_degrades_agent_to_heavy_on_a_legacy_worker(tmp_path):
+    lock = otto_queue.lease.take_worker(tmp_path)
+    assert lock is not None
+    os.ftruncate(lock.fd, 0)
+    try:
+        _q, accepted = _accept(tmp_path, entry_class=EntryClass.AGENT)
+        assert accepted is not None
+        try:
+            entry = Ledger.open(tmp_path).get(accepted.entry_id)
+            assert entry.entry_class is EntryClass.HEAVY
+        finally:
+            os.close(accepted.fd)
+    finally:
+        lock.release()

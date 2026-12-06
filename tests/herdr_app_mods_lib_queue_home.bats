@@ -61,7 +61,7 @@ _js() {
       result: {
         ok: true,
         rows,
-        slots: {heavy:{running:2, limit:3}, light:{running:0, limit:4}},
+        slots: {heavy:{running:2, limit:3}, agent:{running:0, limit:4}, light:{running:0, limit:4}},
       },
     };
     const s = h.machineSummary(entry, NOW);
@@ -79,7 +79,7 @@ _js() {
     }));
   '
   [ "$status" -eq 0 ]
-  [ "$output" = '{"title":"This computer","gauges":[{"class":"heavy","kind":"segments","filled":2,"total":3,"text":"2/3"},{"class":"light","kind":"segments","filled":0,"total":4,"text":"0/4"}],"counts":"2 running · 3 queued · 1 failed today","failed":1,"truncated":false,"hostNote":null,"staleKind":"fresh","staleWords":"updated 4s ago","sameWords":true}' ]
+  [ "$output" = '{"title":"This computer","gauges":[{"class":"heavy","kind":"segments","filled":2,"total":3,"text":"2/3"},{"class":"agent","kind":"segments","filled":0,"total":4,"text":"0/4"},{"class":"light","kind":"segments","filled":0,"total":4,"text":"0/4"}],"counts":"2 running · 3 queued · 1 failed today","failed":1,"truncated":false,"hostNote":null,"staleKind":"fresh","staleWords":"updated 4s ago","sameWords":true}' ]
 }
 
 @test "machineSummary without slots uses running counts and n running text" {
@@ -96,7 +96,7 @@ _js() {
     process.stdout.write(JSON.stringify({title:s.title, gauges:s.gauges, counts:s.counts, truncated:s.truncated}));
   '
   [ "$status" -eq 0 ]
-  [ "$output" = '{"title":"mini","gauges":[{"class":"heavy","kind":"none","filled":1,"total":null,"text":"1 running"},{"class":"light","kind":"none","filled":0,"total":null,"text":"0 running"}],"counts":"1 running · 1 queued · 0 failed today","truncated":false}' ]
+  [ "$output" = '{"title":"mini","gauges":[{"class":"heavy","kind":"none","filled":1,"total":null,"text":"1 running"},{"class":"agent","kind":"none","filled":0,"total":null,"text":"0 running"},{"class":"light","kind":"none","filled":0,"total":null,"text":"0 running"}],"counts":"1 running · 1 queued · 0 failed today","truncated":false}' ]
 }
 
 @test "machineSummary sets truncated when the status list is at RECENT_TERMINAL" {

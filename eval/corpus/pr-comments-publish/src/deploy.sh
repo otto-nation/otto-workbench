@@ -9,7 +9,7 @@ deploy() {
     shift
     local targets=("$@")
 
-    cp -r . "$dest"
+    cp -R . "$dest"
     if [[ ${#targets[@]} -gt 0 ]]; then
         printf 'deployed to %s\n' "${targets[@]}"
     fi

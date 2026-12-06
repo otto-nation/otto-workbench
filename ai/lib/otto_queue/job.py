@@ -49,7 +49,7 @@ import core.signal_relay
 import otto_queue.lease
 import otto_queue.ledger
 import otto_queue.paths
-from otto_queue.model import ENTRY_ENV, MAX_JOB_ATTEMPTS, Entry, EntryState, retry_delay
+from otto_queue.model import ENTRY_CLASS_ENV, ENTRY_ENV, MAX_JOB_ATTEMPTS, Entry, EntryState, retry_delay
 
 
 class JobOutcome(StrEnum):
@@ -132,6 +132,7 @@ def _execute(entry: Entry, log: Path, *, foreground: bool = False) -> int:
     log.parent.mkdir(parents=True, exist_ok=True)
     env = dict(os.environ)
     env[ENTRY_ENV] = str(entry.id)
+    env[ENTRY_CLASS_ENV] = entry.entry_class.value
     with open(log, "ab") as out:
         out.write(f"otto-queue: entry {entry.id}, attempt {entry.attempts}: {shlex.join(entry.argv)}\n".encode())
         out.flush()

@@ -1,0 +1,7 @@
+[Unit]
+Description=otto-workbench agent and light queue jobs
+
+[Slice]
+MemoryHigh=1800M
+MemoryMax=2G
+MemorySwapMax=0

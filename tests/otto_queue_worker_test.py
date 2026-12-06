@@ -19,7 +19,7 @@ import otto_queue.paths  # noqa: E402
 import otto_queue.slots  # noqa: E402
 import otto_queue.worker  # noqa: E402
 from otto_queue.ledger import Ledger  # noqa: E402
-from otto_queue.model import EntryClass, EntryKind, EntryState, NewEntry  # noqa: E402
+from otto_queue.model import Entry, EntryClass, EntryKind, EntryState, NewEntry  # noqa: E402
 from otto_queue_support import PEAK, Room, set_columns, touch_argv  # noqa: E402
 
 PY = sys.executable
@@ -230,3 +230,40 @@ def test_a_launcher_that_raises_fails_the_job_and_releases_the_slot(tmp_path):
     admission = otto_queue.slots.try_admit(otto_queue.paths.queue_root(), _OneSlot(), EntryClass.HEAVY)
     assert admission.slot is not None
     admission.slot.release()
+
+
+def _job(entry_class, entry_id=7, attempts=0):
+    return Entry(
+        id=entry_id, kind=EntryKind.JOB, entry_class=entry_class, idem_key=None,
+        argv=("true",), cwd="/", env_allow=(), state=EntryState.QUEUED,
+        attempts=attempts, exit_status=None, log_path=None, result=None, pid=None,
+        created_at=0.0, started_at=None, finished_at=None)
+
+
+def test_worker_does_not_start_heavy_when_a_hog_is_running(tmp_path):
+    from admission_support import CFG, HEALTHY
+    from otto_queue.hogs import Hog
+    import otto_queue.admission
+    hog = Hog(99, "golangci-lint", "agent-maximum", 12)
+    policy = otto_queue.admission.QueuePolicy(
+        CFG, host=lambda: HEALTHY, hogs=lambda _t: (hog,), platform="linux", cores=4)
+    entry_id = _enqueue(touch_argv(tmp_path / "ran"))
+    messages = []
+    started = {}
+    assert not otto_queue.worker._start_one(
+        Ledger.open(), policy, LAUNCH, started, EntryClass.HEAVY, messages.append)
+    assert started == {}
+    assert Ledger.open().get(entry_id).state is EntryState.QUEUED
+    assert any("untracked heavy process" in m for m in messages)
+
+
+def test_launcher_puts_a_heavy_job_in_the_heavy_slice():
+    argv = otto_queue.worker.Launcher(("job-exec",), slice_name="workbench.slice").argv(
+        _job(EntryClass.HEAVY), 5)
+    assert "--slice=workbench-heavy.slice" in argv
+
+
+def test_launcher_puts_an_agent_job_in_the_agent_slice():
+    argv = otto_queue.worker.Launcher(("job-exec",), slice_name="workbench.slice").argv(
+        _job(EntryClass.AGENT), 5)
+    assert "--slice=workbench-agent.slice" in argv

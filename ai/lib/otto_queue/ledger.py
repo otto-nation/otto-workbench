@@ -72,6 +72,7 @@ import core.proc
 import core.timeouts
 import otto_queue.lease
 import otto_queue.paths
+from otto_queue.hogs import TrackedHeavy
 from otto_queue.model import (
     LIVE_STATES,
     MAX_JOB_ATTEMPTS,
@@ -515,6 +516,18 @@ class Ledger:
                 "SELECT COUNT(*) AS n FROM entries WHERE state = ? AND entry_class = ?",
                 (EntryState.RUNNING.value, entry_class.value),
             ).fetchone()["n"]
+        return _run(self.root, read)
+
+    def running_heavy(self) -> TrackedHeavy:
+        """PIDs and ids of running HEAVY rows."""
+        def read(conn):
+            rows = conn.execute(
+                "SELECT id, pid FROM entries WHERE state = ? AND entry_class = ?",
+                (EntryState.RUNNING.value, EntryClass.HEAVY.value),
+            ).fetchall()
+            ids = frozenset(row["id"] for row in rows)
+            pids = frozenset(row["pid"] for row in rows if row["pid"] is not None)
+            return TrackedHeavy(pids, ids)
         return _run(self.root, read)
 
     def resolve(self, new: NewEntry, *, force: bool, pid: int | None, reuse: bool = True) -> Resolution:

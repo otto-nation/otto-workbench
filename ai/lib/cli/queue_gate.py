@@ -2,7 +2,8 @@
 
 `gate` returns None to carry on in this process, or the ticket's exit status
 when the command ran (or failed to get a slot) under the queue. Help, unqueued
-commands, nested tickets, and a re-exec'd child skip it.
+commands, nested tickets whose parent already covers the requested class, and a
+re-exec'd child with no entry of its own skip it.
 
 `otto_queue.ticket` and `cli.otto_queue` are imported inside `gate` so
 `pr --help` does not pay for them.
@@ -21,7 +22,7 @@ import core.log
 import git.client
 import pr.target
 from cli.registry import COMMANDS, need_for
-from otto_queue.model import ACTION_ENV, ADOPT_ENV, LEASE_FD_ENV, SUBJECT_ENV, EntryClass
+from otto_queue.model import ACTION_ENV, ADOPT_ENV, LEASE_FD_ENV, SUBJECT_ENV, EntryClass, nested_bypasses
 
 NO_QUEUE_ENV = "WORKBENCH_PR_NO_QUEUE"
 QUEUED_MARKER = "_WB_PR_QUEUED"
@@ -62,27 +63,34 @@ def gate(command: str, argv: Sequence[str], *, reexec: Sequence[str],
     """Wait for a slot and re-exec *reexec* under it, or return None to continue.
 
     None when there is no class, *no_queue* is set, `WORKBENCH_PR_NO_QUEUE` is
-    1, this process already holds a ticket (`OTTO_QUEUE_ENTRY`), or this is the
-    re-exec'd child (`_WB_PR_QUEUED`). An int is the ticket's exit status.
+    1, an existing ticket already covers *entry_class* (`nested_bypasses`), or
+    this is the re-exec'd child (`_WB_PR_QUEUED`) of an unqueued invocation
+    (marker set and `OTTO_QUEUE_ENTRY` unset). An int is the ticket's exit status.
     Subject is `owner/repo#N` only when a number is known (or `OTTO_QUEUE_SUBJECT`
     is set); action is the `pr` subcommand then, or `OTTO_QUEUE_ACTION`.
     When `OTTO_QUEUE_ADOPT` and `OTTO_QUEUE_LEASE_FD` are set, this process runs
     under that entry instead of recording its own; a refused adoption falls
     through to a new ticket. Both variables are removed from the environment
-    before any re-exec.
+    before any re-exec. `_WB_PR_QUEUED` is popped at the start so a nested `pr`
+    can re-enter `gate()`; skip on that marker only when `OTTO_QUEUE_ENTRY` is
+    unset, which is the re-exec'd child of a ledger-couldn't-open run.
     """
+    import cli.heavy_gate
+    cli.heavy_gate.set_no_queue(no_queue)
+    had_queued_marker = os.environ.pop(QUEUED_MARKER, None)
     # Pop before any return or re-exec so a grandchild never inherits the fd.
     adopt_raw = os.environ.pop(ADOPT_ENV, None)
     fd_raw = os.environ.pop(LEASE_FD_ENV, None)
     import otto_queue.ticket
     if (entry_class is None or no_queue or os.environ.get(NO_QUEUE_ENV) == "1"
-            or os.environ.get(QUEUED_MARKER)
-            or os.environ.get(otto_queue.ticket.ENTRY_ENV)):
+            or (had_queued_marker is not None
+                and had_queued_marker == _marker_value())
+            or (entry_class is not None and nested_bypasses(entry_class, os.environ))):
         _close_fd(fd_raw)
         return None
     # This process only waits and then exits, so mutating its environment is
     # safe: the marker is how the re-exec'd child knows not to gate again.
-    os.environ[QUEUED_MARKER] = "1"
+    os.environ[QUEUED_MARKER] = _marker_value()
     import cli.otto_queue
     subject = _subject(pr_ref=pr_ref, repo_dir=repo_dir)
     request = otto_queue.ticket.TicketRequest(
@@ -99,6 +107,13 @@ def gate(command: str, argv: Sequence[str], *, reexec: Sequence[str],
     else:
         _close_fd(fd_raw)
     return otto_queue.ticket.run_ticket(request, policy).exit_status
+
+
+def _marker_value() -> str:
+    """`1` plus the inherited entry id: the re-exec skips only if no new entry was issued."""
+    import otto_queue.ticket
+    entry = os.environ.get(otto_queue.ticket.ENTRY_ENV, "")
+    return f"1:{entry}" if entry else "1"
 
 
 def _close_fd(fd_raw: str | None) -> None:

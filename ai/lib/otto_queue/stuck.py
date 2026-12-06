@@ -32,8 +32,11 @@ UNCLAIMED_S = 15.0
 
 
 def unclaimed_job(*, ahead: Entry | None, now: float, worker_alive: bool,
-                  running: int, unclaimed_s: float = UNCLAIMED_S) -> str | None:
+                  running: int, unclaimed_s: float = UNCLAIMED_S,
+                  host_admits: bool = True) -> str | None:
     """Diagnosis when *ahead* is a job the live worker should have claimed; else None."""
+    if not host_admits:
+        return None
     if ahead is None or ahead.kind is not EntryKind.JOB:
         return None
     if ahead.state is not EntryState.QUEUED or ahead.started_at is not None:

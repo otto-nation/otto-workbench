@@ -37,11 +37,12 @@ from __future__ import annotations
 
 import os
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import StrEnum
 from pathlib import Path
 
 import core.log
+import otto_queue.lease
 import otto_queue.ledger
 import otto_queue.paths
 import otto_queue.slots
@@ -114,7 +115,12 @@ def submit(request: SubmitRequest, policy: otto_queue.slots.Policy, *, root: Pat
         return SubmitResult(ExitCode.TEMPFAIL, SubmitOutcome.BUSY)
     except otto_queue.ledger.LedgerError as exc:
         return _unqueued(request, policy, root, str(exc), notify)
-    res = ledger.resolve(request.entry(), force=request.force, pid=None, reuse=request.reuse)
+    entry = request.entry()
+    if (entry.entry_class is EntryClass.AGENT
+            and not otto_queue.lease.worker_supports(ledger.root, EntryClass.AGENT)):
+        notify("otto-queue: running worker predates 'agent' class; submitting as heavy")
+        entry = replace(entry, entry_class=EntryClass.HEAVY)
+    res = ledger.resolve(entry, force=request.force, pid=None, reuse=request.reuse)
     if res.outcome is otto_queue.ledger.Outcome.REUSED:
         notify(f"otto-queue: entry {res.entry.id} already did this; not running it again")
         return SubmitResult(res.entry.exit_status or 0, SubmitOutcome.REUSED, res.entry.id)

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The otto-queue worker's supervisor units — a launchd agent on macOS; a systemd
-# user service and the workbench.slice its jobs run in on Linux. The worker is
+# user service and the workbench.slice hierarchy its jobs run in on Linux. The worker is
 # `otto-queue worker` (ai/lib/otto_queue/worker.py): `otto-queue submit` starts
 # it on demand and it exits when idle.
 #
@@ -20,6 +20,11 @@ _QUEUE_WORKER_LABEL="com.otto-workbench.queue"
 _QUEUE_WORKER_PLIST="$HOME/Library/LaunchAgents/${_QUEUE_WORKER_LABEL}.plist"
 _QUEUE_WORKER_UNIT="otto-queue-worker.service"
 _QUEUE_SLICE_UNIT="workbench.slice"
+_QUEUE_SLICE_UNITS=(
+  "workbench.slice"
+  "workbench-agent.slice"
+  "workbench-heavy.slice"
+)
 
 # _queue_worker_render TEMPLATE — prints TEMPLATE for the stable checkout and log directory.
 _queue_worker_render() {
@@ -114,7 +119,7 @@ _queue_worker_refresh_systemd() {
   # No user manager (no bus): nothing to install into. jobs stay
   # queued there until `otto-queue wait` (or `submit --run-here`) runs them.
   systemctl --user show-environment >/dev/null 2>&1 || return 0
-  local changed=false rc=0
+  local changed=false rc=0 unit
   _queue_worker_apply "$MAINTENANCE_SRC_DIR/systemd/${_QUEUE_WORKER_UNIT}.template" \
     "$_SYSTEMD_USER_DIR/$_QUEUE_WORKER_UNIT" && changed=true || rc=$?
   if [[ $rc -eq 2 ]]; then
@@ -123,8 +128,10 @@ _queue_worker_refresh_systemd() {
   rc=0
   # A failed slice write has warned; a service file already written still
   # needs the reload below, so carry on.
-  _queue_worker_apply "$MAINTENANCE_SRC_DIR/systemd/${_QUEUE_SLICE_UNIT}.template" \
-    "$_SYSTEMD_USER_DIR/$_QUEUE_SLICE_UNIT" && changed=true || true
+  for unit in "${_QUEUE_SLICE_UNITS[@]}"; do
+    _queue_worker_apply "$MAINTENANCE_SRC_DIR/systemd/${unit}.template" \
+      "$_SYSTEMD_USER_DIR/$unit" && changed=true || true
+  done
   # daemon-reload only: a running worker keeps its old definition until its idle
   # exit, and is never restarted from here (it may be running this sync).
   if [[ "$changed" == true ]]; then
@@ -142,7 +149,7 @@ _queue_worker_refresh_systemd() {
 # brings them to what the templates render for the stable checkout. Called by
 # sync. Never starts, stops or restarts a running worker: maintenance runs as a
 # queue job, so the sync calling this usually runs inside the worker. Linux:
-# writes the service and workbench.slice, reloads the manager and enables the
+# writes the service and the workbench slice hierarchy, reloads the manager and enables the
 # service for the boot drain. macOS: loads a missing agent, re-renders an
 # unloaded one without starting it, and reloads a changed loaded one only while
 # the worker is idle. Non-fatal: always returns 0.

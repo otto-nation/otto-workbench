@@ -6,7 +6,7 @@ deploy_branch() {
     local dest="/var/www/app"
     git checkout $branch
     git pull origin $branch
-    cp -r . $dest
+    cp -R . $dest
     echo "Deployed $branch to $dest"
 }
 

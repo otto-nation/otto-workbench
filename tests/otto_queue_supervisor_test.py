@@ -9,7 +9,7 @@ import os
 import signal
 import stat
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
@@ -18,10 +18,12 @@ LIB_DIR = REPO_ROOT / "ai" / "lib"
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
+import core.cgroup  # noqa: E402
 import core.log  # noqa: E402
 import otto_queue.lease  # noqa: E402
 import otto_queue.paths  # noqa: E402
 import otto_queue.supervisor  # noqa: E402
+from otto_queue.model import EntryClass  # noqa: E402
 
 PY = sys.executable
 
@@ -38,8 +40,10 @@ USER_SCOPE = f"/{USER_MANAGER}/app.slice/otto.scope"
 @pytest.fixture(autouse=True)
 def _reset_oom_policy():
     otto_queue.supervisor._oom_policy_ok = None
+    otto_queue.supervisor._scopes_usable_cache = {}
     yield
     otto_queue.supervisor._oom_policy_ok = None
+    otto_queue.supervisor._scopes_usable_cache = {}
 
 
 @pytest.fixture
@@ -70,6 +74,9 @@ def _delegate_memory(root, controllers="cpu memory pids"):
     node = root / "sys" / "fs" / "cgroup" / USER_MANAGER
     node.mkdir(parents=True, exist_ok=True)
     (node / "cgroup.controllers").write_text(f"{controllers}\n")
+    unit_dir = root / "etc" / "systemd" / "user"
+    unit_dir.mkdir(parents=True, exist_ok=True)
+    (unit_dir / "workbench.slice").write_text("[Slice]\nMemoryMax=6G\n")
 
 
 def _usable(root, slice_name="workbench.slice"):
@@ -203,3 +210,53 @@ def test_scopes_usable_when_memory_is_delegated(stubs, tmp_path):
     _stub(bin_dir, "systemd-run", calls, "exit 0")
     assert _usable(tmp_path)
     assert "--scope" in _calls(calls)[0]
+
+
+def test_slice_path_of_the_parent_is_the_unit_name():
+    assert core.cgroup.slice_path("workbench.slice") == PurePosixPath("workbench.slice")
+
+
+def test_slice_path_expands_a_dashed_child():
+    assert core.cgroup.slice_path("workbench-heavy.slice") == PurePosixPath(
+        "workbench.slice/workbench-heavy.slice")
+
+
+def test_slice_for_class_routes_heavy_to_the_heavy_child():
+    assert otto_queue.supervisor.slice_for_class(EntryClass.HEAVY) == "workbench-heavy.slice"
+
+
+def test_slice_for_class_routes_agent_and_light_to_the_agent_child():
+    assert otto_queue.supervisor.slice_for_class(EntryClass.AGENT) == "workbench-agent.slice"
+    assert otto_queue.supervisor.slice_for_class(EntryClass.LIGHT) == "workbench-agent.slice"
+
+
+def test_slice_for_class_keeps_a_custom_parent_stem():
+    assert otto_queue.supervisor.slice_for_class(
+        EntryClass.HEAVY, parent="custom.slice") == "custom-heavy.slice"
+
+
+def test_ticket_unit_includes_the_entry_id_and_sequence():
+    assert otto_queue.supervisor.ticket_unit(42, 1) == "otto-queue-ticket-42-1"
+    assert otto_queue.supervisor.ticket_unit(42, 2) == "otto-queue-ticket-42-2"
+
+
+def test_scopes_unusable_when_the_named_slice_unit_is_missing(stubs, tmp_path):
+    bin_dir, calls, _ = stubs
+    _delegate_memory(tmp_path)
+    _stub(bin_dir, "systemd-run", calls, "exit 0")
+    assert not otto_queue.supervisor.scopes_usable("workbench-heavy.slice", root=tmp_path)
+    assert _calls(calls) == []
+
+
+def test_scopes_usable_when_the_slice_cgroup_has_its_own_memory_max(stubs, tmp_path):
+    bin_dir, calls, _ = stubs
+    _delegate_memory(tmp_path)
+    (tmp_path / "etc/systemd/user/workbench.slice").unlink()
+    node = (tmp_path / "sys/fs/cgroup" / USER_MANAGER
+            / "workbench.slice" / "workbench-heavy.slice")
+    node.mkdir(parents=True)
+    (node / "memory.max").write_text("4294967296\n")
+    _stub(bin_dir, "systemd-run", calls, "exit 0")
+    assert otto_queue.supervisor.scopes_usable(
+        "workbench-heavy.slice", root=tmp_path,
+        cgroup_root=tmp_path / "sys/fs/cgroup")

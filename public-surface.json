@@ -120,6 +120,8 @@
     "config:models.session",
     "config:models.standard",
     "config:queue",
+    "config:queue.agent_max",
+    "config:queue.heavy_max",
     "config:queue.heavy_repos",
     "config:reaper",
     "config:reaper.enabled",

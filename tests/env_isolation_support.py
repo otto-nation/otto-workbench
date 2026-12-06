@@ -92,3 +92,25 @@ def _inherited_agent_env():
         yield
     finally:
         agent.machine_env.base_env = saved
+
+
+@pytest.fixture(autouse=True)
+def _restore_heavy_gate_factory():
+    """Keep a live `core.heavy_gate` factory from leaking across tests.
+
+    `import cli` installs the production factory, and collecting a file that
+    does that would otherwise make every later `git push` wait on a real slot.
+    """
+    if LIB_DIR not in sys.path:
+        sys.path.insert(0, LIB_DIR)
+    try:
+        import core.heavy_gate
+    except ImportError:
+        yield
+        return
+    previous = core.heavy_gate._factory
+    core.heavy_gate.install(None)
+    try:
+        yield
+    finally:
+        core.heavy_gate.install(previous)

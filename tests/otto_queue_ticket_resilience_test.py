@@ -225,7 +225,7 @@ def _drive_wait(monkeypatch, ledger, entry_id, wait_s):
     monkeypatch.setattr(otto_queue.ticket.random, "Random",
                         lambda: SimpleNamespace(uniform=lambda a, b: 1.0))
     request = TicketRequest(argv=("true",), cwd="/", wait_s=wait_s)
-    return otto_queue.ticket._wait_for_slot(
+    return otto_queue.ticket.wait_for_slot(
         ledger, entry_id, request, Room(admit=False), POLL_S, lambda _m: None)
 
 

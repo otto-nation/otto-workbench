@@ -51,3 +51,14 @@ def user_manager_cgroup(root: Path = Path("/"), uid: int | None = None) -> PureP
     if (root / "sys/fs/cgroup").joinpath(*conventional.parts[1:]).is_dir():
         return conventional
     return None
+
+
+def slice_path(slice_name: str) -> PurePosixPath:
+    """Relative cgroup path for *slice_name*, expanding systemd `-` hierarchy.
+
+    `workbench-heavy.slice` becomes `workbench.slice/workbench-heavy.slice`.
+    """
+    stem = slice_name[:-6] if slice_name.endswith(".slice") else slice_name
+    parts = stem.split("-")
+    ancestors = ["-".join(parts[: i + 1]) + ".slice" for i in range(len(parts))]
+    return PurePosixPath(*ancestors)

@@ -6,7 +6,7 @@
 # queue job), so a restart here would kill the run doing the restarting.
 # launchctl and systemctl are stubs that record their calls.
 bats_require_minimum_version 1.5.0
-# select-on: lib/queue_worker.sh maintenance/queue-worker.plist.template maintenance/systemd/otto-queue-worker.service.template maintenance/systemd/workbench.slice.template bin/otto-workbench ai/lib/otto_queue/supervisor.py
+# select-on: lib/queue_worker.sh maintenance/queue-worker.plist.template maintenance/systemd/otto-queue-worker.service.template maintenance/systemd/workbench.slice.template maintenance/systemd/workbench-agent.slice.template maintenance/systemd/workbench-heavy.slice.template bin/otto-workbench ai/lib/otto_queue/supervisor.py
 
 setup() {
   load 'test_helper'
@@ -16,6 +16,8 @@ setup() {
   PLIST="$HOME/Library/LaunchAgents/com.otto-workbench.queue.plist"
   SERVICE="$HOME/.config/systemd/user/otto-queue-worker.service"
   SLICE="$HOME/.config/systemd/user/workbench.slice"
+  SLICE_AGENT="$HOME/.config/systemd/user/workbench-agent.slice"
+  SLICE_HEAVY="$HOME/.config/systemd/user/workbench-heavy.slice"
   export CALLS="$TMPDIR/calls"
   STABLE="$TMPDIR/stable-checkout"
   cat > "$TMPDIR/bin/systemctl" <<'EOF'
@@ -69,9 +71,12 @@ _render() {
   grep -qF "\"$STABLE/ai/bin/otto-queue\" worker" "$SERVICE"
   grep -qF ". \"$STABLE/zsh/env.sh\" && workbench_env" "$SERVICE"
   grep -q '^KillMode=process$' "$SERVICE"
-  grep -q '^MemoryHigh=2G$' "$SLICE"
-  grep -q '^MemoryMax=2560M$' "$SLICE"
+  grep -q '^MemoryMax=6G$' "$SLICE"
   grep -q '^MemorySwapMax=0$' "$SLICE"
+  grep -q '^MemoryHigh=1800M$' "$SLICE_AGENT"
+  grep -q '^MemoryMax=2G$' "$SLICE_AGENT"
+  grep -q '^MemoryHigh=3800M$' "$SLICE_HEAVY"
+  grep -q '^MemoryMax=4G$' "$SLICE_HEAVY"
   grep -q "systemctl --user daemon-reload" "$CALLS"
   grep -q "systemctl --user enable --quiet otto-queue-worker.service" "$CALLS"
   run ! grep -Eq 'systemctl --user (start|restart|stop|reload)' "$CALLS"
@@ -80,6 +85,8 @@ _render() {
 @test "Linux units that already match are left alone" {
   _render "$REPO_ROOT/maintenance/systemd/otto-queue-worker.service.template" "$STABLE" > "$SERVICE"
   cp "$REPO_ROOT/maintenance/systemd/workbench.slice.template" "$SLICE"
+  cp "$REPO_ROOT/maintenance/systemd/workbench-agent.slice.template" "$SLICE_AGENT"
+  cp "$REPO_ROOT/maintenance/systemd/workbench-heavy.slice.template" "$SLICE_HEAVY"
   _refresh linux-gnu SYSTEMCTL_ENABLED=1
   [ "$status" -eq 0 ]
   [ -z "$output" ]
@@ -91,6 +98,8 @@ _render() {
   [ "$status" -eq 0 ]
   [ ! -e "$SERVICE" ]
   [ ! -e "$SLICE" ]
+  [ ! -e "$SLICE_AGENT" ]
+  [ ! -e "$SLICE_HEAVY" ]
 }
 
 @test "a Mac with no agent gets it written and loaded" {
@@ -127,14 +136,15 @@ _render() {
 @test "the unit names match what the worker's supervisor starts" {
   local py sh_names label
   py="$(PYTHONPATH="$REPO_ROOT/ai/lib${PYTHONPATH:+:$PYTHONPATH}" python3 -c \
-    'import otto_queue.supervisor as s; print(s.SYSTEMD_UNIT, s.SLICE, s.LAUNCHD_LABEL)')"
+    'import otto_queue.supervisor as s; print(s.SYSTEMD_UNIT, s.SLICE, s.SLICE_AGENT, s.SLICE_HEAVY, s.LAUNCHD_LABEL)')"
   sh_names="$(
     export NO_COLOR=1 WORKBENCH_DIR="$REPO_ROOT"
     bash -c '
       . "$WORKBENCH_DIR/lib/ui.sh"
       . "$WORKBENCH_DIR/lib/maintenance.sh"
       . "$WORKBENCH_DIR/lib/queue_worker.sh"
-      printf "%s %s %s\n" "$_QUEUE_WORKER_UNIT" "$_QUEUE_SLICE_UNIT" "$_QUEUE_WORKER_LABEL"
+      printf "%s %s %s %s %s\n" "$_QUEUE_WORKER_UNIT" "$_QUEUE_SLICE_UNIT" \
+        "${_QUEUE_SLICE_UNITS[1]}" "${_QUEUE_SLICE_UNITS[2]}" "$_QUEUE_WORKER_LABEL"
     '
   )"
   [ "$sh_names" = "$py" ]

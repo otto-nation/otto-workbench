@@ -376,13 +376,21 @@ def ticket_class(
 ) -> EntryClass | None:
     """Queue class for this invocation, or None to run unqueued.
 
-    No locks → None. Agent or hook-on git-push → HEAVY. Otherwise LIGHT.
-    `--no-verify` skips the pre-push hook, so that push is not a 1.5 GiB claim.
+    No locks -> None. Agent/mixed commands (`pr review`, `--fix`, `pr create`,
+    bare `pr rebase`, AI `pr update`) -> AGENT (inner git push / commit /
+    verify acquire nested HEAVY tickets). Pure hook-on pushes (`pr push`,
+    `pr rebase --push-only`, non-AI `pr update`) -> HEAVY. Other locked
+    commands (including `--no-verify` pushes) -> LIGHT.
     """
     if not need.locks:
         return None
     if runs_agent(command, argv, review_modes_table):
-        return EntryClass.HEAVY
+        return EntryClass.AGENT
+    if command == "create" and not has_flag(argv, "--dry-run"):
+        return EntryClass.AGENT
+    if (command == "rebase" and not has_flag(argv, "--abort")
+            and not has_flag(argv, "--no-push") and not has_flag(argv, "--push-only")):
+        return EntryClass.AGENT
     if git_pushes(command, argv) and not has_flag(argv, "--no-verify"):
         return EntryClass.HEAVY
     return EntryClass.LIGHT

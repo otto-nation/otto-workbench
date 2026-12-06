@@ -323,7 +323,7 @@ _run_tasks() {
 
 # ── The queue ────────────────────────────────────────────────────────────────
 
-@test "a due task is queued as a heavy job keyed by task and day, not spawned" {
+@test "a due task is queued as an agent job keyed by task and day, not spawned" {
   _stub_queue 0
   _stub_gate dream 0
   _stub_gate promote 1
@@ -331,7 +331,7 @@ _run_tasks() {
   _stub_gate wiki-capture 1
   _run_tasks
   [ "$status" -eq 0 ]
-  [ "$(cat "$QUEUE_CALLS")" = "/|submit --class heavy --key auto-task:dream:$(date -u +%Y%m%d) --queue-only --label auto-task · dream -- $TEST_HOME/.local/bin/run-auto-task --foreground dream" ]
+  [ "$(cat "$QUEUE_CALLS")" = "/|submit --class agent --key auto-task:dream:$(date -u +%Y%m%d) --queue-only --label auto-task · dream -- $TEST_HOME/.local/bin/run-auto-task --foreground dream" ]
   [ ! -f "$SPAWN_LOG" ]
 }
 

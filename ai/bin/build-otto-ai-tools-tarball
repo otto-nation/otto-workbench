@@ -104,7 +104,7 @@ bin_count=0
 for bin in "$SCRIPT_DIR"/*; do
   [[ -f "$bin" && -x "$bin" ]] || continue
   name="$(basename "$bin")"
-  echo "$name" | grep -qE "^($BIN_EXCLUDE)$" && continue
+  grep -qE "^($BIN_EXCLUDE)$" <<< "$name" && continue
   cp "$bin" "$DEST/bin/"
   bin_count=$((bin_count + 1))
 done

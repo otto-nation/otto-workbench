@@ -453,3 +453,18 @@ def test_queue_only_missed_claim_on_a_done_entry_returns_its_status(tmp_path):
     assert (result.exit_status, result.outcome) == (0, SubmitOutcome.REUSED)
     assert entry.state is EntryState.DONE
     assert not (tmp_path / "ran").exists()
+
+
+def test_agent_job_degrades_to_heavy_on_a_legacy_worker():
+    ledger = Ledger.open()
+    lock = otto_queue.lease.take_worker(ledger.root)
+    assert lock is not None
+    os.ftruncate(lock.fd, 0)
+    try:
+        messages = []
+        result = _submit(("true",), _alive, messages, entry_class=EntryClass.AGENT)
+        entry = Ledger.open().get(result.entry_id)
+        assert entry.entry_class is EntryClass.HEAVY
+        assert any("predates 'agent' class; submitting as heavy" in m for m in messages)
+    finally:
+        lock.release()

@@ -23,6 +23,7 @@ they are never used to match entries either.
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -35,9 +36,10 @@ class EntryKind(StrEnum):
 
 
 class EntryClass(StrEnum):
-    """Heavy entries are counted and memory-checked; light ones are counted only."""
+    """Heavy entries serialize compute/RAM hogs; agent entries bound LLM loops; light entries are short reads."""
 
     HEAVY = "heavy"
+    AGENT = "agent"
     LIGHT = "light"
 
 
@@ -49,10 +51,38 @@ SUBJECT_ENV = "OTTO_QUEUE_SUBJECT"
 ACTION_ENV = "OTTO_QUEUE_ACTION"
 # The entry id a running command sees; `ticket` re-exports it.
 ENTRY_ENV = "OTTO_QUEUE_ENTRY"
+ENTRY_CLASS_ENV = "OTTO_QUEUE_CLASS"
 # A parent hands a child an already-held lease: the entry id and the inherited
 # fd. `cli.queue_gate` pops both before any re-exec so grandchildren never see them.
 ADOPT_ENV = "OTTO_QUEUE_ADOPT"
 LEASE_FD_ENV = "OTTO_QUEUE_LEASE_FD"
+
+_CLASS_RANK = {
+    EntryClass.LIGHT: 0,
+    EntryClass.AGENT: 1,
+    EntryClass.HEAVY: 2,
+}
+
+
+def nested_bypasses(requested: EntryClass, env: Mapping[str, str]) -> bool:
+    """Whether an existing queue entry in *env* already covers *requested*.
+
+    Strict partial order `light < agent < heavy`: an `agent` entry still
+    queues for nested `heavy` work; a `heavy` entry bypasses every nested
+    request. An `OTTO_QUEUE_ENTRY` with no `OTTO_QUEUE_CLASS` (from a
+    pre-upgrade process during rolling sync) reads as `heavy` so it never
+    deadlocks.
+    """
+    if not env.get(ENTRY_ENV):
+        return False
+    raw_class = env.get(ENTRY_CLASS_ENV, "").strip()
+    if not raw_class:
+        return True
+    try:
+        current = EntryClass(raw_class)
+    except ValueError:
+        return True
+    return _CLASS_RANK[current] >= _CLASS_RANK[requested]
 
 
 class EntryState(StrEnum):

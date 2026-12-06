@@ -123,13 +123,13 @@ def test_default_with_ai_does_not_submit_comments():
     assert run.items[0].jobs == []
 
 
-def test_with_ai_comments_submits_comments_as_heavy():
+def test_with_ai_comments_submits_comments_as_agent():
     run = new_run([row(1, COMMENTS_NEED)], steps=[Step.COMMENTS], selected=None, pool=1,
                   with_ai=[Step.COMMENTS])
     fake = FakeSubmit()
     assert _submit(run, fake, wanted=lambda item, step: True) == 0
     assert len(fake.calls) == 1
-    assert fake.calls[0].entry_class is EntryClass.HEAVY
+    assert fake.calls[0].entry_class is EntryClass.AGENT
     assert "comments" in fake.calls[0].argv
     assert run.items[0].jobs[0].step is Step.COMMENTS
 

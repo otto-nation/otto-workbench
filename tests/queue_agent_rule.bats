@@ -20,6 +20,9 @@ setup() {
   [[ "$when_to_use" == *"Do not pass \`--key\`"* ]]
   [[ "$when_to_use" == *"OTTO_QUEUE_ENTRY"* ]]
   [[ "$when_to_use" == *"Exit 75"* ]]
+  [[ "$when_to_use" == *"OTTO_QUEUE_CLASS=agent"* ]]
+  [[ "$when_to_use" == *"otto-queue run --ticket --class heavy -- CMD"* ]]
+  [[ "$when_to_use" != *"git-pushing ones are heavy unless"* ]]
 }
 
 @test "generated tool context renders otto-queue as a full entry" {
@@ -41,6 +44,8 @@ setup() {
   [[ "$section" == *'not admission'* ]]
   [[ "$section" == *'otto-queue submit --class heavy -- CMD'* ]]
   [[ "$section" == *'otto-queue wait <id>'* ]]
+  [[ "$section" == *'otto-queue run --ticket --class heavy -- CMD'* ]]
+  [[ "$section" == *'OTTO_QUEUE_CLASS=agent'* ]]
 }
 
 @test "Waiting on Background Work does not bound pr with a job_start timeout" {

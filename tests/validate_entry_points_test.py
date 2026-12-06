@@ -15,6 +15,13 @@ SHIM_COUNT = 31
 
 vep = load_script("validate_entry_points", SCRIPT)
 
+# The directories discovery scans, spelled as paths and listed by the test.
+# Discovery runs inside the validator, which select-pytest cannot see into, so
+# without these a change under ai/bin never selects this suite and a new shim
+# lands on main without SHIM_COUNT following it.
+AI_BIN = REPO_ROOT / "ai" / "bin"
+CLAUDE_BIN = REPO_ROOT / "ai" / "claude" / "bin"
+
 PIN = '''_AI_LIB_DIR = Path(__file__).resolve().parent.parent / "lib"
 if os.environ.get("WORKBENCH_AI_LIB_DIR"):
     sys.path.insert(0, str(_AI_LIB_DIR.parent / "bin"))
@@ -254,7 +261,10 @@ def test_main_exits_1_and_names_the_script(tmp_path, capsys):
 
 def test_every_shim_in_this_repo_passes():
     """The shims the repo ships; a body creeping back into one fails here."""
-    shims = [p for p in vep.discover(REPO_ROOT) if vep.in_scope(p.read_text(), REPO_ROOT)]
+    assert {d.relative_to(REPO_ROOT).as_posix() for d in (AI_BIN, CLAUDE_BIN)} == set(vep.BIN_DIRS)
+    discovered = vep.discover(REPO_ROOT)
+    assert set(discovered) <= {*AI_BIN.iterdir(), *CLAUDE_BIN.iterdir()}
+    shims = [p for p in discovered if vep.in_scope(p.read_text(), REPO_ROOT)]
     # Fails if discovery or the scope test silently stops finding entry points.
     assert len(shims) == SHIM_COUNT
     offenders = {

@@ -27,11 +27,12 @@ set -euo pipefail
 _SELF="$(readlink "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")"
 REPO_ROOT="$(cd "$(dirname "$_SELF")/../.." && pwd)"
 
-case "${1:-}" in
-  -h|--help) sed -n '2,/^$/p' "$_SELF" | sed 's/^# \{0,1\}//'; exit 0 ;;
-  "") ;;
-  *) echo "verify-fix takes no arguments, got: $1" >&2; exit 2 ;;
-esac
+if [[ $# -gt 0 ]]; then
+  if [[ $# -eq 1 && ( "$1" == "-h" || "$1" == "--help" ) ]]; then
+    sed -n '2,/^$/p' "$_SELF" | sed 's/^# \{0,1\}//'; exit 0
+  fi
+  echo "verify-fix takes no arguments, got: $1" >&2; exit 2
+fi
 
 [[ -n "${WORKBENCH_FIX_BASELINE:-}" ]] || "$REPO_ROOT/bin/local/validate-all" --quiet
 exec "$REPO_ROOT/bin/local/run-tests" --changed --direct

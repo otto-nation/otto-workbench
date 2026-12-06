@@ -7,7 +7,7 @@ import { renderFilterBar } from './filter_bar.js';
 import { renderLoad } from './load_status.js';
 import { renderDetail } from './detail_view.js';
 import { actionSlots, freshAct } from './actions_view.js';
-import { boardModel, toggleFilter } from '../lib/view.js';
+import { boardModel, isStale, toggleFilter } from '../lib/view.js';
 import { loadState, LOAD_DELAY_MS, errorStatus, errorsStatus } from '../../app/mods/_lib/load_state.js';
 import { GLYPH } from '../../app/mods/_lib/status.js';
 import { viewOf } from '../../app/mods/_lib/compact.js';
@@ -176,8 +176,19 @@ function renderErrors(errors, now) {
     ...(errors.length && !(S.snap?.prs ?? []).length ? [h('button', { class: 'btn', onclick: refreshNow }, 'Retry')] : []));
 }
 
+// An open page keeps the scripts it loaded, so after a deploy it runs the old UI against the new server
+// until it is reloaded. The server's version arrives with every snapshot, and the page's own is on <body>.
+// The reader decides when to reload: it drops an open review's scroll position and any typed focus text.
+function renderUpdate() {
+  const stale = isStale(document.body.dataset.version, S.snap?.version);
+  $('#updateStrip').replaceChildren(...(stale ? [h('div', { class: 'row' },
+    status('warn', 'A newer version of the board is available'),
+    h('button', { class: 'btn', onclick: () => location.reload() }, 'Reload'))] : []));
+}
+
 export function render() {
   const now = Date.now();
+  renderUpdate();
   const model = boardModel(S.snap ? { ...S.snap, prs: paintedPrs() } : S.snap, S.ui);
   for (const b of document.querySelectorAll('#tabSeg button')) {
     b.classList.toggle('on', b.dataset.tab === S.ui.tab);

@@ -25,6 +25,12 @@ export function toggleFilter(ui, name) {
   return next === ui.filters ? ui : { ...ui, filters: next };
 }
 
+// True when the server runs another release than the one that served this page. A snapshot with no
+// version (an older server) or a page with none says nothing, so neither counts as stale.
+export function isStale(pageVersion, serverVersion) {
+  return Boolean(pageVersion) && Boolean(serverVersion) && pageVersion !== serverVersion;
+}
+
 // The PR's GitHub page is the shared _lib/pr_link.js; re-exported for the page's callers.
 export { prUrl } from '../../app/mods/_lib/pr_link.js';
 

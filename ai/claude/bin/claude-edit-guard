@@ -106,7 +106,22 @@ _check_workspace_doc() {
     *) return 0 ;;
   esac
   ws=$("$_repo_root/bin/resolve-workspace" "$parent" 2>/dev/null) || return 0
-  canon="$(cd "$parent" 2>/dev/null && pwd -P)/${_abs#"$parent"/}"
+  # `..` is collapsed lexically first, as Pi's path.resolve does: past a
+  # directory that does not exist yet, `pwd -P` cannot.
+  local seg norm="" nd real
+  local -a stack=() segs=()
+  IFS=/ read -ra segs <<<"$_abs"
+  for seg in "${segs[@]}"; do
+    case "$seg" in
+      ""|.) ;;
+      ..) if [[ ${#stack[@]} -gt 0 ]]; then unset "stack[${#stack[@]}-1]"; fi ;;
+      *) stack+=("$seg") ;;
+    esac
+  done
+  for seg in "${stack[@]}"; do norm+="/$seg"; done
+  nd=$(_nearest_dir "$(dirname "$norm")")
+  real=$(cd "$nd" 2>/dev/null && pwd -P) || return 0
+  canon="$real/${norm#"$nd"/}"
   msg=$(jq -j '.tool_input.content // ""' <<<"$payload" \
     | "$_repo_root/ai/bin/workspace-doc-check" --workspace "$ws" --path "$canon" 2>&1 >/dev/null) \
     || rc=$?

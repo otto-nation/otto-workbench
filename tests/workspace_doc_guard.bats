@@ -119,6 +119,26 @@ _pi_guard() {
   run -0 _pi_guard "$CONTAINER/feat/plans/x.md" "$NO_FRONTMATTER"
 }
 
+# ─── Content and path shapes both halves must read alike ────────────────────
+
+@test "both guards accept a BOM-prefixed and a CRLF plan" {
+  local bom=$'\xef\xbb\xbf'"$VALID" crlf=${VALID//$'\n'/$'\r\n'}
+  run -0 _claude_guard Write "$CONTAINER/workspace/plans/2026-01-01-bom.md" "$bom"
+  run -0 _pi_guard "$CONTAINER/workspace/plans/2026-01-01-bom.md" "$bom"
+  run -0 _claude_guard Write "$CONTAINER/workspace/plans/2026-01-01-crlf.md" "$crlf"
+  run -0 _pi_guard "$CONTAINER/workspace/plans/2026-01-01-crlf.md" "$crlf"
+}
+
+@test "both guards judge a path with .. after a directory that does not exist" {
+  run -2 _claude_guard Write "$CONTAINER/workspace/plans/nope/../2026-01-01-x.md" "$NO_FRONTMATTER"
+  run -2 _pi_guard "$CONTAINER/workspace/plans/nope/../2026-01-01-x.md" "$NO_FRONTMATTER"
+}
+
+@test "pi: a relative path is resolved against the cwd and judged" {
+  cd "$CONTAINER/workspace"
+  run -2 _pi_guard "plans/2026-01-01-x.md" "$NO_FRONTMATTER"
+}
+
 # ─── Both halves, one answer ────────────────────────────────────────────────
 
 @test "the guards refuse the same writes with the same message" {

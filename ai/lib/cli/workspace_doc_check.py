@@ -83,7 +83,7 @@ def main(argv: list[str] | None = None) -> int:
     kind = core.workspace_docs.kind_of(args.path, args.workspace)
     if kind is None:
         return ExitCode.OK
-    parsed = core.workspace_docs.parse(kind, sys.stdin.read())
+    parsed = core.workspace_docs.parse(kind, sys.stdin.buffer.read().decode("utf-8", errors="replace"))
     if parsed.ok:
         return ExitCode.OK
     print(refusal(args.path, kind, parsed.problems), file=sys.stderr)

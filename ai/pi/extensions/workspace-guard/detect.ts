@@ -100,6 +100,9 @@ const WORKSPACE_DOC_CHECK = fileURLToPath(
 /** The checker's refusal status; any other failure is the checker itself breaking. */
 const CHECK_REFUSED = 4;
 
+/** Bound on the checker, so a hung one cannot block Pi's event loop. */
+const CHECK_TIMEOUT_MS = 10_000;
+
 /**
  * The refusal for a Write of CONTENT to PATH when it is a plan or spec in the
  * workspace without valid frontmatter, or null when it may proceed.
@@ -124,12 +127,12 @@ export function workspaceDocRefusal(path: string, content: string): string | nul
   const workspace = workspaceFor(dir);
   if (!workspace) return null;
 
-  const canonical = join(realpathSync(dir), relative(dir, abs));
   try {
+    const canonical = join(realpathSync(dir), relative(dir, abs));
     execFileSync(
       WORKSPACE_DOC_CHECK,
       ["--workspace", workspace, "--path", canonical],
-      { input: content, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] },
+      { input: content, timeout: CHECK_TIMEOUT_MS, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] },
     );
     return null;
   } catch (err) {

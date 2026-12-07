@@ -18,6 +18,20 @@ def fields(parsed) -> list[str]:
     return [p.field for p in parsed.problems]
 
 
+def test_bom_and_crlf_frontmatter_are_read():
+    text = "\ufeff" + doc("status: draft", "branch: not-created").replace("\n", "\r\n")
+    assert parse(Kind.PLAN, text).ok
+
+
+def test_empty_input_is_no_frontmatter_not_an_error():
+    assert fields(parse(Kind.PLAN, "")) == ["frontmatter"]
+
+
+def test_unclosed_block_still_reports_earlier_problems():
+    parsed = parse(Kind.PLAN, "---\nstatus: draft\nstatus: draft\nnot a pair\n")
+    assert len(parsed.problems) == 3
+
+
 def test_valid_plan_carries_every_field():
     parsed = parse(Kind.PLAN, doc("status: approved", "branch: isaac/feat/x",
                                   "spec: 2026-01-01-x-design.md", "pr: 12"))
@@ -42,7 +56,7 @@ def test_not_created_is_stale_once_work_has_started():
 
 @pytest.mark.parametrize("text, expected", [
     ("# Title\n", ["frontmatter"]),
-    ("---\nstatus: draft\nbranch: n/a\n# Title\n", ["frontmatter"]),
+    ("---\nstatus: draft\nbranch: n/a\n# Title\n", ["frontmatter", "frontmatter"]),
     (doc("branch: n/a"), ["status"]),
     (doc("status: draft"), ["branch"]),
     (doc("status: done", "branch: n/a"), ["status"]),

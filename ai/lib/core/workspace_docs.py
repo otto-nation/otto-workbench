@@ -118,8 +118,8 @@ def parse(kind: Kind, text: str) -> Parsed:
 
 
 def _fields(text: str) -> tuple[dict[str, str] | None, list[Problem]]:
-    lines = text.split("\n")
-    if lines[0].rstrip() != FRONTMATTER_DELIMITER:
+    lines = text.removeprefix("\ufeff").splitlines()
+    if not lines or lines[0].rstrip() != FRONTMATTER_DELIMITER:
         return None, [Problem("frontmatter", "no frontmatter: the file must open with a '---' block")]
     fields: dict[str, str] = {}
     problems: list[Problem] = []
@@ -136,7 +136,8 @@ def _fields(text: str) -> tuple[dict[str, str] | None, list[Problem]]:
             problems.append(Problem(key, f"'{key}' is set twice"))
             continue
         fields[key] = value.strip().strip("'\"")
-    return None, [Problem("frontmatter", "frontmatter is not closed by a '---' line")]
+    problems.append(Problem("frontmatter", "frontmatter is not closed by a '---' line"))
+    return None, problems
 
 
 def _status(fields: dict[str, str], problems: list[Problem]) -> Status | None:

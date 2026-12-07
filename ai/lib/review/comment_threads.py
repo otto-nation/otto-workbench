@@ -63,7 +63,7 @@ def resolve_verified_threads(threads_raw: list, threads: dict[str, ThreadRecord]
     return resolved
 
 
-def record_triaged_seen(ctx_args: dict, report: PRReport, trail, *,
+def record_triaged_seen(ctx_args: dict, report: PRReport, trail, pr_data: PRData, *,
                        triaged=None) -> None:
     """Record the report's top-level comments as read, after triage succeeded.
 
@@ -81,7 +81,8 @@ def record_triaged_seen(ctx_args: dict, report: PRReport, trail, *,
 
     A resumed `--fix` pass passes the checkpoint as *triaged* so comments that
     arrived after it stay unseen rather than being stamped read from this
-    report.
+    report. Its owed count also leaves out review bodies *pr_data* shows
+    answered, as `owed_feedback` does.
     """
     try:
         if triaged is None:
@@ -93,9 +94,10 @@ def record_triaged_seen(ctx_args: dict, report: PRReport, trail, *,
         else:
             seen_issue = dict(triaged.seen_issue_comments)
             seen_review = dict(triaged.seen_review_body_comments)
+            answered = pr.owed_feedback.answered_review_body_ids(pr_data)
             owed_review_bodies = sum(
                 1 for c in report.review_body_comments
-                if not pr.owed_feedback.is_seen(c, seen_review)
+                if not pr.owed_feedback.is_seen(c, seen_review) and c["id"] not in answered
             )
             owed_issue_comments = sum(
                 1 for c in report.issue_comments
@@ -151,10 +153,21 @@ def build_report(
     )
 
 
-def mark_report_seen(report: PRReport, comments: pr.domains.CommentsSummary) -> None:
-    """Flag the report's top-level comments the last round already read, in place."""
+def mark_report_seen(
+    report: PRReport, comments: pr.domains.CommentsSummary, pr_data: PRData,
+) -> None:
+    """Flag the report's top-level comments that need no triage, in place.
+
+    A comment is seen when the last round read it, and a review body is also
+    seen when GitHub shows it answered (`pr.owed_feedback.answered_review_body_ids`),
+    the same test `owed_feedback` applies, so triage skips what the planner,
+    the board and standup no longer count as owed.
+    """
     pr.owed_feedback.mark_seen(report.issue_comments, comments.seen_issue_comments)
     pr.owed_feedback.mark_seen(report.review_body_comments, comments.seen_review_body_comments)
+    answered = pr.owed_feedback.answered_review_body_ids(pr_data)
+    for c in report.review_body_comments:
+        c["seen"] = c["seen"] or c["id"] in answered
 
 
 def read_report(ctx, pr_data: PRData) -> PRReport:
@@ -172,8 +185,9 @@ def read_report(ctx, pr_data: PRData) -> PRReport:
         fetched, prior.threads if prior else {}, pr_data.viewer_login)
     report = build_report(ctx.repo, ctx.pr_number, pr_data, fetched.threads, threads)
     state = pr.state.load_state(ctx.target_dir)
-    if state is not None:
-        mark_report_seen(report, state.comments)
+    mark_report_seen(
+        report, state.comments if state is not None else pr.domains.CommentsSummary(),
+        pr_data)
     return report
 
 
@@ -319,7 +333,7 @@ def run_threads(trail, args, ctx) -> int:
             v.get("state") == "APPROVED" for v in report.verdicts
         )
         st = pr.state.load_or_init(**ctx_args)
-        mark_report_seen(report, st.comments)
+        mark_report_seen(report, st.comments, pr_data)
         # Only the top-level owed_* counts are persisted; they do not depend
         # on the settled set, so it is left empty here.
         owed = pr.owed_feedback.owed_feedback(pr_data, set(), st.comments)
@@ -410,7 +424,8 @@ def run_threads(trail, args, ctx) -> int:
         # recorded none of the items triage decomposed, and they exist nowhere
         # else, so the comments they came from must be read again next run.
         record_triaged_seen(
-            ctx_args, report, trail, triaged=resume_ckpt if args.fix else None,
+            ctx_args, report, trail, pr_data,
+            triaged=resume_ckpt if args.fix else None,
         )
     else:
         output = dataclasses.asdict(report)

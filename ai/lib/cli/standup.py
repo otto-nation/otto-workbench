@@ -24,6 +24,8 @@ import gh.client
 import gh.run_reads
 import pr.ci_need
 import pr.owed_feedback
+import pr.state
+import pr.target
 
 LANDED = "landed"
 READY_FOR_REVIEW = "ready_for_review"
@@ -65,9 +67,6 @@ _PENDING_ROLLUP = [{"name": "statusCheckRollup", "state": "PENDING"}]
 _CONFLICT_MERGEABLE = frozenset({"CONFLICTING", "DIRTY"})
 _OPEN_BUCKETS = frozenset(b for b in BUCKETS if b != LANDED)
 
-# ceiling: standup has no checkout list, so comments_need runs with state=None
-# (no seen/settled record). Upgrade once standup is given checkouts the way
-# the board is, and pass pr.state like batch.plan does.
 _OWED_SEARCH = """
 query($q: String!, $after: String) {
   viewer { login }
@@ -512,6 +511,22 @@ def _bot_logins_in(entries: object) -> set[str]:
     return out
 
 
+def _local_state(repo: str, branch: object) -> pr.state.PRState | None:
+    """The saved `pr comments` state for *repo*'s *branch*, None when there is none.
+
+    Read from the same target directory `pr comments` writes, keyed by the
+    search node's slug and head ref, so standup shares the seen record the
+    other surfaces consult. No saved file (another machine, never triaged)
+    leaves every top-level comment unseen.
+    """
+    if not isinstance(branch, str) or not branch:
+        return None
+    repo_key = pr.target.repo_key_for_slug(repo)
+    if not repo_key:
+        return None
+    return pr.state.load_state(pr.target.target_dir(repo_key, branch))
+
+
 def _feedback_by_pr(org: str) -> dict[tuple[str, int], _PrFeedback]:
     """(repo, number) → owed summary and GraphQL Bot logins for open PRs."""
     viewer = ""
@@ -537,7 +552,8 @@ def _feedback_by_pr(org: str) -> dict[tuple[str, int], _PrFeedback]:
         repo = ((node.get("repository") or {}).get("nameWithOwner") or "")
         if not isinstance(number, int) or not isinstance(repo, str) or not repo:
             continue
-        owed = pr.owed_feedback.comments_need(node, viewer, None)
+        owed = pr.owed_feedback.comments_need(
+            node, viewer, _local_state(repo, node.get("headRefName")))
         bots = _node_bot_logins(node)
         if owed.owed or bots:
             out[(repo, number)] = _PrFeedback(

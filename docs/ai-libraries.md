@@ -7795,9 +7795,13 @@ rule.
 to be interpreted. Kind, date, title and progress are derived from the path and the
 body, never stored.
 
-`parse` and `kind_of` are pure: text and path arithmetic only, no filesystem.
+`parse`, `kind_of` and `derive` are pure: text and path arithmetic only, no filesystem.
+`derive` reads what a document says about itself outside its frontmatter — the date in its
+filename, its first heading, its checkbox counts — so a lister shows them without storing
+a second copy that could disagree.
 
-Public: `Kind`, `Status`, `DocMeta`, `Problem`, `Parsed`, `parse`, `kind_of`.
+Public: `Kind`, `Status`, `DocMeta`, `Problem`, `Parsed`, `Tasks`, `Derived`, `WORKSPACE_DIRNAME`,
+`parse`, `kind_of`, `derive`.
 
 ### fix/baseline.py
 
@@ -9548,6 +9552,25 @@ Where a knowledge base lives on disk, and what marks one as such.
 
 What a knowledge base reports about itself: status, findings, index.
 
+### workspace/listing.py
+
+The plans and specs in each repository's workspace, with their metadata.
+
+`list_repos(repo_dirs)` finds each repository's `<container>/workspace` and reads every
+plan and spec directly in its `plans/` and `specs/`. The frontmatter and the derived
+fields come from `core.workspace_docs`, so this module owns only what needs the
+filesystem and git: reading the files, their modification time, whether a plan's spec
+exists, which plans link to a spec, and which worktree holds a document's branch.
+
+A document with invalid frontmatter is listed with its `problems` and no metadata,
+rather than dropped: the lister is how an `Edit` that left a block invalid is noticed,
+since the write guards can only judge a whole `Write`. A repository with no workspace
+(an ordinary clone) has nothing to list and is skipped without comment; a file that
+cannot be read is reported in `errors` and the rest still list.
+
+`archive/` is not read. It holds work that is done, and it is not covered by the
+guards, so its files carry no contract to check.
+
 ## Command entry points
 
 The top of the stack. A binary under `ai/bin/` is a shim over one module here: the argument parser, the `main(argv) -> int`, and the flow that calls everything above. Nothing imports these, so a helper parked here would never have its dependencies checked — which is why the bodies live in the packages that own their subject and only the entry point lives at layer 9.
@@ -10531,3 +10554,24 @@ Exit codes:
   0  FILE is not a plan or spec, or its frontmatter is valid
   4  refused: stderr names each problem and shows a valid block
   2  usage error (argparse's code); a guard must not read this as a refusal
+
+### cli/workspace_list.py
+
+``workspace-list`` — the plans and specs in repository workspaces, with their metadata.
+
+```
+workspace-list [--repo-dir DIR | --all] [--json]
+```
+
+Lists every plan and spec directly in `<container>/workspace/{plans,specs}` for the repository
+`DIR` belongs to (default: the current directory) or, with `--all`, for every repository
+registered on this machine (`otto-workbench projects`). `workspace.listing` reads the files;
+`core.workspace_docs` owns the frontmatter contract and what is derived from the body.
+
+`--json` prints `{"schema": 1, "docs": [...], "errors": [...]}`. A doc is `repo`, `kind`
+(`plan` | `spec`), `name`, `path`, `mtime`, `date`, `title`, `tasks` (`done`, `total`),
+`status`, `branch`, `spec`, `pr`, `worktree` (the checkout on `branch`, or null), `spec_exists`
+(plans), `linked_plans` (specs) and `problems`. A doc whose frontmatter is invalid lists with
+its `problems` and null `status`/`branch`/`spec`/`pr`. Without `--json` it prints one line per doc.
+
+Exit codes: 0 listed (possibly nothing, and possibly with `errors`); 2 usage error.

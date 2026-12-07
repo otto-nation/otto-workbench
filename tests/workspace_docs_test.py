@@ -132,8 +132,8 @@ def test_derive_fences_match_character_and_length_and_links_are_not_tasks():
 
 
 def test_a_fence_line_with_trailing_text_does_not_close_the_fence():
-    text = "```md\n``` not a close\n- [ ] still example\n```\n- [ ] work\n"
-    assert derive("x.md", text).tasks == Tasks(0, 1)
+    text = "```md\n``` not a close\n- [ ] still example\n```\n- [ ] work\n- [ ] more\n"
+    assert derive("x.md", text).tasks == Tasks(0, 2)
 
 
 def test_inline_code_on_a_backtick_line_does_not_open_a_fence():

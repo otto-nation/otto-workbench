@@ -129,3 +129,14 @@ def test_derive_fences_match_character_and_length_and_links_are_not_tasks():
     got = derive("x.md", text)
     assert got.title == "Real"
     assert got.tasks == Tasks(1, 1)
+
+
+def test_a_fence_line_with_trailing_text_does_not_close_the_fence():
+    text = "```md\n``` not a close\n- [ ] still example\n```\n- [ ] work\n"
+    assert derive("x.md", text).tasks == Tasks(0, 1)
+
+
+def test_inline_code_on_a_backtick_line_does_not_open_a_fence():
+    text = "```code``` is inline\n# Real\n- [ ] work\n"
+    got = derive("x.md", text)
+    assert (got.title, got.tasks) == ("Real", Tasks(0, 1))

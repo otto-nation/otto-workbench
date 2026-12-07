@@ -137,17 +137,12 @@ def derive(name: str, text: str) -> Derived:
     date = _DATE_PREFIX_RE.match(name)
     title: str | None = None
     done = total = 0
-    fence: tuple[str, int] | None = None
+    fence: str | None = None
     for line in text.removeprefix("\ufeff").splitlines():
-        opened = _FENCE_RE.match(line)
-        if fence is not None:
-            closes = opened and opened.group(1)[0] == fence[0] and len(opened.group(1)) >= fence[1] \
-                and not opened.group(2).strip()
-            if closes:
-                fence = None
-            continue
-        if opened and not (opened.group(1)[0] == "`" and "`" in opened.group(2)):
-            fence = (opened.group(1)[0], len(opened.group(1)))
+        after = _fence_after(line, fence)
+        # A line inside a fence, or the one that opens or closes it, is neither heading nor task.
+        if fence is not None or after is not None:
+            fence = after
             continue
         if title is None and line.startswith("# "):
             title = line[2:].strip() or None
@@ -156,6 +151,23 @@ def derive(name: str, text: str) -> Derived:
             total += 1
             done += task.group(1) != " "
     return Derived(date.group(1) if date else None, title, Tasks(done, total))
+
+
+def _fence_after(line: str, fence: str | None) -> str | None:
+    """The fence marker still open after *line*, given *fence* was open before it.
+
+    A fence opens with three or more backticks or tildes and closes with at least as many
+    of the same character and nothing after them; a backtick fence's info string cannot
+    itself hold a backtick, which is what tells it from inline code.
+    """
+    found = _FENCE_RE.match(line)
+    if not found:
+        return fence
+    marker, info = found.groups()
+    if fence is None:
+        return None if marker[0] == "`" and "`" in info else marker
+    closes = marker[0] == fence[0] and len(marker) >= len(fence) and not info.strip()
+    return None if closes else fence
 
 
 def parse(kind: Kind, text: str) -> Parsed:

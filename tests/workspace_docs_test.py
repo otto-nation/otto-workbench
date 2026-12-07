@@ -122,3 +122,10 @@ def test_derive_is_none_where_the_document_shows_nothing():
     got = derive("notes.md", "just prose\n#nospace\n")
     assert (got.date, got.title, got.tasks) == (None, None, Tasks(0, 0))
     assert derive("2026-13-xx.md", "").date is None
+
+
+def test_derive_fences_match_character_and_length_and_links_are_not_tasks():
+    text = "````md\n```\n# inner\n````\n# Real\n~~~\n- [ ] a\n```\n- [ ] b\n~~~\n- [x](http://x)\n- [x] done\n"
+    got = derive("x.md", text)
+    assert got.title == "Real"
+    assert got.tasks == Tasks(1, 1)

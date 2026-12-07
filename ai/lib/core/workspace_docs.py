@@ -39,8 +39,8 @@ _KEYS = ("status", "branch", "spec", "pr")
 _PR_RE = re.compile(r"[1-9][0-9]*")
 _BRANCH_RE = re.compile(r"\S+")
 _DATE_PREFIX_RE = re.compile(r"(\d{4}-\d{2}-\d{2})-")
-_TASK_RE = re.compile(r"\s*[-*] \[([ xX])\]")
-_FENCE_RE = re.compile(r"\s*(```|~~~)")
+_TASK_RE = re.compile(r"\s*[-*] \[([ xX])\](?:\s|$)")
+_FENCE_RE = re.compile(r"\s{0,3}(`{3,}|~{3,})(.*)$")
 
 
 class Kind(Enum):
@@ -137,12 +137,17 @@ def derive(name: str, text: str) -> Derived:
     date = _DATE_PREFIX_RE.match(name)
     title: str | None = None
     done = total = 0
-    fenced = False
+    fence: tuple[str, int] | None = None
     for line in text.removeprefix("\ufeff").splitlines():
-        if _FENCE_RE.match(line):
-            fenced = not fenced
+        opened = _FENCE_RE.match(line)
+        if fence is not None:
+            closes = opened and opened.group(1)[0] == fence[0] and len(opened.group(1)) >= fence[1] \
+                and not opened.group(2).strip()
+            if closes:
+                fence = None
             continue
-        if fenced:
+        if opened and not (opened.group(1)[0] == "`" and "`" in opened.group(2)):
+            fence = (opened.group(1)[0], len(opened.group(1)))
             continue
         if title is None and line.startswith("# "):
             title = line[2:].strip() or None

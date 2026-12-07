@@ -55,10 +55,13 @@ def _line(doc: workspace.listing.Doc) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    args = build_parser().parse_args(argv)
+    parser = build_parser()
+    args = parser.parse_args(argv)
     if args.version:
         print(core.version.version_string(SCRIPT))
         return ExitCode.OK
+    if args.repo_dir and not Path(args.repo_dir).is_dir():
+        parser.error(f"--repo-dir {args.repo_dir}: not a directory")
     repo_dirs = config.workbench_projects.registered() if args.all else [Path(args.repo_dir or ".")]
     listing = workspace.listing.list_repos(repo_dirs)
     for error in listing.errors:

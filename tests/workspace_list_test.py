@@ -219,3 +219,38 @@ def test_cli_refuses_both_scopes_at_once():
     done = subprocess.run([str(BIN), "--all", "--repo-dir", "."], capture_output=True, text=True, check=False)
 
     assert done.returncode == 2
+
+
+def test_bare_container_and_its_workspace_dir_resolve_with_a_cold_cache(container):
+    import git_layout
+    put(container, "plans/2026-01-02-a.md", block("draft", "n/a") + "\n# A\n")
+    for start in (container, container / "workspace"):
+        git_layout._CONTAINERS.clear()
+        result = workspace.listing.list_repos([start])
+        assert [d.name for d in result.docs] == ["2026-01-02-a.md"]
+
+
+def test_cli_rejects_a_missing_repo_dir(tmp_path):
+    proc = subprocess.run([sys.executable, str(BIN), "--repo-dir", str(tmp_path / "nope")],
+                          capture_output=True, text=True)
+    assert proc.returncode != 0
+
+
+def test_an_unreadable_plans_dir_is_an_error(container):
+    if os.geteuid() == 0:
+        pytest.skip("root reads any dir")
+    plans = container / "workspace" / "plans"
+    plans.chmod(0)
+    try:
+        result = workspace.listing.list_repos([container / "main"])
+    finally:
+        plans.chmod(0o755)
+    assert [Path(e.path).name for e in result.errors] == ["plans"]
+
+
+def test_no_worktree_listing_without_a_real_branch(container, monkeypatch):
+    put(container, "plans/2026-01-02-a.md", block("draft", "n/a") + "\n# A\n")
+    def boom(_):
+        raise AssertionError("worktrees queried")
+    monkeypatch.setattr(workspace.listing.git.topology, "worktrees_by_branch", boom)
+    assert len(workspace.listing.list_repos([container / "main"]).docs) == 1

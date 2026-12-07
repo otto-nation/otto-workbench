@@ -26,7 +26,7 @@ from pathlib import Path
 
 import core.workspace_docs
 import git.topology
-from config.workbench_config import container_dir
+import core.project_context
 
 
 @dataclass(frozen=True)
@@ -89,7 +89,9 @@ def containers_of(repo_dirs: list[Path]) -> list[Path]:
     """
     found: dict[str, Path] = {}
     for repo_dir in repo_dirs:
-        container = container_dir(str(repo_dir))
+        # resolve_architecture's layout also resolves a bare container with no worktree,
+        # which git_layout.container_dir (--show-toplevel based) answers None for.
+        container = core.project_context.resolve_architecture(Path(repo_dir)).container
         if container:
             found.setdefault(os.path.realpath(container), Path(container))
     return list(found.values())
@@ -100,9 +102,9 @@ def list_repos(repo_dirs: list[Path]) -> Listing:
     docs: list[Doc] = []
     errors: list[ReadError] = []
     for container in containers_of(repo_dirs):
-        found, failed = list_container(container)
-        docs.extend(found)
-        errors.extend(failed)
+        found = list_container(container)
+        docs.extend(found.docs)
+        errors.extend(found.errors)
     return Listing(tuple(docs), tuple(errors))
 
 
@@ -123,34 +125,44 @@ class _Links:
     worktrees: git.topology.WorktreeIndex
 
 
-def list_container(container: Path) -> tuple[list[Doc], list[ReadError]]:
+def list_container(container: Path) -> Listing:
     """The documents of *container*'s workspace, sorted by kind then name; none when it has none."""
     workspace = container / core.workspace_docs.WORKSPACE_DIRNAME
     if not workspace.is_dir():
-        return [], []
+        return Listing((), ())
     raws, errors = _read_all(workspace)
     parsed = {(r.kind, r.name): core.workspace_docs.parse(r.kind, r.text) for r in raws}
     plans_by_spec: dict[str, list[str]] = {}
     for (kind, name), result in parsed.items():
         if kind is core.workspace_docs.Kind.PLAN and result.meta and result.meta.spec:
             plans_by_spec.setdefault(result.meta.spec, []).append(name)
+    has_branch = any(r.meta and r.meta.has_branch for r in parsed.values())
     links = _Links(
         spec_names=frozenset(r.name for r in raws if r.kind is core.workspace_docs.Kind.SPEC),
         plans_by_spec=plans_by_spec,
-        worktrees=git.topology.worktrees_by_branch(str(container)),
+        worktrees=(
+            git.topology.worktrees_by_branch(str(container))
+            if has_branch
+            else git.topology.WorktreeIndex({}, {})
+        ),
     )
     docs = [_doc(container.name, workspace, raw, parsed[(raw.kind, raw.name)], links) for raw in raws]
-    return docs, errors
+    return Listing(tuple(docs), tuple(errors))
 
 
 def _read_all(workspace: Path) -> tuple[list[_Raw], list[ReadError]]:
     raws: list[_Raw] = []
     errors: list[ReadError] = []
-    paths = [
-        (kind, path)
-        for kind in core.workspace_docs.Kind
-        for path in sorted((workspace / kind.value).glob("*.md"))
-    ]
+    paths: list[tuple[core.workspace_docs.Kind, Path]] = []
+    for kind in core.workspace_docs.Kind:
+        try:
+            entries = sorted(p for p in (workspace / kind.value).iterdir() if p.suffix == ".md")
+        except FileNotFoundError:
+            continue
+        except OSError as exc:
+            errors.append(ReadError(str(workspace / kind.value), str(exc)))
+            continue
+        paths.extend((kind, path) for path in entries if path.is_file())
     for kind, path in paths:
         raw = _read(kind, path)
         if isinstance(raw, ReadError):

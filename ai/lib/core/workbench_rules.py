@@ -157,6 +157,25 @@ def list_local_rules() -> list[LocalRule]:
     return found
 
 
+def config_conflicts(rule: str, once_except: list[str]) -> list[str]:
+    """Warnings for a local rule that a current config value will override.
+
+    `pr create` refuses `--skip-review` of a stale self-review for every owner
+    in `review.once_except`, whatever a local rule says. A rule telling the
+    agent to skip after one review therefore fails at the gate for those
+    owners until the setting is cleared.
+    """
+    if "skip-review" not in rule or not once_except:
+        return []
+    owners = ", ".join(once_except)
+    return [
+        f"review.once_except lists {owners}: pr create still refuses --skip-review "
+        "of a stale self-review for those owners, so this rule cannot take effect "
+        "there. To make one review per PR enough, clear it: "
+        "otto-workbench config set review.once_except '[]'"
+    ]
+
+
 def body_lines(path: Path) -> list[str]:
     """Non-empty lines of `path` with a leading YAML frontmatter block skipped."""
     in_frontmatter = False

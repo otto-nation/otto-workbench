@@ -165,6 +165,17 @@ def test_skip_review_refuses_when_coverage_sha_is_not_head(h, capsys):
     assert kwargs["data"]["covered"] is False
 
 
+def test_skip_review_refusal_names_once_except_and_how_to_clear_it(h, capsys):
+    h.repo()
+    opts = CreateOptions(skip_review="one self review for a pr")
+    assert run_create_ungated(
+        h.ctx(repo="usemaximum/maximum"), opts, self_review=STALE,
+    ) == 1
+    err = capsys.readouterr().err
+    assert "usemaximum/maximum's owner is in review.once_except (usemaximum)" in err
+    assert "otto-workbench config set review.once_except '[]'" in err
+
+
 def test_skip_review_refuses_when_covered_sha_is_empty_and_a_review_exists(
         h, capsys):
     h.repo()

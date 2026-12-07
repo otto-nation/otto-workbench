@@ -1,7 +1,8 @@
 """`pr target`: one PR target's session — what it waits on, how to open it, and verdicts in it.
 
     pr target report     the target's report: a one-entry sessions document (JSON)
-    pr target session [--json]   open the target's pi session in its worktree (--json prints how)
+    pr target session [--json] [--attach FILE ...]   open the target's pi session in its worktree
+                         (--json prints how; --attach points the session at documents)
     pr target note PR --finding R:S --verdict V --reason TEXT   record a verdict in the target's history
 
 The target is the branch `pr` resolves with git alone (the global `--repo-dir`
@@ -15,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from pathlib import Path
 
 import batch.target_report
 import batch.target_session
@@ -32,7 +34,7 @@ CONTRACT = core.command_contract.CommandContract(
     summary="One PR target's session: report prints what it waits on (JSON); "
             "session opens its pi session. Reads saved state only; --repo-dir/--branch "
             "are the global flags.",
-    groups=(core.command_contract.FlagGroup("session", ("session --json",)),
+    groups=(core.command_contract.FlagGroup("session", ("session --json", "session --attach")),
             core.command_contract.FlagGroup("note", ("note pr", "note --finding",
                                                       "note --verdict", "note --reason",
                                                       "note --command"))),
@@ -45,7 +47,7 @@ CONTRACT = core.command_contract.CommandContract(
             "or pi could not start; note: the history could not be written"),
         core.command_contract.ExitOutcome(
             ExitCode.USAGE,
-            "bad flags, or a note naming a PR or finding this target does not have, "
+            "bad flags, an --attach file that is not a file, or a note naming a PR or finding this target does not have, "
             "or an empty reason"),
     ),
     examples=(
@@ -54,12 +56,30 @@ CONTRACT = core.command_contract.CommandContract(
         core.command_contract.Example(
             "pr target session", "open this branch's target session in its worktree"),
         core.command_contract.Example(
+            "pr target session --attach /w/plans/p.md",
+            "open the session with a note pointing it at the plan; no turn starts"),
+        core.command_contract.Example(
             "pr target note 7 --finding ci_failing:ci --verdict deferred --reason 'flaky runner'",
             "record a verdict; changes no state"),
     ),
     notes=("Writes nothing remotely. report prints {schema_version, sessions} with at most "
            "one entry, in pr batch report's sessions shape.",),
 )
+
+
+def _resolve_attachments(texts: list[str]) -> list[Path]:
+    """Resolve --attach values after parsing, so --help never touches the filesystem."""
+    paths = []
+    for text in texts:
+        try:
+            path = Path(text).resolve()
+            ok = path.is_file()
+        except (OSError, RuntimeError):
+            ok = False
+        if not ok:
+            raise ValueError(f"--attach {text!r} is not a file")
+        paths.append(path)
+    return paths
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -73,6 +93,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--json", action="store_true",
                    help="Print {schema_version, session_id, name, cwd, argv, env} instead of "
                         "starting pi; UIs open the session from this, never their own argv")
+    s.add_argument("--attach", action="append", default=[], metavar="FILE",
+                   help="Point the session at a document: its path goes into pi's system prompt "
+                        "(no turn starts, nothing is inlined); repeatable")
     n = sub.add_parser("note", help="Record a verdict on one finding in the target's history; "
                                     "changes no state")
     n.add_argument("pr", help="The target's PR: owner/repo#N or N")
@@ -102,7 +125,12 @@ def _fail(message: str) -> int:
 
 def _cmd_session(args, ctx: pr.context.ResolvedContext, trail) -> int:
     try:
-        recipe = batch.target_session.recipe(ctx)
+        attach = _resolve_attachments(args.attach)
+    except ValueError as exc:
+        print(f"pr target: {exc}", file=sys.stderr)
+        return int(ExitCode.USAGE)
+    try:
+        recipe = batch.target_session.recipe(ctx, attach)
     except batch.target_session.TargetSessionError as exc:
         return _fail(str(exc))
     if args.json:

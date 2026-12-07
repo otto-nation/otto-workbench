@@ -1233,6 +1233,7 @@ Takes no flags.
 | Flag | Description |
 |------|-------------|
 | `--json` | Print {schema_version, session_id, name, cwd, argv, env} instead of starting pi; UIs open the session from this, never their own argv. |
+| `--attach` `<file>` | Point the session at a document: its path goes into pi's system prompt (no turn starts, nothing is inlined); repeatable. |
 
 **`pr target note`** — Record a verdict on one finding in the target's history; changes no state
 

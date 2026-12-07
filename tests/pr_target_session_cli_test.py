@@ -60,6 +60,15 @@ def test_session_attach_of_a_missing_file_is_a_usage_error(tmp_path, capsys):
     assert "is not a file" in capsys.readouterr().err
 
 
+def test_session_attach_symlink_loop_is_a_usage_error(tmp_path, capsys):
+    t = make_target(tmp_path)
+    loop = tmp_path / "loop"
+    loop.symlink_to(loop)
+    assert _main(["--repo-dir", str(t.repo), "target", "session", "--json",
+                  "--attach", str(loop)]) == 2
+    assert "is not a file" in capsys.readouterr().err
+
+
 def test_session_without_json_execs_pi_after_finishing_the_trail(tmp_path, monkeypatch):
     t = make_target(tmp_path)
     calls = {"finished": 0}

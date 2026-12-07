@@ -5,7 +5,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ai" / "lib"))
 
 import pytest  # noqa: E402
 
-from core.workspace_docs import DocMeta, Kind, Status, kind_of, parse  # noqa: E402
+from core.workspace_docs import (  # noqa: E402
+    WORKSPACE_DIRNAME, DocMeta, Kind, Status, Tasks, derive, kind_of, parse,
+)
 
 WS = "/repo/workspace"
 
@@ -97,3 +99,26 @@ def test_quoted_values_are_unquoted():
 ])
 def test_kind_of_matches_whole_segments_under_the_workspace(path, expected):
     assert kind_of(path, WS) is expected
+
+
+def test_the_workspace_directory_name_matches_resolve_workspace():
+    script = (Path(__file__).resolve().parent.parent / "bin" / "resolve-workspace").read_text()
+    assert f'WORKSPACE_DIRNAME="{WORKSPACE_DIRNAME}"' in script
+
+
+def test_derive_reads_date_title_and_tasks_from_a_document():
+    text = doc("status: draft", "branch: n/a") + "\n- [x] one\n- [ ] two\n  * [X] nested\n"
+    got = derive("2026-12-07-thing.md", text)
+    assert (got.date, got.title, got.tasks) == ("2026-12-07", "Title", Tasks(2, 3))
+
+
+def test_derive_ignores_headings_and_tasks_inside_code_fences():
+    text = "# Real\n\n```md\n# Example\n- [ ] not work\n```\n- [ ] work\n"
+    got = derive("x.md", text)
+    assert (got.title, got.tasks) == ("Real", Tasks(0, 1))
+
+
+def test_derive_is_none_where_the_document_shows_nothing():
+    got = derive("notes.md", "just prose\n#nospace\n")
+    assert (got.date, got.title, got.tasks) == (None, None, Tasks(0, 0))
+    assert derive("2026-13-xx.md", "").date is None

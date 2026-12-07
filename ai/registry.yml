@@ -113,6 +113,12 @@ tools:
     visibility: brief
     description: "Locate a repo's architecture.md (committed .agents/architecture.md or private <container>/architecture.md), or print the target path for a chosen mode"
 
+  - name: workspace-list
+    parser: cli.workspace_list:build_parser
+    permission: true
+    visibility: brief
+    description: "Lists the plans and specs in a repository's workspace with their frontmatter status, branch and PR, derived title and task progress, and any frontmatter problems — read by the Plans herdr panel"
+
   - name: workspace-doc-check
     parser: cli.workspace_doc_check:build_parser
     permission: false

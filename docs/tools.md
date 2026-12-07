@@ -29,6 +29,7 @@ Complete catalog of workbench scripts, installed tools, and shell aliases. Gener
 | `retro-consume` | Delete the local reviews a retro consumed, for the scan ID that recorded them |
 | `wiki` | Mechanical operations over a compiled knowledge base — status, lint, signals, archive, source hashes, index, browsing link, snapshots |
 | `resolve-architecture` | Locate a repo's architecture.md (committed .agents/architecture.md or private <container>/architecture.md), or print the target path for a chosen mode |
+| `workspace-list` | Lists the plans and specs in a repository's workspace with their frontmatter status, branch and PR, derived title and task progress, and any frontmatter problems — read by the Plans herdr panel |
 | `workspace-doc-check` | Judges the frontmatter of a plan or spec read from stdin before it is written — called by both harnesses' edit guards |
 | `standup` | JSON inventory of the current user's PRs in one GitHub org, including unaddressed review comments |
 | `workbench-reference` | Reference card — lists all workbench skills, agents, and reuse modes |
@@ -1700,6 +1701,22 @@ Takes no flags.
 **`workbench-rules project show`** — Display the current repo's AGENTS.md
 
 Takes no flags.
+
+### `workspace-list`
+
+List the plans and specs in repository workspaces — see ai/lib/cli/workspace_list.py.
+
+Prints each plan and spec with its frontmatter and derived fields; --json is what the herdr
+Plans panel reads.
+
+**Flags**
+
+| Flag | Description |
+|------|-------------|
+| `-V`, `--version` | print version and exit. |
+| `--repo-dir` `<repo-dir>` | a checkout of the repository to list (default: the current directory). Not with `--all`. |
+| `--all` | every repository registered on this machine. Not with `--repo-dir`. |
+| `--json` | print the listing as JSON. |
 
 ## Installed Tools
 

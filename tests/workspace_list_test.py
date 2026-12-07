@@ -1,0 +1,221 @@
+"""Tests for workspace-list (ai/lib/workspace/listing.py + ai/lib/cli/workspace_list.py)."""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+LIB_DIR = REPO_ROOT / "ai" / "lib"
+BIN = REPO_ROOT / "ai" / "bin" / "workspace-list"
+
+if str(LIB_DIR) not in sys.path:
+    sys.path.insert(0, str(LIB_DIR))
+
+import workspace.listing  # noqa: E402
+
+GIT_ENV = {
+    **{k: v for k, v in os.environ.items() if not k.startswith("GIT_")},
+    "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.com",
+    "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@example.com",
+}
+
+
+def git(*args: str, cwd: Path) -> None:
+    subprocess.run(["git", *args], cwd=cwd, env=GIT_ENV, check=True, capture_output=True)
+
+
+def block(status: str, branch: str, *extra: str) -> str:
+    return "\n".join(["---", f"status: {status}", f"branch: {branch}", *extra, "---", ""])
+
+
+@pytest.fixture(scope="module")
+def _container(tmp_path_factory) -> Path:
+    """A bare-repo container with a `main` worktree and a `feat` worktree, as wt-init makes.
+
+    Built once: three git subprocesses with the user's hooks and config cost seconds each.
+    """
+    tmp_path = tmp_path_factory.mktemp("ws")
+    seed = tmp_path / "seed"
+    seed.mkdir()
+    git("init", "-q", "--initial-branch=main", cwd=seed)
+    (seed / "f").write_text("x")
+    git("add", "-A", cwd=seed)
+    git("commit", "-qm", "init", cwd=seed)
+    git("branch", "feat", cwd=seed)
+    root = (tmp_path / "proj").resolve()
+    root.mkdir()
+    git("clone", "-q", "--bare", str(seed), str(root / ".git"), cwd=tmp_path)
+    git("worktree", "add", "-q", str(root / "main"), "main", cwd=root)
+    git("worktree", "add", "-q", str(root / "feat-wt"), "feat", cwd=root)
+    # A detached worktree whose directory name is what `n/a` becomes under git's
+    # branch-to-directory fallback: only the sentinel check keeps it from matching.
+    git("worktree", "add", "-q", "--detach", str(root / "n-a"), "main", cwd=root)
+    return root
+
+
+@pytest.fixture
+def container(_container: Path) -> Path:
+    """The shared container with an empty workspace, so each test writes its own documents."""
+    workspace = _container / "workspace"
+    shutil.rmtree(workspace, ignore_errors=True)
+    (workspace / "plans").mkdir(parents=True)
+    (workspace / "specs").mkdir()
+    return _container
+
+
+def put(container: Path, rel: str, text: str) -> Path:
+    path = container / "workspace" / rel
+    path.write_text(text)
+    return path
+
+
+def listed(container: Path) -> dict[str, dict]:
+    result = workspace.listing.list_repos([container / "main"])
+    assert not result.errors
+    return {d.name: d.to_json() for d in result.docs}
+
+
+def test_a_valid_plan_lists_its_frontmatter_and_derived_fields(container):
+    put(container, "plans/2026-01-02-thing.md",
+        block("in-progress", "feat", "spec: 2026-01-02-thing-design.md", "pr: 7")
+        + "\n# The Thing\n\n- [x] a\n- [ ] b\n")
+    put(container, "specs/2026-01-02-thing-design.md", block("approved", "feat") + "\n# Design\n")
+
+    plan = listed(container)["2026-01-02-thing.md"]
+
+    assert (plan["repo"], plan["kind"], plan["status"], plan["branch"], plan["pr"]) == (
+        "proj", "plan", "in-progress", "feat", "7")
+    assert (plan["date"], plan["title"], plan["tasks"]) == ("2026-01-02", "The Thing", {"done": 1, "total": 2})
+    assert plan["worktree"] == str(container / "feat-wt")
+    assert plan["spec"] == "2026-01-02-thing-design.md" and plan["spec_exists"] is True
+    assert plan["problems"] == [] and isinstance(plan["mtime"], int)
+
+
+def test_a_spec_lists_the_plans_that_name_it(container):
+    put(container, "specs/2026-01-02-s-design.md", block("approved", "n/a") + "\n# S\n")
+    put(container, "plans/2026-01-02-b.md", block("draft", "n/a", "spec: 2026-01-02-s-design.md") + "\n# B\n")
+    put(container, "plans/2026-01-02-a.md", block("draft", "n/a", "spec: 2026-01-02-s-design.md") + "\n# A\n")
+    put(container, "plans/2026-01-02-c.md", block("draft", "n/a") + "\n# C\n")
+
+    spec = listed(container)["2026-01-02-s-design.md"]
+
+    assert spec["linked_plans"] == ["2026-01-02-a.md", "2026-01-02-b.md"]
+    assert spec["spec_exists"] is None
+
+
+def test_a_plan_naming_a_missing_spec_says_so(container):
+    put(container, "plans/2026-01-02-a.md", block("draft", "n/a", "spec: gone.md") + "\n# A\n")
+
+    assert listed(container)["2026-01-02-a.md"]["spec_exists"] is False
+
+
+@pytest.mark.parametrize("branch", ["not-created", "n/a", "no-such-branch"])
+def test_a_branch_without_a_worktree_has_none(container, branch):
+    put(container, "plans/2026-01-02-a.md", block("draft", branch) + "\n# A\n")
+
+    assert listed(container)["2026-01-02-a.md"]["worktree"] is None
+
+
+def test_a_document_with_bad_frontmatter_is_listed_with_its_problems(container):
+    put(container, "plans/2026-01-02-bad.md", "# No block\n")
+    put(container, "plans/2026-01-02-worse.md", block("nope", "feat") + "\n# Worse\n")
+
+    docs = listed(container)
+
+    assert docs["2026-01-02-bad.md"]["status"] is None
+    assert [p["field"] for p in docs["2026-01-02-bad.md"]["problems"]] == ["frontmatter"]
+    assert docs["2026-01-02-bad.md"]["title"] == "No block"
+    assert [p["field"] for p in docs["2026-01-02-worse.md"]["problems"]] == ["status"]
+    assert docs["2026-01-02-worse.md"]["branch"] is None
+
+
+def test_only_plans_and_specs_directly_in_the_workspace_are_read(container):
+    (container / "workspace" / "archive" / "plans").mkdir(parents=True)
+    put(container, "archive/plans/old.md", "# old\n")
+    put(container, "plans/notes.txt", "x")
+    (container / "workspace" / "plans" / "sub").mkdir()
+    put(container, "plans/sub/x.md", "# x\n")
+    put(container, "plans/2026-01-02-a.md", block("draft", "n/a") + "\n# A\n")
+
+    assert list(listed(container)) == ["2026-01-02-a.md"]
+
+
+def test_documents_are_ordered_by_kind_then_name(container):
+    put(container, "specs/2026-01-01-z.md", block("draft", "n/a"))
+    put(container, "plans/2026-01-03-b.md", block("draft", "n/a"))
+    put(container, "plans/2026-01-02-a.md", block("draft", "n/a"))
+
+    docs = workspace.listing.list_repos([container / "main"]).docs
+
+    assert [(d.kind.value, d.name) for d in docs] == [
+        ("plans", "2026-01-02-a.md"), ("plans", "2026-01-03-b.md"), ("specs", "2026-01-01-z.md")]
+
+
+def test_an_unreadable_file_is_an_error_and_the_rest_still_list(container):
+    if os.geteuid() == 0:
+        pytest.skip("root reads any file")
+    put(container, "plans/2026-01-02-a.md", block("draft", "n/a") + "\n# A\n")
+    locked = put(container, "plans/2026-01-02-locked.md", block("draft", "n/a"))
+    locked.chmod(0)
+
+    try:
+        result = workspace.listing.list_repos([container / "main"])
+    finally:
+        locked.chmod(0o644)
+
+    assert [d.name for d in result.docs] == ["2026-01-02-a.md"]
+    assert [Path(e.path).name for e in result.errors] == ["2026-01-02-locked.md"]
+
+
+def test_worktrees_of_one_repo_and_ordinary_clones_collapse_or_drop(container, tmp_path):
+    clone = tmp_path / "plain"
+    clone.mkdir()
+    git("init", "-q", cwd=clone)
+    put(container, "plans/2026-01-02-a.md", block("draft", "n/a") + "\n# A\n")
+
+    result = workspace.listing.list_repos([container / "main", container / "feat-wt", clone])
+
+    assert [d.name for d in result.docs] == ["2026-01-02-a.md"]
+
+
+def test_cli_prints_json_for_a_repo_dir(container):
+    put(container, "plans/2026-01-02-a.md", block("draft", "n/a") + "\n# A\n")
+
+    done = subprocess.run(
+        [str(BIN), "--repo-dir", str(container / "main"), "--json"],
+        capture_output=True, text=True, check=False, env=GIT_ENV,
+    )
+
+    assert done.returncode == 0, done.stderr
+    payload = json.loads(done.stdout)
+    assert payload["schema"] == 1 and payload["errors"] == []
+    assert [d["name"] for d in payload["docs"]] == ["2026-01-02-a.md"]
+
+
+def test_cli_prints_a_line_per_document_without_json(container):
+    put(container, "plans/2026-01-02-a.md", block("approved", "n/a"))
+    put(container, "specs/2026-01-02-b.md", "# bad\n")
+
+    done = subprocess.run(
+        [str(BIN), "--repo-dir", str(container / "main")],
+        capture_output=True, text=True, check=False, env=GIT_ENV,
+    )
+
+    assert done.returncode == 0
+    assert done.stdout.splitlines() == [
+        "proj  plan  approved     2026-01-02-a.md",
+        "proj  spec  INVALID      2026-01-02-b.md",
+    ]
+
+
+def test_cli_refuses_both_scopes_at_once():
+    done = subprocess.run([str(BIN), "--all", "--repo-dir", "."], capture_output=True, text=True, check=False)
+
+    assert done.returncode == 2

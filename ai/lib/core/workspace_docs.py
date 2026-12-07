@@ -10,9 +10,13 @@ rule.
 to be interpreted. Kind, date, title and progress are derived from the path and the
 body, never stored.
 
-`parse` and `kind_of` are pure: text and path arithmetic only, no filesystem.
+`parse`, `kind_of` and `derive` are pure: text and path arithmetic only, no filesystem.
+`derive` reads what a document says about itself outside its frontmatter — the date in its
+filename, its first heading, its checkbox counts — so a lister shows them without storing
+a second copy that could disagree.
 
-Public: `Kind`, `Status`, `DocMeta`, `Problem`, `Parsed`, `parse`, `kind_of`.
+Public: `Kind`, `Status`, `DocMeta`, `Problem`, `Parsed`, `Tasks`, `Derived`, `WORKSPACE_DIRNAME`,
+`parse`, `kind_of`, `derive`.
 """
 
 # doc-group: platform
@@ -24,6 +28,9 @@ from dataclasses import dataclass
 from enum import Enum
 from pathlib import PurePosixPath
 
+# The directory under a container that holds plans/ and specs/. bin/resolve-workspace
+# spells the same name in bash; tests/workspace_docs_test.py fails when they differ.
+WORKSPACE_DIRNAME = "workspace"
 FRONTMATTER_DELIMITER = "---"
 NOT_CREATED = "not-created"
 NOT_APPLICABLE = "n/a"
@@ -31,6 +38,9 @@ NOT_APPLICABLE = "n/a"
 _KEYS = ("status", "branch", "spec", "pr")
 _PR_RE = re.compile(r"[1-9][0-9]*")
 _BRANCH_RE = re.compile(r"\S+")
+_DATE_PREFIX_RE = re.compile(r"(\d{4}-\d{2}-\d{2})-")
+_TASK_RE = re.compile(r"\s*[-*] \[([ xX])\]")
+_FENCE_RE = re.compile(r"\s*(```|~~~)")
 
 
 class Kind(Enum):
@@ -98,6 +108,49 @@ def kind_of(path: str, workspace: str) -> Kind | None:
         if target.parent == PurePosixPath(workspace) / kind.value:
             return kind
     return None
+
+
+@dataclass(frozen=True)
+class Tasks:
+    """Checkbox counts: `done` of `total` `- [ ]` / `- [x]` items outside code fences."""
+
+    done: int
+    total: int
+
+
+@dataclass(frozen=True)
+class Derived:
+    """What a document shows about itself outside its frontmatter; None when it shows nothing."""
+
+    date: str | None
+    title: str | None
+    tasks: Tasks
+
+
+def derive(name: str, text: str) -> Derived:
+    """The date, title and task counts of the document called *name* with content *text*.
+
+    The date is the `YYYY-MM-DD-` prefix of the filename and the title the first `# `
+    heading; a line inside a fenced code block is neither a heading nor a task,
+    so an example in a plan does not count as work.
+    """
+    date = _DATE_PREFIX_RE.match(name)
+    title: str | None = None
+    done = total = 0
+    fenced = False
+    for line in text.removeprefix("\ufeff").splitlines():
+        if _FENCE_RE.match(line):
+            fenced = not fenced
+            continue
+        if fenced:
+            continue
+        if title is None and line.startswith("# "):
+            title = line[2:].strip() or None
+        task = _TASK_RE.match(line)
+        if task:
+            total += 1
+            done += task.group(1) != " "
+    return Derived(date.group(1) if date else None, title, Tasks(done, total))
 
 
 def parse(kind: Kind, text: str) -> Parsed:

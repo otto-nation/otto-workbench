@@ -303,6 +303,12 @@ def _self_review_gate(
             )
             _say(f"→ Review file: {v.review_file}")
             _say("→ run: pr review --self --fix")
+            _say(
+                f"→ {repo or 'this repo'}'s owner is in review.once_except "
+                f"({', '.join(once_except)}), which requires a covering "
+                "self-review. The owner can allow one review per PR by "
+                "clearing it: otto-workbench config set review.once_except '[]'"
+            )
             data["outcome"] = "refused"
             tdecision(
                 trail, "self_review_gate",

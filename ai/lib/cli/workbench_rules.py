@@ -16,6 +16,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+import config.workbench_config
 import core.cli_reference
 import core.command_contract
 import core.project_context
@@ -242,7 +243,15 @@ def cmd_add(domain: str, rule: str) -> int:
     path = core.workbench_rules.add_local_rule(domain, rule)
     _success(f"Added to {path.name}")
     print(f"  {_dim(str(path))}")
+    _print_conflicts([rule])
     return ExitCode.OK
+
+
+def _print_conflicts(rules: list[str]) -> None:
+    once_except = config.workbench_config.load_config_or_default().review.once_except
+    for rule in rules:
+        for warning in core.workbench_rules.config_conflicts(rule, once_except):
+            print(f"  ⚠ {warning}", file=sys.stderr)
 
 
 def cmd_list() -> int:
@@ -273,8 +282,10 @@ def cmd_status() -> int:
     for rule in rules:
         print()
         print(f"  {_cyan(rule.name)}  {_dim(f'{rule.line_count} lines')}")
-        for line in core.workbench_rules.body_lines(rule.path):
+        lines = core.workbench_rules.body_lines(rule.path)
+        for line in lines:
             print(f"  {_dim(f'  {line}')}")
+        _print_conflicts(lines)
     print()
     source = core.workbench_rules.guidelines_rules_src_dir()
     print(f"  {_dim(f'To formalize: edit {source}/<domain>.md')}")

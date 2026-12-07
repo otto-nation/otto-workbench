@@ -85,3 +85,34 @@ def test_project_add_reports_a_resolve_failure_distinctly_from_no_file(
     assert status == ExitCode.FAILURE
     assert "No AGENTS.md" not in output
     assert "Could not determine the instructions file" in output
+
+
+def test_config_conflicts_warns_when_skip_review_rule_meets_once_except():
+    warnings = core.workbench_rules.config_conflicts(
+        'run pr create --draft --skip-review "one self review"', ["usemaximum"],
+    )
+    assert len(warnings) == 1
+    assert "review.once_except lists usemaximum" in warnings[0]
+    assert "otto-workbench config set review.once_except '[]'" in warnings[0]
+
+
+def test_config_conflicts_is_silent_when_once_except_is_empty():
+    assert core.workbench_rules.config_conflicts("use --skip-review", []) == []
+
+
+def test_config_conflicts_is_silent_for_unrelated_rules():
+    assert core.workbench_rules.config_conflicts("use errors.As", ["usemaximum"]) == []
+
+
+def test_add_warns_on_stderr_when_rule_conflicts_with_once_except(
+        tmp_path, monkeypatch, capsys):
+    monkeypatch.setenv("WORKBENCH_CONFIG_DIR", str(tmp_path))
+    monkeypatch.setenv("NO_COLOR", "1")
+    (tmp_path / "config.yml").write_text("review:\n  once_except: [usemaximum]\n")
+    status = cli.workbench_rules.main(["add", "general", 'pr create --skip-review "x"'])
+    assert status == ExitCode.OK
+    assert "review.once_except lists usemaximum" in capsys.readouterr().err
+
+    (tmp_path / "config.yml").write_text("review:\n  once_except: []\n")
+    cli.workbench_rules.main(["add", "general", 'pr create --skip-review "y"'])
+    assert "once_except" not in capsys.readouterr().err

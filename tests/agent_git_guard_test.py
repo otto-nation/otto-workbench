@@ -211,11 +211,8 @@ class TestShim:
         # wrapper, the system git, and the system directories bash needs.
         system_git = shutil.which("git", path=os.defpath)
         assert system_git, f"no system git under {os.defpath}"
-        real_dir = tmp_path / "real"
-        real_dir.mkdir()
-        (real_dir / "git").symlink_to(system_git)
         env = dict(os.environ)
-        env["PATH"] = os.pathsep.join((str(wrap), str(real_dir), os.defpath))
+        env["PATH"] = os.pathsep.join((str(wrap), os.defpath))
         with agent.git_guard.guarded(env, str(wt)) as genv:
             result = _git(
                 genv, ("-C", str(wt), "rev-parse", "--show-toplevel"),

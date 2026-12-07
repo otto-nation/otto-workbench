@@ -171,7 +171,8 @@ def answered_review_body_ids(pr_data: PRData) -> set[int]:
     """
     # ceiling: a reply block is dated by its whole comment's edit stamp, so an
     # unrelated in-place edit of the summary comment can clear a later-edited
-    # review body whose block was not rewritten; the marker has no per-block stamp.
+    # review body whose block was not rewritten. Upgrade trigger: once the
+    # review-reply marker carries a per-block stamp, date each block by it.
     replied = _reply_stamps(pr_data)
     approved = _approval_stamps(pr_data)
     answered: set[int] = set()

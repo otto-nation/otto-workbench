@@ -132,6 +132,30 @@ def test_triage_keeps_a_review_body_the_local_record_has_seen():
     assert report.review_body_comments[0]["seen"] is True
 
 
+def test_an_id_less_review_is_never_answered_by_a_later_approval():
+    data = _data([_review(None, submitted=_T1),
+                  _review(8, state="APPROVED", body="", submitted=_T2)])
+    assert None not in pr.owed_feedback.answered_review_body_ids(data)
+
+
+def test_reply_stamps_ignore_null_author_comments_without_a_viewer():
+    data = PRData(viewer_login="", head_sha="h", head_ref="b", base_ref="main",
+                  reviews=[], issue_comments=[{**_reply(7), "author": None}])
+    assert pr.owed_feedback._reply_stamps(data) == {}
+
+
 def test_an_approving_review_with_a_body_does_not_answer_itself():
     data = _data([_review(7, state="APPROVED", submitted=_T2)])
     assert _owed(data) == OwedFeedback(review_bodies=1)
+
+
+def test_a_resumed_pass_does_not_store_an_answered_review_body_as_owed(tmp_path):
+    from types import SimpleNamespace
+    import pr.state
+    ctx_args = dict(target_dir=tmp_path, worktree_root=str(tmp_path), repo="o/r",
+                    branch="b", pr_number=1, head_sha="h")
+    ckpt = SimpleNamespace(seen_issue_comments={}, seen_review_body_comments={})
+    data = _data([_review(7), _review(8)], [_reply(7)])
+    review.comment_threads.record_triaged_seen(
+        ctx_args, _report(7, 8), None, data, triaged=ckpt)
+    assert pr.state.load_state(tmp_path).comments.owed_review_bodies == 1

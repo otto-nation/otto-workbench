@@ -18,7 +18,7 @@ tools:
   - name: claude-edit-guard
     permission: false
     visibility: hidden
-    description: "PreToolUse hook for Edit/Write — blocks edits on main/master unless gitignored, and edits to a tree a validator holds"
+    description: "PreToolUse hook for Edit/Write — blocks edits on main/master unless gitignored, edits to a tree a validator holds, and plan or spec writes without valid frontmatter"
 
   - name: claude-session-lock
     permission: false

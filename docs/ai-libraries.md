@@ -7781,6 +7781,24 @@ domain aliases. The generated layer is under the state root, the operator's
 overrides under the config root, and the repo's `AGENTS.md` under the worktree
 `project_root` names — never a walk up looking for a `.git` directory.
 
+### core/workspace_docs.py
+
+The frontmatter contract for plans and specs in a repository's workspace.
+
+A plan or spec under `<container>/workspace/{plans,specs}/` opens with a flat
+frontmatter block. This module owns that contract: which keys exist, what each may
+hold, and what a file is missing. Every consumer asks it, so none of them restates a
+rule.
+
+`status` and `branch` are always present. `branch` takes a branch name, `not-created`
+(the work has no branch yet) or `n/a` (no branch applies), so a missing value never has
+to be interpreted. Kind, date, title and progress are derived from the path and the
+body, never stored.
+
+`parse` and `kind_of` are pure: text and path arithmetic only, no filesystem.
+
+Public: `Kind`, `Status`, `DocMeta`, `Problem`, `Parsed`, `parse`, `kind_of`.
+
 ### fix/baseline.py
 
 Telling a red verify run the pass caused from one it inherited.
@@ -10495,3 +10513,21 @@ Claude Code's status line: the reuse level when it differs from the
 default, then the PR segment. A broken `pr` package blanks the PR segment
 and leaves the reuse segment. The help text is the shim's docstring, printed
 before `ai/lib` is loaded.
+
+### cli/workspace_doc_check.py
+
+``workspace-doc-check`` — judge a plan or spec's frontmatter before it is written.
+
+```
+workspace-doc-check --workspace DIR --path FILE < content
+```
+
+Reads the content a Write is about to put at FILE from stdin. FILE is judged only when it
+is a `.md` directly inside `DIR/plans` or `DIR/specs` (`core.workspace_docs.kind_of`);
+anything else is none of this command's business and passes. Both write guards call it
+with the workspace `resolve-workspace` printed, so neither restates the contract.
+
+Exit codes:
+  0  FILE is not a plan or spec, or its frontmatter is valid
+  4  refused: stderr names each problem and shows a valid block
+  2  usage error (argparse's code); a guard must not read this as a refusal

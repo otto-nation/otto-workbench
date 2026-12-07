@@ -1,0 +1,195 @@
+"""The frontmatter contract for plans and specs in a repository's workspace.
+
+A plan or spec under `<container>/workspace/{plans,specs}/` opens with a flat
+frontmatter block. This module owns that contract: which keys exist, what each may
+hold, and what a file is missing. Every consumer asks it, so none of them restates a
+rule.
+
+`status` and `branch` are always present. `branch` takes a branch name, `not-created`
+(the work has no branch yet) or `n/a` (no branch applies), so a missing value never has
+to be interpreted. Kind, date, title and progress are derived from the path and the
+body, never stored.
+
+`parse` and `kind_of` are pure: text and path arithmetic only, no filesystem.
+
+Public: `Kind`, `Status`, `DocMeta`, `Problem`, `Parsed`, `parse`, `kind_of`.
+"""
+
+# doc-group: platform
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from enum import Enum
+from pathlib import PurePosixPath
+
+FRONTMATTER_DELIMITER = "---"
+NOT_CREATED = "not-created"
+NOT_APPLICABLE = "n/a"
+
+_KEYS = ("status", "branch", "spec", "pr")
+_PR_RE = re.compile(r"[1-9][0-9]*")
+_BRANCH_RE = re.compile(r"\S+")
+
+
+class Kind(Enum):
+    """A document's kind; its value is the directory under the workspace."""
+
+    PLAN = "plans"
+    SPEC = "specs"
+
+
+class Status(Enum):
+    DRAFT = "draft"
+    APPROVED = "approved"
+    IN_PROGRESS = "in-progress"
+    SHIPPED = "shipped"
+    PARKED = "parked"
+    SUPERSEDED = "superseded"
+
+
+# A branch exists by the time work has started, so `not-created` there is a stale value.
+_BRANCH_EXISTS = frozenset({Status.IN_PROGRESS, Status.SHIPPED})
+
+
+@dataclass(frozen=True)
+class DocMeta:
+    status: Status
+    branch: str
+    spec: str | None = None
+    pr: str | None = None
+
+    @property
+    def has_branch(self) -> bool:
+        """Whether `branch` names a real branch rather than a sentinel."""
+        return self.branch not in (NOT_CREATED, NOT_APPLICABLE)
+
+
+@dataclass(frozen=True)
+class Problem:
+    field: str
+    message: str
+
+
+@dataclass(frozen=True)
+class Parsed:
+    """What `parse` found: the metadata when it is complete, and every problem."""
+
+    meta: DocMeta | None
+    problems: tuple[Problem, ...]
+
+    @property
+    def ok(self) -> bool:
+        return not self.problems
+
+
+def kind_of(path: str, workspace: str) -> Kind | None:
+    """The kind of document *path* is, or None when it is not a plan or spec.
+
+    Matched on whole path segments: the file must be a `.md` directly inside
+    `<workspace>/plans` or `<workspace>/specs`, so `<workspace>/plans-old/x.md` and
+    `<workspace>/plans/sub/x.md` are not documents.
+    """
+    target = PurePosixPath(path)
+    if target.suffix != ".md":
+        return None
+    for kind in Kind:
+        if target.parent == PurePosixPath(workspace) / kind.value:
+            return kind
+    return None
+
+
+def parse(kind: Kind, text: str) -> Parsed:
+    """Check *text*, a plan or spec of *kind*, against the contract."""
+    fields, problems = _fields(text)
+    if fields is None:
+        return Parsed(None, tuple(problems))
+    status = _status(fields, problems)
+    branch = _branch(fields, status, problems)
+    spec = _spec(fields, kind, problems)
+    pr = _pr(fields, status, problems)
+    for key in fields:
+        if key not in _KEYS:
+            problems.append(Problem(key, f"unknown key '{key}'; expected one of {', '.join(_KEYS)}"))
+    if problems or status is None or branch is None:
+        return Parsed(None, tuple(problems))
+    return Parsed(DocMeta(status, branch, spec, pr), ())
+
+
+def _fields(text: str) -> tuple[dict[str, str] | None, list[Problem]]:
+    lines = text.removeprefix("\ufeff").splitlines()
+    if not lines or lines[0].rstrip() != FRONTMATTER_DELIMITER:
+        return None, [Problem("frontmatter", "no frontmatter: the file must open with a '---' block")]
+    fields: dict[str, str] = {}
+    problems: list[Problem] = []
+    for line in lines[1:]:
+        if line.rstrip() == FRONTMATTER_DELIMITER:
+            return fields, problems
+        if not line.strip():
+            continue
+        key, sep, value = line.partition(":")
+        if not sep or not key or key != key.strip():
+            problems.append(Problem("frontmatter", f"not a 'key: value' line: {line!r}"))
+            continue
+        if key in fields:
+            problems.append(Problem(key, f"'{key}' is set twice"))
+            continue
+        fields[key] = value.strip().strip("'\"")
+    problems.append(Problem("frontmatter", "frontmatter is not closed by a '---' line"))
+    return None, problems
+
+
+def _status(fields: dict[str, str], problems: list[Problem]) -> Status | None:
+    raw = fields.get("status")
+    if raw is None:
+        problems.append(Problem("status", "status is required"))
+        return None
+    try:
+        return Status(raw)
+    except ValueError:
+        allowed = ", ".join(s.value for s in Status)
+        problems.append(Problem("status", f"status '{raw}' is not one of: {allowed}"))
+        return None
+
+
+def _branch(fields: dict[str, str], status: Status | None, problems: list[Problem]) -> str | None:
+    raw = fields.get("branch")
+    if raw is None:
+        problems.append(Problem(
+            "branch",
+            f"branch is required: a branch name, '{NOT_CREATED}' or '{NOT_APPLICABLE}'"))
+        return None
+    if not _BRANCH_RE.fullmatch(raw):
+        problems.append(Problem("branch", f"branch '{raw}' is not a single token"))
+        return None
+    if raw == NOT_CREATED and status in _BRANCH_EXISTS:
+        problems.append(Problem(
+            "branch", f"branch cannot be '{NOT_CREATED}' once status is {status.value}"))
+        return None
+    return raw
+
+
+def _spec(fields: dict[str, str], kind: Kind, problems: list[Problem]) -> str | None:
+    raw = fields.get("spec")
+    if raw is None:
+        return None
+    if kind is not Kind.PLAN:
+        problems.append(Problem("spec", "spec is set on plans only"))
+        return None
+    if "/" in raw or not raw.endswith(".md"):
+        problems.append(Problem("spec", f"spec '{raw}' must be a bare spec filename ending in .md"))
+        return None
+    return raw
+
+
+def _pr(fields: dict[str, str], status: Status | None, problems: list[Problem]) -> str | None:
+    raw = fields.get("pr")
+    if raw is None:
+        if status is Status.SHIPPED:
+            problems.append(Problem("pr", "pr is required once status is shipped"))
+        return None
+    if not _PR_RE.fullmatch(raw):
+        problems.append(Problem("pr", f"pr '{raw}' must be a PR number"))
+        return None
+    return raw

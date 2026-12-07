@@ -1,0 +1,99 @@
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ai" / "lib"))
+
+import pytest  # noqa: E402
+
+from core.workspace_docs import DocMeta, Kind, Status, kind_of, parse  # noqa: E402
+
+WS = "/repo/workspace"
+
+
+def doc(*lines: str) -> str:
+    return "\n".join(["---", *lines, "---", "", "# Title", ""])
+
+
+def fields(parsed) -> list[str]:
+    return [p.field for p in parsed.problems]
+
+
+def test_bom_and_crlf_frontmatter_are_read():
+    text = "\ufeff" + doc("status: draft", "branch: not-created").replace("\n", "\r\n")
+    assert parse(Kind.PLAN, text).ok
+
+
+def test_empty_input_is_no_frontmatter_not_an_error():
+    assert fields(parse(Kind.PLAN, "")) == ["frontmatter"]
+
+
+def test_unclosed_block_still_reports_earlier_problems():
+    parsed = parse(Kind.PLAN, "---\nstatus: draft\nstatus: draft\nnot a pair\n")
+    assert len(parsed.problems) == 3
+
+
+def test_valid_plan_carries_every_field():
+    parsed = parse(Kind.PLAN, doc("status: approved", "branch: isaac/feat/x",
+                                  "spec: 2026-01-01-x-design.md", "pr: 12"))
+    assert parsed.ok
+    assert parsed.meta == DocMeta(Status.APPROVED, "isaac/feat/x", "2026-01-01-x-design.md", "12")
+    assert parsed.meta.has_branch
+
+
+@pytest.mark.parametrize("branch", ["not-created", "n/a"])
+def test_sentinel_branches_are_valid_for_a_draft_and_have_no_branch(branch):
+    parsed = parse(Kind.SPEC, doc("status: draft", f"branch: {branch}"))
+    assert parsed.ok
+    assert not parsed.meta.has_branch
+
+
+def test_not_created_is_stale_once_work_has_started():
+    for status in ("in-progress", "shipped"):
+        parsed = parse(Kind.PLAN, doc(f"status: {status}", "branch: not-created", "pr: 3"))
+        assert fields(parsed) == ["branch"]
+    assert parse(Kind.PLAN, doc("status: in-progress", "branch: n/a")).ok
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("# Title\n", ["frontmatter"]),
+    ("---\nstatus: draft\nbranch: n/a\n# Title\n", ["frontmatter", "frontmatter"]),
+    (doc("branch: n/a"), ["status"]),
+    (doc("status: draft"), ["branch"]),
+    (doc("status: done", "branch: n/a"), ["status"]),
+    (doc("status: draft", "branch: two words"), ["branch"]),
+    (doc("status: draft", "branch: n/a", "staus: x"), ["staus"]),
+    (doc("status: draft", "status: approved", "branch: n/a"), ["status"]),
+    (doc("status: shipped", "branch: x"), ["pr"]),
+    (doc("status: draft", "branch: n/a", "pr: #12"), ["pr"]),
+    (doc("status: draft", "branch: n/a", "spec: a/b.md"), ["spec"]),
+])
+def test_each_violation_is_named_by_its_field(text, expected):
+    parsed = parse(Kind.PLAN, text)
+    assert fields(parsed) == expected
+    assert parsed.meta is None
+
+
+def test_spec_key_is_for_plans_only():
+    assert fields(parse(Kind.SPEC, doc("status: draft", "branch: n/a", "spec: x.md"))) == ["spec"]
+
+
+def test_all_problems_are_reported_together():
+    assert fields(parse(Kind.PLAN, doc("status: nope", "branch: two words"))) == ["status", "branch"]
+
+
+def test_quoted_values_are_unquoted():
+    assert parse(Kind.PLAN, doc('status: "draft"', "branch: 'n/a'")).ok
+
+
+@pytest.mark.parametrize("path, expected", [
+    (f"{WS}/plans/2026-01-01-x.md", Kind.PLAN),
+    (f"{WS}/specs/2026-01-01-x-design.md", Kind.SPEC),
+    (f"{WS}/plans/x.txt", None),
+    (f"{WS}/plans/sub/x.md", None),
+    (f"{WS}/plans-old/x.md", None),
+    (f"{WS}/archive/x.md", None),
+    (f"{WS}-other/plans/x.md", None),
+    ("/elsewhere/plans/x.md", None),
+])
+def test_kind_of_matches_whole_segments_under_the_workspace(path, expected):
+    assert kind_of(path, WS) is expected

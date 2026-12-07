@@ -3,15 +3,16 @@
 #
 # Reads a hook payload on stdin and exits 2 with an explanation when the edit
 # would land on main/master (unless the path is gitignored), when a validator
-# currently holds the tree the file lives in, or when it is a plan or spec
-# being written inside a worktree instead of the repository's workspace.
-# Exits 0 otherwise.
+# currently holds the tree the file lives in, when it is a plan or spec being
+# written inside a worktree instead of the repository's workspace, or when a Write
+# of a plan or spec in the workspace lacks valid frontmatter. Exits 0 otherwise.
 #
-# Two of the three have Pi twins: ai/pi/extensions/tree-lock-guard reads the
+# Three of the four have Pi twins: ai/pi/extensions/tree-lock-guard reads the
 # same lock, and ai/pi/extensions/workspace-guard applies the same workspace
-# rule. Both go through the same underlying command as this does —
-# `with-tree-lock --check` and `resolve-workspace` — so one fact answers both
-# harnesses rather than two implementations drifting.
+# rule and the same frontmatter rule. Each goes through the same underlying
+# command as this does — `with-tree-lock --check`, `resolve-workspace` and
+# `workspace-doc-check` — so one fact answers both harnesses rather than two
+# implementations drifting.
 #
 # Usage: claude-edit-guard        (stdin: {"tool_input":{"file_path":"..."}})
 
@@ -24,8 +25,10 @@ Usage: claude-edit-guard
 PreToolUse hook for the Edit and Write tools. Reads a hook payload on stdin
 and exits 2 when either:
 
-  - the target file is in a main or master worktree and is not gitignored; or
-  - a validator holds the tree-validation lock on the file's worktree.
+  - the target file is in a main or master worktree and is not gitignored;
+  - a validator holds the tree-validation lock on the file's worktree;
+  - the target is a plan or spec written inside a worktree; or
+  - a Write of a plan or spec in the workspace lacks valid frontmatter.
 
 The rules are documented for humans in ai/guidelines/rules/git-operations.md
 § Worktree-First Development, and the lock in ai/lib/core/tree_lock.py.
@@ -42,7 +45,8 @@ block() {
 }
 
 # Fail open: a malformed payload must not block every Edit/Write.
-file_path=$(jq -r '.tool_input.file_path // empty' 2>/dev/null) || exit 0
+payload=$(cat)
+file_path=$(jq -r '.tool_input.file_path // empty' <<<"$payload" 2>/dev/null) || exit 0
 [[ -z "$file_path" ]] && exit 0
 
 # GIT_DIR and friends are stripped before any git below. Git skips discovery
@@ -71,13 +75,57 @@ case "$file_path" in
   *)  _abs="$PWD/$file_path" ;;
 esac
 parent=$(_nearest_dir "$(dirname "$_abs")")
+
+# The symlink is followed before the traversal: sync_component_bin installs this
+# as ~/.local/bin/claude-edit-guard, and settings.json runs it by that path.
+# Without the readlink, ../../.. climbs out of ~/.local/bin to a user directory
+# and every helper below is silently skipped while the tests — which call the
+# repo copy — stay green. Defined this early because the plan-frontmatter check
+# below needs it before the bare-container exit.
+_SELF="$(readlink "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")"
+_repo_root="$(cd "$(dirname "$_SELF")/../../.." && pwd)"
+
+# ── A plan or spec in the workspace opens with valid frontmatter ─────────────
+#
+# Before the repository lookup on purpose: the workspace sits at the container,
+# a bare repo with no working tree, so `--show-toplevel` fails for every write
+# there and the exit below would let all of them through unread. Only a Write
+# carries the whole file; an Edit's fragment cannot be judged, and
+# `workspace-list` reports what an Edit left invalid. The contract and the
+# message are owned by `workspace-doc-check`, which the Pi twin
+# ai/pi/extensions/workspace-guard calls too.
+#
+# The `case` is only a cheap pre-filter in front of two git calls; which files are
+# plans or specs is decided by `workspace-doc-check`, not by this pattern.
+_check_workspace_doc() {
+  local tool ws rc=0 msg
+  tool=$(jq -r '.tool_name // empty' <<<"$payload" 2>/dev/null) || return 0
+  [[ "$tool" == "Write" ]] || return 0
+  case "$_abs" in
+    */plans/*.md|*/specs/*.md) ;;
+    *) return 0 ;;
+  esac
+  ws=$("$_repo_root/bin/resolve-workspace" "$parent" 2>/dev/null) || return 0
+  msg=$(jq -j '.tool_input.content // ""' <<<"$payload" \
+    | "$_repo_root/ai/bin/workspace-doc-check" --workspace "$ws" --path "$_abs" 2>&1 >/dev/null) \
+    || rc=$?
+  # 4 is the checker's refusal. Any other non-zero means the checker itself broke,
+  # which lets the write through but is said aloud rather than swallowed.
+  [[ "$rc" -eq 4 ]] && block "$msg"
+  if [[ "$rc" -ne 0 ]]; then
+    echo "claude-edit-guard: workspace-doc-check exited $rc: $msg" >&2
+  fi
+  return 0
+}
+_check_workspace_doc
+
 repo_dir=$(cd "$parent" 2>/dev/null && git rev-parse --show-toplevel 2>/dev/null) || exit 0
 
 # ── The installed copy is never edited, nor are worktrees of it ──────────────
 #
 # Its repository is asked through `installed-copy-check`, the one owner of that
 # fact, which the Pi twin ai/pi/extensions/installed-copy-guard asks too. The
-# symlink is followed before the traversal for the reason given at `_SELF` below.
+# symlink is followed before the traversal for the reason given at `_SELF` above.
 _ICC_SELF="$(readlink "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")"
 if "$(cd "$(dirname "$_ICC_SELF")/../../.." && pwd)/bin/local/installed-copy-check" "$parent"; then
   block "This is the installed copy of the workbench (or a worktree of it), which \`otto-workbench sync\` runs from and only sync updates. Change the code in the repository's container, ~/git/otto-nation/otto-workbench, in a worktree made there with \`wt switch -c\`, and let sync carry it here. See git-operations.md § The Installed Copy Is Read-Only."
@@ -88,13 +136,9 @@ fi
 # running gate invalidates the same run. No pid is named — holders() can be
 # empty while the lock is held, so it is not a detail this can stand behind.
 #
-# The symlink is followed before the traversal. sync_component_bin installs
-# this as ~/.local/bin/claude-edit-guard, and settings.json runs it by that
-# path: without the readlink, ../../.. climbs out of ~/.local/bin to a user
-# directory, the -x test fails, and the lock half is silently skipped on every
-# real invocation while the tests — which call the repo copy — stay green.
-_SELF="$(readlink "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")"
-_repo_root="$(cd "$(dirname "$_SELF")/../../.." && pwd)"
+# The lock half is the one the `_SELF` readlink above protects: the -x test
+# below fails when ../../.. climbs out of ~/.local/bin, and the lock is then
+# silently skipped on every real invocation while the tests stay green.
 _with_tree_lock="$_repo_root/bin/local/with-tree-lock"
 
 # Exit 3 is a probe that could not answer — git hung, or the lock file would

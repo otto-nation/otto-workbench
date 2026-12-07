@@ -109,6 +109,18 @@ This is enforced rather than asked for. `claude-edit-guard` under Claude Code an
 the `workspace-guard` extension under Pi both refuse a plan or spec write landing
 inside a worktree — including the `docs/superpowers/specs/` the brainstorming
 skill defaults to, which this rule overrides by the skill's own terms.
+
+Every plan and spec opens with a frontmatter block, which the superpowers templates do
+not write — add it. `status` is one of `draft`, `approved`, `in-progress`, `shipped`,
+`parked`, `superseded`; `branch` is a branch name, `not-created` (no branch yet) or `n/a`,
+and is always present so its absence never has to be interpreted. A plan may add
+`spec: <spec filename>`; `pr: <number>` is required once `status` is `shipped`, and
+`not-created` is not valid once it is `in-progress` or `shipped`. Keep it true: set
+`in-progress` and the branch when you cut it, `shipped` and the PR when it is opened.
+`claude-edit-guard` and `workspace-guard` refuse a Write of a plan or spec in the
+workspace without a valid block, and the refusal shows one. An Edit cannot be judged, so
+re-check the block after editing it. `ai/lib/core/workspace_docs.py` owns the contract.
+
 A plan's out-of-scope section names the issue tracking each entry — see
 `issue-tracker/SKILL.md` § Writing an issue (any tracker). An entry with no issue behind
 it is not deferred, it is dropped.

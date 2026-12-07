@@ -1,4 +1,7 @@
-import { isAbsolute, relative, resolve } from "node:path";
+import { execFileSync } from "node:child_process";
+import { realpathSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import { gitRootFor, nearestExistingDir, workspaceFor } from "../_shared/workspace.ts";
 
 // The repo and workspace lookups live in _shared/workspace.ts, which the model
@@ -87,4 +90,50 @@ export function workspaceRefusal(path: string): string | null {
   if (!isPlanPath(rel)) return null;
 
   return refusalFor(workspaceFor(tree));
+}
+
+/** The checker that owns the plan and spec frontmatter contract. */
+const WORKSPACE_DOC_CHECK = fileURLToPath(
+  new URL("../../../bin/workspace-doc-check", import.meta.url),
+);
+
+/** The checker's refusal status; any other failure is the checker itself breaking. */
+const CHECK_REFUSED = 4;
+
+/**
+ * The refusal for a Write of CONTENT to PATH when it is a plan or spec in the
+ * workspace without valid frontmatter, or null when it may proceed.
+ *
+ * Unlike `workspaceRefusal` this looks at the real workspace, which sits at the
+ * container — a bare repo with no working tree, which is why that function lets a
+ * write there through. Only a write carries the whole file; an edit's fragment
+ * cannot be judged, and `workspace-list` reports what an edit left invalid. The
+ * contract and the message belong to `bin/workspace-doc-check`, which
+ * claude-edit-guard calls too, so the harnesses cannot disagree.
+ *
+ * The path test is a pre-filter in front of a `resolve-workspace` call; which files
+ * are plans or specs is decided by the checker. A checker that fails any way but a
+ * refusal lets the write through — a broken probe must not block every plan — and
+ * tests/workspace_doc_guard.bats is what notices it has stopped answering.
+ */
+export function workspaceDocRefusal(path: string, content: string): string | null {
+  const abs = resolve(path);
+  if (!/\/(plans|specs)\/[^/]+\.md$/.test(abs)) return null;
+
+  const dir = nearestExistingDir(abs);
+  const workspace = workspaceFor(dir);
+  if (!workspace) return null;
+
+  const canonical = join(realpathSync(dir), relative(dir, abs));
+  try {
+    execFileSync(
+      WORKSPACE_DOC_CHECK,
+      ["--workspace", workspace, "--path", canonical],
+      { input: content, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] },
+    );
+    return null;
+  } catch (err) {
+    const failure = err as { status?: number; stderr?: string };
+    return failure.status === CHECK_REFUSED ? (failure.stderr ?? "").trim() : null;
+  }
 }

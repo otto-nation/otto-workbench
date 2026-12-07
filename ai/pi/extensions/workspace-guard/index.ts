@@ -1,6 +1,6 @@
 /**
  * Refuses a plan or spec written inside a checkout instead of the repository's
- * workspace.
+ * workspace, and a Write of one in the workspace without valid frontmatter.
  *
  * A plan is about the repository, not about one branch of it. Written in a
  * worktree it is duplicated across every sibling checkout, invisible from the
@@ -19,6 +19,10 @@
  * That difference is why this is a separate reader rather than a shared binary,
  * along with `pi.exec()` taking no stdin where Claude hooks are stdin-JSON.
  *
+ * The frontmatter half is `workspaceDocRefusal`: the workspace sits at the container,
+ * where `workspaceRefusal` has nothing to say, and `bin/workspace-doc-check` owns the
+ * contract for both harnesses.
+ *
  * The probe and the refusal live in ./detect.ts so they can be tested without
  * the SDK — see that file's header. What stays here is only the wiring.
  */
@@ -27,7 +31,7 @@ import {
   isToolCallEventType,
   type ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
-import { workspaceRefusal } from "./detect.ts";
+import { workspaceDocRefusal, workspaceRefusal } from "./detect.ts";
 
 export default function (pi: ExtensionAPI) {
   pi.on("tool_call", async (event) => {
@@ -37,7 +41,11 @@ export default function (pi: ExtensionAPI) {
         : undefined;
     if (!path) return;
 
-    const reason = workspaceRefusal(path);
+    const reason =
+      workspaceRefusal(path) ??
+      (isToolCallEventType("write", event)
+        ? workspaceDocRefusal(path, event.input.content)
+        : null);
     if (!reason) return;
 
     // terminate is left off deliberately, as in the other guards: the agent

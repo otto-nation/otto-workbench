@@ -61,7 +61,7 @@ Complete catalog of workbench scripts, installed tools, and shell aliases. Gener
 | `gcloud-reauth` | Check GCP application-default credentials and re-login if expired, with self-managed launchd agent |
 | `get-secret` | Interactively retrieves a secret from AWS Secrets Manager by listing and selecting |
 | `claude-bash-guard` | PreToolUse hook for the Bash tool — blocks command shapes that trigger unsuppressible permission prompts |
-| `claude-edit-guard` | PreToolUse hook for Edit/Write — blocks edits on main/master unless gitignored, and edits to a tree a validator holds |
+| `claude-edit-guard` | PreToolUse hook for Edit/Write — blocks edits on main/master unless gitignored, edits to a tree a validator holds, and plan or spec writes without valid frontmatter |
 | `claude-session-lock` | Session hooks that record this session as editing its worktree — what stops an unattended fix pass committing over it |
 | `finish-guard` | Stop hook — blocks a turn that ends by offering to open a PR instead of opening it |
 | `reuse-mode-tracker` | Track /reuse lite|full|ultra commands via UserPromptSubmit hook |

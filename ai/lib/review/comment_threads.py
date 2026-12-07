@@ -151,10 +151,21 @@ def build_report(
     )
 
 
-def mark_report_seen(report: PRReport, comments: pr.domains.CommentsSummary) -> None:
-    """Flag the report's top-level comments the last round already read, in place."""
+def mark_report_seen(
+    report: PRReport, comments: pr.domains.CommentsSummary, pr_data: PRData,
+) -> None:
+    """Flag the report's top-level comments that need no triage, in place.
+
+    A comment is seen when the last round read it, and a review body is also
+    seen when GitHub shows it answered (`pr.owed_feedback.answered_review_body_ids`),
+    the same test `owed_feedback` applies, so triage skips what the planner,
+    the board and standup no longer count as owed.
+    """
     pr.owed_feedback.mark_seen(report.issue_comments, comments.seen_issue_comments)
     pr.owed_feedback.mark_seen(report.review_body_comments, comments.seen_review_body_comments)
+    answered = pr.owed_feedback.answered_review_body_ids(pr_data)
+    for c in report.review_body_comments:
+        c["seen"] = c["seen"] or c["id"] in answered
 
 
 def read_report(ctx, pr_data: PRData) -> PRReport:
@@ -172,8 +183,9 @@ def read_report(ctx, pr_data: PRData) -> PRReport:
         fetched, prior.threads if prior else {}, pr_data.viewer_login)
     report = build_report(ctx.repo, ctx.pr_number, pr_data, fetched.threads, threads)
     state = pr.state.load_state(ctx.target_dir)
-    if state is not None:
-        mark_report_seen(report, state.comments)
+    mark_report_seen(
+        report, state.comments if state is not None else pr.domains.CommentsSummary(),
+        pr_data)
     return report
 
 
@@ -319,7 +331,7 @@ def run_threads(trail, args, ctx) -> int:
             v.get("state") == "APPROVED" for v in report.verdicts
         )
         st = pr.state.load_or_init(**ctx_args)
-        mark_report_seen(report, st.comments)
+        mark_report_seen(report, st.comments, pr_data)
         # Only the top-level owed_* counts are persisted; they do not depend
         # on the settled set, so it is left empty here.
         owed = pr.owed_feedback.owed_feedback(pr_data, set(), st.comments)

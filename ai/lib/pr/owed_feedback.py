@@ -7,7 +7,10 @@ someone else that carry text and are neither pending, dismissed, minimized,
 nor a bot's (`PRData.review_body_comments`); and PR comments from someone else
 that are not a bot's (`PRData.non_self_issue_comments`). The two top-level
 kinds are then filtered through the seen record a successful triage writes
-(`CommentsSummary.seen_*`), keyed on comment id *and* edit stamp.
+(`CommentsSummary.seen_*`), keyed on comment id *and* edit stamp. A review body
+is also answered when GitHub shows it so (`answered_review_body_ids`): a reply
+the viewer published, or a later approval from the same reviewer — read off the
+PR itself, so another machine's answer counts.
 
 `pr comments` flags what triage may skip with `mark_seen`; `pr batch` and
 standup both call `comments_need` over a search node so they cannot disagree
@@ -24,6 +27,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import gh.pr_pages
+import pr.published_record
 from gh.pr_data import PRData
 from pr.comments import compute_thread_state
 from pr.comments_state import ThreadState
@@ -61,9 +65,9 @@ COMMENTS_NODE_FIELDS = f"""
       nodes {{ createdAt lastEditedAt author {{ login }} }} }} }}
   }}
   reviews(last: {gh.pr_pages.GQL_REVIEWS_LIMIT}) {{
-    nodes {{ databaseId state body minimizedReason lastEditedAt author {{ login __typename }} }}
+    nodes {{ databaseId state body minimizedReason submittedAt lastEditedAt author {{ login __typename }} }}
   }}
-  comments(last: {gh.pr_pages.GQL_ISSUE_COMMENTS_LIMIT}) {{ nodes {{ databaseId lastEditedAt author {{ login __typename }} }} }}
+  comments(last: {gh.pr_pages.GQL_ISSUE_COMMENTS_LIMIT}) {{ nodes {{ databaseId body createdAt lastEditedAt author {{ login __typename }} }} }}
 """.rstrip("\n") + "\n"
 
 
@@ -117,6 +121,64 @@ def seen_record(comments: list[dict]) -> dict[int, str]:
     return {c["id"]: edit_stamp(c) for c in comments if c.get("id") is not None}
 
 
+def _written_at(edited: str | None, first: str | None) -> str:
+    """When a review or comment last changed: its edit stamp, else its first one."""
+    return edited or first or ""
+
+
+def _reply_stamps(pr_data: PRData) -> dict[str, str]:
+    """Review id → when the viewer last wrote a reply block for it."""
+    me = pr_data.viewer_login.lower()
+    replied: dict[str, str] = {}
+    for comment in pr_data.issue_comments:
+        if ((comment.get("author") or {}).get("login") or "").lower() != me:
+            continue
+        stamp = _written_at(comment.get("lastEditedAt"), comment.get("createdAt"))
+        keys = [b.key for b in pr.published_record.published_reply_blocks(
+            comment.get("body") or "") if b.key]
+        for key in keys:
+            replied[key] = max(stamp, replied.get(key, ""))
+    return replied
+
+
+def _approval_stamps(pr_data: PRData) -> dict[str, str]:
+    """Reviewer login (lower-cased) → when they last approved."""
+    approved: dict[str, str] = {}
+    for review in pr_data.reviews:
+        if review.get("state") != "APPROVED" or review.get("minimizedReason"):
+            continue
+        login = ((review.get("author") or {}).get("login") or "").lower()
+        if login:
+            approved[login] = max(review.get("submittedAt") or "", approved.get(login, ""))
+    return approved
+
+
+def answered_review_body_ids(pr_data: PRData) -> set[int]:
+    """The review bodies GitHub already shows answered, whatever this machine recorded.
+
+    Two things answer a review body, both read off *pr_data* alone so that
+    `pr comments`, `pr batch`, the board and standup agree without a shared
+    state file:
+
+    - a reply block for the review (`pr-comments:review-reply k=<id>`) in a
+      comment the viewer wrote, written on or after the review's latest write.
+      Only the viewer's own comments count: anyone can paste a marker.
+    - an `APPROVED` review from the same reviewer submitted strictly after the
+      review body's latest write. Another reviewer's approval answers nothing
+      of theirs, and an edit to the body after the approval re-opens it.
+    """
+    replied = _reply_stamps(pr_data)
+    approved = _approval_stamps(pr_data)
+    answered: set[int] = set()
+    for review in pr_data.review_body_comments(pr_data.viewer_login):
+        written = _written_at(review["last_edited_at"], review["submitted_at"])
+        key = str(review["id"])
+        if (key in replied and replied[key] >= written) \
+                or approved.get(review["user"].lower(), "") > written:
+            answered.add(review["id"])
+    return answered
+
+
 def _plural(count: int, noun: str, plural: str) -> str:
     return f"{count} {noun if count == 1 else plural}"
 
@@ -160,6 +222,7 @@ def owed_feedback(pr_data: PRData, settled: set[str],
     seen_bodies = seen.seen_review_body_comments if seen is not None else {}
     seen_comments = seen.seen_issue_comments if seen is not None else {}
     me = pr_data.viewer_login
+    answered = answered_review_body_ids(pr_data)
     return OwedFeedback(
         threads=sum(1 for t in pr_data.review_threads
                     if t.get("id") not in settled
@@ -168,7 +231,7 @@ def owed_feedback(pr_data: PRData, settled: set[str],
                         bool(t.get("isResolved")), me,
                     ) not in (ThreadState.RESOLVED, ThreadState.ADDRESSED)),
         review_bodies=sum(1 for c in pr_data.review_body_comments(me)
-                          if not is_seen(c, seen_bodies)),
+                          if not is_seen(c, seen_bodies) and c["id"] not in answered),
         issue_comments=sum(1 for c in pr_data.non_self_issue_comments(me)
                            if not is_seen(c, seen_comments)),
     )

@@ -80,7 +80,9 @@ failures, not approved, with prior human review activity.
 ## Comments needing to be addressed
 
 `comments_needing_address` — unaddressed review threads, review bodies, or PR
-comments (`pr.owed_feedback.comments_need`).
+comments (`pr.owed_feedback.comments_need`). A review body already answered
+with a published reply, or superseded by the same reviewer's later approval,
+is not owed.
 
 ## Conflicts
 

@@ -129,6 +129,8 @@ def _written_at(edited: str | None, first: str | None) -> str:
 def _reply_stamps(pr_data: PRData) -> dict[str, str]:
     """Review id → when the viewer last wrote a reply block for it."""
     me = pr_data.viewer_login.lower()
+    if not me:
+        return {}
     replied: dict[str, str] = {}
     for comment in pr_data.issue_comments:
         if ((comment.get("author") or {}).get("login") or "").lower() != me:
@@ -167,11 +169,18 @@ def answered_review_body_ids(pr_data: PRData) -> set[int]:
       review body's latest write. Another reviewer's approval answers nothing
       of theirs, and an edit to the body after the approval re-opens it.
     """
+    # ceiling: a reply block is dated by its whole comment's edit stamp, so an
+    # unrelated in-place edit of the summary comment can clear a later-edited
+    # review body whose block was not rewritten; the marker has no per-block stamp.
     replied = _reply_stamps(pr_data)
     approved = _approval_stamps(pr_data)
     answered: set[int] = set()
     for review in pr_data.review_body_comments(pr_data.viewer_login):
+        if review.get("id") is None:
+            continue
         written = _written_at(review["last_edited_at"], review["submitted_at"])
+        if not written:
+            continue
         key = str(review["id"])
         if (key in replied and replied[key] >= written) \
                 or approved.get(review["user"].lower(), "") > written:

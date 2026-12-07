@@ -113,6 +113,12 @@ tools:
     visibility: brief
     description: "Locate a repo's architecture.md (committed .agents/architecture.md or private <container>/architecture.md), or print the target path for a chosen mode"
 
+  - name: workspace-doc-check
+    parser: cli.workspace_doc_check:build_parser
+    permission: false
+    visibility: hidden
+    description: "Judges the frontmatter of a plan or spec read from stdin before it is written — called by both harnesses' edit guards"
+
   - name: standup
     parser: cli.standup:build_parser
     permission: true

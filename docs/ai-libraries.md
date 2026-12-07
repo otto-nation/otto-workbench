@@ -10513,3 +10513,21 @@ Claude Code's status line: the reuse level when it differs from the
 default, then the PR segment. A broken `pr` package blanks the PR segment
 and leaves the reuse segment. The help text is the shim's docstring, printed
 before `ai/lib` is loaded.
+
+### cli/workspace_doc_check.py
+
+``workspace-doc-check`` — judge a plan or spec's frontmatter before it is written.
+
+```
+workspace-doc-check --workspace DIR --path FILE < content
+```
+
+Reads the content a Write is about to put at FILE from stdin. FILE is judged only when it
+is a `.md` directly inside `DIR/plans` or `DIR/specs` (`core.workspace_docs.kind_of`);
+anything else is none of this command's business and passes. Both write guards call it
+with the workspace `resolve-workspace` printed, so neither restates the contract.
+
+Exit codes:
+  0  FILE is not a plan or spec, or its frontmatter is valid
+  4  refused: stderr names each problem and shows a valid block
+  2  usage error (argparse's code); a guard must not read this as a refusal

@@ -52,6 +52,7 @@
     "command:workbench-reference",
     "command:workbench-rules",
     "command:workbench-statusline",
+    "command:workspace-doc-check",
     "setting:attribution",
     "setting:enabledPlugins",
     "setting:hooks",

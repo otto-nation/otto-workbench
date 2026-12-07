@@ -258,3 +258,60 @@ def test_gather_owed_search_stops_on_stuck_cursor(monkeypatch):
     payload = gather("acme", "ada", 7, now=_NOW)
     assert calls == [None, "c1"]
     assert [r["number"] for r in payload["buckets"]["comments_needing_address"]] == [1]
+
+
+def _review_node(**overlay):
+    review = {
+        "databaseId": 11, "state": "COMMENTED", "body": "please rename x",
+        "lastEditedAt": None, "author": {"login": "rev", "__typename": "User"},
+    }
+    review.update(overlay)
+    return _thread_node(
+        reviewThreads={"nodes": []}, reviews={"nodes": [review]},
+        comments={"nodes": [{
+            "databaseId": 21, "lastEditedAt": None,
+            "author": {"login": "rev", "__typename": "User"},
+        }]},
+    )
+
+
+def _save_seen(*, reviews, comments, repo="acme/r", branch="b"):
+    import pr.state
+    import pr.target
+    state = pr.state.new_state(repo, branch, 1, "h", "/wt")
+    state.comments.seen_review_body_comments = reviews
+    state.comments.seen_issue_comments = comments
+    key = pr.target.repo_key_for_slug(repo)
+    pr.state.save_state(pr.target.target_dir(key, branch), state)
+
+
+def _owed_rows(monkeypatch, node):
+    monkeypatch.setattr(gh.client, "json_out", _open_green_json_out)
+    monkeypatch.setattr(gh.client, "graphql", lambda *a, **k: _gql_search([node]))
+    payload = gather("acme", "ada", 7, now=_NOW)
+    return payload["buckets"]["comments_needing_address"]
+
+
+def test_gather_without_local_state_reports_review_body_and_comment(monkeypatch):
+    rows = _owed_rows(monkeypatch, _review_node())
+    assert [r["owed"] for r in rows] == [
+        "1 unanswered review body, 1 unanswered PR comment"]
+
+
+def test_gather_local_seen_record_silences_answered_feedback(monkeypatch):
+    _save_seen(reviews={11: ""}, comments={21: ""})
+    assert _owed_rows(monkeypatch, _review_node()) == []
+
+
+def test_gather_edit_after_seen_stamp_is_owed_again(monkeypatch):
+    _save_seen(reviews={11: "2026-11-01T00:00:00Z"}, comments={21: ""})
+    node = _review_node(lastEditedAt="2026-11-02T00:00:00Z")
+    rows = _owed_rows(monkeypatch, node)
+    assert [r["owed"] for r in rows] == ["1 unanswered review body"]
+
+
+def test_gather_state_is_read_for_the_prs_own_branch(monkeypatch):
+    _save_seen(reviews={11: ""}, comments={21: ""}, branch="other")
+    rows = _owed_rows(monkeypatch, _review_node())
+    assert [r["owed"] for r in rows] == [
+        "1 unanswered review body, 1 unanswered PR comment"]

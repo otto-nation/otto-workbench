@@ -65,12 +65,13 @@ _run_step() {
 @test "jq puts the workbench panels on panel-body without files and changes" {
   run jq -f "$REPO_ROOT/ai/herdr/app/layouts/workbench.jq" "$FIXTURE"
   [ "$status" -eq 0 ]
-  jq -e '[.. | objects | select(.id? == "panel-body") | .children | map(.id)] == [["workbench-panel","prs-panel","queue-panel","hosts-panel","sessions-panel","settings-panel"]]' <<< "$output"
+  jq -e '[.. | objects | select(.id? == "panel-body") | .children | map(.id)] == [["workbench-panel","prs-panel","queue-panel","hosts-panel","sessions-panel","plans-panel","settings-panel"]]' <<< "$output"
   jq -e '[.. | objects | select(.id? == "panel-body") | .active] == ["workbench-panel"]' <<< "$output"
   jq -e '[.. | objects | select(.id? == "prs-panel") | .content.mod] == ["prs"]' <<< "$output"
   jq -e '[.. | objects | select(.id? == "queue-panel") | .content] == [{"mod":"queue"}]' <<< "$output"
   jq -e '[.. | objects | select(.id? == "hosts-panel") | .content] == [{"mod":"hosts"}]' <<< "$output"
   jq -e '[.. | objects | select(.id? == "sessions-panel") | .content] == [{"mod":"sessions"}]' <<< "$output"
+  jq -e '[.. | objects | select(.id? == "plans-panel") | .content] == [{"mod":"plans"}]' <<< "$output"
   jq -e '[.. | objects | select(.id? == "workbench-panel") | .content] == [{"mod":"workbench"}]' <<< "$output"
   jq -e '[.. | objects | select(.id? == "settings-panel") | .content.mod] == ["settings"]' <<< "$output"
 }

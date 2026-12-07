@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # Tests for _herdr_app_install_mods — copy herdr-app mods with a per-file manifest.
 bats_require_minimum_version 1.5.0
-# select-on: ai/herdr/mods_install.sh ai/herdr/steps.sh ai/herdr/app/mods/_lib/*.js ai/herdr/app/mods/_ui/*.js ai/herdr/app/mods/prs/* ai/herdr/app/mods/queue/* ai/herdr/app/mods/hosts/* ai/herdr/app/mods/sessions/* ai/herdr/app/mods/workbench/* ai/herdr/app/mods/workbench-button/* ai/herdr/app/mods/settings/* lib/constants.sh lib/files.sh
+# select-on: ai/herdr/mods_install.sh ai/herdr/steps.sh ai/herdr/app/mods/_lib/*.js ai/herdr/app/mods/_ui/*.js ai/herdr/app/mods/prs/* ai/herdr/app/mods/queue/* ai/herdr/app/mods/hosts/* ai/herdr/app/mods/sessions/* ai/herdr/app/mods/plans/* ai/herdr/app/mods/workbench/* ai/herdr/app/mods/workbench-button/* ai/herdr/app/mods/settings/* lib/constants.sh lib/files.sh
 
 setup() {
   load 'test_helper'
@@ -90,6 +90,11 @@ _cksum() {
   [ -f "$APP/mods/sessions/_lib/sessions.js" ]
   [ -f "$APP/mods/sessions/_lib/sessions_open.js" ]
   cmp -s "$SRC/sessions/main.js" "$APP/mods/sessions/main.js"
+  [ -f "$APP/mods/plans/main.js" ]
+  [ -f "$APP/mods/plans/view.js" ]
+  [ -f "$APP/mods/plans/_lib/plans.js" ]
+  [ -f "$APP/mods/plans/_lib/plans_open.js" ]
+  cmp -s "$SRC/plans/main.js" "$APP/mods/plans/main.js"
   [ -f "$APP/mods/workbench/main.js" ]
   cmp -s "$SRC/workbench/main.js" "$APP/mods/workbench/main.js"
   [ -f "$APP/mods/workbench-button/main.js" ]

@@ -107,6 +107,12 @@ _js() {
   [ "$output" = '["otto.action=session","otto.app=pr","otto.session=target-abc"]' ]
 }
 
+@test "hcDocArgv runs the pager in the file's folder with the document label" {
+  _js 'm.hcDocArgv({argv:["less","-R","/w/plans/p.md"],path:"/w/plans/p.md",on:null})'
+  [ "$status" -eq 0 ]
+  [ "$output" = '["run","--bg","--json","--cwd","/w/plans","--label","otto.action=doc","--label","otto.app=pr","--label","otto.doc=/w/plans/p.md","--","sh","-c","<PREAMBLE>","sh","less","-R","/w/plans/p.md"]' ]
+}
+
 @test "keepStarted keeps a terminal herdr already lists without waiting, and only that address" {
   _js 'await (async () => {
     const ran = []; const slept = [];

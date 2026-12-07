@@ -5,6 +5,7 @@ def prs_panel: {id: "prs-panel", type: "block", content: {mod: "prs", props: {pl
 def queue_panel: {id: "queue-panel", type: "block", content: {mod: "queue"}};
 def hosts_panel: {id: "hosts-panel", type: "block", content: {mod: "hosts"}};
 def sessions_panel: {id: "sessions-panel", type: "block", content: {mod: "sessions"}};
+def plans_panel: {id: "plans-panel", type: "block", content: {mod: "plans"}};
 def workbench_panel: {id: "workbench-panel", type: "block", content: {mod: "workbench"}};
 def settings_panel: {id: "settings-panel", type: "block", content: {mod: "settings"}};
 # Herdr's tabs mod hard-codes Files/Changes; the workbench toggle is a sibling block
@@ -19,7 +20,7 @@ def tabs_row:
 if ([.. | objects | select(.id? == "panel-body")] | length) != 1
 then error("main layout has no single panel-body node")
 else
-  (.. | objects | select(.id? == "panel-body") | .children) |= (map(select(.id != "prs-panel" and .id != "queue-panel" and .id != "hosts-panel" and .id != "sessions-panel" and .id != "workbench-panel" and .id != "settings-panel" and .id != "files" and .id != "changes")) + [workbench_panel, prs_panel, queue_panel, hosts_panel, sessions_panel, settings_panel])
+  (.. | objects | select(.id? == "panel-body") | .children) |= (map(select(.id != "prs-panel" and .id != "queue-panel" and .id != "hosts-panel" and .id != "sessions-panel" and .id != "plans-panel" and .id != "workbench-panel" and .id != "settings-panel" and .id != "files" and .id != "changes")) + [workbench_panel, prs_panel, queue_panel, hosts_panel, sessions_panel, plans_panel, settings_panel])
   | (.. | objects | select(.id? == "panel-body")) |= if (.active == "files" or .active == "changes") then .active = "workbench-panel" else . end
   # Herdr clamps a node to its max even at weight 1, and layout.resize takes only px or weight, so a
   # panel max of 900 holds Full screen to 900px. Drop it and bound the everyday panel from the other

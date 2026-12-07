@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # Style guards for the herdr-app mods: the brand DESIGN.md rules a grep can see.
 bats_require_minimum_version 1.5.0
-# select-on: ai/herdr/app/mods/_ui/*.js ai/herdr/app/mods/prs/*.js ai/herdr/app/mods/queue/*.js ai/herdr/app/mods/hosts/*.js ai/herdr/app/mods/sessions/*.js ai/herdr/app/mods/workbench/*.js ai/herdr/app/mods/workbench-button/*.js ai/herdr/app/mods/settings/*.js ai/herdr/app/mods/_lib/*.js
+# select-on: ai/herdr/app/mods/_ui/*.js ai/herdr/app/mods/prs/*.js ai/herdr/app/mods/queue/*.js ai/herdr/app/mods/hosts/*.js ai/herdr/app/mods/sessions/*.js ai/herdr/app/mods/plans/*.js ai/herdr/app/mods/workbench/*.js ai/herdr/app/mods/workbench-button/*.js ai/herdr/app/mods/settings/*.js ai/herdr/app/mods/_lib/*.js
 
 setup() {
   load 'test_helper'
@@ -15,7 +15,7 @@ teardown() {
 
 @test "no hover callback changes a border colour (single-line match only)" {
   run grep -nE '\.hover\([^)]*\)[^;]*border_color|\.hover\(\(s\) => s[^;]*border_color' \
-    "$MODS"/_ui/*.js "$MODS"/prs/*.js "$MODS"/queue/*.js "$MODS"/hosts/*.js "$MODS"/sessions/*.js "$MODS"/workbench/*.js "$MODS"/workbench-button/*.js "$MODS"/settings/*.js "$MODS"/_lib/panel_button.js
+    "$MODS"/_ui/*.js "$MODS"/prs/*.js "$MODS"/queue/*.js "$MODS"/hosts/*.js "$MODS"/sessions/*.js "$MODS"/plans/*.js "$MODS"/workbench/*.js "$MODS"/workbench-button/*.js "$MODS"/settings/*.js "$MODS"/_lib/panel_button.js
   [ "$status" -eq 1 ]
 }
 
@@ -26,12 +26,12 @@ teardown() {
 }
 
 @test "the brand forbids pills: no pill( call or export remains" {
-  run grep -nE '\bpill\(' "$MODS"/_ui/*.js "$MODS"/prs/*.js "$MODS"/queue/*.js "$MODS"/hosts/*.js "$MODS"/sessions/*.js "$MODS"/workbench/*.js "$MODS"/workbench-button/*.js "$MODS"/settings/*.js
+  run grep -nE '\bpill\(' "$MODS"/_ui/*.js "$MODS"/prs/*.js "$MODS"/queue/*.js "$MODS"/hosts/*.js "$MODS"/sessions/*.js "$MODS"/plans/*.js "$MODS"/workbench/*.js "$MODS"/workbench-button/*.js "$MODS"/settings/*.js
   [ "$status" -eq 1 ]
 }
 
 @test "the fail status glyph is ×, never ✗, which no brand font draws" {
-  run grep -n '✗' "$MODS"/_ui/*.js "$MODS"/prs/*.js "$MODS"/queue/*.js "$MODS"/hosts/*.js "$MODS"/sessions/*.js "$MODS"/workbench/*.js "$MODS"/workbench-button/*.js "$MODS"/settings/*.js "$MODS"/_lib/*.js
+  run grep -n '✗' "$MODS"/_ui/*.js "$MODS"/prs/*.js "$MODS"/queue/*.js "$MODS"/hosts/*.js "$MODS"/sessions/*.js "$MODS"/plans/*.js "$MODS"/workbench/*.js "$MODS"/workbench-button/*.js "$MODS"/settings/*.js "$MODS"/_lib/*.js
   [ "$status" -eq 1 ]
   grep -q "fail: Object.freeze({ glyph: '×'" "$MODS/_lib/status.js"
 }
@@ -41,7 +41,7 @@ teardown() {
 @test "a box capped with max_h scrolls through scrollBox, never overflow_y_scrollbar" {
   grep -q 'export function scrollBox(' "$MODS/_ui/ui.js"
   grep -qE 'scrollBox\(id, child' "$MODS/_ui/ui.js"
-  for f in "$MODS"/_ui/*.js "$MODS"/prs/*.js "$MODS"/queue/*.js "$MODS"/hosts/*.js "$MODS"/sessions/*.js "$MODS"/settings/*.js; do
+  for f in "$MODS"/_ui/*.js "$MODS"/prs/*.js "$MODS"/queue/*.js "$MODS"/hosts/*.js "$MODS"/sessions/*.js "$MODS"/plans/*.js "$MODS"/settings/*.js; do
     run bash -c 'tr "\n" " " < "$1" | grep -E "max_h\([^;]*overflow_y_scrollbar"' _ "$f"
     [ "$status" -eq 1 ] || { echo "$f"; return 1; }
   done
@@ -71,7 +71,7 @@ teardown() {
 }
 
 @test "status glyphs live only in _lib/status.js" {
-  run grep -n 'glyph:' "$MODS"/_ui/*.js "$MODS"/prs/*.js "$MODS"/queue/*.js "$MODS"/hosts/*.js "$MODS"/sessions/*.js "$MODS"/workbench/*.js "$MODS"/workbench-button/*.js "$MODS"/settings/*.js
+  run grep -n 'glyph:' "$MODS"/_ui/*.js "$MODS"/prs/*.js "$MODS"/queue/*.js "$MODS"/hosts/*.js "$MODS"/sessions/*.js "$MODS"/plans/*.js "$MODS"/workbench/*.js "$MODS"/workbench-button/*.js "$MODS"/settings/*.js
   [ "$status" -eq 1 ]
 }
 

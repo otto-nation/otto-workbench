@@ -7781,6 +7781,24 @@ domain aliases. The generated layer is under the state root, the operator's
 overrides under the config root, and the repo's `AGENTS.md` under the worktree
 `project_root` names — never a walk up looking for a `.git` directory.
 
+### core/workspace_docs.py
+
+The frontmatter contract for plans and specs in a repository's workspace.
+
+A plan or spec under `<container>/workspace/{plans,specs}/` opens with a flat
+frontmatter block. This module owns that contract: which keys exist, what each may
+hold, and what a file is missing. Every consumer asks it, so none of them restates a
+rule.
+
+`status` and `branch` are always present. `branch` takes a branch name, `not-created`
+(the work has no branch yet) or `n/a` (no branch applies), so a missing value never has
+to be interpreted. Kind, date, title and progress are derived from the path and the
+body, never stored.
+
+`parse` and `kind_of` are pure: text and path arithmetic only, no filesystem.
+
+Public: `Kind`, `Status`, `DocMeta`, `Problem`, `Parsed`, `parse`, `kind_of`.
+
 ### fix/baseline.py
 
 Telling a red verify run the pass caused from one it inherited.

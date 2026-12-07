@@ -20,6 +20,7 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 
 import core.version
@@ -80,11 +81,15 @@ def main(argv: list[str] | None = None) -> int:
     if not args.workspace or not args.path:
         parser.error("--workspace and --path are required")
 
-    kind = core.workspace_docs.kind_of(args.path, args.workspace)
+    # The one canonicaliser both guards rely on: realpath collapses `..` and
+    # follows symlinks even past a directory that does not exist yet, so the
+    # first spec in a fresh specs/ is judged by the same path as the tenth.
+    path = os.path.realpath(args.path)
+    kind = core.workspace_docs.kind_of(path, os.path.realpath(args.workspace))
     if kind is None:
         return ExitCode.OK
     parsed = core.workspace_docs.parse(kind, sys.stdin.buffer.read().decode("utf-8", errors="replace"))
     if parsed.ok:
         return ExitCode.OK
-    print(refusal(args.path, kind, parsed.problems), file=sys.stderr)
+    print(refusal(path, kind, parsed.problems), file=sys.stderr)
     return ExitCode.REFUSED

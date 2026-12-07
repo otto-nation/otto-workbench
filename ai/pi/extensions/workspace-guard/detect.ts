@@ -1,7 +1,6 @@
 import { execFileSync } from "node:child_process";
-import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { isAbsolute, join, relative, resolve } from "node:path";
+import { isAbsolute, relative, resolve } from "node:path";
 import { gitRootFor, nearestExistingDir, workspaceFor } from "../_shared/workspace.ts";
 
 // The repo and workspace lookups live in _shared/workspace.ts, which the model
@@ -128,10 +127,9 @@ export function workspaceDocRefusal(path: string, content: string): string | nul
   if (!workspace) return null;
 
   try {
-    const canonical = join(realpathSync(dir), relative(dir, abs));
     execFileSync(
       WORKSPACE_DOC_CHECK,
-      ["--workspace", workspace, "--path", canonical],
+      ["--workspace", workspace, "--path", abs],
       { input: content, timeout: CHECK_TIMEOUT_MS, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] },
     );
     return null;

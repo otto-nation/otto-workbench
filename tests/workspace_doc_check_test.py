@@ -63,3 +63,35 @@ def test_the_example_in_the_refusal_is_itself_valid_for_both_kinds():
         line for line in cli.workspace_doc_check.EXAMPLE.split("\n") if not line.startswith("spec:")
     ) + "\n# T\n"
     assert core.workspace_docs.parse(core.workspace_docs.Kind.SPEC, spec).ok
+
+
+def test_dotdot_past_a_missing_directory_is_judged_as_the_file_it_names(tmp_path):
+    ws = tmp_path / "workspace"
+    (ws / "plans").mkdir(parents=True)
+    path = f"{ws}/plans/not-yet/../2026-01-01-x.md"
+    done = subprocess.run(
+        [str(BIN), "--workspace", str(ws), "--path", path],
+        input="# no block\n", capture_output=True, text=True, check=False,
+    )
+    assert done.returncode == 4
+    assert f"{ws}/plans/2026-01-01-x.md is a plan" in done.stderr
+
+
+def test_a_symlinked_workspace_path_is_judged_against_the_real_workspace(tmp_path):
+    real = tmp_path / "real" / "workspace"
+    (real / "specs").mkdir(parents=True)
+    link = tmp_path / "link"
+    link.symlink_to(tmp_path / "real")
+    done = subprocess.run(
+        [str(BIN), "--workspace", str(real), "--path", f"{link}/workspace/specs/2026-01-01-x-design.md"],
+        input="# no block\n", capture_output=True, text=True, check=False,
+    )
+    assert done.returncode == 4
+
+
+def test_non_utf8_content_is_refused_not_a_crash():
+    done = subprocess.run(
+        [str(BIN), "--workspace", WS, "--path", f"{WS}/plans/2026-01-01-x.md"],
+        input=b"\xff\xfe not text\n", capture_output=True, check=False,
+    )
+    assert done.returncode == 4

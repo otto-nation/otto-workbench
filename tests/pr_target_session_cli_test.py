@@ -43,6 +43,23 @@ def test_session_json_prints_the_recipe(tmp_path, capsys):
     assert doc["schema_version"] == 1
 
 
+def test_session_json_with_attach_adds_the_note(tmp_path, capsys):
+    t = make_target(tmp_path)
+    doc_file = tmp_path / "plan.md"
+    doc_file.write_text("# p\n")
+    assert _main(["--repo-dir", str(t.repo), "target", "session", "--json",
+                  "--attach", str(doc_file), "--attach", str(doc_file)]) == 0
+    argv = json.loads(capsys.readouterr().out)["argv"]
+    assert argv[argv.index("--append-system-prompt") + 1].endswith(f"- {doc_file}\n- {doc_file}")
+
+
+def test_session_attach_of_a_missing_file_is_a_usage_error(tmp_path, capsys):
+    t = make_target(tmp_path)
+    assert _main(["--repo-dir", str(t.repo), "target", "session", "--json",
+                  "--attach", str(tmp_path / "gone.md")]) == 2
+    assert "is not a file" in capsys.readouterr().err
+
+
 def test_session_without_json_execs_pi_after_finishing_the_trail(tmp_path, monkeypatch):
     t = make_target(tmp_path)
     calls = {"finished": 0}

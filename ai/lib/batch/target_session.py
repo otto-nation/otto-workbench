@@ -11,12 +11,19 @@ empty or end in `_`, and it can run past pi's id budget.
 - that id;
 - the name `target <repo> <branch>`;
 - the branch's worktree as the working directory;
-- argv `pi --session-id ID --name NAME`;
+- argv `pi --session-id ID --name NAME`, plus `--append-system-prompt NOTE` when
+  documents are attached;
 - env carrying the target directory (`WORKBENCH_TARGET_DIR`) and the expected
   session id (`WORKBENCH_SESSION_ID`), so nothing downstream re-derives either.
 
 A branch with no worktree has no target session and raises
 `TargetSessionError`.
+
+Attached documents reach pi as a short system-prompt note naming their paths, not
+as `@file` arguments: pi inlines an `@file` into an initial prompt, which starts a
+model turn the operator did not ask for and repeats the whole file on every resume
+of the same session. The note starts no turn, and a resumed session gets the
+current one without a second copy in its history.
 
 `note(...)` appends one `decision` event (`item`, `finding` as
 `<reason>:<step>`, `verdict`, `reason`, `commands`; `run` is the writing
@@ -60,13 +67,22 @@ def session_id(target_dir: Path) -> str:
     return SESSION_ID_PREFIX + digest[:_ID_HEX]
 
 
-def recipe(ctx: pr.context.ResolvedContext) -> SessionRecipe:
+def attach_note(paths: Sequence[Path]) -> str:
+    """The system-prompt note that points a session at *paths*."""
+    listed = "\n".join(f"- {path}" for path in paths)
+    return f"This session works with these documents; read them before you act:\n{listed}"
+
+
+def recipe(ctx: pr.context.ResolvedContext, attach: Sequence[Path] = ()) -> SessionRecipe:
     if ctx.worktree_root is None:
         raise TargetSessionError(f"no worktree holds {ctx.branch}: a target session runs in "
                                  f"the branch's checkout")
     sid = session_id(ctx.target_dir)
     name = f"target {ctx.repo} {ctx.branch}"
-    return SessionRecipe(sid, name, str(ctx.worktree_root), (PI, "--session-id", sid, "--name", name),
+    argv = (PI, "--session-id", sid, "--name", name)
+    if attach:
+        argv += ("--append-system-prompt", attach_note(attach))
+    return SessionRecipe(sid, name, str(ctx.worktree_root), argv,
                          {TARGET_DIR_ENV: str(ctx.target_dir), SESSION_ID_ENV: sid})
 
 

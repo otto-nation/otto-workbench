@@ -4929,12 +4929,19 @@ empty or end in `_`, and it can run past pi's id budget.
 - that id;
 - the name `target <repo> <branch>`;
 - the branch's worktree as the working directory;
-- argv `pi --session-id ID --name NAME`;
+- argv `pi --session-id ID --name NAME`, plus `--append-system-prompt NOTE` when
+  documents are attached;
 - env carrying the target directory (`WORKBENCH_TARGET_DIR`) and the expected
   session id (`WORKBENCH_SESSION_ID`), so nothing downstream re-derives either.
 
 A branch with no worktree has no target session and raises
 `TargetSessionError`.
+
+Attached documents reach pi as a short system-prompt note naming their paths, not
+as `@file` arguments: pi inlines an `@file` into an initial prompt, which starts a
+model turn the operator did not ask for and repeats the whole file on every resume
+of the same session. The note starts no turn, and a resumed session gets the
+current one without a second copy in its history.
 
 `note(...)` appends one `decision` event (`item`, `finding` as
 `<reason>:<step>`, `verdict`, `reason`, `commands`; `run` is the writing
@@ -10125,7 +10132,8 @@ Exit codes, remote writes and examples are `CONTRACT` below.
 `pr target`: one PR target's session — what it waits on, how to open it, and verdicts in it.
 
     pr target report     the target's report: a one-entry sessions document (JSON)
-    pr target session [--json]   open the target's pi session in its worktree (--json prints how)
+    pr target session [--json] [--attach FILE ...]   open the target's pi session in its worktree
+                         (--json prints how; --attach points the session at documents)
     pr target note PR --finding R:S --verdict V --reason TEXT   record a verdict in the target's history
 
 The target is the branch `pr` resolves with git alone (the global `--repo-dir`

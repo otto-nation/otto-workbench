@@ -67,6 +67,22 @@ def test_the_recipe_carries_the_target_dir_and_the_expected_id(tmp_path):
     }
 
 
+def test_attached_documents_become_one_system_prompt_note_and_no_prompt(tmp_path):
+    target = tmp_path / "o-r-0123abcd-feat-x"
+    ctx = make_ctx(repo="o/r", branch="feat/x", worktree_root=tmp_path / "wt", target_dir=target)
+    plan, spec = tmp_path / "plan.md", tmp_path / "spec.md"
+
+    argv = batch.target_session.recipe(ctx, [plan, spec]).argv
+
+    assert argv[:5] == ("pi", "--session-id", batch.target_session.session_id(target),
+                        "--name", "target o/r feat/x")
+    assert argv[5] == "--append-system-prompt"
+    assert argv[6] == ("This session works with these documents; read them before you act:\n"
+                       f"- {plan}\n- {spec}")
+    # Nothing after the note: a trailing argument would be pi's first message and start a turn.
+    assert len(argv) == 7
+
+
 def test_no_worktree_has_no_session(tmp_path):
     with pytest.raises(batch.target_session.TargetSessionError, match="no worktree holds feat/x"):
         batch.target_session.recipe(make_ctx(branch="feat/x", worktree_root=None,

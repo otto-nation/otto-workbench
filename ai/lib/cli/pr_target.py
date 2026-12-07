@@ -67,11 +67,19 @@ CONTRACT = core.command_contract.CommandContract(
 )
 
 
-def _existing_file(text: str) -> Path:
-    path = Path(text).resolve()
-    if not path.is_file():
-        raise argparse.ArgumentTypeError(f"--attach {text!r} is not a file")
-    return path
+def _resolve_attachments(texts: list[str]) -> list[Path]:
+    """Resolve --attach values after parsing, so --help never touches the filesystem."""
+    paths = []
+    for text in texts:
+        try:
+            path = Path(text).resolve()
+            ok = path.is_file()
+        except (OSError, RuntimeError):
+            ok = False
+        if not ok:
+            raise ValueError(f"--attach {text!r} is not a file")
+        paths.append(path)
+    return paths
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -85,7 +93,7 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--json", action="store_true",
                    help="Print {schema_version, session_id, name, cwd, argv, env} instead of "
                         "starting pi; UIs open the session from this, never their own argv")
-    s.add_argument("--attach", action="append", default=[], type=_existing_file, metavar="FILE",
+    s.add_argument("--attach", action="append", default=[], metavar="FILE",
                    help="Point the session at a document: its path goes into pi's system prompt "
                         "(no turn starts, nothing is inlined); repeatable")
     n = sub.add_parser("note", help="Record a verdict on one finding in the target's history; "
@@ -117,7 +125,12 @@ def _fail(message: str) -> int:
 
 def _cmd_session(args, ctx: pr.context.ResolvedContext, trail) -> int:
     try:
-        recipe = batch.target_session.recipe(ctx, args.attach)
+        attach = _resolve_attachments(args.attach)
+    except ValueError as exc:
+        print(f"pr target: {exc}", file=sys.stderr)
+        return int(ExitCode.USAGE)
+    try:
+        recipe = batch.target_session.recipe(ctx, attach)
     except batch.target_session.TargetSessionError as exc:
         return _fail(str(exc))
     if args.json:

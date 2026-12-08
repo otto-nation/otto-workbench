@@ -2,7 +2,7 @@
 // task progress, branch, PR, when it changed, what is wrong with it — and Open session / Open plan /
 // Open spec. Draws only.
 import { div } from "gpui-kit";
-import { v_flex, h_flex } from "gpui-base";
+import { h_flex } from "gpui-base";
 import { theme } from "herdr";
 import { SP } from "./_lib/tokens.js";
 import {

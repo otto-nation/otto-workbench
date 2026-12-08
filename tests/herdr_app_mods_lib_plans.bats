@@ -21,12 +21,12 @@ _js() {
     import { peel } from '$REPO_ROOT/tests/herdr_peel.mjs';
     const out = (v) => process.stdout.write(JSON.stringify(v));
     const NOW = 1_800_000_000_000;
-    const doc = (kind, over) => Object.assign({ repo: 'r', kind, name: 'a.md', path: '/w/' + kind + '/a.md',
+    const doc = (kind, over) => Object.assign({ repo: 'r', kind, name: 'a.md', path: '/w/' + kind + 's/a.md',
       mtime: 1_800_000_000 - 7200, date: '2026-12-01', title: 'A title', tasks: { done: 0, total: 0 },
       status: 'draft', branch: 'not-created', spec: null, pr: null, worktree: null, spec_exists: null,
       linked_plans: [], problems: [] }, over);
-    const plan = (over = {}) => doc('plans', over);
-    const spec = (over = {}) => doc('specs', over);
+    const plan = (over = {}) => doc('plan', over);
+    const spec = (over = {}) => doc('spec', over);
     $1
   "
 }
@@ -70,14 +70,14 @@ _js() {
   [ "$output" = '[["a.md","s1.md"],[null,"s2.md"]]' ]
 }
 
-@test "itemsOf: a spec the plan names but that is missing, and a spec in another repo, are not paired" {
+@test "itemsOf: a spec the plan names but that is missing, and a spec in another repo, are not paired (the spec shows alone)" {
   _js '
     const items = p.itemsOf([plan({ spec: "gone.md", spec_exists: false }),
       plan({ repo: "q", name: "b.md", spec: "s.md", spec_exists: true }), spec({ repo: "r", name: "s.md", linked_plans: ["b.md"] })]);
     out(items.map((i) => [i.plan?.name ?? null, i.spec?.name ?? null]));
   '
   [ "$status" -eq 0 ]
-  [ "$output" = '[["a.md",null],["b.md",null]]' ]
+  [ "$output" = '[["a.md",null],["b.md",null],[null,"s.md"]]' ]
 }
 
 @test "sessionBlock: a branch with a worktree can open; the other cases say why not" {
@@ -171,4 +171,40 @@ _js() {
     p.sessionNote({ ok: true, opened: "adopted" }).message, p.sessionNote({ ok: false, message: "no" })])'
   [ "$status" -eq 0 ]
   [ "$output" = '[null,"info","Brought forward the open session — the documents are not attached to it",{"kind":"fail","message":"no"}]' ]
+}
+
+@test "groupsOf: a spec linked only by a hidden finished plan stays visible alone; a finished spec goes with it" {
+  _js '
+    const docs = [plan({ name: "a.md", status: "shipped", spec: "s.md" }), spec({ name: "s.md", status: "draft", linked_plans: ["a.md"] }),
+      plan({ name: "b.md", status: "shipped", spec: "t.md" }), spec({ name: "t.md", status: "shipped", linked_plans: ["b.md"] })];
+    const g = p.groupsOf(docs, {}, NOW);
+    out([g.groups[0].rows.map((r) => [r.kind, r.status]), g.finished]);
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '[[["spec","draft"]],2]' ]
+}
+
+@test "itemsOf: a spec whose linked_plans match no plan shows alone; two plans naming one spec attach it once" {
+  _js '
+    const docs = [plan({ name: "a.md", spec: "s.md" }), plan({ name: "b.md", spec: "s.md" }), spec({ name: "s.md", linked_plans: ["a.md", "b.md"] }),
+      spec({ name: "o.md", linked_plans: ["gone.md"] })];
+    out(p.itemsOf(docs).map((i) => [i.plan?.name ?? null, i.spec?.name ?? null]));
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '[["a.md","s.md"],["b.md",null],[null,"o.md"]]' ]
+}
+
+@test "groupsOf: an unrecognised status ranks with invalid rows, ahead of in-progress" {
+  _js '
+    const docs = [plan({ name: "a.md", status: "in-progress" }), plan({ name: "b.md", status: "weird" })];
+    out(p.groupsOf(docs, {}, NOW).groups[0].rows.map((r) => [r.key.split(":")[2], r.problems]));
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '[["b.md",[]],["a.md",[]]]' ]
+}
+
+@test "docNote: opening a document says nothing on success (focused, started, pending) and fails with its message" {
+  _js 'out([p.docNote({ ok: true, opened: "focused" }), p.docNote({ ok: true, opened: "started" }), p.docNote({ ok: false, message: "no" })])'
+  [ "$status" -eq 0 ]
+  [ "$output" = '[null,null,{"kind":"fail","message":"no"}]' ]
 }

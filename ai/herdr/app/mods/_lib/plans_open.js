@@ -13,7 +13,7 @@ import { hcDocArgv, keepStarted, notShownText, parseRunReply, LABEL_DOC } from '
 import { focusSteps, liveAddress, openSession } from './run_session.js';
 
 export function pagerArgv(path) {
-  return ['less', '-R', path];
+  return ['less', '-R', '--', path];
 }
 
 export function findDocArgv(path) {
@@ -29,7 +29,7 @@ function failed(message) {
 const opening = new Set();
 
 export async function openDoc(deps, path) {
-  if (opening.has(path)) return failed('already opening this document');
+  if (opening.has(path)) return { ok: true, opened: 'pending' };
   opening.add(path);
   try {
     return await openDocOnce(deps, path);

@@ -1,12 +1,12 @@
 // Plans: the plans and specs in each repository's workspace — status, progress, branch, PR — with Open
 // session, Open plan and Open spec. No polling (T1-a): it loads on mount, when the panel comes on
-// screen, on Refresh and after an action. Python owns every fact (`workspace-list`); _lib/plans.js
+// screen, on Refresh. Python owns every fact (`workspace-list`); _lib/plans.js
 // words, groups and orders them.
 import { View } from "gpui-kit";
 import { exec, run, panes, spaces, terminals, layout, shared, setShared } from "herdr";
 import { LOAD_DELAY_MS } from "./_lib/load_state.js";
 import { panelOn } from "./_lib/panel_toggle.js";
-import { loadPlans, plansPage, sessionNote } from "./_lib/plans.js";
+import { docNote, loadPlans, plansPage, sessionNote } from "./_lib/plans.js";
 import { openDoc, openPlanSession } from "./_lib/plans_open.js";
 import { refreshSpinning } from "./_lib/queue_lanes.js";
 import { ensureOpenState, isFolderOpen, toggleFolder as foldToggle } from "./_lib/sessions.js";
@@ -79,14 +79,14 @@ export default class Plans extends View {
   }
 
   // Run one row action: the row is busy until it settles, and what it says stays beside the row.
-  act(row, fn) {
+  act(row, fn, noteFor = sessionNote) {
     if (this.opening.has(row.key)) return;
     this.notes.delete(row.key);
     this.opening.add(row.key);
     this.acx.spawn(async (cx) => {
       let note;
       try {
-        note = sessionNote(await fn(cx));
+        note = noteFor(await fn(cx));
       } catch (err) {
         note = { kind: "fail", message: String(err?.message ?? err) };
       }
@@ -102,7 +102,7 @@ export default class Plans extends View {
   }
 
   openFile(row, path) {
-    this.act(row, (cx) => openDoc(this.deps(cx), path));
+    this.act(row, (cx) => openDoc(this.deps(cx), path), docNote);
   }
 
   render(_cx) {

@@ -50,7 +50,7 @@ _js() {
 @test "pagerArgv and findDocArgv: less -R on the file; the lookup is by the document label" {
   _js 'out([o.pagerArgv("/w/plans/a.md"), o.findDocArgv("/w/plans/a.md")])'
   [ "$status" -eq 0 ]
-  [ "$output" = '[["less","-R","/w/plans/a.md"],["ls","--json","--label","otto.doc=/w/plans/a.md"]]' ]
+  [ "$output" = '[["less","-R","--","/w/plans/a.md"],["ls","--json","--label","otto.doc=/w/plans/a.md"]]' ]
 }
 
 @test "openDoc: a live terminal labelled with the document is brought forward, nothing starts" {
@@ -67,10 +67,10 @@ _js() {
   _js '
     const f = fake();
     const res = await o.openDoc(f.d, "/w/plans/a.md");
-    out([res, f.calls.exec[1].slice(0, 5), f.calls.exec[1].filter((a) => a.startsWith("otto.")), f.calls.exec[1].slice(-3), f.calls.run]);
+    out([res, f.calls.exec[1].slice(0, 5), f.calls.exec[1].filter((a) => a.startsWith("otto.")), f.calls.exec[1].slice(-4), f.calls.run]);
   '
   [ "$status" -eq 0 ]
-  [ "$output" = '[{"ok":true,"opened":"started"},["hc","run","--bg","--json","--cwd"],["otto.action=doc","otto.app=pr","otto.doc=/w/plans/a.md"],["less","-R","/w/plans/a.md"],[["terminal.keep",{"terminal":"T1"}]]]' ]
+  [ "$output" = '[{"ok":true,"opened":"started"},["hc","run","--bg","--json","--cwd"],["otto.action=doc","otto.app=pr","otto.doc=/w/plans/a.md"],["less","-R","--","/w/plans/a.md"],[["terminal.keep",{"terminal":"T1"}]]]' ]
 }
 
 @test "openDoc: a failed lookup refuses rather than start a second pager" {
@@ -90,7 +90,7 @@ _js() {
     out([a.ok, b, f.calls.exec.filter((c) => c[1] === "run").length]);
   '
   [ "$status" -eq 0 ]
-  [ "$output" = '[true,{"ok":false,"message":"already opening this document"},1]' ]
+  [ "$output" = '[true,{"ok":true,"opened":"pending"},1]' ]
 }
 
 @test "openPlanSession: asks pr in the worktree with both documents attached and starts pr target session --attach" {

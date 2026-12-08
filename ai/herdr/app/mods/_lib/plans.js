@@ -51,11 +51,16 @@ function hasBranch(doc) {
 // Plans, each with the spec it names when that file is listed; then the specs no plan links.
 export function itemsOf(docs) {
   const list = docs ?? [];
-  const specs = new Map(list.filter((d) => d.kind === 'specs').map((d) => [`${d.repo}/${d.name}`, d]));
-  const plans = list.filter((d) => d.kind === 'plans')
-    .map((plan) => ({ plan, spec: specs.get(`${plan.repo}/${plan.spec}`) ?? null }));
-  const alone = list.filter((d) => d.kind === 'specs' && (d.linked_plans ?? []).length === 0)
-    .map((spec) => ({ plan: null, spec }));
+  const specs = new Map(list.filter((d) => d.kind === 'spec').map((d) => [`${d.repo}/${d.name}`, d]));
+  const paired = new Set();
+  // A spec attaches to the first plan naming it; any other plan shows without it.
+  const plans = list.filter((d) => d.kind === 'plan').map((plan) => {
+    const key = `${plan.repo}/${plan.spec}`;
+    const spec = paired.has(key) ? null : (specs.get(key) ?? null);
+    if (spec) paired.add(key);
+    return { plan, spec };
+  });
+  const alone = [...specs.entries()].filter(([key]) => !paired.has(key)).map(([, spec]) => ({ plan: null, spec }));
   return [...plans, ...alone];
 }
 
@@ -121,10 +126,14 @@ function byPriority(a, b) {
 export function groupsOf(docs, { showFinished = false } = {}, nowMs = Date.now()) {
   const byRepo = new Map();
   let finished = 0;
-  for (const item of itemsOf(docs)) {
+  const queue = itemsOf(docs);
+  while (queue.length > 0) {
+    const item = queue.shift();
     const row = rowModel(item, nowMs);
     if (row.finished && !showFinished) {
       finished += 1;
+      // The hidden plan took its spec with it; a spec still open stays visible on its own.
+      if (item.plan && item.spec && !FINISHED.includes(item.spec.status)) queue.push({ plan: null, spec: item.spec });
       continue;
     }
     if (!byRepo.has(row.repo)) byRepo.set(row.repo, []);
@@ -150,4 +159,10 @@ export const FOCUSED_TEXT = 'Brought forward the open session — the documents 
 export function sessionNote(res) {
   if (!res.ok) return { kind: 'fail', message: res.message };
   return res.opened === 'started' ? null : { kind: 'info', message: FOCUSED_TEXT };
+}
+
+// What an Open plan / Open spec result says beside the row: nothing when the pager was started,
+// brought forward, or a click is already being handled; the reason when it failed.
+export function docNote(res) {
+  return res.ok ? null : { kind: 'fail', message: res.message };
 }

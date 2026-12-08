@@ -42,6 +42,7 @@ def test_ambiguous_base_next_step_names_fork_point_for_rewritten_parent():
     assert "pr update --strategy merge --branch feat" in hint
     assert "--fork-point <old parent tip>" in hint
     assert "parent was rewritten" in hint
+    assert "--strategy rebase, a stack" in hint
 
 
 def test_parser_accepts_plan_and_strategy():

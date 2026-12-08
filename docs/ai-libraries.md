@@ -9309,7 +9309,8 @@ Three callers, one judgement:
 Files the rebase tool itself resolves by taking one side — lockfiles it
 regenerates, files marked generated — are exempt, and that list is
 `conflicts.classify_conflict`'s, so the two cannot disagree about which files
-may be taken whole.
+may be taken whole. A generated file still in the leftover stale set after the
+tip retry is not: that copy is a placeholder the rebuild never replaced.
 
 Run as a hook entry point::
 
@@ -9413,6 +9414,10 @@ irreversible-action logic in the subsystem — every path through
 
 Not to be confused with ``pr.target``, which owns repo identity and target
 *directories*. Nothing here touches either.
+
+### rebase/touched.py
+
+Whether later commits have touched recorded one-sided or stale files.
 
 ### rebase/types.py
 

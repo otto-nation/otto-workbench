@@ -126,11 +126,12 @@ def test_both_prompts_show_merge_base_and_forbid_restoring_target_deletions():
         "Lines present in the merge base and absent from the target "
         "were deleted on purpose and must not be restored."
     )
-    for prompt in (full, chunked):
-        assert "--- MERGE BASE (git stage 1) ---" in prompt
-        assert "stage-1 unique merge-base body" in prompt
-        assert "--- END MERGE BASE ---" in prompt
-        assert deletion_rule in prompt
+    assert "--- MERGE BASE (git stage 1) ---" in full
+    assert "stage-1 unique merge-base body" in full
+    assert "--- END MERGE BASE ---" in full
+    assert deletion_rule in full
+    assert deletion_rule in chunked
+    assert "--- MERGE BASE (git stage 1) ---" not in chunked
     assert "--- BASE VERSION (target side before this commit) ---" in full
     assert "target-side ours content" in full
     ours_block = full[
@@ -145,6 +146,29 @@ def test_both_prompts_show_merge_base_and_forbid_restoring_target_deletions():
     assert "target-side ours content" in ours_block
     assert "stage-1 unique merge-base body" not in ours_block
     assert "target-side ours content" not in merge_block
+
+
+def test_chunked_prompt_uses_merge_base_excerpt_not_whole_file():
+    far = "FAR_UNIQUE_MERGE_BASE_LINE_SHOULD_STAY_OUT\n"
+    near = "before line\n"
+    base = far + ("x\n" * 80) + near + "shared\n"
+    prompt = rebase.resolve_ai.build_chunked_prompt(
+        "src/auth.py",
+        [_block(
+            index=1,
+            conflict="<<<<<<< HEAD\na\n=======\nb\n>>>>>>> abc123\n",
+            context_before=near,
+        )],
+        "abc123", "fix: auth refresh", target_ref=_TARGET,
+        base=base,
+    )
+    assert "FAR_UNIQUE_MERGE_BASE_LINE_SHOULD_STAY_OUT" not in prompt
+    assert "MERGE BASE EXCERPT FOR CONFLICT 1" in prompt
+    assert near.strip() in prompt
+    assert (
+        "Lines present in the merge base and absent from the target "
+        "were deleted on purpose and must not be restored."
+    ) in prompt
 
 
 def test_build_resolve_prompt_names_the_resolved_ref():
@@ -276,14 +300,14 @@ def test_resolve_full_file_passes_existing_stage_base_into_the_prompt(tmp_path):
 
 
 def test_resolve_chunked_passes_existing_stage_base_into_the_prompt(tmp_path):
-    """The chunked caller threads stage-1 into the prompt from one read."""
+    """The chunked caller threads stage-1 into a per-block excerpt from one read."""
     stages = rebase.conflicts.StageTexts(
         base="unique-stage-1-from-index\n", target="target-side\n", replayed=None,
     )
     captured = {}
     block = rebase.types.ConflictBlock(
         index=1, start=0, end=0, conflict="<<<<<<< ours\n",
-        context_before="", context_after="",
+        context_before="unique-stage-1-from-index\n", context_after="",
     )
     with mock.patch.object(rebase.conflicts, "stage_texts", return_value=stages) as st, \
          mock.patch.object(rebase.conflicts, "get_commit_diff", return_value=""), \
@@ -299,7 +323,8 @@ def test_resolve_chunked_passes_existing_stage_base_into_the_prompt(tmp_path):
         )
     assert st.call_count == 1
     assert "unique-stage-1-from-index" in captured["prompt"]
-    assert "--- MERGE BASE (git stage 1) ---" in captured["prompt"]
+    assert "MERGE BASE EXCERPT FOR CONFLICT 1" in captured["prompt"]
+    assert "--- MERGE BASE (git stage 1) ---" not in captured["prompt"]
 
 
 def test_build_chunked_prompt_structure():

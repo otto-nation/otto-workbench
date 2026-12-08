@@ -18,17 +18,19 @@ that died meanwhile loses nothing:
 | 75 on the last attempt | `tempfail` |
 | anything else | the state `state_for_exit` gives; a cancelled entry stays `cancelled` |
 
-ceiling: this process, not the command, holds the lease, so a SIGKILL of this
-process while its command runs leaves the command running untracked and the
-row re-queued: the job runs twice. An uncaught SIGTERM outside the relay
-window (after mark_running before forwarding_signals, or after run_child
-before _record) has the same effect — the row is re-queued and the job may
-run again. Upgrade trigger: if a job is seen running twice, have the command
-die with its runner (PR_SET_PDEATHSIG on Linux).
+A runner killed while its command runs takes the command with it
+(`die_with_parent`, Linux), and the row is re-queued: the job runs again, once.
+
+ceiling: that covers the command itself, not what it started, and not macOS,
+where a killed runner leaves its command running untracked. An uncaught SIGTERM
+outside the relay window (after mark_running before forwarding_signals, or
+after run_child before _record) re-queues the row and the job may run again.
+Upgrade trigger: if a job is seen running twice, or a descendant outlives its
+runner, signal the command's whole group from a reaper that finds the orphan.
 
 A waiter with no worker (`otto_queue.ticket.adopt_job`) runs a job through
-`run_leased(foreground=True)`, holding a slot it was admitted to itself, and the
-ceiling above applies to it too.
+`run_leased(foreground=True)`, holding a slot it was admitted to itself. Its command
+stays in the waiter's group with the terminal and does not die with it.
 """
 
 # doc-group: queue
@@ -152,7 +154,8 @@ def _execute(entry: Entry, log: Path, *, foreground: bool = False) -> int:
         out.write(f"otto-queue: entry {entry.id}, attempt {entry.attempts}: {shlex.join(entry.argv)}\n".encode())
         out.flush()
         code = core.signal_relay.run_child(list(entry.argv), env=env, cwd=entry.cwd,
-                                           origin="otto-queue", output=out, foreground=foreground)
+                                           origin="otto-queue", output=out, foreground=foreground,
+                                           die_with_parent=not foreground)
         out.write(f"otto-queue: exit {code}\n".encode())
     return code
 

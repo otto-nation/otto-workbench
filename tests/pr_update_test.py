@@ -97,6 +97,39 @@ def test_merge_conflicts_exit_conflicts(capsys):
     assert payload["remote_sha"] == "abc" * 8
 
 
+def test_conflicts_next_step_covers_merge_commit_then_push():
+    """After compaction the Next: block is what names --no-verify, not memory."""
+    expect = "d" * 40
+    lines = cli.pr_update.CONTRACT.next_steps(
+        int(ExitCode.CONFLICTS),
+        worktree="/wt",
+        branch="feat",
+        remote_sha=expect,
+    )
+    joined = "\n".join(lines)
+    assert "git -C /wt add" in joined
+    assert "git -C /wt commit --no-verify" in joined
+    assert f"pr push --expect {expect} --no-verify --branch feat" in joined
+    extra = next(ln for ln in lines if "extra non-merge" in ln)
+    assert f"pr push --expect {expect} --branch feat" in extra
+    assert "--no-verify" not in extra
+
+
+def test_merge_conflicts_print_the_no_verify_push(capsys):
+    expect = "abc" * 8
+    plan = UpdatePlan(action=Action.MERGE, base="main", lookup=LookupStatus.FOUND,
+                      pr_number=7, remote_sha=expect)
+    failed = mock.Mock(ok=False)
+    with mock.patch.object(git.client, "run", return_value=failed), \
+         mock.patch.object(git.client, "lines", return_value=["a.py"]), \
+         mock.patch("core.publishing.run"):
+        rc = _run([], plan)
+    assert rc == int(ExitCode.CONFLICTS)
+    err = capsys.readouterr().err
+    assert f"pr push --expect {expect} --no-verify --branch feat" in err
+    assert "commit --no-verify" in err
+
+
 def test_merge_runs_unattended_with_no_edit(capsys):
     plan = UpdatePlan(action=Action.MERGE, base="main", lookup=LookupStatus.FOUND,
                       pr_number=7, remote_sha="abc" * 8)

@@ -186,7 +186,7 @@ def cmd_push(
     rebase.pr_snapshot.name_the_open_pr(snapshot, trail=trail)
     if strategy == "merge":
         rc = cmd_push_head(
-            cwd, ctx, expect=lease.expect, verify=False, trail=trail,
+            cwd, ctx, expect=lease.expect, verify=verify, trail=trail,
         )
         if rc != 0:
             return rc
@@ -290,6 +290,7 @@ def cmd_start(
     snapshot: rebase.pr_snapshot.PRSnapshot | None = None,
     trail: Trail | None = None,
     stop_on_conflict: bool = False,
+    remembered_tip: str | None = None,
 ) -> int:
     """Start or resume a rebase onto the resolved target ref.
 
@@ -345,6 +346,7 @@ def cmd_start(
             cwd, ctx, mode, force=force, target_ref=target_ref,
             fork_point=fork_point, verify=verify, snapshot=snapshot,
             trail=trail, pause_on_conflict=pause_on_conflict,
+            remembered_tip=remembered_tip,
         )
     finally:
         # try/finally rather than a trailing call: the run lock gets this right

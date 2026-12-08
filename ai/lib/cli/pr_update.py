@@ -43,7 +43,7 @@ _MERGE_ONLY = "--fork-point/--force-landed only apply to rebase"
 
 def main(argv: list[str] | None = None) -> int:
     args = _parse_args(argv)
-    argv = list(argv or [])
+    argv = list(sys.argv[1:] if argv is None else argv)
     ctx = pr.context.resolve(
         repo_dir=args.repo_dir, branch=args.branch, pr_ref=args.pr,
         worktree=cli.needs.update_need(argv).worktree,
@@ -112,7 +112,8 @@ def _execute(args, ctx: pr.context.ResolvedContext, cwd: str, trail: Trail) -> i
     target_ref = plan.target_ref or f"origin/{plan.base}"
     if plan.action is Action.REBASE:
         return _run_rebase(args, ctx, cwd, trail, target_ref=target_ref,
-                           snapshot=facts.snapshot)
+                           snapshot=facts.snapshot,
+                           remembered_tip=plan.remembered_tip)
     return _run_merge(args, ctx, cwd, trail, target_ref=target_ref,
                       lease_expect=plan.lease_expect, snapshot=facts.snapshot)
 
@@ -132,7 +133,8 @@ def _mode(args) -> RunMode:
     return RunMode.REBASE_ONLY
 
 
-def _run_rebase(args, ctx, cwd, trail, *, target_ref, snapshot=None) -> int:
+def _run_rebase(args, ctx, cwd, trail, *, target_ref, snapshot=None,
+                remembered_tip=None) -> int:
     mode = _mode(args)
     with core.publishing.run(post=mode.reaches_remote):
         rc = rebase.commands.cmd_start(
@@ -140,6 +142,7 @@ def _run_rebase(args, ctx, cwd, trail, *, target_ref, snapshot=None) -> int:
             fork_point=args.fork_point or "", verify=not args.no_verify,
             snapshot=snapshot, trail=trail,
             stop_on_conflict=args.stop_on_conflict,
+            remembered_tip=remembered_tip,
         )
         if (rc == 0 and mode is RunMode.PUSH and not core.publishing.held()):
             rc = rebase.commands.cmd_push(
@@ -155,7 +158,7 @@ def _run_merge(args, ctx, cwd, trail, *, target_ref, lease_expect,
     with core.publishing.run(post=mode.reaches_remote):
         rc = rebase.merge.cmd_merge(
             cwd, ctx, mode, target_ref=target_ref, lease_expect=lease_expect,
-            verify=False, snapshot=snapshot, trail=trail,
+            verify=not args.no_verify, snapshot=snapshot, trail=trail,
             stop_on_conflict=args.stop_on_conflict,
         )
     return _finish(rc, cwd, ctx)

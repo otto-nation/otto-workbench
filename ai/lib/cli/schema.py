@@ -76,7 +76,7 @@ def tool_schema() -> dict:
         contracts[name] = contract
     return core.command_contract.union_schema(
         SCRIPT,
-        "Unified PR lifecycle CLI — CI, review, comments, rebase",
+        "Unified PR lifecycle CLI — CI, review, comments, update",
         list(COMMANDS),
         contracts,
         context_properties={

@@ -146,7 +146,7 @@ class RunMode(StrEnum):
 
 @dataclass(frozen=True)
 class StrategyDoc:
-    """What one conflict class is, and what `pr rebase` does with it per mode."""
+    """What one conflict class is, and what `pr update` does with it per mode."""
 
     what: str
     without_fix: str

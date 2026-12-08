@@ -9,6 +9,8 @@ line budget.
 
 from __future__ import annotations
 
+import sys
+
 import cli.contract_notes
 import cli.needs
 import core.command_contract
@@ -297,7 +299,7 @@ def parse_args(argv: list[str] | None):
     """Parse *argv* and refuse combinations that cannot run."""
     parser = build_parser()
     args = parser.parse_args(argv)
-    tokens = list(argv or [])
+    tokens = list(sys.argv[1:] if argv is None else argv)
     args.explicit_strategy = cli.needs.has_flag(tokens, "--strategy")
     if args.push_only and (
         args.fix or args.stop_on_conflict or args.abort or args.no_push

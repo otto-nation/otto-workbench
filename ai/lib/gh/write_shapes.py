@@ -106,7 +106,7 @@ _FIELD_FLAGS = frozenset({"-f", "-F", "--field", "--raw-field"})
 _FIELD_PREFIXES = ("--field=", "--raw-field=")
 _WORKBENCH_PR_SUBCOMMANDS = frozenset({
     "create", "describe", "comments", "review", "fix", "ci", "status",
-    "rebase", "push", "batch", "gc",
+    "update", "push", "batch", "gc",
 })
 _POSTING_SUBCOMMANDS = frozenset({"describe", "comments", "fix", "ci"})
 _REVIEW_READ_FLAGS = frozenset({"--self", "--no-post", "--summary", "--list"})

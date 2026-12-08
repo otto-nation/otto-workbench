@@ -12,6 +12,7 @@ if str(LIB_DIR) not in sys.path:
 
 import git.client  # noqa: E402
 import rebase.conflicts  # noqa: E402
+import rebase.replay_audit  # noqa: E402
 from rebase.types import ConflictOrientation, DeleteSide  # noqa: E402
 
 
@@ -81,7 +82,7 @@ class TestGetCommitDiffMerge:
         )
         assert diff is not None
         assert "+feature" in diff
-        assert "-base" in diff or "base" in diff
+        assert "-base" in diff
 
 
 class TestDetectDeleteConflictMerge:
@@ -110,3 +111,16 @@ class TestAcceptFeatureAndStageMerge:
         assert (repo / "file.txt").read_text() == "feature\n"
         staged = git_out(repo, "show", ":file.txt")
         assert staged == "feature\n"
+
+    def test_audit_paths_uses_merge_head_as_target(self, tmp_path):
+        repo = _paused_merge(tmp_path, feat="feature\n", main="main\n")
+        assert rebase.conflicts.accept_feature_and_stage(
+            "file.txt", str(repo), orientation=ConflictOrientation.MERGE,
+        )
+        merge_base = git.client.out("merge-base", "HEAD", "MERGE_HEAD", cwd=str(repo))
+        files = rebase.replay_audit.audit_paths(
+            str(repo), ["file.txt"], base=merge_base, target="MERGE_HEAD",
+            replayed="HEAD", resolved="",
+        )
+        assert len(files) == 1
+        assert files[0].path == "file.txt"

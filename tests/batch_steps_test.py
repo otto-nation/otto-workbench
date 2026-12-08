@@ -35,7 +35,8 @@ def test_queues_itself(step, ai, want):
 
 def test_every_step_runs_drafted():
     assert batch.steps.step_argv(Step.REBASE, "pr", "/wt") == \
-        ["pr", "update", "--fix", "--no-push", "--no-queue", "--repo-dir", "/wt"]
+        ["pr", "update", "--fix", "--no-push", "--strategy", "rebase",
+         "--no-queue", "--repo-dir", "/wt"]
     assert batch.steps.step_argv(Step.COMMENTS, "pr", "/wt") == \
         ["pr", "comments", "--fix", "--no-queue", "--repo-dir", "/wt"]
     assert batch.steps.step_argv(Step.REVIEW, "pr", "/wt") == \

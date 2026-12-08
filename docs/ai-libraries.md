@@ -376,7 +376,7 @@ One entry per phase, and the entry is the whole declaration — the config key,
 the ``WORKBENCH_AI_*`` override keys, the review directory's filenames and the
 preflight model list are all derived from it, so adding a phase is a member on
 ``Phase`` and a spec here. Not only the review pipeline: the conflict
-resolutions behind ``pr rebase --fix``, the description ``pr describe`` writes,
+resolutions behind ``pr update --fix``, the description ``pr describe`` writes,
 and the thread triage ``pr comments`` runs each resolve their model and thinking
 level from this registry through the same chain, so ``WORKBENCH_AI_REBASE_MODEL``,
 ``WORKBENCH_AI_DESCRIBE_THINKING`` and their siblings set those calls' model and
@@ -8007,7 +8007,7 @@ worth logging remains the caller's decision, as it is there.
 Whether a branch's work is already in the ref it would be measured against.
 
 Two callers ask this, for opposite reasons, and neither can answer it alone.
-`pr rebase` asks so it can refuse: replaying a branch whose work already landed
+`pr update` asks so it can refuse: replaying a branch whose work already landed
 force-pushes back a remote branch the merge deleted. `push_intent` asks so it
 can stay quiet: a recorded push the remote no longer has a ref for looks exactly
 like a push that vanished, and every squash-merged branch in a repo that deletes
@@ -8026,7 +8026,7 @@ Three signals, in the order `check` tries them, none of them sufficient alone:
   round trip, which is why the ladder reaches it last.
 
 `partial_landing` answers a fourth question the three above cannot, and only
-`pr rebase` asks it: whether a *prefix* of the branch is upstream while the
+`pr update` asks it: whether a *prefix* of the branch is upstream while the
 rest is not. All three signals here are all-or-nothing — they report the
 branch's work present or absent — so a branch six of whose seven commits have
 landed reads to every one of them as a branch that landed nothing. A squash of
@@ -8049,13 +8049,13 @@ call is made at all: the absence of a merged PR is manufactured by this process
 rather than reported by GitHub, and it is indistinguishable from the answer
 that lets a force-push proceed. Both carry ``looked`` so a caller can tell "the
 tracker says no" from "the tracker was never asked", and each decides for
-itself — `pr rebase` refuses rather than replay, `push_intent` leaves the
+itself — `pr update` refuses rather than replay, `push_intent` leaves the
 record unanswered for a later sweep. Collapsing the two is how a spent budget
 turns into a force-push over merged work.
 
 `check` is that ladder for a caller that wants one answer and would rather not
 spend the round trip. The signals are exported one at a time as well, because
-the ordering belongs to the caller: `pr rebase` asks the tracker *first*, and
+the ordering belongs to the caller: `pr update` asks the tracker *first*, and
 before the checkout, because `fetch --prune` has just dropped the
 `origin/<branch>` that checkout would start from — its refusal has to come
 before the checkout or it never comes at all.
@@ -8640,7 +8640,7 @@ commit nobody is pushing right now: whether the remote already has it.
 
 `gated` is required and has no default. Every caller in `ai/` but one passes
 `True` and differs only in what opens the gate: `pr comments`, `pr ci --fix` and
-the review fix pass open it under `--post`, and `pr rebase` opens it unless
+the review fix pass open it under `--post`, and `pr update` opens it unless
 `--no-push`, because there force-pushing is the command itself rather than a
 side effect. The gate is where that difference belongs — expressed as an entry
 point's decision rather than as an argument one caller passes differently,
@@ -9051,7 +9051,7 @@ Finishing a completed rebase — tip regeneration, push holds, and landing.
 
 Default-mode conflict stop: classify, regenerate if declared, else abort.
 
-``pr rebase`` without ``--fix`` never calls the AI backend. A stop where every
+``pr update`` without ``--fix`` never calls the AI backend. A stop where every
 conflicted file is generated-class continues only when each rebuild succeeds
 with ``files_stale`` empty; otherwise ``git rebase --abort`` leaves a clean
 tree and exit 3. ``--stop-on-conflict`` and a resumed rebase keep the paused
@@ -9214,7 +9214,7 @@ field list, so asking for these costs exactly what asking for one did.
 The same read also settles whether to warn before a force-push reaches a
 shared branch: ``name_the_open_pr`` gates on ``state`` and ``isDraft`` and is
 called from both places that force-push — ``rebase_success`` for the modes
-that land there, and ``cmd_push`` for the bare ``pr rebase`` that does not.
+that land there, and ``cmd_push`` for the bare ``pr update`` that does not.
 
 Best effort, like every tracker read in this codebase: ``gh`` may be absent,
 unauthenticated, rate-limited, or the branch may have no PR at all. All of those
@@ -9227,7 +9227,7 @@ budget breaker declined to make the call, the silence is one this machine
 imposed on itself a moment ago rather than a property of the environment: the
 PR is knowable, we simply did not ask. Everything else — no gh, no auth, no
 network, no PR — is a machine that cannot answer this question at all, and a
-rebase that refused on it would never run there. `pr rebase` is the one caller
+rebase that refused on it would never run there. `pr update` is the one caller
 that acts on the difference, because its "proceed" branch force-pushes.
 
 ### rebase/prepush.py
@@ -9299,10 +9299,10 @@ Three callers, one judgement:
 * the global `post-rewrite` hook reports commits a finished rebase dropped
   whose changes are not in the result — and, since it is reading the same
   map and the same rebase state, writes `git.rewrites`' record of every line
-  that is not a drop. `pr rebase` chains this hook in front of a repo's own
+  that is not a drop. `pr update` chains this hook in front of a repo's own
   ``core.hooksPath`` rather than replacing it, so a local hooks directory
   still runs and the record is still written;
-* `pr rebase` audits its own resolutions before it continues, so a refusal
+* `pr update` audits its own resolutions before it continues, so a refusal
   arrives as a paused rebase with the files named rather than as a hook
   failure it would have to interpret.
 
@@ -9782,7 +9782,7 @@ This module is the one place they are taken for a command:
 | `batch run`, `batch resume` | nothing declared; the handler holds every item's target, and each item's worktree once assigned, until that item settles. Nothing is held per repo, so several runs may cover one |
 | `batch cancel`, `batch release` | nothing declared; the handler writes the run's inbox and takes the run resource as `applier` when it can, so it reaches a live run |
 | `batch status`, `report`, `plan` | nothing |
-| `rebase`, `update`, `push`, `describe`, `fix` | target + checkout; `update --plan` nothing |
+| `update`, `push`, `describe`, `fix` | target + checkout; `update --plan` nothing |
 | `comments` | target + checkout; `--reply` / `--settle` the target only |
 | `create` | target + checkout; `--dry-run` nothing |
 | `ci` | target; `--fix` adds the checkout |

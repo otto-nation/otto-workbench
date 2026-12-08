@@ -7,7 +7,7 @@ from unittest import mock
 
 import pytest
 
-from conftest import commit_all, git_in, git_out, init_repo, make_ctx
+from conftest import add_self_origin, commit_all, git_in, git_out, init_repo, make_ctx
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LIB_DIR = REPO_ROOT / "ai" / "lib"
@@ -212,12 +212,14 @@ def test_cmd_push_after_merge_uses_fast_forward_not_force_lease():
          ), \
          mock.patch.object(rebase.commands, "cmd_push_head", return_value=0) as ff, \
          mock.patch.object(rebase.commands, "push_head") as force:
-        rc = rebase.commands.cmd_push("/fake", ctx, target_ref="origin/main")
+        rc = rebase.commands.cmd_push(
+            "/fake", ctx, target_ref="origin/main", verify=True,
+        )
     assert rc == 0
     ff.assert_called_once()
     force.assert_not_called()
     assert ff.call_args.kwargs["expect"] == "abc1234"
-    assert ff.call_args.kwargs["verify"] is False
+    assert ff.call_args.kwargs["verify"] is True
     assert saved[0].strategy == "merge"
     assert saved[0].force_pushed is True
 
@@ -246,8 +248,65 @@ def test_resume_does_not_reissue_git_merge(tmp_path, capsys):
     assert rebase.inspect.merge_in_progress(str(repo))
 
 
+def test_resume_bare_pauses_instead_of_aborting(tmp_path, capsys):
+    repo = _conflicted(tmp_path, feat="feature\n", main="main\n")
+    ctx = _ctx(repo)
+    assert _merge(repo, ctx, stop_on_conflict=True) == rebase.types.CONFLICTS_EXIT
+    capsys.readouterr()
+    pre = git_out(repo, "rev-parse", "HEAD").strip()
+    rc = _merge(repo, ctx)
+    report = _report(capsys)
+    assert rc == rebase.types.CONFLICTS_EXIT
+    assert report["tree"] == "paused"
+    assert report["aborted"] is False
+    assert rebase.inspect.merge_in_progress(str(repo))
+    assert git_out(repo, "rev-parse", "HEAD").strip() == pre
+
+
+def test_empty_lease_with_origin_feat_saves_outcome(tmp_path, capsys):
+    repo = _clean_pair(tmp_path)
+    add_self_origin(repo)
+    git_in(repo, "push", "-q", "origin", "feat")
+    ctx = _ctx(repo)
+    rc = _merge(repo, ctx, lease_expect="", mode=rebase.types.RunMode.PUSH)
+    payload = _report(capsys)
+    assert rc == 1
+    assert payload["status"] == RebaseStatus.COMPLETED.value
+    assert payload["strategy"] == "merge"
+    state = rebase.types.load_or_init(ctx).rebase
+    assert state.status == RebaseStatus.COMPLETED.value
+    assert state.strategy == "merge"
+    assert not rebase.inspect.merge_in_progress(str(repo))
+
+
 def test_cmd_abort_with_nothing_in_progress_returns_1():
     ctx = mock.MagicMock()
     with mock.patch.object(rebase.inspect, "rebase_in_progress", return_value=False), \
          mock.patch.object(rebase.inspect, "merge_in_progress", return_value=False):
         assert rebase.commands.cmd_abort("/fake", ctx, target_ref="origin/main") == 1
+
+
+def test_fresh_merge_refuses_the_protected_default_branch(tmp_path, capsys):
+    repo = _clean_pair(tmp_path)
+    ctx = make_ctx(worktree_root=repo, branch="main", current_branch="main")
+    rc = rebase.merge.cmd_merge(
+        str(repo), ctx, rebase.types.RunMode.REBASE_ONLY,
+        target_ref="feat", lease_expect="",
+    )
+    assert rc == 1
+    assert "protected branch" in capsys.readouterr().err
+    assert git_out(repo, "rev-parse", "--abbrev-ref", "HEAD").strip() == "feat"
+
+
+def test_fresh_merge_refuses_to_check_out_a_feature_into_the_default_worktree(
+        tmp_path, capsys):
+    repo = _clean_pair(tmp_path)
+    git_in(repo, "checkout", "main")
+    ctx = make_ctx(worktree_root=repo, branch="feat", current_branch="main")
+    rc = rebase.merge.cmd_merge(
+        str(repo), ctx, rebase.types.RunMode.REBASE_ONLY,
+        target_ref="main", lease_expect="",
+    )
+    assert rc == 1
+    assert "Refusing to check out feat" in capsys.readouterr().err
+    assert git_out(repo, "rev-parse", "--abbrev-ref", "HEAD").strip() == "main"

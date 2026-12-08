@@ -43,8 +43,8 @@ from pr.state import _domains  # noqa: E402
 # were counted against the tree; a change in any of them is a deliberate
 # edit here.
 
-# The five PhaseDomain values. Same names as the five delegating subcommands
-# — that equality *is* the join, and it is not an accident of spelling.
+# The six PhaseDomain values. Four names match the delegating subcommands
+# (review, comments, ci, describe) — that equality *is* the join.
 PHASE_DOMAINS = frozenset({"review", "comments", "ci", "rebase", "describe", "focus"})
 
 DELEGATES = {

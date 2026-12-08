@@ -612,7 +612,7 @@ def test_non_list_dispatch_records_a_trail(mock_resolve, mock_call):
     mock_resolve.return_value = make_ctx()
     mock_call.return_value = 0
     mock_trail = MagicMock()
-    with patch("sys.argv", ["pr", "rebase"]), \
+    with patch("sys.argv", ["pr", "update"]), \
          patch("cli.pr.Trail.start", return_value=mock_trail) as mock_start:
         try:
             cli.pr.main(bin_dir=BIN_DIR)

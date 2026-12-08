@@ -329,9 +329,16 @@ def run_fix(trail, report: pr.ci_report.CIReport, ctx, *,
     # to abort itself on the way out of every failure, so "it failed, carry on"
     # was safe; now that a resolvable stop keeps the work it already did, this
     # is what keeps it safe.
-    if rebase.inspect.rebase_in_progress(str(ctx.require_worktree())):
-        trail.error("rebase_paused", "a rebase is in progress — not fixing")
-        core.log.error("A rebase is paused in this worktree — not applying CI fixes.")
+    cwd = str(ctx.require_worktree())
+    if rebase.inspect.rebase_in_progress(cwd):
+        kind = "rebase"
+    elif rebase.inspect.merge_in_progress(cwd):
+        kind = "merge"
+    else:
+        kind = ""
+    if kind:
+        trail.error("rebase_paused", f"a {kind} is in progress — not fixing")
+        core.log.error(f"A {kind} is paused in this worktree — not applying CI fixes.")
         core.log.dim("Finish it with `pr update --fix`, or discard it with "
                 "`pr update --abort`, then re-run.")
         return 1

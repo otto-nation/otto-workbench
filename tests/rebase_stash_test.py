@@ -217,6 +217,21 @@ class TestAutoUnstash:
         assert "stash drop" not in err
         assert rebase.stash.STASH_MSG in err
 
+    def test_a_merges_unmerged_files_are_never_read_as_stash_conflicts(self, capsys):
+        with _has_our_stash(), \
+             mock.patch.object(rebase.inspect, "rebase_in_progress",
+                               return_value=False), \
+             mock.patch.object(rebase.inspect, "merge_in_progress",
+                               return_value=True), \
+             mock.patch.object(git.client, "run", return_value=_failed()), \
+             mock.patch.object(rebase.inspect, "detect_conflicts",
+                               return_value=["mid_merge.py"]):
+            rebase.stash.auto_unstash("/fake", rebase.types.RunMode.FIX)
+
+        err = capsys.readouterr().err
+        assert "stash drop" not in err
+        assert rebase.stash.STASH_MSG in err
+
     def test_conflicts_are_left_alone_when_the_run_may_not_resolve(self, capsys):
         """Without --fix the user resolves them, so say so rather than prompting."""
         with _has_our_stash(), _no_rebase(), \

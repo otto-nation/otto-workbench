@@ -14,8 +14,9 @@ import core.log
 import core.proc
 import core.publishing
 import core.report
-from core.trail import Trail
+from core.trail import Trail, terr
 import git.client
+import git.topology
 import pr.context
 from pr.domains import RebaseStatus
 
@@ -26,6 +27,7 @@ from . import regen_dispatch
 from . import replay_audit
 from . import resolve_ai as rebase_resolve
 from . import stash as rebase_stash
+from . import target as rebase_target
 from . import types as rebase_types
 
 ConflictOrientation = rebase_types.ConflictOrientation
@@ -74,6 +76,36 @@ def cmd_merge(
             rebase_stash.restore(cwd, mode, trail=trail)
 
 
+def _preflight_checkout(
+    cwd: str, ctx: pr.context.ResolvedContext, *, trail: Trail | None,
+) -> int:
+    """Refuse a protected branch, then sync/check out ``ctx.branch``.
+
+    Same guards as ``lifecycle.fresh``: merge into whatever ``cwd`` currently
+    holds would land on ``main`` or a sibling worktree's branch.
+    """
+    default = git.topology.default_branch(cwd)
+    if ctx.branch == default:
+        terr(trail, "preflight", f"on protected branch {ctx.branch}")
+        core.log.error("Cannot merge — currently on protected branch.")
+        return 1
+    on_other = ctx.current_branch != ctx.branch
+    if on_other and ctx.current_branch == default:
+        display = ctx.current_branch or "detached HEAD"
+        terr(
+            trail, "preflight",
+            f"refusing to check out {ctx.branch} into the {display} worktree",
+        )
+        core.log.error(
+            f"Refusing to check out {ctx.branch} into the {display} worktree."
+        )
+        core.log.dim(
+            f"Run 'wt switch {ctx.branch}' and retry with --repo-dir on that worktree."
+        )
+        return 1
+    return rebase_target.checkout_target_branch(cwd, ctx, trail=trail)
+
+
 def abort_merge(cwd: str):
     """``git merge --abort`` plus the log lines the abort paths share."""
     core.log.info("Aborting merge...")
@@ -103,6 +135,7 @@ def _drive(
                 cwd, ctx, mode, files, tally, target_ref=target_ref,
                 lease_expect=lease_expect, verify=verify, snapshot=snapshot,
                 trail=trail, stop_on_conflict=stop_on_conflict,
+                resume=True,
             )
         return _complete(
             cwd, ctx, mode, tally, target_ref=target_ref,
@@ -110,6 +143,9 @@ def _drive(
             trail=trail,
         )
 
+    rc = _preflight_checkout(cwd, ctx, trail=trail)
+    if rc != 0:
+        return rc
     pre_head = git.client.out("rev-parse", "HEAD", cwd=cwd)
     tally = ResolutionTally(pre_rebase_head=pre_head)
     result = git.client.run(
@@ -163,9 +199,14 @@ def _handle_conflicts(
     files: list[str], tally: ResolutionTally, *,
     target_ref: str, lease_expect: str | None, verify: bool,
     snapshot: rebase_pr_snapshot.PRSnapshot | None, trail: Trail | None,
-    stop_on_conflict: bool,
+    stop_on_conflict: bool, resume: bool = False,
 ) -> int:
     if not mode.resolves_conflicts and not stop_on_conflict:
+        if resume:
+            return _pause(
+                cwd, ctx, files, tally, target_ref=target_ref,
+                lease_expect=lease_expect,
+            )
         return _bare_conflicts(
             cwd, ctx, mode, files, tally, target_ref=target_ref,
             lease_expect=lease_expect, verify=verify, snapshot=snapshot,
@@ -297,6 +338,16 @@ def _complete(
         cwd, f"refs/remotes/origin/{ctx.branch}",
     )
 
+    if not mode.reaches_remote:
+        outcome = _completed_outcome(
+            tally, target_ref=target_ref, lease_expect=lease_expect or "",
+            force_pushed=None, one_sided=one_sided, stale=stale,
+        )
+        outcome.save(ctx)
+        outcome.emit()
+        core.log.ok("Merge complete")
+        return 0
+
     if lease_expect is None:
         core.log.error("Refusing to push — cannot tell what the remote was at.")
         core.log.dim("The merge is complete in the worktree. Push it by hand after "
@@ -314,11 +365,16 @@ def _complete(
                        "already has this branch.")
         core.log.dim("Run `pr update` again (without --no-push) to record a fresh "
                      "lease, or push by hand after checking what origin holds.")
+        outcome = _completed_outcome(
+            tally, target_ref=target_ref, lease_expect="",
+            force_pushed=False, one_sided=one_sided, stale=stale,
+        )
+        outcome.save(ctx)
+        outcome.emit()
         return 1
 
     hold_push = (
-        not mode.reaches_remote
-        or bool(one_sided)
+        bool(one_sided)
         or bool(stale)
         or lease_expect == ""
     )

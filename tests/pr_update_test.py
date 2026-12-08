@@ -48,6 +48,16 @@ def test_parser_accepts_rebase_flags():
     assert args.no_verify and args.force
 
 
+def test_parse_args_none_reads_sys_argv_for_explicit_strategy(monkeypatch):
+    monkeypatch.setattr(sys, "argv", ["pr-update", "--strategy", "rebase"])
+    args = cli.pr_update._parse_args(None)
+    assert args.explicit_strategy is True
+    assert args.strategy == "rebase"
+    monkeypatch.setattr(sys, "argv", ["pr-update", "--strategy", "rebase"])
+    empty = cli.pr_update._parse_args([])
+    assert empty.explicit_strategy is False
+
+
 def test_hidden_force_alias_is_dropped():
     parser = cli.pr_update.build_parser()
     strings = {s for a in parser._actions for s in a.option_strings}
@@ -110,7 +120,20 @@ def test_bare_rebase_is_push_mode_not_fix():
     assert rc == 0
     assert start.call_args[0][2] is RunMode.PUSH
     assert start.call_args.kwargs["stop_on_conflict"] is False
+    assert start.call_args.kwargs["remembered_tip"] == ""
     push.assert_called_once()
+
+
+def test_rebase_threads_pre_fetch_remembered_tip():
+    plan = UpdatePlan(action=Action.REBASE, base="main", lookup=LookupStatus.NO_PR,
+                      target_ref="origin/main", remembered_tip="abc" * 8)
+    with mock.patch.object(rebase.commands, "cmd_start", return_value=0) as start, \
+         mock.patch.object(rebase.commands, "cmd_push", return_value=0), \
+         mock.patch("core.publishing.run"), \
+         mock.patch.object(core.publishing, "held", return_value=False):
+        rc, _, _ = _run([], plan)
+    assert rc == 0
+    assert start.call_args.kwargs["remembered_tip"] == "abc" * 8
 
 
 def test_fix_rebase_is_fix_mode():
@@ -151,9 +174,20 @@ def test_merge_path_calls_cmd_merge_not_inline_git():
     assert merge.call_args[0][2] is RunMode.PUSH
     assert merge.call_args.kwargs["target_ref"] == "origin/main"
     assert merge.call_args.kwargs["lease_expect"] == "abc" * 8
-    assert merge.call_args.kwargs["verify"] is False
+    assert merge.call_args.kwargs["verify"] is True
     push.assert_not_called()
     git_run.assert_not_called()
+
+
+def test_merge_forwards_no_verify():
+    plan = UpdatePlan(action=Action.MERGE, base="main", lookup=LookupStatus.FOUND,
+                      pr_number=7, remote_sha="abc" * 8, target_ref="origin/main",
+                      lease_expect="abc" * 8)
+    with mock.patch.object(rebase.merge, "cmd_merge", return_value=0) as merge, \
+         mock.patch("core.publishing.run"):
+        rc, _, _ = _run(["--no-verify"], plan)
+    assert rc == 0
+    assert merge.call_args.kwargs["verify"] is False
 
 
 def test_fetch_failure_prints_error_json(capsys):

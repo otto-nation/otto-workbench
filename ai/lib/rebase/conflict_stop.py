@@ -1,6 +1,6 @@
 """Default-mode conflict stop: classify, regenerate if declared, else abort.
 
-``pr rebase`` without ``--fix`` never calls the AI backend. A stop where every
+``pr update`` without ``--fix`` never calls the AI backend. A stop where every
 conflicted file is generated-class continues only when each rebuild succeeds
 with ``files_stale`` empty; otherwise ``git rebase --abort`` leaves a clean
 tree and exit 3. ``--stop-on-conflict`` and a resumed rebase keep the paused

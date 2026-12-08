@@ -39,7 +39,7 @@ _PR_URL = re.compile(r"https?://([^/\s]+)/([^/\s]+/[^/\s]+?)/pull/(\d+)")
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _GH_NUMBERED = frozenset({"view", "checkout", "merge", "close", "edit", "review",
                           "comment", "diff", "ready", "reopen", "checks"})
-_PR_NUMBERED = frozenset({"review", "comments", "ci", "fix", "describe", "status", "rebase"})
+_PR_NUMBERED = frozenset({"review", "comments", "ci", "fix", "describe", "status", "rebase", "update"})
 _TOOL_NAMES = {"bash": "Bash", "edit": "Edit", "write": "Write"}
 
 

@@ -144,13 +144,15 @@ def auto_unstash(
         return
 
     # Defense in depth behind `restore`'s guard: unmerged files during a rebase
-    # belong to the rebase, not to a pop that git refused to even attempt, and
+    # or merge belong to that operation, not to a pop that git refused to even
+    # attempt, and
     # reading them as stash conflicts is what produced advice to drop a stash
     # that had never been applied.
-    conflicts = (
-        [] if rebase_inspect.rebase_in_progress(cwd)
-        else rebase_inspect.detect_conflicts(cwd)
+    in_progress = (
+        rebase_inspect.rebase_in_progress(cwd)
+        or rebase_inspect.merge_in_progress(cwd)
     )
+    conflicts = [] if in_progress else rebase_inspect.detect_conflicts(cwd)
     if not conflicts:
         tfail(trail, "unstash", "stash pop failed", output=r.combined_output)
         core.log.error(f"git stash pop failed: {r.stderr.strip()}")

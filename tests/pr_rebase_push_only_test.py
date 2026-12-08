@@ -1,4 +1,4 @@
-"""Tests for `pr rebase --push-only --expect`: a lease the caller names itself."""
+"""Tests for `pr update --push-only --expect`: a lease the caller names itself."""
 
 import sys
 from pathlib import Path

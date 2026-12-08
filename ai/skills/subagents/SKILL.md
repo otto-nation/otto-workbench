@@ -93,7 +93,7 @@ owners (pointers below).
 - A subagent does not inherit the dispatcher's rules — they live in the
   dispatcher's context, not its own — so the task prompt carries every command
   and prohibition the work depends on. For a rebase that is
-  `pr update --fix --repo-dir <absolute worktree> --branch <branch>`, a ban on
+  `pr update --fix --strategy rebase --repo-dir <absolute worktree> --branch <branch>`, a ban on
   `git rebase` and any raw `git push --force` / `--force-with-lease`, and a
   statement that `pr update` pushing the result is expected and needs no
   confirmation. Which tool a rebase request uses is

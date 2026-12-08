@@ -718,9 +718,9 @@ Locked `pr` subcommands wait for an otto-queue slot before they take any lock, s
 What each `pr` command writes to origin or GitHub and how, what each exit means, and the
 next step after one, rendered from the command's `CONTRACT` (`pr <command> --help` prints
 the same text). Lease semantics for `pr update` and `pr push` live here and nowhere else.
-To finish a rebase `pr update` completed but did not push, run `pr update --push-only`;
-after a conflict stop, resolve, `git rebase --continue`, then the same command (the
-stop saved the lease). For a rebase never started by `pr` (no state), add
+To finish an update `pr update` completed but did not push, run `pr update --push-only`;
+after a conflict stop, resolve, `git rebase --continue` or `git merge --continue`, then the same command (the
+stop saved the lease). For an update never started by `pr` (no state), add
 `--expect <full SHA>`.
 
 <!-- include: bin/local/generate-cli-reference --tool pr --emit contract -->

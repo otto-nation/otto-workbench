@@ -428,7 +428,7 @@ def _push_state(lease_expect="abc123"):
 
 
 def test_the_default_invocation_names_the_pr_before_pushing(capsys):
-    """A bare `pr rebase` is RunMode.PUSH, which pushes from cmd_push.
+    """A bare `pr update` is RunMode.PUSH, which pushes from cmd_push.
 
     The notice first lived only in rebase_success, whose `lands_here` is false
     for exactly this mode — so the single most common way to run the command

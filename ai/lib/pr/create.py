@@ -54,7 +54,7 @@ import git.topology
 import pr.branch_sync
 import pr.create_content
 import pr.gh_token
-from pr.self_review_gate import SelfReviewGate, coverage_required
+from pr.self_review_gate import SelfReviewGate, SelfReviewVerdict, coverage_required
 from pr.branch_sync import SyncOutcome
 from pr.close_refs import CloseRefError, normalise_all
 from pr.context import ResolvedContext
@@ -278,6 +278,12 @@ def _gh_create(wt: Path, title: str, body: str, base: str, draft: bool) -> int:
     return 0
 
 
+def _coverage_detail(v: SelfReviewVerdict, head: str) -> str:
+    """Name the commit the existing review covers beside the current HEAD."""
+    reviewed = git.client.abbrev(v.reviewed_through) or "an unknown head"
+    return f"review covers {reviewed}, HEAD is {git.client.abbrev(head)}"
+
+
 def _self_review_gate(
     wt: Path, opts: CreateOptions, gate: SelfReviewGate, trail: Trail | None,
     *, repo: str,
@@ -299,7 +305,7 @@ def _self_review_gate(
         if not v.covered and v.review_exists and strict:
             _say(
                 f"✗ --skip-review refused: a self-review exists that "
-                f"does not cover HEAD {git.client.abbrev(head)} ({v.reason})"
+                f"does not cover HEAD ({_coverage_detail(v, head)})"
             )
             _say(f"→ Review file: {v.review_file}")
             _say("→ run: pr review --self --fix")
@@ -318,7 +324,7 @@ def _self_review_gate(
             return False
         extra = " (a self-review already covers HEAD)" if v.covered else ""
         if not v.covered and v.review_exists:
-            extra = " (review does not cover HEAD)"
+            extra = f" (review does not cover HEAD: {_coverage_detail(v, head)})"
         _say(f"⚠ Self-review skipped: {opts.skip_review}{extra}")
         data["outcome"] = "skipped"
         tdecision(
@@ -344,10 +350,11 @@ def _self_review_gate(
             reason=v.reason, data=data,
         )
         return True
-    _say(
-        f"✗ No self-review covers HEAD {git.client.abbrev(head)} ({v.reason}) "
-        f"— run: pr review --self --fix"
+    detail = (
+        _coverage_detail(v, head) if v.review_exists
+        else f"{v.reason}, HEAD is {git.client.abbrev(head)}"
     )
+    _say(f"✗ No self-review covers HEAD ({detail}) — run: pr review --self --fix")
     _say(f"→ Review file: {v.review_file}")
     if not v.review_exists:
         _say(

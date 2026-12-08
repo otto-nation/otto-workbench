@@ -172,7 +172,10 @@ def _merge(cwd: str, ctx: pr.context.ResolvedContext, plan: rebase.update.Update
            *, no_push: bool, trail: Trail) -> int:
     """Merge origin/<base> and push under a lease on the pre-merge remote tip."""
     target = f"origin/{plan.base}"
-    result = git.client.run("merge", "--no-verify", target, cwd=cwd)
+    result = git.client.run(
+        "merge", "--no-verify", "--no-edit", target,
+        cwd=cwd, env=git.client.unattended_env(),
+    )
     if not result.ok:
         files = git.client.lines(
             "diff", "--name-only", "--diff-filter=U", cwd=cwd,

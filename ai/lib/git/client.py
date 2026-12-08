@@ -168,9 +168,12 @@ _PATH_LISTING = frozenset({"diff", "ls-files", "status"})
 # `rebase` is both at once: it replays commits — each one a `commit`, hooks
 # included — and rewrites the tree between them. `checkout` and `stash` are the
 # `worktree add` case without the clone, writing or restoring as much of the
-# tree as the switch touches. Killing any of the three mid-run is the same bad
-# outcome as a killed push, only locally: a half-replayed rebase, a detached
-# index, or a stash entry holding work the tree no longer has.
+# tree as the switch touches. `merge` is the same again: it rewrites every path
+# the incoming side changed, so on a loaded machine a merge of `origin/main`
+# into a large tree outran the 10s tier. Killing any of the four mid-run is the
+# same bad outcome as a killed push, only locally: a half-replayed rebase, a
+# half-merged tree, a detached index, or a stash entry holding work the tree no
+# longer has.
 #
 # `add` reads and hashes everything in its scope, and its widest scope is the
 # whole tree — `add -A` after a fix pass, `add -u` after a lockfile
@@ -184,7 +187,7 @@ _PATH_LISTING = frozenset({"diff", "ls-files", "status"})
 # dirty-tree check could not finish, on a tree that was clean.
 _UNBOUNDED = frozenset({
     "worktree", "commit", "push", "rebase", "checkout", "stash", "add",
-    "status",
+    "status", "merge",
 })
 
 # The forms of an `_UNBOUNDED` subcommand whose cost is not the tree's after

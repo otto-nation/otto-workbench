@@ -122,6 +122,8 @@
               "comments_escalate",
               "ci_fix",
               "ci_verify",
+              "ci_plan",
+              "ci_implement",
               "rebase",
               "prepush_fix",
               "describe",

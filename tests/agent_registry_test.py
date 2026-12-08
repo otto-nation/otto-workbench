@@ -62,6 +62,8 @@ class TestPhaseDomains:
             Phase.COMMENTS_ESCALATE: PhaseDomain.COMMENTS,
             Phase.CI_FIX: PhaseDomain.CI,
             Phase.CI_VERIFY: PhaseDomain.CI,
+            Phase.CI_PLAN: PhaseDomain.CI,
+            Phase.CI_IMPLEMENT: PhaseDomain.CI,
             Phase.REBASE: PhaseDomain.REBASE,
             Phase.PREPUSH_FIX: PhaseDomain.REBASE,
             Phase.DESCRIBE: PhaseDomain.DESCRIBE,
@@ -103,6 +105,8 @@ class TestPhaseThinkingDefaults:
             Phase.COMMENTS_ESCALATE: Thinking.MEDIUM,
             Phase.CI_FIX: None,
             Phase.CI_VERIFY: Thinking.LOW,
+            Phase.CI_PLAN: Thinking.MEDIUM,
+            Phase.CI_IMPLEMENT: Thinking.LOW,
             # Nor did any prompt-shaped call, which had no way to name one:
             # ai_backend.prompt took no thinking argument until they became
             # phases. Their default is still the backend's.
@@ -142,6 +146,8 @@ class TestPhaseMaxTurnsDefaults:
             Phase.COMMENTS_ESCALATE: 16,
             Phase.CI_FIX: 20,
             Phase.CI_VERIFY: 15,
+            Phase.CI_PLAN: 16,
+            Phase.CI_IMPLEMENT: 16,
             Phase.PREPUSH_FIX: 20,
         }
         assert {
@@ -163,7 +169,7 @@ class TestPhaseBudgetDefaults:
         assert pinned == {
             Phase.COMMENTS_FIX, Phase.COMMENTS_VERIFY, Phase.COMMENTS_PLAN,
             Phase.COMMENTS_IMPLEMENT, Phase.COMMENTS_ESCALATE, Phase.CI_FIX,
-            Phase.CI_VERIFY, Phase.PREPUSH_FIX,
+            Phase.CI_VERIFY, Phase.CI_PLAN, Phase.CI_IMPLEMENT, Phase.PREPUSH_FIX,
         }
 
     def test_preserves_current_caps(self):
@@ -227,7 +233,8 @@ class TestPhaseShapes:
             Phase.FIX, Phase.FIX_VERIFY, Phase.COMMENTS_FIX,
             Phase.COMMENTS_VERIFY, Phase.COMMENTS_PLAN,
             Phase.COMMENTS_IMPLEMENT, Phase.COMMENTS_ESCALATE,
-            Phase.CI_FIX, Phase.CI_VERIFY, Phase.PREPUSH_FIX,
+            Phase.CI_FIX, Phase.CI_VERIFY, Phase.CI_PLAN, Phase.CI_IMPLEMENT,
+            Phase.PREPUSH_FIX,
         }
 
     def test_only_the_stateless_phases_are_prompts(self):
@@ -474,6 +481,35 @@ class TestCommentsPlanImplementEscalate:
         assert Phase.COMMENTS_ESCALATE not in READ_ONLY_FIX_PHASES
         assert not agent.registry.is_read_only_fix_phase("")
         assert not agent.registry.is_read_only_fix_phase("nope")
+
+
+class TestCIPlanImplement:
+    """The CI pair mirrors the comments pair and runs no escalation."""
+
+    def test_plan_is_deep_medium_fix_read_only_one_shot_and_light_floored(self):
+        spec = PHASES[Phase.CI_PLAN]
+        assert spec.tier is Tier.DEEP
+        assert spec.thinking is Thinking.MEDIUM
+        assert spec.shape is PhaseShape.FIX
+        assert spec.template_for() == "plan-ci.md"
+        assert Phase.CI_PLAN in READ_ONLY_FIX_PHASES
+        assert Phase.CI_PLAN in ONE_SHOT_FIX_PHASES
+        assert Phase.CI_PLAN in LIGHT_FLOOR_PHASES
+        assert Phase.CI_PLAN not in RETRYABLE_FIX_PHASES
+        assert agent.registry.is_read_only_fix_phase("ci_plan")
+        assert not agent.registry.is_verify_phase("ci_plan")
+
+    def test_implement_is_standard_low_fix_and_retryable(self):
+        spec = PHASES[Phase.CI_IMPLEMENT]
+        assert spec.tier is Tier.STANDARD
+        assert spec.thinking is Thinking.LOW
+        assert spec.shape is PhaseShape.FIX
+        assert spec.template_for() == "implement-ci.md"
+        assert Phase.CI_IMPLEMENT not in READ_ONLY_FIX_PHASES
+        assert Phase.CI_IMPLEMENT not in ONE_SHOT_FIX_PHASES
+        assert Phase.CI_IMPLEMENT not in LIGHT_FLOOR_PHASES
+        assert Phase.CI_IMPLEMENT in RETRYABLE_FIX_PHASES
+        assert not agent.registry.is_read_only_fix_phase("ci_implement")
 
 
 class TestFocusPhase:

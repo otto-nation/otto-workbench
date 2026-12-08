@@ -376,6 +376,25 @@ class TestTemplateRendering:
         ))
         assert not left, f"{name} left: {left}"
 
+    @pytest.mark.parametrize("phase", [Phase.CI_PLAN, Phase.CI_IMPLEMENT])
+    def test_staged_ci_templates_need_only_what_the_engine_supplies(self, phase):
+        """`CIFixAdapter.template_vars` is empty, so nothing else may be named."""
+        name = PHASES[phase].template_for()
+        left = _unsubstituted(agent.templates.render(
+            name,
+            branch_name="b",
+            repo="o/r",
+            tracking_content="items",
+            tracking_file="t.md",
+            answer_format="boxes",
+            execution_claim_guard="guard",
+            worktree_block="wt",
+            generated_block="gen",
+            role_block="role",
+            max_turns="16",
+        ))
+        assert not left, f"{name} left: {left}"
+
     def test_the_comments_adapter_declares_the_gate_s_own_phase(self):
         """The one domain that runs a gate must name the gate's phase.
 
@@ -427,6 +446,8 @@ class TestTemplateRendering:
             PHASES[Phase.COMMENTS_PLAN].template_for(),
             PHASES[Phase.COMMENTS_IMPLEMENT].template_for(),
             PHASES[Phase.COMMENTS_ESCALATE].template_for(),
+            PHASES[Phase.CI_PLAN].template_for(),
+            PHASES[Phase.CI_IMPLEMENT].template_for(),
         }
         uncovered = sorted(
             name for name in _template_files() - covered

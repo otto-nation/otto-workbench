@@ -42,6 +42,8 @@
     "config:agent.phases.*.thinking=off",
     "config:agent.phases.*.thinking=xhigh",
     "config:agent.phases=ci_fix",
+    "config:agent.phases=ci_implement",
+    "config:agent.phases=ci_plan",
     "config:agent.phases=ci_verify",
     "config:agent.phases=comments_escalate",
     "config:agent.phases=comments_fix",

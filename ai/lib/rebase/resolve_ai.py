@@ -10,7 +10,6 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import cache
 from pathlib import Path
 
 import agent.invoke
@@ -350,6 +349,19 @@ def dropped_change_hint(losses: tuple[survival.Loss, ...]) -> str:
     ) + "\n"
 
 
+def _chunked_answer_verdict(
+    filepath: str, stages: conflicts.StageTexts, content: str,
+    blocks: list[ConflictBlock], text: str,
+) -> AnswerVerdict:
+    """Parse a chunked answer, splice it, and audit the spliced file."""
+    parsed = conflicts.parse_chunked_resolutions(text, blocks)
+    if not parsed.ok:
+        return AnswerVerdict(None, parsed.reason, ())
+    spliced = conflicts.splice_resolutions(content, blocks, parsed.resolutions)
+    wrapped = f"{conflicts.RESOLVE_BEGIN}\n{spliced}{conflicts.RESOLVE_END}\n"
+    return judge_answer(filepath, stages, wrapped)
+
+
 # ── Resolution paths ─────────────────────────────────────────────────────
 
 def resolve_full_file(
@@ -365,8 +377,9 @@ def resolve_full_file(
     file through parses perfectly. So an answer is usable only once it parses
     *and* keeps every clean change — the same judgement the commit hook makes,
     applied before the file is written rather than after it is staged. The
-    chunked path needs no such check: it splices answers into the conflict
-    blocks alone, and the merged lines around them are never in its hands.
+    chunked path runs the same audit on the spliced file: a conflict block can
+    still restore a target deletion or drop a target change git had placed in
+    the markers.
     """
     stages = conflicts.stage_texts(filepath, cwd, orientation=orientation)
 
@@ -460,46 +473,46 @@ def resolve_chunked(
     commit_diff = conflicts.get_commit_diff(
         filepath, cwd, orientation=orientation,
     )
-    sides = cache(lambda: conflicts.stage_texts(
+    stages = conflicts.stage_texts(
         filepath, cwd, orientation=orientation,
-    ))
+    )
     prompt = build_chunked_prompt(
         filepath, blocks, sha, subject, commit_diff, target_ref=target_ref,
-        orientation=orientation, base=sides().base,
+        orientation=orientation, base=stages.base,
     )
     tinfo(trail, "chunked_resolve", f"using chunked resolution for {filepath}",
            data={"blocks": len(blocks), "total_lines": content.count("\n") + 1})
-    # The stages do not change between retries, so whether they parse is
-    # settled once rather than once per distinct spliced answer.
-    sides_parse = cache(lambda: _sides_parse(filepath, sides))
 
-    # The checker is an external process, and one spliced file is judged by
-    # `usable`, by `retry_hint`, and once more after the prompt returns, so each
-    # distinct file is checked once and the verdict shared.
-    @cache
-    def syntax_failure(spliced: str) -> str:
-        return _syntax_failure(filepath, spliced, sides_parse)
+    # One answer is judged by `usable`, by `retry_hint`, and once more after
+    # the prompt returns; `survival.audit` is diff-based, so each distinct
+    # spliced file is judged once and the verdict shared.
+    verdicts: dict[str, AnswerVerdict] = {}
 
-    def chunked_failure(text: str) -> str:
-        parsed = conflicts.parse_chunked_resolutions(text, blocks)
-        if not parsed.ok:
-            return parsed.reason
-        spliced = conflicts.splice_resolutions(
-            content, blocks, parsed.resolutions,
-        )
-        return syntax_failure(spliced)
+    def judge(text: str) -> AnswerVerdict:
+        if text not in verdicts:
+            verdicts[text] = _chunked_answer_verdict(
+                filepath, stages, content, blocks, text,
+            )
+        return verdicts[text]
+
+    def retry_hint(text: str) -> str:
+        verdict = judge(text)
+        if verdict.losses:
+            return dropped_change_hint(verdict.losses)
+        return hint_for_reason(verdict.reason)
 
     answer = agent.invoke.run_prompt(
         Phase.REBASE, prompt, cwd=cwd,
         label=f"chunked resolution for {filepath}",
-        usable=lambda s: not chunked_failure(s),
+        usable=lambda s: judge(s).usable,
         task="conflict-resolve-chunked",
         # The parser's own failure reason picks the correction. Discarding it
         # and taking the default is what sent a lecture about emitting markers
         # to an answer whose markers were perfect and whose mistake was
         # repeating the context back. A spliced file that does not parse is
-        # the same contract: the retry is told the checker's message.
-        retry_hint=lambda text: hint_for_reason(chunked_failure(text)),
+        # the same contract: the retry is told the checker's message. A splice
+        # that dropped a merged change is told which.
+        retry_hint=retry_hint,
         **billed_to(trail),
     )
     if answer.exit_code != 0:
@@ -533,22 +546,30 @@ def resolve_chunked(
         core.log.dim(f"Trimmed echoed context from {parsed.repaired} block(s) "
                 f"in {filepath}")
 
-    resolved_content = conflicts.splice_resolutions(
-        content, blocks, parsed.resolutions,
-    )
-    syntax_reason = syntax_failure(resolved_content)
-    if syntax_reason:
+    verdict = judge(answer.text)
+    if verdict.resolved is None:
         tfail(
             trail, "resolve_conflicts",
             f"failed to parse resolution for {filepath}",
             output=answer.text,
-            data={"filepath": filepath, "reason": syntax_reason},
+            data={"filepath": filepath, "reason": verdict.reason},
         )
         core.log.error(
-            f"Failed to parse resolution for {filepath} ({syntax_reason})"
+            f"Failed to parse resolution for {filepath} ({verdict.reason})"
         )
         return None
-    full_path.write_text(resolved_content)
+    if verdict.losses:
+        tfail(
+            trail, "resolve_conflicts",
+            f"resolution for {filepath} discards merged changes",
+            output=answer.text,
+            data={"filepath": filepath,
+                  "losses": [loss.describe() for loss in verdict.losses]},
+        )
+        core.log.error(f"Resolution for {filepath} throws away {len(verdict.losses)} change(s) "
+                       "git had merged cleanly — not writing it")
+        return None
+    full_path.write_text(verdict.resolved)
     if not conflicts.git_add(filepath, cwd):
         return None
     core.log.ok(f"Resolved: {filepath} ({len(blocks)} conflict(s), chunked)")

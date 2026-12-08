@@ -1715,7 +1715,7 @@ Called when a PR opens (`--pr`) and when it merges (`--status shipped`) so a doc
 | Flag | Description |
 |------|-------------|
 | `-V`, `--version` | print version and exit. |
-| `--branch` `<branch>` | the branch the documents name in their frontmatter. Required. |
+| `--branch` `<branch>` | the branch the documents name in their frontmatter. |
 | `--status` `<draft\|approved\|in-progress\|shipped\|parked\|superseded>` | the status to set. |
 | `--pr` `<pr>` | the PR number to set. |
 | `--repo-dir` `<repo-dir>` | a checkout of the repository (default: the current directory). |

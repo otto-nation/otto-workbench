@@ -9591,12 +9591,12 @@ other line as it was. This is how a document's state follows its work: the PR op
 documents name it, the PR merges and they are `shipped`.
 
 The rewritten text is judged by `core.workspace_docs.parse` — the contract the write guards
-use — before anything is written, so an update the contract refuses (`shipped` with no `pr`,
-`in-progress` on a draft's `not-created` branch) leaves that file untouched and says why. A
+use — before anything is written, so an update the contract refuses (`shipped` with no `pr`)
+leaves that file untouched and says why. A
 file is replaced atomically, keeping its mode. A sentinel branch (`not-created`, `n/a`) names
 no branch and would match every draft, so it is refused rather than searched for.
 
-Public: `Edit`, `Outcome`, `Update`, `set_fields`.
+Public: `Edit`, `Outcome`, `Update`, `set_fields`, `validate`.
 
 ## Command entry points
 

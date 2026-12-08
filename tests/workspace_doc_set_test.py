@@ -222,8 +222,10 @@ def test_cli_usage_errors_exit_2_in_an_ordinary_clone(tmp_path):
         assert result.returncode == 2
 
 
-def test_cli_rejects_a_non_ascii_digit_pr(container):
-    assert run_cli(container, "--branch", "feat/x", "--pr", "\u00b2").returncode == 2
+@pytest.mark.parametrize("number", ["\u00b2", "\u0663"])
+def test_cli_rejects_a_non_ascii_digit_pr(container, number):
+    # U+0663 is an Arabic-Indic three: int() reads it as 3, so only the ASCII guard refuses it.
+    assert run_cli(container, "--branch", "feat/x", "--pr", number).returncode == 2
 
 
 def test_crlf_document_keeps_its_line_endings(container):

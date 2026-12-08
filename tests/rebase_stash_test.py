@@ -79,8 +79,11 @@ def _has_our_stash():
 
 
 def _no_rebase():
-    return mock.patch.object(rebase.inspect, "rebase_in_progress",
-                             return_value=False)
+    return mock.patch.multiple(
+        rebase.inspect,
+        rebase_in_progress=mock.Mock(return_value=False),
+        merge_in_progress=mock.Mock(return_value=False),
+    )
 
 
 class TestAutoStashRef:

@@ -78,7 +78,7 @@ def test_a_rebase_request_is_pr_update():
     assert "--squash" not in flags
 
     implementation = _section(SUBAGENTS.read_text(), "Implementation")
-    assert "pr update --fix --repo-dir" in implementation
+    assert "pr update --fix --strategy rebase --repo-dir" in implementation
     assert "git rebase" in implementation
 
 

@@ -293,6 +293,24 @@ class TestSpawnIsolation:
 
         assert run.call_args.kwargs["kill_process_group"] is True
 
+    def test_the_queue_wait_is_bounded_below_the_tool_budget(self, tmp_path, monkeypatch):
+        """A queued `pr` call must answer 75 before `_run_script` kills it.
+
+        A wait inherited from the server's own environment (here an hour, the
+        queue's default) would put the kill back ahead of the queue's answer,
+        so the child is handed the bound whatever the parent exported.
+        """
+        monkeypatch.setenv("OTTO_QUEUE_WAIT_S", "3600")
+        script = _write_executable(tmp_path / "waiter", """\
+            #!/usr/bin/env bash
+            printf '%s' "$OTTO_QUEUE_WAIT_S"
+        """)
+
+        result = server._run_script([str(script)], 30)
+
+        assert result.stdout == "270"
+        assert float(result.stdout) < server.TOOL_CALL_BUDGET
+
     def test_a_timed_out_script_comes_back_as_a_result(self, tmp_path):
         """Both call sites branch on the code; neither has an except clause."""
         script = _write_executable(tmp_path / "sleeper", """\

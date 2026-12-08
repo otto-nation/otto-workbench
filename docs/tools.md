@@ -540,6 +540,13 @@ the worktree back and are named in the summary. Every path the check forgives is
 written to `~/.local/state/workbench/logs/wt-cleanup.log` with its reason, so a
 removal this widens can be audited afterwards.
 
+A worktree whose working-tree state `wt list` could not read is skipped, merged
+or not. `wt list` has an internal time limit; on a loaded machine it exits 0
+with the rows it finished and `worktree.changes` null on the rest, and null is
+not "clean" — it is "not known", and a removal cannot be taken back. The skip is
+per row, logged as SKIP-UNREAD, and a non-quiet run ends with one warning
+counting them; a rerun may read them. `--count` does not include them.
+
 A worktree a live `pr` run is working in — one whose checkout lock
 (`core.run_lock`, asked through `lib/run_lock_cli.py held-tree`) is held —
 is skipped, merged or not, and so is one the probe could not answer for.

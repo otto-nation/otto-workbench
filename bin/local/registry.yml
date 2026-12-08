@@ -269,6 +269,11 @@ tools:
     visibility: brief
     description: "Generates the herdr-app theme JSON files from the palettes in ai/herdr/app/palettes, and the mods' brand.generated.js (--terminal DIR, --mods-lib DIR)"
 
+  - name: sync-web-board-fonts
+    permission: false
+    visibility: brief
+    description: "Re-vendors the brand fonts into ai/herdr/web/public/brand from the pinned @otto-nation/brand package; --check exits 1 when the vendored copy has drifted (--brand DIR)"
+
   - name: generate-public-surface
     permission: false
     visibility: brief

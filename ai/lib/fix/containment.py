@@ -132,10 +132,9 @@ def worktree_tree(workdir: str | Path) -> WorktreeTree:
 
     The temporary index is seeded from ``HEAD`` when there is one, so a tracked
     file under a ``.gitignore`` path still has an entry that ``add -A`` updates.
-    A positively unborn repo skips the seed and records no ``head``; a ``HEAD`` that
-cannot be read fails the snapshot. Failed reads return
-    ``WorktreeTree(ok=False)`` and warn; callers must not treat that as an empty
-    tree.
+    A positively unborn repo skips the seed and records no ``head``. Failed
+    reads, an unreadable ``HEAD`` included, return ``WorktreeTree(ok=False)`` and
+    warn; callers must not treat that as an empty tree.
     """
     workdir = Path(workdir)
     with tempfile.TemporaryDirectory(prefix="fix-snap-") as tmp:

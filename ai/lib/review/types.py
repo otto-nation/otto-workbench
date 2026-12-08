@@ -545,6 +545,23 @@ class Disposition(StrEnum):
     FALSIFIED = "falsified"
 
 
+def disposition_annotation(disposition: Disposition, unverified: bool, reason: str) -> str:
+    """The `*(…)*` a rendered line ends with for this answer, or "" for none.
+
+    A fix the gate could not stand behind is `unverified`; a decline or a skip
+    names itself; every other answer leaves the line as it was.
+    """
+    if disposition is Disposition.FIXED and unverified:
+        word = "unverified"
+    elif disposition is Disposition.DECLINED:
+        word = "declined"
+    elif disposition is Disposition.SKIPPED:
+        word = "skipped"
+    else:
+        return ""
+    return f"*({word} — {reason})*" if reason else f"*({word})*"
+
+
 # Dispositions that persist as a claim answer. OPEN, UNREACHED and FIXED drop
 # the key at the fold; anything else is dropped on read.
 CLAIM_ANSWERS = frozenset({

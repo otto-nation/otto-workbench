@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "summary": "4 findings across 3 files in 2 groups. Synthesis agent failed \u2014 findings below are from individual group reviews.",
   "approach": null,
   "findings": [
@@ -87,7 +87,6 @@
       "note": "reviewed; flag parsing."
     }
   ],
-  "static_analysis": "",
   "failures": [
     {
       "agent": "synthesis",
@@ -112,5 +111,6 @@
     }
   ],
   "ledger": [],
-  "extra": []
+  "extra": [],
+  "static": []
 }

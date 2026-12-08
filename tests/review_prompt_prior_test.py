@@ -28,7 +28,7 @@ from review.prompt_prior import (
 from review_behaviours_support import behaviour
 from review_claims_support import claim
 from review_focus_support import user_area
-from review_record_support import finding, record
+from review_record_support import finding, nesting_static, record
 
 
 def _stored(*findings, rec=None, **fields) -> StoredReview:
@@ -44,16 +44,7 @@ PRIOR_WITH_INTERNAL = record(
         TriageEntry("a.py", "**Tier 2** (application logic)"),
         TriageEntry("b.py", "**Tier 3** (generated)"),
     ),
-    static_analysis=(
-        "<details>\n"
-        "<summary>Static Analysis (1 violation)</summary>\n"
-        "\n"
-        "### Nesting depth\n"
-        "\n"
-        "- **`a.py:42`** — depth 3 exceeds limit 2 (in main())\n"
-        "\n"
-        "</details>"
-    ),
+    static=nesting_static(),
 )
 
 

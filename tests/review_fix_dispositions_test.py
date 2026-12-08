@@ -33,7 +33,7 @@ OUTCOMES = [
 def _answered():
     from dataclasses import replace
     record = apply_outcomes(fixture_record("fix_annotated", "before.json"), OUTCOMES)
-    return replace(record, static_analysis=apply_static_outcomes(record.static_analysis, OUTCOMES))
+    return replace(record, static=apply_static_outcomes(record.static, OUTCOMES))
 
 
 def test_the_answered_review_renders_as_todays_fix_pass_wrote_it():

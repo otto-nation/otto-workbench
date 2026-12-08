@@ -17,6 +17,7 @@ from review.document import ReviewHeader
 from review.paths import FILENAME_PRIOR_RECORD, FILENAME_RECORD
 import review.store
 from review.store import read_prior
+from review.static_types import CheckerResult, StaticViolation
 from review.record import (
     SCHEMA_VERSION, AgentFailure, Disposition, FocusArea, FocusSource, LedgerLine, ProseSection,
     RecordFinding, ReviewRecord, SeveritySection, TriageEntry,
@@ -57,18 +58,33 @@ class TestOnDisk:
         assert [f.id for f in loaded.visible] == ["S1", "N1"]
         assert loaded.findings[1].disposition is Disposition.DECLINED
 
-    def test_it_is_stamped_with_schema_version_2(self, tmp_path):
+    def test_it_is_stamped_with_schema_version_3(self, tmp_path):
         save_record(tmp_path, _record())
         payload = json.loads((tmp_path / FILENAME_RECORD).read_text())
-        assert payload["schema_version"] == SCHEMA_VERSION == 2
+        assert payload["schema_version"] == SCHEMA_VERSION == 3
         assert payload["findings"][1]["disposition"] == "declined"
 
     def test_an_absent_record_is_none_not_empty(self, tmp_path):
         assert load_record(tmp_path) is None
 
     def test_a_record_from_another_schema_version_is_stale(self, tmp_path):
-        (tmp_path / FILENAME_RECORD).write_text(json.dumps({"schema_version": 3}))
+        (tmp_path / FILENAME_RECORD).write_text(json.dumps({"schema_version": 4}))
         assert load_record(tmp_path) is None
+
+    def test_a_schema_2_record_holding_a_static_section_string_is_stale(self, tmp_path):
+        (tmp_path / FILENAME_RECORD).write_text(json.dumps(
+            {"schema_version": 2, "static_analysis": "All checks passed."},
+        ))
+        assert load_record(tmp_path) is None
+
+    def test_static_results_round_trip_with_their_dispositions(self, tmp_path):
+        violation = StaticViolation(
+            file="a.py", line=3, message="deep", context="in f()", id="SA1",
+            disposition=Disposition.FIXED, unverified=True, reason="no check",
+        )
+        result = CheckerResult("Nesting depth", (violation,), 2, scoped_to_added=True)
+        save_record(tmp_path, ReviewRecord(static=(result,)))
+        assert load_record(tmp_path).static == (result,)
 
     def test_a_json_list_is_stale_without_a_schema_warning(self, tmp_path):
         (tmp_path / FILENAME_RECORD).write_text("[]")
@@ -296,7 +312,7 @@ def test_a_schema_1_prior_is_upgraded_too(tmp_path):
 
 
 # passes-at-base: none of these versions was ever readable; the upgrade must not widen that
-@pytest.mark.parametrize("version", [None, 0, 3, "1"])
+@pytest.mark.parametrize("version", [None, 0, 2, 4, "1"])
 def test_an_unknown_schema_is_stale(tmp_path, version):
     (tmp_path / FILENAME_RECORD).write_text(json.dumps({"schema_version": version, "summary": "s"}))
     assert load_record(tmp_path) is None

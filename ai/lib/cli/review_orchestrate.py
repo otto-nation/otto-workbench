@@ -86,7 +86,7 @@ from review.pipeline import (
     run_multi_phase, run_single_agent,
 )
 from review.static_analysis import (
-    added_lines, format_static_analysis, run_static_analysis,
+    added_lines, run_static_analysis,
 )
 import agent.backend
 

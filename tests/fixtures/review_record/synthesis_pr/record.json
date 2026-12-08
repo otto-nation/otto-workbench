@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "summary": "Adds speech-to-text in the composer behind a mic button. The endpoint is hardened for cross-origin use. The remaining findings are robustness issues; none blocks.",
   "approach": null,
   "findings": [
@@ -99,7 +99,6 @@
       "note": "reviewed; types and constant only."
     }
   ],
-  "static_analysis": "",
   "failures": [
     {
       "agent": "disprove",
@@ -128,5 +127,6 @@
     }
   ],
   "ledger": [],
-  "extra": []
+  "extra": [],
+  "static": []
 }

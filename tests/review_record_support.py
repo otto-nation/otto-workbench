@@ -60,11 +60,21 @@ def written_review(directory: Path) -> Path:
 
 
 def fixture_record(case: str, name: str = "record.json"):
-    """A fixture case's record, as `save_record` wrote it at schema 2."""
+    """A fixture case's record, as `save_record` wrote it at schema 3."""
     from review.record import load_record
     rec = load_record(FIXTURES / case, name)
     assert rec is not None, f"{case}/{name} did not load"
     return rec
+
+
+def nesting_static(files_checked: int = 3):
+    """One Nesting depth result holding one violation, as a record's `static` field."""
+    from review.static_types import CheckerResult, StaticViolation
+    return (CheckerResult(
+        "Nesting depth",
+        (StaticViolation("a.py", 42, "depth 3 exceeds limit 2", "in main()", "SA1"),),
+        files_checked,
+    ),)
 
 
 def finding(fid: str, body: str = "x", *, path: str = "a.py", line: int | None = 1, **fields):

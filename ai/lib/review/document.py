@@ -251,12 +251,13 @@ def _record_section(record: ReviewRecord, header: str) -> str:
         )
     by_key = {
         SECTION_SUMMARY.lower(): record.summary,
-        SECTION_STATIC_ANALYSIS.lower(): record.static_analysis,
     }
     if key in by_key:
         return by_key[key].strip()
     # review.render imports this module; a top-level import here is circular.
-    from review.render import failures_body, ledger_line, triage_line
+    from review.render import failures_body, ledger_line, static_body, triage_line
+    if key == SECTION_STATIC_ANALYSIS.lower():
+        return static_body(record).strip()
     if key == SECTION_PRIOR_FINDINGS.lower():
         return "\n".join(ledger_line(e) for e in record.ledger).strip()
     if key == SECTION_FILE_TRIAGE.lower():

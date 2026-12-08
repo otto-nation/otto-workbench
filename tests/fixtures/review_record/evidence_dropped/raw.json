@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "summary": "The retry loop is a good direction, but M1 blocks: the timeout is never honoured.",
   "approach": null,
   "findings": [
@@ -55,7 +55,6 @@
       "note": "reviewed; nothing to report."
     }
   ],
-  "static_analysis": "",
   "failures": [],
   "verdict": "**Request changes.** M1 must be fixed before merge.",
   "severity_sections": [
@@ -69,5 +68,6 @@
     }
   ],
   "ledger": [],
-  "extra": []
+  "extra": [],
+  "static": []
 }

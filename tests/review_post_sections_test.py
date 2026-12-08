@@ -22,7 +22,7 @@ from review.types import PriorDisposition, ReviewMeta, SEVERITIES  # noqa: E402
 from review_behaviours_support import behaviour  # noqa: E402
 from review_claims_support import claim  # noqa: E402
 from review_focus_support import area, user_area  # noqa: E402
-from review_record_support import finding, record  # noqa: E402
+from review_record_support import finding, nesting_static, record  # noqa: E402
 
 
 def _body_findings(rec):
@@ -45,14 +45,14 @@ RICH = record(
     focus=(user_area("Locking"),), claims=(claim(),), behaviours=(behaviour(),),
     failures=(AgentFailure("disprove", "timed out", "failed", recoverable=True),),
     extra=(ProseSection("Review gaps", "- group 2"),),
-    static_analysis="### Nesting depth\n1 violation in 1 of 3 files checked",
+    static=nesting_static(),
 )
 
 REVIEW = record(
     finding("M1", "missing error check", path="handler.go", line=11),
     finding("S1", "unused variable", path="handler.go", line=25),
     summary="Clean refactor with good test coverage.",
-    static_analysis="### Nesting depth\n1 violation in 1 of 3 files checked",
+    static=nesting_static(),
 )
 
 

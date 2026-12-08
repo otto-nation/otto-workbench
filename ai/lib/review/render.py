@@ -22,6 +22,7 @@ from review.record import (
     Question, RecordFinding, ReviewRecord, TriageEntry, VerifiedNote,
 )
 from review.phase_runs import phases_line
+from review.static_analysis import format_static_analysis
 from review.types import SEVERITIES, Finding, ReviewMeta, severity_by_key
 from review.verdict import comment_verdict_line, verdict_line
 
@@ -297,6 +298,11 @@ def _severity_sections(record: ReviewRecord, sids: bool, evidence: bool) -> list
     return out
 
 
+def static_body(record: ReviewRecord) -> str:
+    """The Static Analysis section's text, rendered from the record's typed results."""
+    return format_static_analysis(record.static)
+
+
 def _sections(record: ReviewRecord, sids: bool, evidence: bool,
               verdict: str = "") -> list[ProseSection]:
     """Every section the record holds, in spec §2's order, with today's Claims, Test evidence and harness sections slotted in: File Triage, Agent Failures, Summary, Focus, Questions, Claims, Test evidence, findings, Verified, Prior findings, extra, Static Analysis."""
@@ -328,8 +334,8 @@ def _sections(record: ReviewRecord, sids: bool, evidence: bool,
     if record.ledger:
         sections.append(ProseSection(SECTION_PRIOR_FINDINGS, "\n".join(ledger_line(e) for e in record.ledger)))
     sections += list(record.extra)
-    if record.static_analysis:
-        sections.append(ProseSection(SECTION_STATIC_ANALYSIS, record.static_analysis))
+    if record.static:
+        sections.append(ProseSection(SECTION_STATIC_ANALYSIS, static_body(record)))
     return sections
 
 

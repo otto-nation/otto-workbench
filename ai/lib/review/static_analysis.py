@@ -4,36 +4,39 @@ Runs machine-checkable tools against changed files and formats violations
 for inclusion in review output. Each checker is a plain function with the
 signature: (changed_files: list[str], wt_path: str) -> CheckerResult | None.
 
-A violation is work, not just a note. Each one carries an `SA<n>` id and a
-checkbox, which is what lets the fix pass take them as items and write back
-what it did about each, in the same spellings a finding gets: a ticked box, a
-`*(skipped — …)*`, a `*(declined — …)*`, or the line left alone for work the
-pass never reached. `review.fix` owns that side; what lives here is the
-spelling both ends read.
+A violation is work, not just a note. Each one carries an `SA<n>` id, which is
+what lets the fix pass take them as items and record what it did about each on
+the violation's own `disposition`, the vocabulary a finding uses. The section is
+rendered from those typed violations (`format_static_analysis`) and is never
+parsed or edited: a ticked box for a fix, `*(skipped — …)*`, `*(declined — …)*`,
+or an untouched line for work the pass never reached. `review.fix` owns writing
+the dispositions; the types are in `review.static_types`, re-exported here.
 
-Those spellings do not survive a round on their own. This section is a fresh
-render of a fresh scan every review, so what one pass wrote onto it is gone by
-the next — which is right for a fix (the violation is gone too) and wrong for a
-decline, whose whole point is that the depth stays and is deliberate. A decline
-is therefore kept in the review's sidecar, as `ReviewMeta.static_declined`,
-keyed by `StaticViolation.site` rather than by the `SA<n>` id that renumbers.
-`format_static_analysis` takes that mapping back and re-renders the annotation,
-so the verdict a reader sees outlives the render it was written on.
+A disposition does not survive a round on its own. The results are a fresh scan
+every review, so what one pass recorded is gone by the next — which is right for
+a fix (the violation is gone too) and wrong for a decline, whose whole point is
+that the depth stays and is deliberate. A decline is therefore kept in the
+review's sidecar, as `ReviewMeta.static_declined`, keyed by
+`StaticViolation.site` rather than by the `SA<n>` id that renumbers.
+`mark_declined` takes that mapping back and sets the disposition again, so the
+verdict a reader sees outlives the scan it was written on.
 """
 
 # doc-group: pipeline
 
 from __future__ import annotations
 
-import hashlib
 import os
 import re
 import sys
-from dataclasses import dataclass
+from dataclasses import replace
 from pathlib import Path
 from typing import Callable
 
 from review.document import SECTION_STATIC_ANALYSIS
+from review.record import defuse
+from review.static_types import STATIC_ID_PREFIX, CheckerResult, StaticViolation
+from review.types import Disposition
 import core.log
 from core.text import plural
 import git.client
@@ -43,78 +46,6 @@ import git.client
 # added nothing — the two would otherwise both read as an empty set and silence
 # every violation.
 AddedLines = dict[str, frozenset[int]]
-
-# The prefix a static violation's id carries. It cannot be read as a finding:
-# `review.artifacts`' ID pattern wants a severity key plus digits, and the `A`
-# in `SA1` is not one — so the two work streams never claim each other's ids.
-# `test_static_analysis` holds that, because it is a property of a pattern in
-# another module.
-STATIC_ID_PREFIX = "SA"
-
-# One violation's line, as the fix pass reads it back to record an outcome.
-# Anchored at the head — the box and the id open the line — so prose quoting an
-# id later in a line is not mistaken for a declaration of one.
-STATIC_ID_RE = re.compile(rf"^- \[([ x])\] \*\*\[({STATIC_ID_PREFIX}\d+)\]\*\*")
-
-
-@dataclass
-class StaticViolation:
-    file: str
-    line: int
-    message: str
-    context: str = ""
-    # Assigned by `run_static_analysis` once every checker has answered, so the
-    # numbering runs over the whole section rather than restarting per checker.
-    # Empty on a violation built by hand, which is the tell that it never went
-    # through that call and so is not addressable by the fix pass.
-    id: str = ""
-
-    def describe(self) -> str:
-        """The one line this violation is reported under, location included.
-
-        What the fix pass's commit body prints for it. A static violation has no
-        prose body to take a first line from — the message *is* the whole claim —
-        so the location has to be in the line or the row names nothing findable.
-        """
-        detail = f"{self.message} ({self.context})" if self.context else self.message
-        return f"{self.file}:{self.line} — {detail}"
-
-    @property
-    def site(self) -> str:
-        """What this violation is about, across rounds: a file and a function.
-
-        `SA<n>` is a position in one rendering and means nothing in the next —
-        fix the first of two violations and the survivor inherits `SA1`. So an
-        outcome recorded against an id cannot be read back a round later, and
-        anything that has to persist is keyed on this instead.
-
-        Deliberately not the line number. A line moves whenever anything above
-        it does, so keying on it would lose the identity on an unrelated edit,
-        which is the failure mode this exists to avoid. A function is the unit
-        the fix acts on anyway — flattening is per function — so two violations
-        sharing a site are one piece of work and *should* share an identity.
-
-        Hashed rather than stored whole so the value is a fixed width in a
-        sidecar and carries no path for a reader to be tempted to parse.
-        """
-        return hashlib.sha256(
-            f"{self.file}\x00{self.context}".encode()
-        ).hexdigest()[:12]
-
-
-@dataclass
-class CheckerResult:
-    name: str
-    violations: list[StaticViolation]
-    files_checked: int
-    # Whether these violations are known to sit on lines the branch added.
-    # False is "the whole file was measured", which is a fair report and not a
-    # work list: `review.fix._static_items` takes nothing from an unscoped
-    # result rather than asking an agent to flatten code the branch never
-    # touched. Defaults False so a result built anywhere but `run_static_
-    # analysis` — a test, a future caller — is treated as the unscoped kind.
-    scoped_to_added: bool = False
-
 
 _WORKBENCH_LIB = str(Path(__file__).resolve().parent.parent.parent.parent / "lib")
 if _WORKBENCH_LIB not in sys.path:
@@ -324,44 +255,81 @@ def run_static_analysis(
         result = checker(changed_files, wt_path, added)
         if result is not None:
             results.append(result)
-    # Numbered here rather than inside each checker: the ids run over the whole
-    # section, and a checker numbering its own would restart at 1 and hand two
-    # violations the same id the moment a second checker is registered.
-    # `all_violations` is the section's own reading order, so the numbering a
-    # reader sees is contiguous down the page.
-    for n, violation in enumerate(all_violations(results), start=1):
-        violation.id = f"{STATIC_ID_PREFIX}{n}"
-    return results
+    return number_violations(results)
 
 
-def _violation_line(v: StaticViolation, declined: dict[str, str] | None = None) -> str:
+def number_violations(results: list[CheckerResult]) -> list[CheckerResult]:
+    """`results` with every violation numbered `SA1…` in the section's reading order.
+
+    Numbered over the whole list rather than inside each checker: a checker
+    numbering its own would restart at 1 and hand two violations the same id the
+    moment a second checker is registered. `all_violations` is the section's own
+    reading order, so the numbering a reader sees is contiguous down the page.
+    Mutates no argument.
+    """
+    numbered, n = [], 0
+    for r in results:
+        violations = []
+        for v in all_violations([r]):
+            n += 1
+            violations.append(replace(v, id=f"{STATIC_ID_PREFIX}{n}"))
+        numbered.append(replace(r, violations=tuple(violations)))
+    return numbered
+
+
+def mark_declined(
+    results: list[CheckerResult], declined: dict[str, str],
+) -> list[CheckerResult]:
+    """`results` with each site an earlier round declined carrying that verdict.
+
+    `declined` is `ReviewMeta.static_declined`: a reason by `StaticViolation.site`.
+    The scan cannot stop reporting a declined violation — the depth is still
+    there, which is the point of a decline — so without this the reader sees an
+    untouched violation every round and no sign anyone decided anything.
+
+    A violation with no id is not addressable and is left as it is, and one a
+    pass has already answered keeps that answer. Mutates no argument.
+    """
+    if not declined:
+        return list(results)
+
+    def marked(v: StaticViolation) -> StaticViolation:
+        reason = declined.get(v.site)
+        if not (v.id and reason) or v.disposition is not Disposition.OPEN:
+            return v
+        return replace(v, disposition=Disposition.DECLINED, reason=reason)
+
+    return [
+        replace(r, violations=tuple(marked(v) for v in r.violations))
+        for r in results
+    ]
+
+
+def _violation_line(v: StaticViolation) -> str:
     """One violation as the section declares it: a box, an id, and the claim.
 
-    The box is what the fix pass ticks and the id is what it keys its outcome
-    by, so a violation with no id renders without either — it is still reported,
-    and it is honestly not addressable. That is the hand-built case; everything
-    through `run_static_analysis` is numbered.
+    The box is ticked for a fixed violation, and the id is what the fix pass
+    keys its outcome by, so a violation with no id renders without either — it
+    is still reported, and it is honestly not addressable. That is the
+    hand-built case; everything through `run_static_analysis` is numbered.
 
-    A site an earlier round adjudicated carries that verdict rather than
-    presenting as fresh work. The scan cannot stop reporting it — the depth is
-    still there, which is the point of a decline — so without this the reader
-    sees an untouched violation every round and no sign anyone decided
-    anything.
+    A declined, skipped or unverified answer ends the line in its annotation. A
+    quoted `*(` in the claim is defused first, so no reader of the annotation
+    finds one in the prose before ours.
     """
     entry = f"**`{v.file}:{v.line}`** — {v.message}"
     if v.context:
         entry += f" ({v.context})"
     if not v.id:
         return f"- {entry}"
-    reason = (declined or {}).get(v.site)
-    if reason:
-        return f"- [ ] **[{v.id}]** {entry} *(declined — {reason})*"
-    return f"- [ ] **[{v.id}]** {entry}"
+    box = "[x]" if v.disposition is Disposition.FIXED else "[ ]"
+    note = v.annotation
+    if note:
+        entry = f"{defuse(entry)} {note}"
+    return f"- {box} **[{v.id}]** {entry}"
 
 
-def _format_checker_violations(
-    r: CheckerResult, declined: dict[str, str] | None = None,
-) -> list[str]:
+def _format_checker_violations(r: CheckerResult) -> list[str]:
     file_count = len({v.file for v in r.violations})
     lines = [
         "",
@@ -371,21 +339,19 @@ def _format_checker_violations(
         f"in {file_count} of {r.files_checked} files checked",
         "",
     ]
-    lines.extend(_violation_line(v, declined) for v in all_violations([r]))
+    lines.extend(_violation_line(v) for v in all_violations([r]))
     return lines
 
 
-def format_static_analysis(
-    results: list[CheckerResult], declined: dict[str, str] | None = None,
-) -> str:
+def format_static_analysis(results: list[CheckerResult] | tuple[CheckerResult, ...]) -> str:
     """What the Static Analysis section says about `results`, heading excluded.
 
     Empty when no checker ran at all — there is nothing to report, rather than
     nothing to report *yet*. The heading and where the section sits belong to
     `review.render._sections`.
 
-    `declined` is what earlier rounds adjudicated, by site, so a violation
-    somebody already ruled on says so instead of reading as new.
+    A violation renders as its disposition says: the box ticked once fixed, and
+    a declined, skipped or unverified answer as the annotation it ends in.
     """
     if not results:
         return ""
@@ -404,6 +370,6 @@ def format_static_analysis(
         f"<summary>{SECTION_STATIC_ANALYSIS} ({total} violation{plural(total)})</summary>",
     ]
     for r in violating:
-        parts.extend(_format_checker_violations(r, declined))
+        parts.extend(_format_checker_violations(r))
     parts.extend(["", "</details>"])
     return "\n".join(parts)

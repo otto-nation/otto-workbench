@@ -64,11 +64,6 @@ WORKBENCH_DIR="${WORKBENCH_DIR:-$(git -C "$(dirname "$_SELF")" rev-parse --show-
 . "$WORKBENCH_DIR/lib/branch_state.sh"
 
 GRACE_PERIOD_SECS=600
-_WT_LIST_ERR=""
-_wt_list_err_cleanup() {
-  rm -f "${_WT_LIST_ERR:-}"
-  _WT_LIST_ERR=""
-}
 # The `wt list --format json` schema this script reads. Worktrunk stamps its
 # payload with a `schema` number; an unrecognised one is refused rather than
 # indexed blindly. A schema mismatch is reported, not a silent no-op.
@@ -465,16 +460,17 @@ main() {
   # A failure here is reported rather than swallowed. `|| return 0` used to
   # turn a broken read into a clean exit, so a schema change no-opped silently
   # under the --quiet hook for as long as nobody ran the script by hand.
-  _wt_list_err_cleanup
-  _WT_LIST_ERR=$(mktemp) || return 1
-  trap '_wt_list_err_cleanup' EXIT
-  if ! worktrees=$(wt list --format json --config-set list.timeout-ms=30000 2>"$_WT_LIST_ERR"); then
+  local wt_list_err
+  wt_list_err=$(mktemp) || return 1
+  if ! worktrees=$(wt list --format json --config-set list.timeout-ms=30000 2>"$wt_list_err"); then
     err "wt list --format json failed"
-    if [[ -s "$_WT_LIST_ERR" ]]; then
-      cat "$_WT_LIST_ERR" >&2
+    if [[ -s "$wt_list_err" ]]; then
+      cat "$wt_list_err" >&2
     fi
+    rm -f "$wt_list_err"
     return 1
   fi
+  rm -f "$wt_list_err"
 
   # `.schema` on a schema-1 payload is an error, not a null: jq refuses to
   # index an array with a string. Both spellings of "not the schema we know"

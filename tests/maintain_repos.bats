@@ -42,7 +42,7 @@ _seed_repo() {
 _run_maintain() {
   run env -i \
     HOME="$TEST_HOME" \
-    PATH="/usr/bin:/bin:/usr/local/bin" \
+    PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" \
     WORKBENCH_STATE_DIR="$WORKBENCH_STATE_DIR" \
     WORKBENCH_CACHE_DIR="$WORKBENCH_CACHE_DIR" \
     WORKBENCH_CONFIG_DIR="$WORKBENCH_CONFIG_DIR" \
@@ -85,6 +85,20 @@ _run_maintain() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"repos=1 maintained=1 compacted=0 skipped=0 failed=0"* ]]
   git --git-dir="$gitdir" multi-pack-index verify
+}
+
+@test "a missing commit-graph is written and verifies" {
+  local dir gitdir
+  dir="$(gate_repo a)"
+  _seed_repo "$dir"
+  gitdir="$(git -C "$dir" rev-parse --absolute-git-dir)"
+  rm -f "$gitdir/objects/info/commit-graph"
+  rm -rf "$gitdir/objects/info/commit-graphs"
+
+  _run_maintain
+  [ "$status" -eq 0 ]
+  [ "$output" = "repos=1 maintained=1 compacted=0 skipped=0 failed=0" ]
+  git --git-dir="$gitdir" commit-graph verify
 }
 
 @test "packed-refs.lock skips the repo and does not touch it" {
@@ -136,10 +150,14 @@ _run_maintain() {
   mkdir -p "$origin"
   GIT_CEILING_DIRECTORIES="$TMPDIR" git -C "$origin" init --quiet
   _git_ident "$origin"
+  git -C "$origin" config uploadpack.allowFilter true
   printf 'blob\n' > "$origin/f"
   git -C "$origin" add f
   git -C "$origin" commit -qm init
-  GIT_CEILING_DIRECTORIES="$TMPDIR" git clone --quiet --filter=blob:none \
+  printf 'blob2\n' > "$origin/f"
+  git -C "$origin" add f
+  git -C "$origin" commit -qm two
+  GIT_CEILING_DIRECTORIES="$TMPDIR" git clone --quiet --no-local --filter=blob:none \
     "file://$origin" "$clone"
   gitdir="$(git -C "$clone" rev-parse --absolute-git-dir)"
   _git_ident "$clone"

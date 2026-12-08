@@ -79,9 +79,9 @@ _newest_pack_mtime() {
 
 # _is_promisor DIR — 0 when a remote.*.promisor config is true.
 _is_promisor() {
-  local dir="$1"
-  git --git-dir="$dir" config --get-regexp '^remote\..*\.promisor$' 2>/dev/null \
-    | grep -q 'true$'
+  local dir="$1" out
+  out=$(git --git-dir="$dir" config --type=bool --get-regexp '^remote\..*\.promisor$' 2>/dev/null) || return 1
+  grep -qE '[[:space:]]true$' <<<"$out"
 }
 
 # _locks_held DIR — 0 when gc.pid or packed-refs.lock exists.
@@ -141,10 +141,11 @@ _commit_graph_stale() {
 }
 
 # _git_ok DIR ARGS... — git --git-dir=DIR ARGS, 0 on success.
+# Git chatter goes to stderr so the repos=... summary stays one line on stdout.
 _git_ok() {
   local dir="$1"
   shift
-  git --git-dir="$dir" "$@"
+  git --git-dir="$dir" "$@" >&2
 }
 
 # _repack_promisor DIR — 0 compacted, 1 not needed, 2 timeout, 3 failed.
@@ -158,10 +159,16 @@ _repack_promisor() {
     repack -A -d --unpack-unreachable=2.weeks.ago --write-midx || rc=$?
   if [[ $rc -eq 124 ]]; then
     log "WARNING: repack timed out in $dir"
+    if [[ -s "$_repack_err" ]]; then
+      cat "$_repack_err" >&2
+    fi
     return 2
   fi
   if [[ $rc -ne 0 ]]; then
     log "WARNING: repack failed in $dir (exit $rc)"
+    if [[ -s "$_repack_err" ]]; then
+      cat "$_repack_err" >&2
+    fi
     return 3
   fi
   return 0

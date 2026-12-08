@@ -39,7 +39,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
-from datetime import datetime
 from pathlib import Path
 
 import batch.plan
@@ -48,6 +47,7 @@ import git.client
 import git.topology
 import pr.needs_person
 import rebase.inspect
+import rebase.touched
 import review.deferred_issue
 import review.finding_issue
 import review.issue
@@ -354,34 +354,13 @@ def _rebase_clean(state, item: Item, tree: TreeState) -> bool:
 
 
 def _stale_resolved(item: Item, finding: Finding, tree: TreeState) -> bool:
-    wt = item.worktree
-    local = tree.local
-    if not wt or not local or not Path(wt).is_dir():
-        return False
-    rebase_head = str(finding.data.get("rebase_head") or "")
-    if rebase_head:
-        return (local != rebase_head
-                and git.client.ok("merge-base", "--is-ancestor", rebase_head, local, cwd=wt)
-                and _touches(wt, finding.files, f"{rebase_head}..{local}"))
-    if not finding.created_at or local in (item.remote_sha, item.pre_rebase_head):
-        return False
-    committed_at = git.client.out("log", "-1", "--format=%cI", local, cwd=wt)
-    try:
-        later = datetime.fromisoformat(committed_at) > datetime.fromisoformat(finding.created_at)
-    except ValueError:
-        return False
-    return later and _touches(wt, finding.files, local, since=finding.created_at)
-
-
-def _touches(wt: str, files: list[str], rev: str, *, since: str = "") -> bool:
-    """Whether commits in *rev* changed every one of *files*."""
-    if not files:
-        return False
-    args = ["log", "--format=", "--name-only"]
-    if since:
-        args.append(f"--since={since}")
-    r = git.client.run(*args, rev, cwd=wt)
-    return r.ok and set(files) <= set(r.stdout.split("\n"))
+    return rebase.touched.stale_resolved(
+        item.worktree or "", finding.files, tree.local,
+        rebase_head=str(finding.data.get("rebase_head") or ""),
+        created_at=finding.created_at,
+        remote_sha=item.remote_sha,
+        pre_rebase_head=item.pre_rebase_head,
+    )
 
 
 def _after(run: Run, item: Item) -> list[str]:

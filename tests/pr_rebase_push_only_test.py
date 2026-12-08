@@ -35,6 +35,9 @@ def _no_record():
     state.rebase.conflicts_resolved = 0
     state.rebase.files_resolved = []
     state.rebase.files_stale = []
+    state.rebase.files_one_sided = []
+    state.rebase.one_sided_regions = []
+    state.rebase.pre_rebase_head = ""
     state.rebase.fork_point = ""
     state.rebase.squashed_commits = 0
     return state
@@ -214,3 +217,62 @@ def test_push_only_after_a_hand_continue_refuses_when_origin_moved(tmp_path):
     assert rebase.types.load_or_init(ctx).rebase.lease_expect == planned
     assert _push_only(hub, ctx) == 1
     assert "COLLEAGUE" in git_out(origin, "log", "--oneline", "feat")
+
+
+def test_push_only_prints_recorded_findings_and_still_pushes(capsys):
+    """`--push-only` names remaining one-sided/stale files and never refuses."""
+    ctx = mock.MagicMock()
+    ctx.branch = "isaac/feat/x"
+    state = _no_record()
+    state.rebase.updated_at = "t"
+    state.rebase.lease_expect = "deadbee"
+    state.rebase.files_one_sided = ["a.py"]
+    state.rebase.files_stale = ["schema.hash"]
+    saved = []
+
+    with mock.patch.object(rebase.inspect, "rebase_in_progress", return_value=False), \
+         mock.patch.object(rebase.types, "load_or_init", return_value=state), \
+         mock.patch.object(
+             rebase.types.RebaseOutcome, "save",
+             lambda self, c: saved.append(self),
+         ), \
+         mock.patch.object(git.client, "commits_ahead", return_value=1), \
+         _lands(_pushed()):
+        assert rebase.commands.cmd_push("/fake", ctx, target_ref=_TARGET) == 0
+
+    err = capsys.readouterr().err
+    assert "Resolved to one side: a.py" in err
+    assert "Not regenerated: schema.hash" in err
+    assert saved[0].files_one_sided == ["a.py"]
+    assert saved[0].files_stale == ["schema.hash"]
+
+
+def test_push_only_omits_files_a_later_commit_touched(tmp_path, capsys, monkeypatch):
+    """A human fix after `--no-push` must not keep reprinting the fixed file."""
+    repo = init_repo(tmp_path / "wt")
+    (repo / "kept.py").write_text("keep\n")
+    (repo / "fixed.py").write_text("old\n")
+    commit_all(repo, "base")
+    ctx = make_ctx(
+        worktree_root=repo, branch="main", current_branch="main",
+        target_dir=tmp_path / "state",
+    )
+    rebase.types.RebaseOutcome(
+        files_one_sided=["kept.py", "fixed.py"],
+        lease_expect="deadbee",
+        target_base=_TARGET,
+    ).save(ctx)
+    monkeypatch.setenv("GIT_AUTHOR_DATE", "2099-01-01T00:00:00+00:00")
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2099-01-01T00:00:00+00:00")
+    (repo / "fixed.py").write_text("fixed\n")
+    commit_all(repo, "human fix")
+
+    with mock.patch.object(rebase.inspect, "rebase_in_progress", return_value=False), \
+         mock.patch.object(rebase.types.RebaseOutcome, "save", lambda self, c: None), \
+         mock.patch.object(git.client, "commits_ahead", return_value=1), \
+         _lands(_pushed()):
+        assert rebase.commands.cmd_push(str(repo), ctx, target_ref=_TARGET) == 0
+
+    err = capsys.readouterr().err
+    assert "kept.py" in err
+    assert "fixed.py" not in err

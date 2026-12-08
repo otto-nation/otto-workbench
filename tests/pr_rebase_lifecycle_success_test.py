@@ -461,3 +461,25 @@ def test_remaining_stale_files_hold_the_push_even_when_posting(capsys):
     err = capsys.readouterr().err
     assert "pr update --push-only" in err
     assert "without --no-push" not in err
+
+
+def test_fix_only_names_stale_files_as_recorded_not_push_held(capsys):
+    ctx = mock.MagicMock()
+    tally = rebase.types.ResolutionTally(
+        files=["schema.hash"], stale=["schema.hash"], commits=1,
+        pre_rebase_head="p0",
+    )
+    with mock.patch.object(git.client, "commits_ahead", return_value=1), \
+         _lands(_held()), \
+         mock.patch.object(rebase.types.RebaseOutcome, "save", lambda self, c: None), \
+         mock.patch.object(core.report, "emit_json"):
+        rc = rebase.lifecycle.rebase_success(
+            "/fake", ctx, rebase.types.RunMode.FIX_ONLY, tally,
+            target_ref=_TARGET, lease=_LEASE,
+        )
+    assert rc == 0
+    err = capsys.readouterr().err
+    assert "push held" not in err
+    assert "recorded" in err
+    assert "pr update --push-only" in err
+    assert "schema.hash" in err

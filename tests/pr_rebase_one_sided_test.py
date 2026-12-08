@@ -158,3 +158,40 @@ def test_the_status_line_names_one_sided_files():
     lines = pr.domains.RebaseSummary(updated_at="t", status="completed", commits_replayed=1,
                                      files_one_sided=["a.py"]).render_status()
     assert any("one side" in line and "a.py" in line for line in lines)
+
+
+def test_fix_only_names_one_sided_as_recorded_not_push_held(capsys):
+    ctx = mock.MagicMock()
+    ctx.branch = "isaac/feat/x"
+    tally = rebase.types.ResolutionTally(files=["a.py"], commits=1, one_sided=["a.py"],
+                                         one_sided_regions=["aaa a.py"], pre_rebase_head="p0")
+    with mock.patch.object(git.client, "commits_ahead", return_value=1), \
+         mock.patch.object(rebase.land, "land_rebased", return_value=_held()), \
+         mock.patch.object(rebase.types.RebaseOutcome, "save", lambda self, c: None), \
+         mock.patch.object(core.report, "emit_json"):
+        rc = rebase.lifecycle.rebase_success(
+            "/fake", ctx, rebase.types.RunMode.FIX_ONLY, tally,
+            target_ref=_TARGET, lease=_LEASE)
+    assert rc == 0
+    err = capsys.readouterr().err
+    assert "push held" not in err
+    assert "recorded" in err
+    assert "pr update --push-only" in err
+    assert "a.py" in err
+
+
+def test_a_flagged_audit_records_a_trail_event():
+    trail = mock.MagicMock()
+    tally = rebase.types.ResolutionTally()
+    with mock.patch.object(rebase.lifecycle.replay_audit, "audit_replay",
+                           return_value=_advisory("a.py", "aaa1111")):
+        assert rebase.lifecycle._halt_if_discarding(
+            "/fake", mock.MagicMock(), tally, target_ref=_TARGET, restore=False,
+            trail=trail) is None
+    assert tally.one_sided == ["a.py"]
+    trail.info.assert_called()
+    action, detail = trail.info.call_args.args[:2]
+    assert action == "replay_audit"
+    assert "one side" in detail
+    assert trail.info.call_args.kwargs["data"]["files"] == ["a.py"]
+    trail.decision.assert_not_called()

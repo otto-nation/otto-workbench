@@ -35,6 +35,7 @@ import rebase.merge
 import rebase.pr_snapshot
 import rebase.stash
 import rebase.target
+import rebase.touched
 import rebase.types
 
 
@@ -133,6 +134,34 @@ def push_head(cwd: str, branch: str, *, expect: str, verify: bool = True,
                  base_ref=base_ref)
 
 
+def _str_paths(value) -> list[str]:
+    if not isinstance(value, (list, tuple)):
+        return []
+    return [p for p in value if isinstance(p, str)]
+
+
+def _warn_remaining_findings(cwd: str, state) -> None:
+    """Print recorded one-sided/stale files no later commit has touched.
+
+    `--push-only` never refuses because findings remain; it only names them.
+    """
+    one_sided = _str_paths(state.rebase.files_one_sided)
+    stale = _str_paths(state.rebase.files_stale)
+    if not one_sided and not stale:
+        return
+    created_at = state.rebase.updated_at if isinstance(state.rebase.updated_at, str) else ""
+    pre = state.rebase.pre_rebase_head if isinstance(state.rebase.pre_rebase_head, str) else ""
+    head = git.client.head_sha(cwd) if Path(cwd).is_dir() else ""
+    one_sided = rebase.touched.remaining(
+        cwd, one_sided, head, created_at=created_at, pre_rebase_head=pre)
+    stale = rebase.touched.remaining(
+        cwd, stale, head, created_at=created_at, pre_rebase_head=pre)
+    if one_sided:
+        core.log.warn(f"Resolved to one side: {', '.join(one_sided)}")
+    if stale:
+        core.log.warn(f"Not regenerated: {', '.join(stale)}")
+
+
 def cmd_push(
     cwd: str, ctx: pr.context.ResolvedContext, *, target_ref: str,
     verify: bool = True,
@@ -156,6 +185,7 @@ def cmd_push(
         core.log.dim("Run `pr update` first, pass --expect <sha>, or push by hand.")
         return 1
 
+    _warn_remaining_findings(cwd, state)
     strategy = "merge" if state.rebase.strategy == "merge" else "rebase"
     # The lease the caller named, or the one the update recorded — never one
     # rebuilt here. By now HEAD is the rewritten or merged tip and origin/<branch>

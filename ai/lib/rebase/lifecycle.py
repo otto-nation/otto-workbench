@@ -15,7 +15,7 @@ import dataclasses
 import agent.backend
 import core.log
 from core.proc import CmdResult
-from core.trail import Trail, tdecision, terr, tfail, tspan
+from core.trail import Trail, tdecision, terr, tfail, tinfo, tspan
 import git.client
 import git.topology
 import pr.context
@@ -446,9 +446,12 @@ def _halt_if_discarding(
     if audit is None:
         return None
     if audit.flagged:
+        flagged = [f.path for f in audit.flagged]
+        tinfo(trail, "replay_audit",
+              f"resolved to one side in {len(flagged)} file(s)",
+              data={"commit": audit.commit, "files": flagged})
         core.log.warn(replay_audit.render_advisory(audit))
-        tally.note_one_sided([f.path for f in audit.flagged],
-                             replay_audit.advisory_block(audit))
+        tally.note_one_sided(flagged, replay_audit.advisory_block(audit))
     if audit.ok:
         return None
     refused = [f.path for f in audit.refused]

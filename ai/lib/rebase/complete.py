@@ -180,11 +180,12 @@ def rebase_success(
         core.log.error("Force-push failed.")
         return 1
 
+    hold = "recorded" if mode is RunMode.FIX_ONLY else "push held"
     if one_sided:
-        core.log.warn(f"Resolved to one side: {', '.join(one_sided)} — push held. "
+        core.log.warn(f"Resolved to one side: {', '.join(one_sided)} — {hold}. "
                       "Review the regions above, then publish with `pr update --push-only`.")
     if stale:
-        core.log.warn(f"Not regenerated: {', '.join(stale)} — push held. "
+        core.log.warn(f"Not regenerated: {', '.join(stale)} — {hold}. "
                       "Regenerate at the rebased tip, commit, then publish with `pr update --push-only`.")
 
     # The label holds in every mode that reaches here — the rebase finished.

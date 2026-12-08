@@ -325,11 +325,11 @@ def _syntax_failure(
     return f"{ParseFailure.DOES_NOT_PARSE}:{result.detail}"
 
 
-def judge_answer(filepath: str, stages: conflicts.StageTexts, text: str) -> AnswerVerdict:
-    """Parse a whole-file answer and audit it against the conflict's three stages."""
-    resolved, reason = conflicts.parse_resolved_content(text)
-    if resolved is None:
-        return AnswerVerdict(None, reason, ())
+def _audit_resolved(
+    filepath: str, stages: conflicts.StageTexts, resolved: str, *,
+    reason: str = "",
+) -> AnswerVerdict:
+    """Syntax-check and survival-audit already-parsed resolved text."""
     syntax_reason = _syntax_failure(
         filepath, resolved, lambda: _sides_parse(filepath, lambda: stages),
     )
@@ -340,6 +340,14 @@ def judge_answer(filepath: str, stages: conflicts.StageTexts, text: str) -> Answ
         replayed=stages.replayed, resolved=resolved,
     ).blocking
     return AnswerVerdict(resolved, reason, losses)
+
+
+def judge_answer(filepath: str, stages: conflicts.StageTexts, text: str) -> AnswerVerdict:
+    """Parse a whole-file answer and audit it against the conflict's three stages."""
+    resolved, reason = conflicts.parse_resolved_content(text)
+    if resolved is None:
+        return AnswerVerdict(None, reason, ())
+    return _audit_resolved(filepath, stages, resolved, reason=reason)
 
 
 def dropped_change_hint(losses: tuple[survival.Loss, ...]) -> str:
@@ -358,8 +366,7 @@ def _chunked_answer_verdict(
     if not parsed.ok:
         return AnswerVerdict(None, parsed.reason, ())
     spliced = conflicts.splice_resolutions(content, blocks, parsed.resolutions)
-    wrapped = f"{conflicts.RESOLVE_BEGIN}\n{spliced}{conflicts.RESOLVE_END}\n"
-    return judge_answer(filepath, stages, wrapped)
+    return _audit_resolved(filepath, stages, spliced)
 
 
 # ── Resolution paths ─────────────────────────────────────────────────────

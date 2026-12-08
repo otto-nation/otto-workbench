@@ -616,10 +616,12 @@ class TestAChunkedSpliceMustKeepTheCleanChanges:
             f"{rebase.conflicts.RESOLVE_END}_1\n"
         )
 
-    def _resolve(self, tmp_path, answer_text, retried):
+    def _resolve(self, tmp_path, answer_text, retried, content=None, stages=None):
+        content = self._CONTENT if content is None else content
+        stages = self._STAGES if stages is None else stages
         path = tmp_path / "f.txt"
-        path.write_text(self._CONTENT)
-        blocks = rebase.conflicts.extract_conflict_blocks(self._CONTENT)
+        path.write_text(content)
+        blocks = rebase.conflicts.extract_conflict_blocks(content)
 
         def fake_run_prompt(*args, usable, retry_hint, **kwargs):
             if not usable(answer_text):
@@ -628,7 +630,7 @@ class TestAChunkedSpliceMustKeepTheCleanChanges:
 
         trail = mock.MagicMock()
         with mock.patch.object(
-            rebase.conflicts, "stage_texts", return_value=self._STAGES,
+            rebase.conflicts, "stage_texts", return_value=stages,
         ), mock.patch.object(
             rebase.conflicts, "get_commit_diff", return_value="",
         ), mock.patch.object(
@@ -637,7 +639,7 @@ class TestAChunkedSpliceMustKeepTheCleanChanges:
             agent.invoke, "run_prompt", side_effect=fake_run_prompt,
         ):
             result = rebase.resolve_ai.resolve_chunked(
-                "f.txt", path, self._CONTENT, blocks, "abc123", "feat: x",
+                "f.txt", path, content, blocks, "abc123", "feat: x",
                 str(tmp_path), target_ref=_TARGET, trail=trail,
             )
         return result, path, trail
@@ -718,4 +720,29 @@ class TestAChunkedSpliceMustKeepTheCleanChanges:
 
         assert result == "f.txt"
         assert path.read_text() == "a\nB\nc\nD\ne\nF\ng\n"
+        assert retried == []
+
+    def test_an_untouched_end_resolved_literal_is_written(self, tmp_path):
+        """A splice is audited as text, not re-wrapped in RESOLVE markers."""
+        prefix = "note: <<<END_RESOLVED>>>\n"
+        content = (
+            prefix
+            + "<<<<<<< HEAD\nBM\nc\nD\n=======\nB\nc\nd\n>>>>>>> abc\n"
+            + "e\nF\ng\n"
+        )
+        stages = rebase.conflicts.StageTexts(
+            base=prefix + "a\nb\nc\nd\ne\nf\ng\n",
+            target=prefix + "a\nBM\nc\nD\ne\nf\ng\n",
+            replayed=prefix + "a\nB\nc\nd\ne\nF\ng\n",
+        )
+        expected = prefix + "BM+B\nc\nD\ne\nF\ng\n"
+        retried = []
+
+        result, path, _ = self._resolve(
+            tmp_path, self._answer(self._MERGED), retried,
+            content=content, stages=stages,
+        )
+
+        assert result == "f.txt"
+        assert path.read_text() == expected
         assert retried == []

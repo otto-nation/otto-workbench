@@ -19,6 +19,7 @@ import rebase.commands  # noqa: E402
 import rebase.inspect  # noqa: E402
 import rebase.merge  # noqa: E402
 import rebase.repo_regen  # noqa: E402
+import rebase.survival  # noqa: E402
 import rebase.types  # noqa: E402
 from pr.domains import RebaseStatus  # noqa: E402
 
@@ -337,3 +338,57 @@ def test_non_remote_names_one_sided_as_recorded_not_push_held(mode, capsys):
     assert "recorded" in err
     assert "pr update --push-only" in err
     assert "a.py" in err
+
+
+def test_audit_one_sided_passes_stale_into_audit_paths():
+    tally = rebase.types.ResolutionTally(stale=["gen.lock"], files=["a.py"])
+    captured = {}
+
+    def fake_audit_paths(cwd, paths, **kwargs):
+        captured["paths"] = paths
+        captured.update(kwargs)
+        return ()
+
+    with mock.patch.object(
+             rebase.merge.rebase_inspect, "merge_in_progress", return_value=True,
+         ), \
+         mock.patch.object(git.client, "out", return_value="abc"), \
+         mock.patch.object(
+             rebase.merge.replay_audit, "audit_paths", side_effect=fake_audit_paths,
+         ), \
+         mock.patch.object(
+             rebase.merge, "_merge_head_info", return_value=("sha", "subj"),
+         ):
+        assert rebase.merge._audit_one_sided("/fake", tally, ["a.py"]) is True
+    assert captured["stale"] == tally.stale
+    assert captured["paths"] == ["a.py"]
+
+
+def test_audit_one_sided_records_a_trail_event_when_flagged():
+    loss = rebase.survival.Loss(
+        kind=rebase.survival.LossKind.REGION_ONE_SIDED,
+        side=rebase.survival.Side.TARGET, line=3, blocking=False,
+    )
+    files = (rebase.survival.FileAudit("a.py", (loss,)),)
+    trail = mock.MagicMock()
+    tally = rebase.types.ResolutionTally()
+    with mock.patch.object(
+             rebase.merge.rebase_inspect, "merge_in_progress", return_value=True,
+         ), \
+         mock.patch.object(git.client, "out", return_value="abc"), \
+         mock.patch.object(
+             rebase.merge.replay_audit, "audit_paths", return_value=files,
+         ), \
+         mock.patch.object(
+             rebase.merge, "_merge_head_info", return_value=("deadbee", "subj"),
+         ):
+        assert rebase.merge._audit_one_sided(
+            "/fake", tally, ["a.py"], trail=trail,
+        ) is True
+    assert tally.one_sided == ["a.py"]
+    trail.info.assert_called()
+    action, detail = trail.info.call_args.args[:2]
+    assert action == "replay_audit"
+    assert "one side" in detail
+    assert trail.info.call_args.kwargs["data"]["files"] == ["a.py"]
+    assert trail.info.call_args.kwargs["data"]["commit"] == "deadbee"

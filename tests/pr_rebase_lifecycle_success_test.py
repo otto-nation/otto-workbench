@@ -15,12 +15,14 @@ import git.client  # noqa: E402
 import git.land  # noqa: E402
 import core.publishing  # noqa: E402
 import core.report  # noqa: E402
+import rebase.complete  # noqa: E402
 import rebase.types  # noqa: E402
 import rebase.land  # noqa: E402
 import rebase.lifecycle  # noqa: E402
 import rebase.pr_snapshot  # noqa: E402
 from git.land import CommitStatus  # noqa: E402
 
+from conftest import git_in, git_out, init_repo
 from pr_rebase_support import _LANDED_SHA, _LEASE, _RESUME, _pushed, _lands, _TARGET
 
 
@@ -483,3 +485,46 @@ def test_fix_only_names_stale_files_as_recorded_not_push_held(capsys):
     assert "recorded" in err
     assert "pr update --push-only" in err
     assert "schema.hash" in err
+
+
+def test_post_retry_stale_audit_runs_in_a_real_repo_and_stays_completed(
+        tmp_path, capsys):
+    """A leftover generated placeholder is audited at the tip, not skipped."""
+    repo = init_repo(tmp_path / "repo")
+    (repo / "f.txt").write_text("a\nb\nc\nd\ne\nf\ng\n")
+    git_in(repo, "add", "f.txt")
+    git_in(repo, "commit", "-q", "-m", "base")
+    git_in(repo, "checkout", "-q", "-b", "feat")
+    (repo / "f.txt").write_text("a\nB\nc\nd\ne\nF\ng\n")
+    git_in(repo, "commit", "-q", "-am", "feat: edit")
+    pre = git_out(repo, "rev-parse", "HEAD").strip()
+    git_in(repo, "checkout", "-q", "main")
+    (repo / "f.txt").write_text("a\nBM\nc\nD\ne\nf\ng\n")
+    git_in(repo, "commit", "-q", "-am", "main: edit")
+    git_in(repo, "checkout", "-q", "feat")
+    git_in(repo, "reset", "--hard", "-q", "main")
+    (repo / ".gitattributes").write_text("f.txt linguist-generated=true\n")
+    trail = mock.MagicMock()
+    tally = rebase.types.ResolutionTally(
+        files=["f.txt"], stale=["f.txt"], commits=1, pre_rebase_head=pre,
+    )
+    with mock.patch.object(
+             rebase.complete.regen_dispatch, "retry_stale_at_tip",
+         ), \
+         mock.patch.object(
+             rebase.types.RebaseOutcome, "save", lambda self, c: None,
+         ), \
+         mock.patch.object(core.report, "emit_json"):
+        rc = rebase.lifecycle.rebase_success(
+            str(repo), mock.MagicMock(), rebase.types.RunMode.PUSH, tally,
+            target_ref="main", trail=trail,
+        )
+    assert rc == 0
+    err = capsys.readouterr().err
+    assert "taken whole" in err
+    assert "f.txt" in err
+    trail.info.assert_called()
+    action, detail = trail.info.call_args.args[:2]
+    assert action == "replay_audit"
+    assert "taken whole" in detail
+    assert trail.info.call_args.kwargs["data"]["files"] == ["f.txt"]

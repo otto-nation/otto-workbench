@@ -112,6 +112,7 @@ FAKEWT
   [ -n "$(iso_to_epoch "$stamp")" ]
 }
 
+# passes-at-base: helper lives in tests/, so it is copied to the base worktree.
 @test "the contract row is the first one wt list finished reading" {
   local payload row
   payload='{"items":[
@@ -123,6 +124,7 @@ FAKEWT
   [ "$(jq -r '.branch' <<< "$row")" = "read" ]
 }
 
+# passes-at-base: helper lives in tests/, so it is copied to the base worktree.
 @test "a payload with no fully read row yields null, not a partly read one" {
   local payload
   payload='{"items":[

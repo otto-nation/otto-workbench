@@ -858,13 +858,19 @@ class QueueConfig:
     toplevel directory name). Empty means the guard is inert.
     ``heavy_max`` and ``agent_max`` override the platform concurrency
     defaults for ``heavy`` and ``agent`` queue classes (1 or more).
+    ``stuck_holder_minutes`` is how long a running entry's process tree may use
+    no CPU and start or end no process before the queue calls it a stuck
+    holder (1 or more); `otto-queue cancel --stuck` stops those.
     """
 
     heavy_repos: list[str] = field(default_factory=list, metadata={"scope": _QUEUE_MACHINE_ONLY})
     heavy_max: int | None = field(default=None, metadata={"scope": _QUEUE_LIMITS_MACHINE_ONLY})
     agent_max: int | None = field(default=None, metadata={"scope": _QUEUE_LIMITS_MACHINE_ONLY})
+    stuck_holder_minutes: int = field(default=30, metadata={"scope": _QUEUE_LIMITS_MACHINE_ONLY})
 
     def __post_init__(self):
+        if self.stuck_holder_minutes < 1:
+            raise ValueError(f"queue.stuck_holder_minutes must be 1 or more, not {self.stuck_holder_minutes}")
         for name in ("heavy_max", "agent_max"):
             value = getattr(self, name)
             if value is not None and value < 1:

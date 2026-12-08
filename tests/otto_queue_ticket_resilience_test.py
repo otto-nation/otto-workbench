@@ -202,7 +202,7 @@ class _CountingLedger:
         self.reaps += 1
         return []
 
-    def entries(self):
+    def entries(self, *, recent=10):
         return [self.entry]
 
     def count_running(self, entry_class):

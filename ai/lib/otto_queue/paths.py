@@ -1,4 +1,4 @@
-"""Where the queue keeps its files: `state_dir()/queue/` holds the ledger, `leases/`, `slots/`, `logs/` and `worker.lock`.
+"""Where the queue keeps its files: `state_dir()/queue/` holds the ledger, `leases/`, `slots/`, `logs/`, `progress/` and `worker.lock`.
 
 Resolved per call, never at import, so a re-pointed `WORKBENCH_STATE_DIR` is
 seen by every reader.
@@ -18,6 +18,7 @@ DB_NAME = "queue.db"
 LEASES_DIRNAME = "leases"
 SLOTS_DIRNAME = "slots"
 LOGS_DIRNAME = "logs"
+PROGRESS_DIRNAME = "progress"
 WORKER_LOCK_NAME = "worker.lock"
 
 
@@ -44,6 +45,10 @@ def admit_lock_path(root: Path) -> Path:
 
 def log_path(root: Path, entry_id: int) -> Path:
     return root / LOGS_DIRNAME / f"{entry_id}.log"
+
+
+def progress_path(root: Path, entry_id: int) -> Path:
+    return root / PROGRESS_DIRNAME / f"{entry_id}.json"
 
 
 def worker_lock_path(root: Path) -> Path:

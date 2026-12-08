@@ -29,6 +29,7 @@ import core.log
 import core.serde
 import otto_queue.admission
 import otto_queue.hogs
+import otto_queue.holders
 import otto_queue.job
 import otto_queue.lease
 import otto_queue.ledger
@@ -49,17 +50,18 @@ CONTRACT = core.command_contract.CommandContract(
         core.command_contract.FlagGroup(
             "run", ("--ticket", "--class", "--label", "--key", "--force", "--no-reuse", "--wait", "argv")),
         core.command_contract.FlagGroup(
-            "submit", ("--run-here", "--queue-only")),
+            "submit", ("--run-here", "--queue-only", "--follow", "--env")),
         core.command_contract.FlagGroup("worker", ("--idle",)),
         core.command_contract.FlagGroup("status", ("--json", "--slots")),
-        core.command_contract.FlagGroup("cancel", ("id",)),
+        core.command_contract.FlagGroup("cancel", ("id", "--stuck")),
     ),
     exits=(
         core.command_contract.ExitOutcome(
             ExitCode.OK,
             "status listed the ledger; cancel stopped a waiting or running entry; "
             "run's command succeeded; submit queued or joined the job (its id on stdout), "
-            "or with --run-here ran it here and it succeeded; wait's entry ended 0"),
+            "or with --run-here ran it here and it succeeded, or with --follow the job ended 0; "
+            "wait's entry ended 0"),
         core.command_contract.ExitOutcome(
             ExitCode.FAILURE,
             "cancel named no live entry (unknown id, or already finished); wait named "
@@ -78,8 +80,9 @@ CONTRACT = core.command_contract.CommandContract(
                 "", ("run the command yourself", "or retry once a worker is up")),)),
         core.command_contract.ExitOutcome(
             ExitCode.TEMPFAIL,
-            "no slot before --wait, or another process holds the ledger; retry; wait: the "
-            "entry did not end before --wait and stays queued, so run `otto-queue wait ID` again",
+            "no slot before --wait, or another process holds the ledger; retry; wait, and submit "
+            "--follow: the entry did not end before --wait and stays queued, so run "
+            "`otto-queue wait ID` again",
             (core.command_contract.NextStep(
                 "", ("otto-queue status", "retry once a slot or the ledger is free")),)),
         core.command_contract.ExitOutcome(
@@ -104,6 +107,9 @@ CONTRACT = core.command_contract.CommandContract(
             "otto-queue submit --run-here --key nightly -- pr gc",
             "the same, but run it here when no worker can start"),
         core.command_contract.Example(
+            "otto-queue submit --follow -- make build",
+            "queue make build, print its id, wait for it and exit with its status"),
+        core.command_contract.Example(
             "otto-queue wait 12",
             "wait for entry 12 and exit with its status; runs it here when no worker is alive"),
         core.command_contract.Example(
@@ -115,9 +121,18 @@ CONTRACT = core.command_contract.CommandContract(
             "the same, with a leading line of slot counts, the host verdict, and the 24 h failure count"),
         core.command_contract.Example(
             "otto-queue cancel 12", "stop waiting entry 12, or SIGTERM a running one"),
+        core.command_contract.Example(
+            "otto-queue cancel --stuck",
+            "SIGTERM every running entry with no CPU or child progress for queue.stuck_holder_minutes"),
     ),
     notes=(
-        "run, submit --run-here when it ran the job here, and wait also exit with COMMAND's own status.",
+        "run, submit --run-here when it ran the job here, submit --follow, and wait also exit with COMMAND's own status.",
+        "submit --env NAME limits the job's environment to the named variables (plus the queue's own); "
+        "without it the job inherits the worker's.",
+        "A waiting entry names the entries holding its class's slots and how long each has held one. "
+        "A holder whose process tree used no CPU and started or ended no process for "
+        "`queue.stuck_holder_minutes` (default 30) is called out by waiters and `status`, counted from "
+        "the first time one of them saw it; `cancel --stuck` stops those, and nothing cancels one unasked.",
         "--key is idempotent: a live match is joined, a done match returns its "
         "status, --force runs regardless.",
         "Admission is machine-wide `otto_queue.admission.QueuePolicy` (`batch.*` in "
@@ -177,6 +192,14 @@ def build_parser() -> argparse.ArgumentParser:
     modes.add_argument("--queue-only", dest="mode", action="store_const", const=otto_queue.submit.SubmitMode.QUEUE_ONLY.value,
                        help="When no worker can start, withdraw the job and exit 69 instead of running it here")
     submit.set_defaults(mode=otto_queue.submit.SubmitMode.ADD.value)
+    submit.add_argument("--follow", action="store_true",
+                        help="After queueing, wait for the job and exit with its status (as `otto-queue wait ID`)")
+    submit.add_argument("--wait", type=_seconds, default=otto_queue.ticket.DEFAULT_WAIT_S,
+                        help="With --follow, seconds to wait before exiting 75 and leaving the job queued "
+                             "(default: %(default)g)")
+    submit.add_argument("--env", dest="env_allow", action="append", default=[], metavar="NAME",
+                        help="Pass only this environment variable to the job (repeatable); "
+                             "without it the job inherits the worker's environment")
     submit.add_argument("argv", nargs=argparse.REMAINDER, help="-- and the command to run")
     worker = sub.add_parser("worker", help="Run queued jobs until idle; started by the supervisor")
     worker.add_argument("--idle", type=_seconds, default=otto_queue.worker.IDLE_S,
@@ -187,7 +210,10 @@ def build_parser() -> argparse.ArgumentParser:
     status.add_argument("--slots", action="store_true",
                         help="With --json, a leading line of slot counts, the host verdict, and the 24 h failure count")
     cancel = sub.add_parser("cancel", help="Cancel a waiting or running entry")
-    cancel.add_argument("id", type=int, help="The entry's id, from status")
+    cancel.add_argument("id", type=int, nargs="?", help="The entry's id, from status")
+    cancel.add_argument("--stuck", action="store_true",
+                        help="Instead of an id: cancel every running entry that has made no CPU or child "
+                             "progress for queue.stuck_holder_minutes")
     wait = sub.add_parser("wait", help="Wait for an entry to end and exit with its status")
     wait.add_argument("id", type=int, help="The entry's id, as `submit` printed it")
     wait.add_argument("--wait", type=_seconds, default=otto_queue.ticket.DEFAULT_WAIT_S,
@@ -238,11 +264,13 @@ def _submit(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     request = otto_queue.submit.SubmitRequest(
         argv=_command(args, parser), cwd=os.getcwd(), entry_class=EntryClass(args.entry_class),
         idem_key=args.key, force=args.force, reuse=args.reuse, mode=otto_queue.submit.SubmitMode(args.mode),
-        label=args.label)
+        label=args.label, env_allow=tuple(args.env_allow))
     result = otto_queue.submit.submit(request, machine_policy())
     if result.entry_id is not None and result.outcome in (
             otto_queue.submit.SubmitOutcome.QUEUED, otto_queue.submit.SubmitOutcome.JOINED):
-        print(result.entry_id)
+        print(result.entry_id, flush=True)
+        if args.follow:
+            return otto_queue.waiter.wait_entry(result.entry_id, machine_policy(), wait_s=args.wait).exit_status
     return result.exit_status
 
 
@@ -297,7 +325,7 @@ def _age(seconds: float) -> str:
 
 
 def _line(entry: Entry, now: float, *, worker_alive: bool = False,
-          running: int = 0, host_admits: bool = True) -> str:
+          running: int = 0, host_admits: bool = True, stuck_holder: str | None = None) -> str:
     since = entry.started_at or entry.created_at
     status = "" if entry.exit_status is None else f" exit {entry.exit_status}"
     retry = ""
@@ -306,20 +334,20 @@ def _line(entry: Entry, now: float, *, worker_alive: bool = False,
     stuck = otto_queue.stuck.unclaimed_job(
         ahead=entry, now=now, worker_alive=worker_alive, running=running,
         host_admits=host_admits)
-    note = f"  {stuck}" if stuck else ""
+    note = f"  {stuck or stuck_holder}" if stuck or stuck_holder else ""
     title = entry.label if entry.label else shlex.join(entry.argv)
     return (f"  #{entry.id:<5} {entry.kind.value:<6} {entry.entry_class.value:<5} {entry.state.value:<9} "
             f"{_age(now - since):>5}{status}{retry}{note}  {title}")
 
 
 def _json_row(entry: Entry, now: float, *, worker_alive: bool, running: int,
-              host_admits: bool = True) -> dict:
+              host_admits: bool = True, stuck_holder: str | None = None) -> dict:
     row = core.serde.to_dict(entry)
     stuck = otto_queue.stuck.unclaimed_job(
         ahead=entry, now=now, worker_alive=worker_alive, running=running,
         host_admits=host_admits)
-    if stuck:
-        row["stuck"] = stuck
+    if stuck or stuck_holder:
+        row["stuck"] = stuck or stuck_holder
     return row
 
 
@@ -366,6 +394,14 @@ def _slot_header(entries: list[Entry], policy: otto_queue.admission.QueuePolicy,
     }
 
 
+def _stuck_holders(ledger: otto_queue.ledger.Ledger, policy: otto_queue.admission.QueuePolicy,
+                   now: float) -> dict[int, str]:
+    """Each running entry that has made no progress for the threshold, with why; recorded as a side effect."""
+    found = otto_queue.holders.holders(
+        ledger, None, now=now, threshold_s=otto_queue.holders.stuck_threshold_s(policy))
+    return {h.entry.id: otto_queue.holders.idle_note(h) for h in found if h.stuck}
+
+
 def _status(args: argparse.Namespace) -> int:
     ledger = otto_queue.ledger.Ledger.open()
     ledger.reap_orphans()
@@ -378,6 +414,7 @@ def _status(args: argparse.Namespace) -> int:
     running = [e for e in entries if e.state is EntryState.RUNNING]
     running_by_class = {
         cls: sum(1 for e in running if e.entry_class is cls) for cls in EntryClass}
+    stuck_holders = _stuck_holders(ledger, policy, now)
     if args.json:
         if args.slots:
             print(json.dumps(_slot_header(entries, policy, ledger)))
@@ -385,14 +422,16 @@ def _status(args: argparse.Namespace) -> int:
             print(json.dumps(_json_row(
                 entry, now, worker_alive=worker_alive,
                 running=running_by_class[entry.entry_class],
-                host_admits=_row_admits(entry, heavy_admits))))
+                host_admits=_row_admits(entry, heavy_admits),
+                stuck_holder=stuck_holders.get(entry.id))))
         return ExitCode.OK
     print(" · ".join(f"{c.value} {sum(e.entry_class is c for e in running)}/{policy.limit(c)} running"
                      for c in EntryClass))
     for entry in entries:
         print(_line(entry, now, worker_alive=worker_alive,
                     running=running_by_class[entry.entry_class],
-                    host_admits=_row_admits(entry, heavy_admits)))
+                    host_admits=_row_admits(entry, heavy_admits),
+                    stuck_holder=stuck_holders.get(entry.id)))
     return ExitCode.OK
 
 
@@ -411,7 +450,28 @@ def _wait(args: argparse.Namespace) -> int:
     return otto_queue.waiter.wait_entry(args.id, machine_policy(), wait_s=args.wait).exit_status
 
 
-def _cancel(args: argparse.Namespace) -> int:
+def _cancel_stuck(parser: argparse.ArgumentParser, args: argparse.Namespace) -> int:
+    if args.id is not None:
+        parser.error("cancel takes an id or --stuck, not both")
+    ledger = otto_queue.ledger.Ledger.open()
+    ledger.reap_orphans()
+    found = [h for h in otto_queue.holders.holders(
+        ledger, None, threshold_s=otto_queue.holders.stuck_threshold_s(machine_policy())) if h.stuck]
+    if not found:
+        core.log.error("otto-queue: no stuck holder (one is counted from the first time it was seen idle)")
+        return ExitCode.FAILURE
+    for holder in found:
+        core.log.info(f"otto-queue: {otto_queue.holders.stuck_note(holder)}")
+        otto_queue.ticket.cancel_entry(ledger, holder.entry.id)
+        core.log.ok(f"otto-queue: cancelled entry {holder.entry.id}")
+    return ExitCode.OK
+
+
+def _cancel(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    if args.stuck:
+        return _cancel_stuck(parser, args)
+    if args.id is None:
+        parser.error("cancel needs an id or --stuck")
     result = otto_queue.ticket.cancel_entry(otto_queue.ledger.Ledger.open(), args.id)
     if result.outcome is CancelOutcome.NOT_FOUND:
         core.log.error(f"otto-queue: no entry {args.id}")
@@ -441,7 +501,7 @@ def main(argv: list[str] | None = None) -> int:
             "run": lambda: _run(args, parser),
             "submit": lambda: _submit(args, parser),
             "status": lambda: _status(args),
-            "cancel": lambda: _cancel(args),
+            "cancel": lambda: _cancel(args, parser),
             "wait": lambda: _wait(args),
             "worker": lambda: _worker(args),
         }

@@ -30,6 +30,7 @@ output sent to the job's log.
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import os
 import signal
 import subprocess
@@ -147,6 +148,31 @@ def _swallowing(signals: tuple[int, ...]):
             signal.signal(signum, handler)
 
 
+# prctl(2) option: the signal the kernel sends this process when its parent dies.
+_PR_SET_PDEATHSIG = 1
+
+
+def _die_with_parent() -> object | None:
+    """A `preexec_fn` that has the child SIGKILLed when its parent dies; None off Linux.
+
+    The kernel delivers it when the *thread* that forked the child exits, which
+    for a single-threaded runner is the runner's death, SIGKILL included. The
+    parent is re-checked after the call: one that died between fork and prctl
+    never signals, so the child exits itself.
+    """
+    if not sys.platform.startswith("linux"):
+        return None
+    libc = ctypes.CDLL(None, use_errno=True)
+    parent = os.getpid()
+
+    def hook() -> None:
+        libc.prctl(_PR_SET_PDEATHSIG, signal.SIGKILL)
+        if os.getppid() != parent:
+            os._exit(1)
+
+    return hook
+
+
 def _cannot_run(origin: str, command: str, exc: OSError, output: IO[bytes] | None) -> None:
     msg = f"{origin}: cannot run {command}: {exc}"
     print(msg, file=sys.stderr)
@@ -164,6 +190,7 @@ def run_child(
     cwd: str | None = None,
     foreground: bool = False,
     output: IO[bytes] | None = None,
+    die_with_parent: bool = False,
 ) -> int:
     """Run *argv* and wait for it; 127 with a one-line message when it cannot start.
 
@@ -176,7 +203,11 @@ def run_child(
     :func:`forwarding_signals` wraps the spawn, so no window exists in which a
     child runs and no handler does. *origin* prefixes the error message.
     With *output*, the child's stdout and stderr go there and its stdin is
-    `/dev/null`: a job with no terminal (`otto_queue.job`).
+    `/dev/null`: a job with no terminal (`otto_queue.job`). With *die_with_parent*
+    (Linux only; ignored elsewhere) the child is SIGKILLed if this process dies
+    first, SIGKILL of this process included, so a killed runner cannot leave its
+    command running untracked. Only the child itself is signalled: a descendant
+    it started in turn is not.
     """
     forwarded = (signal.SIGTERM,) if foreground else FORWARDED
     swallowed = TERMINAL_SIGNALS if foreground else ()
@@ -184,7 +215,8 @@ def run_child(
         redirect = {} if output is None else {
             "stdin": subprocess.DEVNULL, "stdout": output, "stderr": subprocess.STDOUT}
         try:
-            proc = subprocess.Popen(argv, start_new_session=not foreground, env=env, cwd=cwd, **redirect)
+            proc = subprocess.Popen(argv, start_new_session=not foreground, env=env, cwd=cwd,
+                                    preexec_fn=_die_with_parent() if die_with_parent else None, **redirect)
         except OSError as exc:
             _cannot_run(origin, argv[0], exc, output)
             return 127

@@ -488,6 +488,9 @@
               "type": "null"
             }
           ]
+        },
+        "stuck_holder_minutes": {
+          "type": "integer"
         }
       }
     }

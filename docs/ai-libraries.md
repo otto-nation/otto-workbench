@@ -5083,6 +5083,26 @@ the caller's exit status. A parent that already covers the class
 `HOLD_WAIT_S` is fifteen minutes so a nested heavy hold waiting while an outer
 `pr` lock is held does not stall for a full ticket hour.
 
+### otto_queue/holders.py
+
+Who holds a class's slots, for how long, and whether they are making progress.
+
+A waiter used to see only "all slots taken". `holders` names each running entry
+of the class and how long it has held its slot (`phrase`), and `Holder.stuck`
+marks one whose process tree has used no CPU and started or ended no process for
+`queue.stuck_holder_minutes`. `otto-queue cancel --stuck` stops those on request;
+nothing cancels one by itself.
+
+Progress needs memory, so each look at a holder is recorded in
+`queue/progress/<id>.json`: the tree's CPU seconds and pids, and when either last
+changed. Whoever looks (a waiter, `status`, `cancel --stuck`) reads the record,
+compares and rewrites it, so several waiters share one history.
+
+ceiling: idleness is counted from the first look that recorded a holder, not from
+when it went quiet, and a holder nobody looks at is never flagged. Upgrade
+trigger: if a holder is seen stuck for much longer than the threshold before any
+look, have the worker poll running holders on its own tick.
+
 ### otto_queue/job.py
 
 The process that runs one job: `otto-queue job-exec ID --slot-fd N`, started by the worker.
@@ -5105,17 +5125,19 @@ that died meanwhile loses nothing:
 | 75 on the last attempt | `tempfail` |
 | anything else | the state `state_for_exit` gives; a cancelled entry stays `cancelled` |
 
-ceiling: this process, not the command, holds the lease, so a SIGKILL of this
-process while its command runs leaves the command running untracked and the
-row re-queued: the job runs twice. An uncaught SIGTERM outside the relay
-window (after mark_running before forwarding_signals, or after run_child
-before _record) has the same effect — the row is re-queued and the job may
-run again. Upgrade trigger: if a job is seen running twice, have the command
-die with its runner (PR_SET_PDEATHSIG on Linux).
+A runner killed while its command runs takes the command with it
+(`die_with_parent`, Linux), and the row is re-queued: the job runs again, once.
+
+ceiling: that covers the command itself, not what it started, and not macOS,
+where a killed runner leaves its command running untracked. An uncaught SIGTERM
+outside the relay window (after mark_running before forwarding_signals, or
+after run_child before _record) re-queues the row and the job may run again.
+Upgrade trigger: if a job is seen running twice, or a descendant outlives its
+runner, signal the command's whole group from a reaper that finds the orphan.
 
 A waiter with no worker (`otto_queue.ticket.adopt_job`) runs a job through
-`run_leased(foreground=True)`, holding a slot it was admitted to itself, and the
-ceiling above applies to it too.
+`run_leased(foreground=True)`, holding a slot it was admitted to itself. Its command
+stays in the waiter's group with the terminal and does not die with it.
 
 ### otto_queue/keys.py
 
@@ -5242,7 +5264,7 @@ they are never used to match entries either.
 
 ### otto_queue/paths.py
 
-Where the queue keeps its files: `state_dir()/queue/` holds the ledger, `leases/`, `slots/`, `logs/` and `worker.lock`.
+Where the queue keeps its files: `state_dir()/queue/` holds the ledger, `leases/`, `slots/`, `logs/`, `progress/` and `worker.lock`.
 
 Resolved per call, never at import, so a re-pointed `WORKBENCH_STATE_DIR` is
 seen by every reader.

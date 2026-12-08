@@ -123,6 +123,7 @@
     "config:queue.agent_max",
     "config:queue.heavy_max",
     "config:queue.heavy_repos",
+    "config:queue.stuck_holder_minutes",
     "config:reaper",
     "config:reaper.enabled",
     "config:reaper.grace_s",

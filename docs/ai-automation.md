@@ -1568,11 +1568,11 @@ Run background work through this machine's queue, so it waits for room instead o
 
 | Code | Meaning | Next |
 |---|---|---|
-| `0` | status listed the ledger; cancel stopped a waiting or running entry; run's command succeeded; submit queued or joined the job (its id on stdout), or with --run-here ran it here and it succeeded; wait's entry ended 0 |  |
+| `0` | status listed the ledger; cancel stopped a waiting or running entry; run's command succeeded; submit queued or joined the job (its id on stdout), or with --run-here ran it here and it succeeded, or with --follow the job ended 0; wait's entry ended 0 |  |
 | `1` | cancel named no live entry (unknown id, or already finished); wait named no entry, or the entry ended without a status; a ticket ended stuck behind an unclaimed job; the ledger could not be opened | `otto-queue status` → `cancel a live id from that list` |
 | `2` | no subcommand, run without --ticket, or run with no command after -- |  |
 | `69` | submit --queue-only: no worker could take the job, so it was withdrawn and nothing ran; or the ledger could not be opened, so nothing was queued | `run the command yourself` → `or retry once a worker is up` |
-| `75` | no slot before --wait, or another process holds the ledger; retry; wait: the entry did not end before --wait and stays queued, so run `otto-queue wait ID` again | `otto-queue status` → `retry once a slot or the ledger is free` |
+| `75` | no slot before --wait, or another process holds the ledger; retry; wait, and submit --follow: the entry did not end before --wait and stays queued, so run `otto-queue wait ID` again | `otto-queue status` → `retry once a slot or the ledger is free` |
 | `130` | the entry was cancelled before it ran, or Ctrl-C interrupted the CLI (a waited-on entry is left as it was) |  |
 
 **Examples**
@@ -1582,13 +1582,17 @@ Run background work through this machine's queue, so it waits for room instead o
 - `otto-queue run --ticket --key review:main -- pr review --self` — join a live review with that key, or reuse a done one's status
 - `otto-queue submit --key nightly -- pr gc` — queue pr gc and print its entry id; never runs it here
 - `otto-queue submit --run-here --key nightly -- pr gc` — the same, but run it here when no worker can start
+- `otto-queue submit --follow -- make build` — queue make build, print its id, wait for it and exit with its status
 - `otto-queue wait 12` — wait for entry 12 and exit with its status; runs it here when no worker is alive
 - `otto-queue status` — list live entries and recent finished ones
 - `otto-queue status --json` — the same, one JSON object per entry
 - `otto-queue status --json --slots` — the same, with a leading line of slot counts, the host verdict, and the 24 h failure count
 - `otto-queue cancel 12` — stop waiting entry 12, or SIGTERM a running one
+- `otto-queue cancel --stuck` — SIGTERM every running entry with no CPU or child progress for queue.stuck_holder_minutes
 
-> run, submit --run-here when it ran the job here, and wait also exit with COMMAND's own status.
+> run, submit --run-here when it ran the job here, submit --follow, and wait also exit with COMMAND's own status.
+> submit --env NAME limits the job's environment to the named variables (plus the queue's own); without it the job inherits the worker's.
+> A waiting entry names the entries holding its class's slots and how long each has held one. A holder whose process tree used no CPU and started or ended no process for `queue.stuck_holder_minutes` (default 30) is called out by waiters and `status`, counted from the first time one of them saw it; `cancel --stuck` stops those, and nothing cancels one unasked.
 > --key is idempotent: a live match is joined, a done match returns its status, --force runs regardless.
 > Admission is machine-wide `otto_queue.admission.QueuePolicy` (`batch.*` in the workbench config), never a repo's.
 > The ledger is queue/queue.db under WORKBENCH_STATE_DIR (default ~/.local/state/workbench).

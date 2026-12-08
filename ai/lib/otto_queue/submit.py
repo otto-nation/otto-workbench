@@ -83,11 +83,12 @@ class SubmitRequest:
     reuse: bool = True
     mode: SubmitMode = SubmitMode.ADD
     label: str | None = None
+    env_allow: tuple[str, ...] = ()
 
     def entry(self) -> NewEntry:
         return NewEntry(argv=self.argv, cwd=self.cwd, kind=EntryKind.JOB,
                         entry_class=self.entry_class, idem_key=self.idem_key,
-                        label=self.label)
+                        env_allow=self.env_allow, label=self.label)
 
     def ticket(self) -> otto_queue.ticket.TicketRequest:
         return otto_queue.ticket.TicketRequest(argv=self.argv, cwd=self.cwd, entry_class=self.entry_class,

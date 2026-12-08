@@ -424,8 +424,9 @@ def _resolve_tx(
 
 
 def _remove_files(root: Path, entry_id: int) -> None:
-    """A pruned entry's lease and log; ids are never reused, so nothing else can own them."""
-    for path in (otto_queue.paths.lease_path(root, entry_id), otto_queue.paths.log_path(root, entry_id)):
+    """A pruned entry's lease, log and progress record; ids are never reused, so nothing else can own them."""
+    for path in (otto_queue.paths.lease_path(root, entry_id), otto_queue.paths.log_path(root, entry_id),
+                 otto_queue.paths.progress_path(root, entry_id)):
         with contextlib.suppress(OSError):
             path.unlink(missing_ok=True)
 

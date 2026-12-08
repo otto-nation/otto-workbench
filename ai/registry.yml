@@ -119,6 +119,12 @@ tools:
     visibility: brief
     description: "Lists the plans and specs in a repository's workspace with their frontmatter status, branch and PR, derived title and task progress, and any frontmatter problems — read by the Plans herdr panel"
 
+  - name: workspace-doc-set
+    parser: cli.workspace_doc_set:build_parser
+    permission: true
+    visibility: brief
+    description: "Sets the status and PR on the plans and specs whose frontmatter names a branch — run when a PR opens and when it merges, so a document's state follows its work; refuses what the frontmatter contract refuses"
+
   - name: workspace-doc-check
     parser: cli.workspace_doc_check:build_parser
     permission: false

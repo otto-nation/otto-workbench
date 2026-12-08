@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import core.log
 import core.publishing
 from core.trail import Trail, terr, tinfo
@@ -14,11 +16,51 @@ from . import land as rebase_land
 from . import lease as rebase_lease
 from . import pr_snapshot as rebase_pr_snapshot
 from . import regen_dispatch
+from . import replay_audit
 from . import types as rebase_types
 
 RebaseOutcome = rebase_types.RebaseOutcome
 ResolutionTally = rebase_types.ResolutionTally
 RunMode = rebase_types.RunMode
+
+
+def _audit_stale_after_retry(
+    cwd: str, tally: ResolutionTally, *, target_ref: str,
+) -> None:
+    """Audit leftover stale placeholders now that tip retry has had its chance.
+
+    Mid-rebase still exempts ACCEPT_THEIRS so deferred regen can run. After the
+    tip retry, a path still in ``tally.stale`` is not exempt — BLOCK
+    file_taken_whole stands. Fail-open, like the hook this mirrors.
+    """
+    stale = list(dict.fromkeys(tally.stale))
+    if not stale or not Path(cwd).is_dir() or not tally.pre_rebase_head:
+        return
+    try:
+        base = git.client.out(
+            "merge-base", tally.pre_rebase_head, target_ref, cwd=cwd,
+        )
+        if not base:
+            return
+        files = replay_audit.audit_paths(
+            cwd, stale,
+            base=base, target=target_ref,
+            replayed=tally.pre_rebase_head, resolved="HEAD",
+            stale=stale,
+        )
+    except Exception as exc:
+        core.log.warn(f"replay audit could not run: {exc}")
+        return
+    refused = [f for f in files if f.blocking]
+    if not refused:
+        return
+    core.log.error(
+        "Stale generated file(s) were taken whole and not rebuilt: "
+        + ", ".join(f.path for f in refused)
+    )
+    for f in refused:
+        for loss in f.blocking:
+            core.log.error(f"  {f.path}: {loss.describe()}")
 
 
 def rebase_success(
@@ -45,6 +87,7 @@ def rebase_success(
         regen_dispatch.retry_stale_at_tip(
             cwd, tally, trail=trail, conventional=mode.resolves_conflicts,
         )
+        _audit_stale_after_retry(cwd, tally, target_ref=target_ref)
     one_sided = sorted(set(tally.one_sided))
     stale = sorted(set(tally.stale))
     # Held, not refused: the replay is fine to keep, but a region resolved to

@@ -172,8 +172,10 @@ _STRATEGY_DOCS = {
         without_fix="the incoming side is staged, then rebuilt by its regenerate= attribute "
                     "or the declared rebase.regenerate commands (left stale in files_stale "
                     "when there is neither); " + _CONTINUES + _ABORTS,
-        with_fix="as without --fix, and the repo's conventional generate task (for "
-                 "example mise) is also tried",
+        with_fix="the incoming side is staged, then rebuilt by its regenerate= "
+                 "attribute, the declared rebase.regenerate commands, or the repo's "
+                 "conventional generate task (for example mise); a leftover stale "
+                 "placeholder is not exempt from the survival audit",
     ),
     ConflictStrategy.DELETE: StrategyDoc(
         what="A modify/delete conflict: one side deleted the file",

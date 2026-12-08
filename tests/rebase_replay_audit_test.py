@@ -166,6 +166,25 @@ class TestAuditReplay:
         assert audit.ok
         assert audit.files[0].skipped.startswith("resolved whole by design")
 
+    def test_a_stale_generated_file_taken_whole_is_blocked(self, repo):
+        """A generated placeholder that was not rebuilt is audited, not exempt."""
+        (repo / ".gitattributes").write_text("f.txt linguist-generated=true\n")
+        _stop_on_conflict(repo)
+        _take_ours(repo)
+        replay = rebase.replay_audit.replaying(str(repo))
+
+        files = rebase.replay_audit.audit_paths(
+            str(repo), ["f.txt"],
+            base=replay.parent, target="HEAD",
+            replayed=replay.commit, resolved="",
+            stale=["f.txt"],
+        )
+
+        assert files[0].skipped == ""
+        assert [loss.kind for loss in files[0].blocking] == [
+            rebase.survival.LossKind.FILE_TAKEN_WHOLE,
+        ]
+
 
 class TestOntoRename:
     def test_an_onto_rename_is_not_flagged_as_one_sided_presence(self, tmp_path):

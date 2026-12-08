@@ -26,7 +26,8 @@ Three callers, one judgement:
 Files the rebase tool itself resolves by taking one side — lockfiles it
 regenerates, files marked generated — are exempt, and that list is
 `conflicts.classify_conflict`'s, so the two cannot disagree about which files
-may be taken whole.
+may be taken whole. A generated file still in the leftover stale set after the
+tip retry is not: that copy is a placeholder the rebuild never replaced.
 
 Run as a hook entry point::
 
@@ -47,7 +48,7 @@ import argparse
 import os
 import shlex
 import sys
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -205,12 +206,15 @@ def _survived_as_rename(
     return dest
 
 
-def _exemption(cwd: str, path: str, texts: Sequence[str | None]) -> str:
+def _exemption(
+    cwd: str, path: str, texts: Sequence[str | None],
+    stale: Collection[str] = (),
+) -> str:
     """Why *path* is not audited, or empty when it is."""
     if any(text is not None and "\0" in text for text in texts):
         return "binary"
     plan = rebase.conflicts.classify_conflict(path, Path(cwd) / path, cwd)
-    if plan.strategy in _WHOLE_SIDE_STRATEGIES:
+    if plan.strategy in _WHOLE_SIDE_STRATEGIES and path not in stale:
         return f"resolved whole by design ({plan.strategy})"
     if plan.strategy is rebase.types.ConflictStrategy.BINARY_ERROR:
         return "binary"
@@ -220,12 +224,19 @@ def _exemption(cwd: str, path: str, texts: Sequence[str | None]) -> str:
 def audit_paths(
     cwd: str, paths: Sequence[str], *,
     base: str, target: str, replayed: str, resolved: str,
+    stale: Collection[str] = (),
 ) -> tuple[rebase.survival.FileAudit, ...]:
-    """Each path's audit between the four revisions named."""
+    """Each path's audit between the four revisions named.
+
+    *stale* is the leftover set after tip retry. A generated file in it is
+    audited rather than exempt. Mid-rebase callers omit it so deferred regen
+    still gets its chance.
+    """
     audits = []
+    stale_set = frozenset(stale)
     for path in paths:
         texts = [git.client.blob(rev, path, cwd=cwd) for rev in (base, target, replayed, resolved)]
-        skipped = _exemption(cwd, path, texts)
+        skipped = _exemption(cwd, path, texts, stale_set)
         if skipped:
             audits.append(rebase.survival.FileAudit(path, skipped=skipped))
             continue

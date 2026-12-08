@@ -310,3 +310,30 @@ def test_fresh_merge_refuses_to_check_out_a_feature_into_the_default_worktree(
     assert rc == 1
     assert "Refusing to check out feat" in capsys.readouterr().err
     assert git_out(repo, "rev-parse", "--abbrev-ref", "HEAD").strip() == "main"
+
+
+@pytest.mark.parametrize("mode", [
+    rebase.types.RunMode.FIX_ONLY,
+    rebase.types.RunMode.REBASE_ONLY,
+])
+def test_non_remote_names_one_sided_as_recorded_not_push_held(mode, capsys):
+    ctx = mock.MagicMock()
+    ctx.branch = "feat"
+    tally = rebase.types.ResolutionTally(
+        files=["a.py"], commits=1, one_sided=["a.py"],
+        one_sided_regions=["aaa a.py"], pre_rebase_head="p0",
+    )
+    with mock.patch.object(rebase.types.RebaseOutcome, "save", lambda self, c: None), \
+         mock.patch.object(rebase.types.RebaseOutcome, "emit", lambda self: None), \
+         mock.patch.object(rebase.inspect, "ref_exists", return_value=False):
+        rc = rebase.merge._complete(
+            "/fake", ctx, mode, tally,
+            target_ref="main", lease_expect="",
+            verify=False, snapshot=None, trail=None,
+        )
+    assert rc == 0
+    err = capsys.readouterr().err
+    assert "push held" not in err
+    assert "recorded" in err
+    assert "pr update --push-only" in err
+    assert "a.py" in err

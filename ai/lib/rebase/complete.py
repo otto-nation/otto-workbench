@@ -180,7 +180,7 @@ def rebase_success(
         core.log.error("Force-push failed.")
         return 1
 
-    hold = "recorded" if mode is RunMode.FIX_ONLY else "push held"
+    hold = "recorded" if not mode.reaches_remote else "push held"
     if one_sided:
         core.log.warn(f"Resolved to one side: {', '.join(one_sided)} — {hold}. "
                       "Review the regions above, then publish with `pr update --push-only`.")

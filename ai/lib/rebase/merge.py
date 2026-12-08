@@ -337,6 +337,7 @@ def _complete(
     origin_has = rebase_inspect.ref_exists(
         cwd, f"refs/remotes/origin/{ctx.branch}",
     )
+    hold = "recorded" if not mode.reaches_remote else "push held"
 
     if not mode.reaches_remote:
         outcome = _completed_outcome(
@@ -345,6 +346,17 @@ def _complete(
         )
         outcome.save(ctx)
         outcome.emit()
+        if one_sided:
+            core.log.warn(
+                f"Resolved to one side: {', '.join(one_sided)} — {hold}. "
+                "Review the regions above, then publish with `pr update --push-only`.",
+            )
+        if stale:
+            core.log.warn(
+                f"Not regenerated: {', '.join(stale)} — {hold}. "
+                "Regenerate at the merged tip, commit, then publish with "
+                "`pr update --push-only`.",
+            )
         core.log.ok("Merge complete")
         return 0
 
@@ -395,12 +407,12 @@ def _complete(
         outcome.emit()
         if one_sided:
             core.log.warn(
-                f"Resolved to one side: {', '.join(one_sided)} — push held. "
+                f"Resolved to one side: {', '.join(one_sided)} — {hold}. "
                 "Review the regions above, then publish with `pr update --push-only`.",
             )
         if stale:
             core.log.warn(
-                f"Not regenerated: {', '.join(stale)} — push held. "
+                f"Not regenerated: {', '.join(stale)} — {hold}. "
                 "Regenerate at the merged tip, commit, then publish with "
                 "`pr update --push-only`.",
             )

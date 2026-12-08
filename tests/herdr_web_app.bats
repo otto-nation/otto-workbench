@@ -88,6 +88,19 @@ const call = async (path, init = {}) => { const r = await app.fetch(new Request(
   [ "$output" = '[200,"text/javascript; charset=utf-8",404,404,404,200,"<html>board</html>",200,"text/css; charset=utf-8"]' ]
 }
 
+@test "app: the brand font stylesheet and woff2 files are served, typed, and sized as on disk" {
+  _web "$APP const fs = await import('node:fs');
+        const get = (p) => app.fetch(new Request(H + p, { headers: cookie }));
+        const css = await get('/web/public/brand/fonts.css');
+        const woff = await get('/web/public/brand/fonts/LeagueSpartanVariable.woff2');
+        const mono = await get('/web/public/brand/fonts/LeagueMonoVariable.woff2');
+        out([css.status, css.headers.get('content-type'), (await css.text()).includes(\"font-family: 'League Spartan'\"),
+          woff.status, woff.headers.get('content-type'), (await woff.arrayBuffer()).byteLength === fs.statSync(W + '/public/brand/fonts/LeagueSpartanVariable.woff2').size,
+          mono.status, mono.headers.get('content-type')]);"
+  [ "$status" -eq 0 ]
+  [ "$output" = '[200,"text/css; charset=utf-8",true,200,"font/woff2",true,200,"font/woff2"]' ]
+}
+
 @test "app: a review body is read from the run's own path; unknown PRs, stamps and bad refs are 404/400" {
   _web "$APP const g = (p) => call(p, { headers: cookie });
         const a = await g('/api/review?repo=acme/box&number=3&stamp=s1'); const b = await g('/api/review?repo=acme/box&number=3&stamp=zz');

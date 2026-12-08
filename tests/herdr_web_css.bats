@@ -54,3 +54,21 @@ teardown() { common_teardown; }
   [ "$status" -eq 0 ]
   [ "$output" = '{"status":true,"diffAdd":true}' ]
 }
+
+@test "css: the font stacks lead with the brand faces and their Otto fallback subsets" {
+  _web "const c = await import(W + '/lib/css.js');
+        out([c.FONT_SANS, c.FONT_MONO]);"
+  [ "$status" -eq 0 ]
+  [ "$output" = '["\"League Spartan\", \"Otto Fallback Sans\", -apple-system, system-ui, \"Segoe UI\", sans-serif","\"League Mono\", \"Otto Fallback Mono\", ui-monospace, \"SF Mono\", Menlo, monospace"]' ]
+}
+
+@test "css: the page loads the brand @font-face stylesheet, vendored with its files, before the generated CSS" {
+  local web="$REPO_ROOT/ai/herdr/web"
+  run grep -nE 'href="/(web/public/brand/fonts|gen/theme)\.css"' "$web/public/index.html"
+  [ "$status" -eq 0 ]
+  [[ "${lines[0]}" == *"/web/public/brand/fonts.css"* ]]
+  for f in fonts.css fonts/LeagueSpartanVariable.woff2 fonts/LeagueMonoVariable.woff2 fonts/OttoFallbackSans.woff2 \
+           fonts/OttoFallbackMono.woff2 fonts/OFL-LeagueSpartan.txt fonts/OFL-LeagueMono.txt fonts/OFL-IBMPlex.txt; do
+    [ -f "$web/public/brand/$f" ]
+  done
+}

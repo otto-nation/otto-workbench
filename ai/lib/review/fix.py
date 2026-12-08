@@ -78,7 +78,7 @@ from review.record import (
     Disposition, RecordFinding, ReviewRecord, defuse_first_line,
 )
 from review.static_analysis import (
-    STATIC_ID_RE, CheckerResult, StaticViolation, all_violations,
+    CheckerResult, StaticViolation, all_violations,
 )
 from review.store import read_review, update_review
 from review.retry import _has_output
@@ -278,56 +278,6 @@ def _clip(text: str, limit: int) -> str:
     return text[:limit - 1].rstrip() + "\u2026"
 
 
-def _annotated_static_line(line: str, note: str) -> str:
-    """A Static Analysis line with `note` appended, and nothing on it left to misread.
-
-    Every annotation this module writes goes through here, because the hazard
-    belongs to the append and not to any one caller. The patterns that read an
-    annotation back are anchored to the end of the line but not to its start,
-    so they match from wherever a `*(` appears to whatever `)*` comes last. A
-    line whose prose merely *quotes* an annotation — the docs and tests of this
-    module do, verbatim — is safe until something is appended after it: the
-    append supplies the close, and the pattern spans the distance between.
-
-    So the quotation in the line is defused before ours is added, which costs a
-    space in someone's prose and keeps the annotation readable. Refusing to
-    append instead would be the cheaper answer for the advisory caveat, and the
-    wrong one here: a decline or a skip is a verdict the next round reads back,
-    and a line that silently did not get one is a finding whose outcome was
-    dropped. One rule for both, because two rules is how the second append site
-    came to have no rule at all.
-
-    `note` arrives already escaped and is not touched here. It is the one thing
-    on the finished line that is *meant* to read as an annotation, so running it
-    through the same defusing would break the annotation being written — the
-    value interpolated into it is each caller's to escape, and both do.
-
-    Only the `*(` sequence is rewritten, never whitespace. `_escape_annotation`
-    collapses runs of it, which is right for a value the agent wrote and wrong
-    for a line the reviewer did: `FindingIdentity` hashes the first eighty
-    characters of the body, so collapsing a double space there changes the
-    stable id and the next round's carry-forward stops recognising the finding.
-    It also flattens inline code, table alignment and indentation that are the
-    author's, not ours. A line cannot carry a newline in any case — it was split
-    out of the document on one.
-
-    A line already ending in our own caveat is returned untouched. Defusing it
-    would mangle what a synthesis pass carried forward and leave a second copy
-    beside it, which is the outcome this function exists to prevent, arriving
-    through the function itself.
-
-    A verdict withheld that way is not the dropped outcome the paragraph above
-    refuses. A skip or a decline is withheld only on a line carrying our own
-    caveat, and such a line is still unchecked, still undeclined, and so still
-    in the next round's work set — the finding is retried rather than lost. The
-    case it refuses to overwrite is narrow and the annotation it would have
-    written is recoverable; the one it protects is not.
-    """
-    if UNVERIFIED_TAIL_RE.search(line):
-        return line
-    return f"{line.rstrip().replace('*(', '* (')} {note}"
-
-
 def _escape_annotation(detail: str) -> str:
     """`detail` with any annotation it quotes defused.
 
@@ -352,37 +302,6 @@ def _escape_annotation(detail: str) -> str:
     `ItemOutcome` built anywhere else does not pass through it.
     """
     return " ".join(detail.replace("*(", "* (").split())
-
-
-def _fixed_static_line(line: str, outcome: ItemOutcome) -> str:
-    """The Static Analysis declaration a landed fix leaves behind: ticked, and hedged if owed.
-
-    The tick and the caveat are one decision rather than two, so they are made
-    in one place — a caller that ticked the box and then asked separately
-    whether to annotate it is a caller that can do the first and forget the
-    second.
-
-    Only a line whose box this call actually ticked may be annotated. A PR-mode
-    template asks for a finding with no checkbox at all, so the tick is a no-op
-    there and `finding.checked` stays false however many rounds run — the guard
-    upstream that makes this idempotent never engages, and the caveat would
-    compound once per round on a finding that also never leaves `open_findings`.
-    An already-hedged line is left alone for the same reason, which is what a
-    synthesis pass carrying the annotation forward needs.
-    """
-    # The box the declaration carries, not the first `- [ ]` anywhere on the
-    # line: a finding quoting the empty box in its own prose — a review of a
-    # template does — would otherwise have that quotation ticked instead, which
-    # corrupts the prose and annotates a finding that stays open.
-    box = STATIC_ID_RE.match(line.strip())
-    if not (box and box.group(1) == " "):
-        return line
-    ticked = line.replace("- [ ]", "- [x]", 1)
-    detail = _unverified_detail(outcome)
-    if detail is None:
-        return ticked
-    caveat = f"unverified — {_escape_annotation(detail)}" if detail else "unverified"
-    return _annotated_static_line(ticked, f"*({caveat})*")
 
 
 def _fixed_entry(described: str, outcome: ItemOutcome) -> str:
@@ -454,29 +373,6 @@ def _item_label(finding: Finding) -> str:
         section if finding.origin is not FindingOrigin.CLAIM
         else f"{section} — from a PR claim"
     )
-
-
-def _annotation(outcome: ItemOutcome) -> str:
-    """How the review document spells this outcome, or "" when it spells nothing.
-
-    The tracking file's three boxes and the review's two annotations are the
-    same vocabulary written twice. A decline and a `needs a person` both leave
-    the finding unchecked and both say why, in the words the review's own
-    parsers already read back; a fix is a ticked box and carries no annotation,
-    and a deferral is a finding nobody answered, which is the document exactly
-    as it stands.
-    """
-    if outcome.outcome is FixOutcome.DECLINED:
-        word = "declined"
-    elif outcome.outcome is FixOutcome.NEEDS_HUMAN:
-        word = "skipped"
-    else:
-        return ""
-    # `reason` is the gate's own prose by way of `engine`'s verdict detail, so a
-    # reason quoting an annotation would otherwise nest one inside this one and
-    # hand the inner word to the parsers — a skip written as a decline.
-    reason = _escape_annotation(outcome.reason)
-    return f"*({word} — {reason})*" if reason else f"*({word})*"
 
 
 _STICKY = (Disposition.FIXED, Disposition.DECLINED, Disposition.SKIPPED)
@@ -575,44 +471,64 @@ def apply_outcomes(record: ReviewRecord, outcomes: list[ItemOutcome]) -> ReviewR
     return record
 
 
-def apply_static_outcomes(section: str, outcomes: list[ItemOutcome]) -> str:
-    """The Static Analysis text with each violation line rewritten to its outcome.
+def _static_answered(v: StaticViolation, outcome: ItemOutcome) -> StaticViolation:
+    """`v` as this outcome leaves it: the answer `_answered` gives a finding.
 
-    The same three spellings `apply_outcomes` writes on a finding, for the same
-    reason: without this the section still describes the tree the review
+    A violation already fixed, declined or skipped keeps what it has. A fix is
+    `FIXED`, with `unverified` set and the caveat in `reason` when the gate could
+    not stand behind it; a decline or a `needs a person` is `DECLINED` or
+    `SKIPPED` with its reason. A deferral — work the agent never reached — and
+    every other outcome leave the violation open.
+
+    `reason` is the gate's own prose, so a quoted annotation in it is defused
+    before it is stored, or it would nest one inside the annotation the line
+    ends in and hand the inner word to the parsers.
+    """
+    if v.disposition in _STICKY:
+        return v
+    if outcome.outcome.counts_as_fixed:
+        detail = _unverified_detail(outcome)
+        if detail is None:
+            return replace(v, disposition=Disposition.FIXED)
+        return replace(v, disposition=Disposition.FIXED, unverified=True,
+                       reason=_escape_annotation(detail))
+    if outcome.outcome in (FixOutcome.DECLINED, FixOutcome.NEEDS_HUMAN):
+        disposition = (
+            Disposition.DECLINED if outcome.outcome is FixOutcome.DECLINED
+            else Disposition.SKIPPED
+        )
+        return replace(v, disposition=disposition,
+                       reason=_escape_annotation(outcome.reason))
+    return v
+
+
+def apply_static_outcomes(
+    results: tuple[CheckerResult, ...], outcomes: list[ItemOutcome],
+) -> tuple[CheckerResult, ...]:
+    """The static results with each violation's disposition set from its outcome.
+
+    The same three answers `apply_outcomes` gives a finding, for the same
+    reason: without this the record still describes the tree the review
     measured, and a reader opening the PR after a fix pass sees a violation
-    reported live at a line where it no longer exists.
+    reported live at a line where it no longer exists. Rendering turns the
+    dispositions into the box and the annotation; nothing here edits a line.
 
-    Scoped to the section's own field, which is the whole of what makes the
-    rewrite safe — the function only ever sees that field, so a declaration of
-    the same shape quoted in a finding body cannot match. Unscoped, the first
-    match in the document won: the quotation inside a finding's body was ticked
-    and the violation it was quoting stayed open, so one pass corrupted a
-    finding and reported its own fix as undone.
+    The violations are the record's own, so a declaration of the same shape
+    quoted in a finding body is not something this can reach — there is no text
+    to match against.
 
-    A violation past `_MAX_STATIC_ITEMS` has no outcome and is left exactly as
-    rendered, which is what the document should say about work nothing answered.
-
-    An already-ticked line is skipped. Nothing re-runs a pass over one review
-    file today, but the finding side guards the same case, and the failure if it
-    ever happens is a second annotation on a line that already carries one.
+    A violation past `_MAX_STATIC_ITEMS` has no outcome and is returned exactly
+    as scanned, which is what the document should say about work nothing
+    answered. Mutates no argument.
     """
     by_id = {o.id: o for o in outcomes}
-    written: set[str] = set()
-    lines = section.split("\n")
-    for n, line in enumerate(lines):
-        match = STATIC_ID_RE.match(line.strip())
-        if not match or match.group(2) not in by_id or match.group(2) in written:
-            continue
-        written.add(match.group(2))
-        if match.group(1) == "x":
-            continue
-        outcome = by_id[match.group(2)]
-        if outcome.outcome.counts_as_fixed:
-            lines[n] = _fixed_static_line(line, outcome)
-        elif note := _annotation(outcome):
-            lines[n] = _annotated_static_line(line, note)
-    return "\n".join(lines)
+    return tuple(
+        replace(r, violations=tuple(
+            _static_answered(v, by_id[v.id]) if v.id in by_id else v
+            for v in r.violations
+        ))
+        for r in results
+    )
 
 
 def _bullet_paths(paths: set[str]) -> str:
@@ -890,7 +806,7 @@ class ReviewFixAdapter(fix.engine.FixAdapter):
         # is how the next round retries work already done.
         stored = update_review(Path(self.job.review_file), lambda record: replace(
             apply_outcomes(record, outcomes),
-            static_analysis=apply_static_outcomes(record.static_analysis, outcomes),
+            static=apply_static_outcomes(record.static, outcomes),
         ))
         if stored is None:
             core.log.warn(

@@ -82,7 +82,7 @@ from review.pipeline import (
     run_multi_phase, run_single_agent,
 )
 from review.static_analysis import (
-    added_lines, format_static_analysis, run_static_analysis,
+    added_lines, mark_declined, run_static_analysis,
 )
 import agent.backend
 
@@ -169,12 +169,11 @@ def _inject_static_analysis_section(job: ReviewJob) -> dict | None:
         # review.
         core.log.warn(f"Static analysis failed, skipping the section: {exc}")
         return None
-    declined = read_review_meta(Path(job.artifact_dir)).static_declined
-    section = format_static_analysis(results, declined)
-    if not section:
+    if not results:
         return None
+    results = mark_declined(results, read_review_meta(Path(job.artifact_dir)).static_declined)
     job.static_results = results
-    update_review(Path(job.review_file), lambda record: replace(record, static_analysis=section))
+    update_review(Path(job.review_file), lambda record: replace(record, static=tuple(results)))
     return {
         "checkers_run": len(results),
         "files_checked": sum(r.files_checked for r in results),

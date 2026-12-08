@@ -17,7 +17,7 @@ from review.record import Disposition, FocusSource, VerifiedNote  # noqa: E402
 from review.types import PhaseRun, ReviewMeta  # noqa: E402
 from review.verdict import resolve_review_verdict  # noqa: E402
 from review_focus_support import area  # noqa: E402
-from review_record_support import finding, record  # noqa: E402
+from review_record_support import finding, nesting_static, record  # noqa: E402
 
 
 class TestAuthorFacingComment:
@@ -159,7 +159,7 @@ class TestAuthorFacingComment:
         assert "*(requested)*" in body
 
     def test_static_analysis_stays_in_review_md_not_the_comment(self):
-        rec = record(summary="looked.", static_analysis="### Nesting depth\n1 violation")
+        rec = record(summary="looked.", static=nesting_static())
         meta = ReviewMeta()
         body = review.render.comment_body(
             rec, [], meta=meta, has_inline=False, severity_filter={"M"},

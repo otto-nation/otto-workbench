@@ -19,7 +19,7 @@ from core.serde import from_dict as serde_from_dict
 import review.dedup
 from review.record import Disposition, LedgerLine, ProseSection, TriageEntry
 from review.types import PriorDisposition, ReviewMeta, review_meta_from_dict
-from review_record_support import finding, record, store_record
+from review_record_support import finding, nesting_static, record, store_record
 
 
 class TestDryRunIntegration:
@@ -293,11 +293,7 @@ class TestDryRunIntegration:
         rec = record(
             finding("M1", "missing error check", path="handler.go", line=11),
             summary="Clean refactor.",
-            static_analysis=(
-                "### Nesting depth\n"
-                "1 violation in 1 of 3 files checked\n\n"
-                "- **`config.sh:42`** — depth 5 exceeds limit 4 (in main())"
-            ),
+            static=nesting_static(),
         )
         review_dir = tmp_path / "sa-review"
         review_dir.mkdir()
@@ -503,15 +499,10 @@ class TestACleanReviewStillPosts:
     the approval went out with an empty body and the summary and verdict
     never reached the PR."""
 
-    STATIC_ANALYSIS = (
-        "### Nesting depth\n\n"
-        "1 violation in 1 of 3 files checked\n\n"
-        "- [ ] **[SA1]** **`tasks/check.py:116`** — depth 3 exceeds limit 2"
-    )
 
     CLEAN = record(
         summary="No findings across 3 files in 1 group.",
-        static_analysis=STATIC_ANALYSIS,
+        static=nesting_static(),
     )
 
     def _post(self, rp, tmp_path, rec, models=""):

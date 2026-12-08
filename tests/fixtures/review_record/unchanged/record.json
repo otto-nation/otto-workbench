@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "summary": "5 findings. No agent ran \u2014 the author has committed nothing since the prior review. Its findings are carried forward below unchanged.",
   "approach": null,
   "findings": [
@@ -90,7 +90,6 @@
   "claims": [],
   "behaviours": [],
   "triage": null,
-  "static_analysis": "",
   "failures": [
     {
       "agent": "disprove",
@@ -119,5 +118,6 @@
     }
   ],
   "ledger": [],
-  "extra": []
+  "extra": [],
+  "static": []
 }

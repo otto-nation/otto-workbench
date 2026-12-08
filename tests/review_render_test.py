@@ -50,10 +50,14 @@ def test_the_banner_is_the_only_line_rendering_adds(case):
     source = expected_text(case)
     rendered = render_review(fixture_record(case), fixture_meta(case))
     base = "\n".join(ln for ln in source.splitlines() if ln.strip() != BANNER)
-    x1 = re.sub(r"\*\*(`[^`\n]+`)\*\*", r"\1", base)
-    added = set(rendered.splitlines()) - set(x1.splitlines())
+    # A bold code span is the same text either side: a static violation renders
+    # its location bold, and a finding's older fixtures do not.
+    unbold = lambda text: re.sub(r"\*\*(`[^`\n]+`)\*\*", r"\1", text)
+    x1 = unbold(base)
+    shown = unbold(rendered)
+    added = set(shown.splitlines()) - set(x1.splitlines())
     assert added - {""} == {BANNER}
-    lost = set(x1.splitlines()) - set(rendered.splitlines())
+    lost = set(x1.splitlines()) - set(shown.splitlines())
     assert lost - {""} == set()
 
 

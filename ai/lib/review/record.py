@@ -35,12 +35,13 @@ import core.serde
 from review.behaviour_types import BehaviourEntry
 from review.claim_types import ClaimEntry
 from review.paths import FILENAME_RECORD
+from review.static_types import CheckerResult
 from review.types import (
     CLAIM_ANSWERS, SEVERITIES, ClaimAnswer, Disposition, Finding, FindingOrigin,
-    FindingRef, PriorDisposition,
+    FindingRef, PriorDisposition, disposition_annotation,
 )
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 
 
 class FocusSource(StrEnum):
@@ -109,15 +110,7 @@ class RecordFinding:
     @property
     def annotation(self) -> str:
         """The `*(…)*` the rendered line ends with, or "" when it ends with none."""
-        if self.disposition is Disposition.FIXED and self.unverified:
-            word = "unverified"
-        elif self.disposition is Disposition.DECLINED:
-            word = "declined"
-        elif self.disposition is Disposition.SKIPPED:
-            word = "skipped"
-        else:
-            return ""
-        return f"*({word} — {self.reason})*" if self.reason else f"*({word})*"
+        return disposition_annotation(self.disposition, self.unverified, self.reason)
 
     def view(self) -> Finding:
         """The mutable `Finding` the read API has always returned.
@@ -259,7 +252,10 @@ class ReviewRecord:
     behaviours: tuple[BehaviourEntry, ...] | None = None
     # None: no File Triage section. (): the heading with nothing under it.
     triage: tuple[TriageEntry, ...] | None = None
-    static_analysis: str = ""
+    # What the static checkers found, one entry per checker that ran; () when
+    # none did, which renders no section. The violations carry their own
+    # dispositions, so the section is rendered from here and never edited.
+    static: tuple[CheckerResult, ...] = ()
     failures: tuple[AgentFailure, ...] = ()
     severity_sections: tuple[SeveritySection, ...] = ()
     ledger: tuple[LedgerLine, ...] = ()

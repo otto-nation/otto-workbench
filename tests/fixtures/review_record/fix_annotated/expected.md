@@ -25,4 +25,13 @@ The retry loop works; four small items remain.
 
 ## Static Analysis
 
-- [x] **[SA1]** `src/app.py:2` — nesting depth 5 exceeds 4
+<details>
+<summary>Static Analysis (1 violation)</summary>
+
+### Nesting depth
+
+1 violation in 1 of 1 files checked
+
+- [x] **[SA1]** **`src/app.py:2`** — nesting depth 5 exceeds 4
+
+</details>

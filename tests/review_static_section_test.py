@@ -17,7 +17,7 @@ if LIB_DIR not in sys.path:
 from pr.fix import FixOutcome, ItemOutcome
 from review.fix import apply_static_outcomes
 from review.static_analysis import (
-    CheckerResult, StaticViolation, format_static_analysis,
+    CheckerResult, StaticViolation, format_static_analysis, mark_declined,
 )
 
 
@@ -35,8 +35,8 @@ def answered_section(violations, outcomes, declined=None):
         name="Nesting depth", violations=list(violations),
         files_checked=1, scoped_to_added=True,
     )]
-    section = format_static_analysis(results, declined)
-    return apply_static_outcomes(section, outcomes)
+    results = mark_declined(results, declined or {})
+    return format_static_analysis(apply_static_outcomes(tuple(results), outcomes))
 
 
 def _line(text, vid):
@@ -123,3 +123,10 @@ def test_the_rest_of_the_section_is_untouched_by_an_outcome():
         ln for ln in plain.split("\n") if "SA1" not in ln
     ]
     assert "<summary>Static Analysis (2 violations)</summary>" in out
+
+
+def test_an_unverified_detail_quoting_an_annotation_is_defused_and_flattened():
+    out = answered_section(TWO, [_outcome(
+        "SA1", FixOutcome.FIXED, verified=False, verify_detail="saw *(declined — x)*\nfirst   try",
+    )])
+    assert _line(out, "SA1").endswith("*(unverified — saw * (declined — x)* first try)*")

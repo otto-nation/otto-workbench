@@ -16,9 +16,11 @@ import review.fix
 import review.paths
 from pr.fix import FixOutcome
 from review.fix import apply_outcomes, apply_static_outcomes
-from review.record import RecordFinding, ReviewRecord
+from dataclasses import replace
+
+from review.record import Disposition, RecordFinding, ReviewRecord
 from review.static_analysis import (
-    CheckerResult, StaticViolation, format_static_analysis,
+    CheckerResult, StaticViolation, format_static_analysis, mark_declined,
 )
 
 from review_fix_pass_support import git_wt, _make_job, _run, _outcome
@@ -322,10 +324,10 @@ class TestADeclineSurvivesTheNextRound:
         """The scan keeps reporting it — that is what a decline means — so the
         section has to say someone already decided, or it reads as new work."""
         violation = _violation("SA1", "src.py", 4, context="in f()")
-        rendered = format_static_analysis(
+        rendered = format_static_analysis(mark_declined(
             _static_results(violation),
             {violation.site: "ceiling: documented tradeoff"},
-        )
+        ))
         line = next(ln for ln in rendered.split("\n") if "SA1" in ln)
         assert line.endswith("*(declined — ceiling: documented tradeoff)*")
 
@@ -345,148 +347,82 @@ class TestADeclineSurvivesTheNextRound:
 
 
 class TestApplyStaticOutcomes:
-    """The `## Static Analysis` section is rewritten to what the pass did.
+    """Each violation's disposition is set to what the pass did.
 
-    Without this the section still describes the tree the review measured, and
+    Without this the record still describes the tree the review measured, and
     a reader opening the PR after a fix pass sees a violation reported live at
-    a line where it no longer exists.
+    a line where it no longer exists. The rendered spellings of each answer are
+    held by `review_static_section_test`; this holds what is stored.
     """
 
-    SECTION = (
-        "## Static Analysis\n"
-        "\n"
-        "### Nesting depth\n"
-        "\n"
-        "- [ ] **[SA1]** **`a.py:1`** — depth 5 exceeds limit 4 (in one())\n"
-        "- [ ] **[SA2]** **`b.py:2`** — depth 6 exceeds limit 4 (in two())\n"
+    RESULTS = _static_results(
+        _violation("SA1", "a.py", 1, context="in one()"),
+        _violation("SA2", "b.py", 2, context="in two()"),
     )
 
-    def _line(self, text: str, vid: str) -> str:
-        return next(ln for ln in text.split("\n") if f"**[{vid}]**" in ln)
+    def _by_id(self, results):
+        return {v.id: v for r in results for v in r.violations}
 
-    def test_a_fixed_violation_is_ticked(self):
-        out = apply_static_outcomes(
-            self.SECTION, [_outcome("SA1", FixOutcome.FIXED)],
-        )
-        assert self._line(out, "SA1").startswith("- [x] **[SA1]**")
+    def test_each_outcome_is_a_disposition(self):
+        out = self._by_id(apply_static_outcomes(tuple(self.RESULTS), [
+            _outcome("SA1", FixOutcome.FIXED, verified=False, verify_detail="no check"),
+            _outcome("SA2", FixOutcome.NEEDS_HUMAN, "a design call"),
+        ]))
+        assert (out["SA1"].disposition, out["SA1"].unverified, out["SA1"].reason) == (
+            Disposition.FIXED, True, "no check")
+        assert (out["SA2"].disposition, out["SA2"].reason) == (
+            Disposition.SKIPPED, "a design call")
 
-    def test_a_skipped_violation_carries_the_reason(self):
-        out = apply_static_outcomes(self.SECTION, [
-            _outcome("SA1", FixOutcome.NEEDS_HUMAN, "needs an extracted helper"),
-        ])
-        line = self._line(out, "SA1")
-        assert line.startswith("- [ ] **[SA1]**")
-        assert line.endswith("*(skipped — needs an extracted helper)*")
+    def test_a_decline_is_a_decline(self):
+        out = self._by_id(apply_static_outcomes(tuple(self.RESULTS), [
+            _outcome("SA1", FixOutcome.DECLINED, "ceiling: kept"),
+        ]))
+        assert out["SA1"].disposition is Disposition.DECLINED
 
-    def test_a_declined_violation_carries_the_reason(self):
-        out = apply_static_outcomes(self.SECTION, [
-            _outcome("SA1", FixOutcome.DECLINED, "ceiling: documented tradeoff"),
-        ])
-        assert self._line(out, "SA1").endswith("*(declined — ceiling: documented tradeoff)*")
+    def test_a_violation_nothing_answered_is_left_open(self):
+        out = self._by_id(apply_static_outcomes(tuple(self.RESULTS), [
+            _outcome("SA1", FixOutcome.FIXED),
+        ]))
+        assert out["SA2"] == self._by_id(self.RESULTS)["SA2"]
 
-    def test_a_violation_nothing_answered_is_left_exactly_as_rendered(self):
-        """What the document should say about work nothing reached.
+    def test_a_deferral_leaves_the_violation_open(self):
+        out = self._by_id(apply_static_outcomes(tuple(self.RESULTS), [
+            _outcome("SA1", FixOutcome.DEFERRED),
+        ]))
+        assert out["SA1"].disposition is Disposition.OPEN
 
-        A violation past the cap has no outcome, and annotating it would report
-        a verdict the pass never reached.
-        """
-        out = apply_static_outcomes(
-            self.SECTION, [_outcome("SA1", FixOutcome.FIXED)],
-        )
-        assert self._line(out, "SA2") == self._line(self.SECTION, "SA2")
+    def test_an_already_fixed_violation_keeps_its_answer(self):
+        fixed = (replace(self.RESULTS[0], violations=(
+            replace(self.RESULTS[0].violations[0], disposition=Disposition.FIXED),
+            self.RESULTS[0].violations[1],
+        )),)
+        out = self._by_id(apply_static_outcomes(fixed, [
+            _outcome("SA1", FixOutcome.FIXED, verified=False, verify_detail="no check"),
+        ]))
+        assert (out["SA1"].unverified, out["SA1"].reason) == (False, "")
 
-    def test_a_deferral_leaves_the_line_alone(self):
-        """The agent never reached it, so the line still describes open work."""
-        out = apply_static_outcomes(
-            self.SECTION, [_outcome("SA1", FixOutcome.DEFERRED)],
-        )
-        assert self._line(out, "SA1") == self._line(self.SECTION, "SA1")
+    def test_the_arguments_are_not_mutated(self):
+        before = self._by_id(self.RESULTS)
+        apply_static_outcomes(tuple(self.RESULTS), [_outcome("SA1", FixOutcome.FIXED)])
+        assert self._by_id(self.RESULTS) == before
 
-    def test_an_unverified_fix_ticks_and_says_so(self):
-        out = apply_static_outcomes(self.SECTION, [
-            _outcome("SA1", FixOutcome.FIXED, verified=False,
-                     verify_detail="no runnable check"),
-        ])
-        line = self._line(out, "SA1")
-        assert line.startswith("- [x] **[SA1]**")
-        assert line.endswith("*(unverified — no runnable check)*")
+    def test_a_finding_outcome_does_not_touch_a_violation(self):
+        """The two streams must not answer each other's ids."""
+        out = apply_static_outcomes(tuple(self.RESULTS), [_outcome("M1", FixOutcome.FIXED)])
+        assert tuple(self.RESULTS) == out
 
-    def test_an_already_ticked_line_is_not_annotated_twice(self):
-        ticked = self.SECTION.replace("- [ ] **[SA1]**", "- [x] **[SA1]**")
-        out = apply_static_outcomes(ticked, [
-            _outcome("SA1", FixOutcome.FIXED, verified=False,
-                     verify_detail="no runnable check"),
-        ])
-        assert self._line(out, "SA1") == self._line(ticked, "SA1")
-
-    def test_a_box_quoted_in_the_message_is_not_the_one_that_gets_ticked(self):
-        """The declaration's own box, not the first `- [ ]` anywhere on the line.
-
-        The findings side guards this because a review of a template quotes an
-        empty box in its prose. A violation message can carry one the same way —
-        a checker reporting on a markdown template, or any message quoting the
-        syntax — and ticking the quotation would corrupt the text while leaving
-        the violation open.
-        """
-        section = (
-            "## Static Analysis\n"
-            "- [ ] **[SA1]** **`t.md:1`** — the line `- [ ] fixed` is malformed\n"
-        )
-        out = apply_static_outcomes(
-            section, [_outcome("SA1", FixOutcome.FIXED)],
-        )
-        line = self._line(out, "SA1")
-        assert line.startswith("- [x] **[SA1]**")
-        # The quotation is prose and stays exactly as the checker wrote it.
-        assert "`- [ ] fixed`" in line
-
-    def test_a_declaration_quoted_outside_the_section_is_not_the_one_ticked(self):
-        """The rewrite only ever sees the section field, not the line's shape.
-
-        A finding quoting an `SA` line is a line of the same shape outside the
-        field — and a review of this repo quotes one, because the tests and
-        docstrings here contain them verbatim. Unscoped, the first match in the
-        document won: the quotation inside a finding's body was ticked and
-        the violation it quoted stayed open, so one pass corrupted a finding
-        and reported its own fix as undone.
-        """
+    def test_a_declaration_quoted_in_a_finding_is_not_a_violation(self):
+        """A finding quoting an `SA` line is prose; only typed violations are answered."""
         quoted = "- [ ] **[SA1]** **`src.py:9`** — depth 5 exceeds limit 4"
         finding = RecordFinding(
             id="M1", severity="M", path="t.py", line=1,
-            body=f"the fixture quotes a declaration:\n  {quoted}",
-            checkbox=True,
+            body=f"the fixture quotes a declaration:\n  {quoted}", checkbox=True,
         )
-        record = ReviewRecord(findings=(finding,), static_analysis=self.SECTION)
+        rec = ReviewRecord(findings=(finding,), static=tuple(self.RESULTS))
         outcomes = [_outcome("SA1", FixOutcome.FIXED)]
-        answered = apply_outcomes(record, outcomes)
-        static = apply_static_outcomes(answered.static_analysis, outcomes)
+        answered = apply_outcomes(rec, outcomes)
         assert answered.finding("M1").body == finding.body
-        assert self._line(static, "SA1").startswith("- [x] **[SA1]**")
-
-    def test_a_document_with_no_section_is_returned_unchanged(self):
-        """A field with no violation declarations is left as it was handed."""
-        text = "## Must fix\n- [ ] **[M1]** `a.py:1` — Missing guard\n"
-        assert apply_static_outcomes(
-            text, [_outcome("SA1", FixOutcome.FIXED)],
-        ) == text
-
-    def test_the_rest_of_the_document_survives_the_rewrite(self):
-        """Lines that are not violation declarations stay as they were."""
-        text = self.SECTION + "\n## Verdict\n\nRequest changes\n"
-        out = apply_static_outcomes(
-            text, [_outcome("SA1", FixOutcome.FIXED)],
-        )
-        assert "## Verdict" in out
-        assert "Request changes" in out
-        assert self._line(out, "SA2") == self._line(self.SECTION, "SA2")
-
-    def test_a_finding_line_is_left_to_the_findings_rewriter(self):
-        """The two streams must not rewrite each other's lines."""
-        both = "## Must fix\n- [ ] **[M1]** `a.py:1` — Missing guard\n\n" + self.SECTION
-        out = apply_static_outcomes(
-            both, [_outcome("M1", FixOutcome.FIXED)],
-        )
-        assert "- [ ] **[M1]**" in out
+        assert self._by_id(apply_static_outcomes(answered.static, outcomes))["SA1"].disposition is Disposition.FIXED
 
     def test_a_real_pass_writes_the_rewritten_section_to_the_review_file(
         self, git_wt, tmp_path,
@@ -500,7 +436,7 @@ class TestApplyStaticOutcomes:
         """
         job = _make_job(
             git_wt, tmp_path,
-            rec=record(static_analysis=self.SECTION),
+            rec=record(static=tuple(self.RESULTS)),
             files=["src.py"],
         )
         job.static_results = _static_results(

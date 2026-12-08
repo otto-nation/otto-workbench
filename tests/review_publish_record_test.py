@@ -23,6 +23,7 @@ from review.merge import merge_records
 from review.paths import FILENAME_RECORD
 from review.record import Disposition
 from review.render import BANNER
+from review.static_types import CheckerResult
 from review.state import PipelineState
 from review.steps import DisproveRun, _phase_disprove, _run_disprove_gate
 from review.store import StoredReview, read_review, write_review
@@ -286,11 +287,11 @@ def test_the_synthesis_fallback_stamps_the_same_status_on_meta_and_header(tmp_pa
 def test_static_analysis_is_a_record_field(tmp_path, monkeypatch):
     job = _job(tmp_path)
     review.outcome._write_clean_review(job, 1, _merged())
-    monkeypatch.setattr(review.orchestrate, "run_static_analysis", lambda *a, **k: [])
-    monkeypatch.setattr(review.orchestrate, "format_static_analysis", lambda results, declined: "All checks passed.")
+    clean = [CheckerResult("Nesting depth", (), 1)]
+    monkeypatch.setattr(review.orchestrate, "run_static_analysis", lambda *a, **k: clean)
     monkeypatch.setattr(review.orchestrate, "added_lines", lambda *a, **k: None)
     review.orchestrate._inject_static_analysis_section(job)
-    assert read_review(Path(job.review_file)).record.static_analysis == "All checks passed."
+    assert read_review(Path(job.review_file)).record.static == tuple(clean)
     text = Path(job.review_file).read_text()
     assert "## Static Analysis" in text
     assert "## Verdict" not in text

@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "summary": "4 findings across 3 files in 2 groups. Rebuilt mechanically from group finding files.",
   "approach": null,
   "findings": [
@@ -85,7 +85,6 @@
       "note": "reviewed; flag parsing."
     }
   ],
-  "static_analysis": "",
   "failures": [],
   "verdict": "Request changes \u2014 1 must-fix, 1 should-fix, 2 nit (mechanically merged, not synthesized).",
   "severity_sections": [
@@ -103,5 +102,6 @@
     }
   ],
   "ledger": [],
-  "extra": []
+  "extra": [],
+  "static": []
 }

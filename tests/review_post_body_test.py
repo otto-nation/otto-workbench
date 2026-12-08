@@ -24,7 +24,7 @@ from review.types import PhaseRun, ReviewMeta  # noqa: E402
 from review.verdict import resolve_review_verdict  # noqa: E402
 from review_focus_support import user_area  # noqa: E402
 from review_record_support import (  # noqa: E402
-    FIXTURES, fixture_meta, fixture_record, finding, record, store_record,
+    FIXTURES, fixture_meta, fixture_record, finding, nesting_static, record, store_record,
 )
 
 
@@ -51,7 +51,7 @@ class TestCommentBody:
     def test_no_findings_at_all_drops_the_lead_in(self):
         result = _comment(
             [], False, {"M", "S", "N"},
-            summary="Clean.", static_analysis="### Nesting depth",
+            summary="Clean.", static=nesting_static(),
         )
         assert "Review findings" not in result
         assert "Have some comments" not in result
@@ -410,15 +410,13 @@ class TestCommentBodyDetails:
             rp.Finding(id="N1", severity="N", seq=1, path="a.go", line=10,
                        end_line=None, body="Nit"),
         ]
-        sa = "### Nesting depth\n1 violation in 1 of 3 files checked\n\n- **`scripts/deploy.sh:42`** — depth 5 exceeds limit 4 (in main())"
-        result = _comment(findings, True, {"N"}, static_analysis=sa)
+        result = _comment(findings, True, {"N"}, static=nesting_static())
         assert "Nit" in result
         assert "### Nesting depth" not in result
-        assert "depth 5 exceeds limit 4" not in result
+        assert "depth 3 exceeds limit 2" not in result
 
     def test_static_analysis_with_no_findings(self):
-        sa = "### Nesting depth\n1 violation in 1 of 3 files checked"
-        result = _comment([], True, {"M"}, static_analysis=sa)
+        result = _comment([], True, {"M"}, static=nesting_static())
         assert "Have some comments" in result
         assert "### Nesting depth" not in result
 

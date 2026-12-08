@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "summary": "The retry loop is a good direction, but M1 blocks: the timeout is never honoured.\n\n<!-- verification-drops -->\n> **Evidence verification removed 1 finding:**\n> - Must fix \u2014 `src/cli.py`: evidence mismatch at char 3",
   "approach": null,
   "findings": [
@@ -39,7 +39,6 @@
       "note": "reviewed; nothing to report."
     }
   ],
-  "static_analysis": "",
   "failures": [],
   "verdict": "Needs discussion \u2014 1 should-fix after evidence verification removed 1 finding.",
   "severity_sections": [
@@ -53,5 +52,6 @@
     }
   ],
   "ledger": [],
-  "extra": []
+  "extra": [],
+  "static": []
 }

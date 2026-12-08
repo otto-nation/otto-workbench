@@ -1,5 +1,5 @@
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "summary": "The retry loop works; four small items remain.",
   "approach": null,
   "findings": [
@@ -74,7 +74,6 @@
   "claims": [],
   "behaviours": [],
   "triage": null,
-  "static_analysis": "- [x] **[SA1]** `src/app.py:2` \u2014 nesting depth 5 exceeds 4",
   "failures": [],
   "verdict": "",
   "severity_sections": [
@@ -88,5 +87,21 @@
     }
   ],
   "ledger": [],
-  "extra": []
+  "extra": [],
+  "static": [
+    {
+      "name": "Nesting depth",
+      "files_checked": 1,
+      "scoped_to_added": true,
+      "violations": [
+        {
+          "file": "src/app.py",
+          "line": 2,
+          "message": "nesting depth 5 exceeds 4",
+          "id": "SA1",
+          "disposition": "fixed"
+        }
+      ]
+    }
+  ]
 }

@@ -10,17 +10,25 @@ if str(LIB_DIR) not in sys.path:
 if str(REPO_ROOT / "lib") not in sys.path:
     sys.path.insert(0, str(REPO_ROOT / "lib"))
 
+import re
+
 from review.artifacts import _ID_RE
+from review.static_types import STATIC_ID_PREFIX
 from review.static_analysis import (
-    STATIC_ID_RE,
     CheckerResult,
     StaticViolation,
     added_lines,
     all_violations,
     check_nesting_depth,
     format_static_analysis,
+    number_violations,
     run_static_analysis,
 )
+
+
+# One violation's declaration line, read back off the rendered section. Anchored
+# at the head so prose quoting an id later in a line is not mistaken for one.
+STATIC_ID_RE = re.compile(rf"^- \[([ x])\] \*\*\[({STATIC_ID_PREFIX}\d+)\]\*\*")
 
 
 class TestFormatStaticAnalysis:
@@ -162,8 +170,7 @@ class TestViolationIds:
             StaticViolation(file="a.py", line=9, message="x"),
             StaticViolation(file="a.py", line=2, message="x"),
         )
-        for n, violation in enumerate(all_violations(results), start=1):
-            violation.id = f"SA{n}"
+        results = number_violations(results)
         assert [(v.file, v.line, v.id) for v in all_violations(results)] == [
             ("a.py", 2, "SA1"), ("a.py", 9, "SA2"), ("b.py", 1, "SA3"),
         ]
@@ -193,8 +200,7 @@ class TestViolationIds:
                 StaticViolation(file="b.py", line=1, message="x"),
             ], files_checked=1),
         ]
-        for n, violation in enumerate(all_violations(results), start=1):
-            violation.id = f"SA{n}"
+        results = number_violations(results)
         ids = [v.id for r in results for v in r.violations]
         assert len(set(ids)) == len(ids)
 
@@ -220,8 +226,7 @@ class TestViolationIds:
                 StaticViolation(file="d.py", line=1, message="x"),
             ], files_checked=2),
         ]
-        for n, violation in enumerate(all_violations(results), start=1):
-            violation.id = f"SA{n}"
+        results = number_violations(results)
 
         assert [v.id for v in results[0].violations] == ["SA1", "SA2"]
         assert [v.id for v in results[1].violations] == ["SA3", "SA4"]
@@ -238,8 +243,7 @@ class TestViolationIds:
                 StaticViolation(file="d.py", line=1, message="x"),
             ], files_checked=2),
         ]
-        for n, violation in enumerate(all_violations(results), start=1):
-            violation.id = f"SA{n}"
+        results = number_violations(results)
 
         rendered = [
             STATIC_ID_RE.match(ln).group(2)
@@ -280,7 +284,7 @@ class TestCheckNestingDepth:
         result = check_nesting_depth(["clean.sh"], str(tmp_path))
         assert result is not None
         assert result.name == "Nesting depth"
-        assert result.violations == []
+        assert result.violations == ()
         assert result.files_checked == 1
 
     def test_violation_detected(self, tmp_path):
@@ -323,7 +327,7 @@ class TestCheckNestingDepth:
         result = check_nesting_depth(["nonexistent.sh"], str(tmp_path))
         assert result is not None
         assert result.files_checked == 0
-        assert result.violations == []
+        assert result.violations == ()
 
     def test_mixed_files(self, tmp_path):
         clean = tmp_path / "clean.sh"

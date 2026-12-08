@@ -321,7 +321,7 @@ def _carried_record(prior: StoredReview) -> ReviewRecord:
     not assessed until a writer round runs.
     """
     return replace(prior.record, summary="", triage=None, ledger=(),
-                   static_analysis="", focus=())
+                   static=(), focus=())
 
 
 def _post_process_review(job: ReviewJob, record: ReviewRecord,

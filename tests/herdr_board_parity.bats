@@ -51,8 +51,11 @@ PULLS='pullTarget|pullOwed|loadBoard|docToState|mergeRows|withRunning|loadTermin
 # LANE_NEEDS/needStatus: a view never decides which lane waits on what, or its status; it draws
 # lane.status/lane.message. wantFor is allowed: a host asks it what its tab needs.
 LANES='groupColumns|visibleColumns|facetView|tabList|filterPrs|columnsFor|compactSections|teamColumn|mineColumn|TEAM_COLUMNS|MINE_COLUMNS|columnPreset|filterFacets|filterLabels|filterRepos|LANE_NEEDS|needStatus'
-# The Batch pages build the Batch form's own model (_lib/batch_launch.js); their orchestration is
-# otto-nation/otto-workbench#1943's remaining half, not this board's.
+# Batch orchestration: a view never builds a `pr batch` argv, reads a launched terminal's output or
+# parses a run; _lib/batch_terminals.js (launch, follow) and _lib/batch_runs.js (list, documents,
+# cancel) do, for both views.
+BATCH='hcBatchArgv|runArgv|cancelArgv|launchOutcome|listArgv|statusArgv|parseRunList|parseRunDoc|runProgress|groupByRepo'
+# The Batch pages build the Batch form's own model (_lib/batch_launch.js), which is drawing, not orchestration.
 LANE_EXEMPT='/prs/batch_page.js:|/web/public/batch_page.js:'
 
 @test "parity: no view composes a board pull; only _lib/board_store.js does" {
@@ -149,6 +152,29 @@ LANE_EXEMPT='/prs/batch_page.js:|/web/public/batch_page.js:'
   run grep -nE 'if \(this\.openStamp\)|!S\.detail\.openStamp|if \(this\.openKey\)|!S\.detail\.openKey' \
     "$MODS/prs/main.js" "$WEB/public/app.js"
   [ "$status" -eq 1 ]
+}
+
+@test "parity: no view builds a batch argv, reads a launched terminal or parses a run; only the shared batch modules do" {
+  scan "$BATCH" "${VIEWS[@]}"
+  assert_clean
+}
+
+@test "parity: the mod starts, follows and cancels batches through the shared launch tracker and run store" {
+  grep -qF 'startBatches' "$MODS/prs/batch_launcher.js"
+  grep -qF 'createLaunchTracker' "$MODS/prs/batch_launcher.js"
+  grep -qF 'tracker.look(exec, tk)' "$MODS/prs/batch_launcher.js"
+  grep -qF 'createRunStore' "$MODS/prs/workflows.js"
+  grep -qF 'this.runs.cancel(' "$MODS/prs/workflows.js"
+}
+
+@test "parity: a view that parses a run or builds a batch argv is reported" {
+  local root="$BATS_TEST_TMPDIR/parity"
+  mkdir -p "$root/web"
+  printf '%s\n' "import { runArgv, parseRunList } from './x.js'; runArgv({});" > "$root/web/batch.js"
+  scan "$BATCH" "$root"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *batch.js:runArgv* ]]
+  [[ "$output" == *batch.js:parseRunList* ]]
 }
 
 @test "parity: the two batch_page.js exemptions still hold" {

@@ -61,6 +61,22 @@ const TARGET_RECIPE = JSON.stringify({ schema_version: 1, session_id: "target-ab
   [ "$output" = '[["--branch","feat/x","target","session","--json"],["ls","--json","--label","otto.session=target-abc"]]' ]
 }
 
+@test "attached documents go to pr as --attach on both the ask and the exec argv" {
+  _rs 'out([m.sessionArgv("target", { branch: "feat/x", attach: ["/w/p.md", "/w/s.md"] }),
+    m.SESSION_KINDS.target.openArgv({ attach: ["/w/p.md", "/w/s.md"] }), m.SESSION_KINDS.target.openArgv({})])'
+  [ "$status" -eq 0 ]
+  [ "$output" = '[["--branch","feat/x","target","session","--json","--attach","/w/p.md","--attach","/w/s.md"],["pr","target","session","--attach","/w/p.md","--attach","/w/s.md"],["pr","target","session"]]' ]
+}
+
+@test "openSession: a pr that does not know --attach reads as outdated and starts nothing" {
+  _rs "$FAKE"'
+    const deps = fake(() => ({ code: 2, stdout: "", stderr: "pr target: error: unrecognized arguments: --attach /w/p.md" }));
+    const res = await m.openSession(deps, "target", { on: null, branch: "feat/x", repo: "o/n", features: null, attach: ["/w/p.md"] });
+    out({ res, ran: ran.length, hc: seen.filter((s) => s.line.startsWith("hc")).length });'
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"res":{"ok":false,"outdated":true,"message":"Update pr on this machine to open sessions (otto-workbench sync)"},"ran":0,"hc":0}' ]
+}
+
 @test "sessionGate for a target is ready only with target-session" {
   _rs 'out([m.sessionGate(null, "target"), m.sessionGate(undefined, "target"), m.sessionGate(["review-publish","target-session"], "target"), m.sessionGate(["review-publish"], "target"), m.sessionGate([], "target"), m.sessionGate(["batch-session"], "target")])'
   [ "$status" -eq 0 ]

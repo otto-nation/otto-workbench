@@ -11,6 +11,7 @@ export const WORKBENCH_CHILDREN = Object.freeze([
   "queue-panel",
   "hosts-panel",
   "sessions-panel",
+  "plans-panel",
   "settings-panel",
 ]);
 
@@ -19,5 +20,6 @@ export const HUB_TILES = Object.freeze([
   { id: "queue", label: "Queue", caption: "otto-queue", child: "queue-panel" },
   { id: "hosts", label: "Hosts", caption: "load, memory, disk", child: "hosts-panel" },
   { id: "sessions", label: "Sessions", caption: "pi sessions", child: "sessions-panel" },
+  { id: "plans", label: "Plans", caption: "plans and specs", child: "plans-panel" },
   { id: "settings", label: "Settings", caption: "otto-workbench config", child: "settings-panel" },
 ]);

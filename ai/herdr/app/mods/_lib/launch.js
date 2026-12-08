@@ -12,6 +12,8 @@ export const LABEL_APP = 'otto.app';
 export const APP_NAME = 'pr';
 // A pi session terminal: the session id the recipe named.
 export const LABEL_SESSION = 'otto.session';
+// A document terminal (a plan or spec shown in a pager): the file's path, so a second open finds it.
+export const LABEL_DOC = 'otto.doc';
 // Worktree a session claims. Written by ai/lib/pr/agent_worktree.py; overrides the pane cwd.
 export const LABEL_WORKTREE = 'otto.worktree';
 
@@ -96,6 +98,17 @@ export function hcSessionArgv({ repo, argv, sessionId, cwd, on }) {
       `${LABEL_APP}=${APP_NAME}`,
       `${LABEL_SESSION}=${sessionId}`,
     ],
+  });
+}
+
+// A terminal running `argv` (a pager) on the document at `path`. Started in the file's folder; the
+// doc label is how herdr finds it again.
+export function hcDocArgv({ argv, path, on }) {
+  return hcLaunchArgv({
+    cwd: path.includes('/') ? path.slice(0, Math.max(1, path.lastIndexOf('/'))) : '.',
+    on,
+    argv,
+    labels: [`${LABEL_ACTION}=doc`, `${LABEL_APP}=${APP_NAME}`, `${LABEL_DOC}=${path}`],
   });
 }
 

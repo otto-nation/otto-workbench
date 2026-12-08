@@ -17,12 +17,18 @@ import {
   LABEL_SESSION, LABEL_WORKTREE, hcSessionArgv, keepStarted, machineOf, notShownText, parseRunReply,
 } from './launch.js';
 
+// `--attach FILE` for each document a target names in `attach`: `pr` points the session at them.
+function attachArgv(t) {
+  return (t.attach ?? []).flatMap((file) => ['--attach', String(file)]);
+}
+
 export const SESSION_KINDS = {
   target: {
     feature: 'target-session',
-    outdatedRe: /invalid choice: 'target'/, 
-    askArgv: (t) => ['--branch', String(t.branch), 'target', 'session', '--json'],
-    openArgv: () => ['pr', 'target', 'session'],
+    // An older `pr` has no `target` or no `--attach`; asking with the flag is how the click finds out.
+    outdatedRe: /invalid choice: 'target'|unrecognized arguments: --attach/,
+    askArgv: (t) => ['--branch', String(t.branch), 'target', 'session', '--json', ...attachArgv(t)],
+    openArgv: (t) => ['pr', 'target', 'session', ...attachArgv(t)],
     adoptPane: true,
   },
 };
@@ -172,7 +178,7 @@ const OUTDATED = Object.freeze({ ok: false, outdated: true, message: OUTDATED_TE
 
 /**
  * deps: {exec, run, panes, spaces, terminals, sleep} (the herdr functions; sleep: the spawn's `cx.sleep`).
- * target: {on, cwd, branch, repo, features}.
+ * target: {on, cwd, branch, repo, features, attach}; `attach` is document paths the session is pointed at.
  * Resolves {ok:true, opened:'focused'|'adopted'|'started'} or {ok:false, outdated, message}; never rejects.
  */
 export async function openSession(deps, kind, target) {

@@ -25,5 +25,5 @@ _js() {
 
 @test "HUB_TILES order and hub id" {
   _js 'out([s.WORKBENCH_HUB, s.WORKBENCH_CHILDREN, s.HUB_TILES.map((t) => [t.label, t.child])])'
-  [ "$output" = '["workbench-panel",["workbench-panel","prs-panel","queue-panel","hosts-panel","sessions-panel","settings-panel"],[["PRs","prs-panel"],["Queue","queue-panel"],["Hosts","hosts-panel"],["Sessions","sessions-panel"],["Settings","settings-panel"]]]' ]
+  [ "$output" = '["workbench-panel",["workbench-panel","prs-panel","queue-panel","hosts-panel","sessions-panel","plans-panel","settings-panel"],[["PRs","prs-panel"],["Queue","queue-panel"],["Hosts","hosts-panel"],["Sessions","sessions-panel"],["Plans","plans-panel"],["Settings","settings-panel"]]]' ]
 }

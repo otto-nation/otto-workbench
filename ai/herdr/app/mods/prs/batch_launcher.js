@@ -1,28 +1,13 @@
-// Starts `pr batch run` from Mine: form state, per-repo hc terminals, cancel/kill.
+// The Start form and its scheduling: what is selected, which steps are on, the timer that looks at
+// a launched terminal. Starting, following and cancelling a batch is _lib/batch_terminals.js.
 import { exec } from "herdr";
 import { AI_STEPS } from "./_lib/batch.js";
-import { groupByRepo, runArgv, filterForm, launchOutcome, presetForm } from "./_lib/batch_launch.js";
+import { filterForm, presetForm } from "./_lib/batch_launch.js";
+import { WATCH_MS, createLaunchTracker, runKey, startBatches } from "./_lib/batch_terminals.js";
 import { filterOn } from "./_lib/columns.js";
-import { hcBatchArgv, parseRunReply, prKey } from "./_lib/launch.js";
-import { getArgv, terminalsOf } from "./_lib/busy.js";
+import { prKey } from "./_lib/launch.js";
 import { BATCH_PHASES, phaseModelFlags } from "./_lib/model_overrides.js";
 import { ModelPicker, fetchChoices } from "./model_picker.js";
-
-// How often a launched terminal is looked at until its run starts or the terminal ends, and how
-// much of its output is read: run_started follows one item_queued line per PR, so it stays well
-// inside this many lines.
-const WATCH_MS = 3000;
-const READ_LINES = "400";
-// Consecutive looks at a terminal hc could not answer for (about a minute) before giving up on it.
-const MAX_UNREADABLE = 20;
-
-function termKey(on, repo) {
-  return `${on ?? ""}\0${repo}`;
-}
-
-function runKey(on, id) {
-  return `${on ?? ""}\0${id}`;
-}
 
 export class BatchLauncher {
   // filters: { get() -> the shared prs.filters, toggle(chip name) }; the board owns the setting.
@@ -46,10 +31,11 @@ export class BatchLauncher {
     });
     this.launching = false;
     this.note = null;
-    this.terminals = new Map();
-    // A launched terminal whose run has not said it started yet, per machine+repo. Its PRs stay
+    // Launched terminals, and the ones whose run has not said it started yet: their PRs stay
     // selected until it does, and come back with the reason when the terminal ends first.
-    this.pending = new Map();
+    this.tracker = createLaunchTracker();
+    this.terminals = this.tracker.terminals;
+    this.pending = this.tracker.pending;
     this.confirm = null;
   }
 
@@ -125,7 +111,7 @@ export class BatchLauncher {
   }
 
   isPending(key) {
-    return [...this.pending.values()].some((p) => p.keys.includes(key));
+    return this.tracker.isPending(key);
   }
 
   addNote(message) {
@@ -165,29 +151,17 @@ export class BatchLauncher {
           const key = prKey(p.repoSlug, p.number);
           return chosen.has(key) && !this.isPending(key);
         });
-        const { groups } = groupByRepo(selectedPrs);
-        if (!groups.length) errors.push("nothing to start: the PR is already running or has no checkout");
-        for (const g of groups) {
-          try {
-            const argv = ["pr", ...runArgv({
-              checkout: g.cwd,
-              keys: g.keys,
-              ...form,
-              phaseModels: phaseModelFlags(this.models.values(), BATCH_PHASES),
-            })];
-            const res = parseRunReply(await exec("hc", hcBatchArgv({
-              repo: g.repo, cwd: g.cwd, on: g.on, argv,
-            }), {}));
-            if (res.ok) {
-              const tk = termKey(g.on, g.repo);
-              this.terminals.set(tk, res.terminal);
-              this.pending.set(tk, { terminal: res.terminal, repo: g.repo, keys: g.keys });
-              this.watchLaunch(cx, tk);
-            } else errors.push(`${g.repo}: ${res.error?.message ?? "hc failed"}`);
-          } catch (err) {
-            errors.push(String(err?.message ?? err));
-          }
-        }
+        const res = await startBatches({
+          exec,
+          prs: selectedPrs,
+          form,
+          phaseModels: phaseModelFlags(this.models.values(), BATCH_PHASES),
+          onStarted: (started) => {
+            this.tracker.add(started);
+            this.watchLaunch(cx, started.tk);
+          },
+        });
+        errors.push(...res.errors);
       } finally {
         this.launching = false;
       }
@@ -218,34 +192,13 @@ export class BatchLauncher {
   // another run holding the repo. Its PRs leave the selection only once the run says it started.
   watchLaunch(cx, tk) {
     cx.timer.after(WATCH_MS, async (cx) => {
-      const p = this.pending.get(tk);
-      if (!p) return;
-      // Only an answer from hc decides: a failed read or lookup is looked at again rather than
-      // read as an ended terminal, which would hand the PRs back while their run may be starting.
-      let output = null, state = null;
-      try {
-        const read = await exec("hc", ["read", p.terminal, "--lines", READ_LINES], {});
-        if (read.code === 0) output = read.stdout;
-        const got = await exec("hc", getArgv(p.terminal), {});
-        if (got.code === 0) state = terminalsOf([JSON.parse(got.stdout)])[0]?.state ?? null;
-      } catch { output = state = null; }
-      if (output == null || state == null) {
-        p.unreadable = (p.unreadable ?? 0) + 1;
-        if (p.unreadable < MAX_UNREADABLE) { this.watchLaunch(cx, tk); return; }
-        this.pending.delete(tk);
-        this.addNote(`${p.repo}: could not read its terminal ${p.terminal}; check it before starting again`);
-        cx.notify();
-        return;
-      }
-      p.unreadable = 0;
-      const outcome = launchOutcome(output);
-      if (!outcome.started && state === "live") { this.watchLaunch(cx, tk); return; }
-      this.pending.delete(tk);
-      if (outcome.started) {
-        for (const key of p.keys) this.selected.delete(key);
+      const seen = await this.tracker.look(exec, tk);
+      if (!seen) return;
+      if (seen.again) { this.watchLaunch(cx, tk); return; }
+      if (seen.note) this.addNote(seen.note);
+      if (seen.started) {
+        for (const key of seen.keys) this.selected.delete(key);
         this.workflows.refresh(this.acx);
-      } else {
-        this.addNote(`${p.repo}: ${outcome.error || "the batch ended before it started"}`);
       }
       cx.notify();
     });
@@ -270,6 +223,6 @@ export class BatchLauncher {
   }
 
   terminalFor(on, repo) {
-    return this.terminals.get(termKey(on, repo)) ?? null;
+    return this.tracker.terminalFor(on, repo);
   }
 }

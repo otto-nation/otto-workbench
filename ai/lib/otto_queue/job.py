@@ -128,11 +128,26 @@ def _run_claimed(ledger: otto_queue.ledger.Ledger, entry_id: int,
         raise
 
 
-def _execute(entry: Entry, log: Path, *, foreground: bool = False) -> int:
-    log.parent.mkdir(parents=True, exist_ok=True)
-    env = dict(os.environ)
+def job_env(entry: Entry) -> dict[str, str]:
+    """The environment *entry*'s command runs with.
+
+    An empty `env_allow` inherits this process's whole environment. A non-empty
+    one is an allow-list: only the named variables that are set here pass, plus
+    the queue's own `ENTRY_ENV` and `ENTRY_CLASS_ENV`. `PATH` is not implied, so
+    a list that omits it leaves the command to Python's default search path.
+    """
+    if entry.env_allow:
+        env = {name: os.environ[name] for name in entry.env_allow if name in os.environ}
+    else:
+        env = dict(os.environ)
     env[ENTRY_ENV] = str(entry.id)
     env[ENTRY_CLASS_ENV] = entry.entry_class.value
+    return env
+
+
+def _execute(entry: Entry, log: Path, *, foreground: bool = False) -> int:
+    log.parent.mkdir(parents=True, exist_ok=True)
+    env = job_env(entry)
     with open(log, "ab") as out:
         out.write(f"otto-queue: entry {entry.id}, attempt {entry.attempts}: {shlex.join(entry.argv)}\n".encode())
         out.flush()

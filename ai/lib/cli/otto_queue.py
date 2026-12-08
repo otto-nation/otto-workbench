@@ -49,7 +49,7 @@ CONTRACT = core.command_contract.CommandContract(
         core.command_contract.FlagGroup(
             "run", ("--ticket", "--class", "--label", "--key", "--force", "--no-reuse", "--wait", "argv")),
         core.command_contract.FlagGroup(
-            "submit", ("--run-here", "--queue-only")),
+            "submit", ("--run-here", "--queue-only", "--env")),
         core.command_contract.FlagGroup("worker", ("--idle",)),
         core.command_contract.FlagGroup("status", ("--json", "--slots")),
         core.command_contract.FlagGroup("cancel", ("id",)),
@@ -177,6 +177,9 @@ def build_parser() -> argparse.ArgumentParser:
     modes.add_argument("--queue-only", dest="mode", action="store_const", const=otto_queue.submit.SubmitMode.QUEUE_ONLY.value,
                        help="When no worker can start, withdraw the job and exit 69 instead of running it here")
     submit.set_defaults(mode=otto_queue.submit.SubmitMode.ADD.value)
+    submit.add_argument("--env", dest="env_allow", action="append", default=[], metavar="NAME",
+                        help="Pass only this environment variable to the job (repeatable); "
+                             "without it the job inherits the worker's environment")
     submit.add_argument("argv", nargs=argparse.REMAINDER, help="-- and the command to run")
     worker = sub.add_parser("worker", help="Run queued jobs until idle; started by the supervisor")
     worker.add_argument("--idle", type=_seconds, default=otto_queue.worker.IDLE_S,
@@ -238,7 +241,7 @@ def _submit(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     request = otto_queue.submit.SubmitRequest(
         argv=_command(args, parser), cwd=os.getcwd(), entry_class=EntryClass(args.entry_class),
         idem_key=args.key, force=args.force, reuse=args.reuse, mode=otto_queue.submit.SubmitMode(args.mode),
-        label=args.label)
+        label=args.label, env_allow=tuple(args.env_allow))
     result = otto_queue.submit.submit(request, machine_policy())
     if result.entry_id is not None and result.outcome in (
             otto_queue.submit.SubmitOutcome.QUEUED, otto_queue.submit.SubmitOutcome.JOINED):

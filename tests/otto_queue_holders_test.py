@@ -13,7 +13,7 @@ LIB_DIR = REPO_ROOT / "ai" / "lib"
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
-import otto_queue.holders as holders  # noqa: E402
+import otto_queue.holders  # noqa: E402
 import otto_queue.lease  # noqa: E402
 import otto_queue.slots  # noqa: E402
 import otto_queue.ticket  # noqa: E402
@@ -51,37 +51,37 @@ def _sample(cpu_s=1.0, pids=(4242,)):
 @pytest.mark.parametrize("text, seconds", [
     ("00:00:07", 7.0), ("01:02:03", 3723.0), ("2-00:00:01", 172801.0), ("05:30.50", 330.5), ("junk", 0.0)])
 def test_cputime_parses_the_ps_forms(text, seconds):
-    assert holders._cpu_seconds(text) == seconds
+    assert otto_queue.holders._cpu_seconds(text) == seconds
 
 
 def test_a_tree_sums_the_root_and_its_descendants_only():
     table = {10: (1, 2.0), 11: (10, 3.0), 12: (11, 4.0), 99: (1, 50.0)}
-    assert holders.sample_tree(10, table) == TreeSample(9.0, frozenset({10, 11, 12}))
-    assert holders.sample_tree(555, table) is None
+    assert otto_queue.holders.sample_tree(10, table) == TreeSample(9.0, frozenset({10, 11, 12}))
+    assert otto_queue.holders.sample_tree(555, table) is None
 
 
 def test_idleness_counts_from_the_last_change_and_is_shared_across_looks():
     root = Ledger.open().root
     entry = _running(Ledger.open())
-    assert holders.idle_seconds(root, entry, 1000.0, _sample()) == 0.0
-    assert holders.idle_seconds(root, entry, 1600.0, _sample()) == 600.0
+    assert otto_queue.holders.idle_seconds(root, entry, 1000.0, _sample()) == 0.0
+    assert otto_queue.holders.idle_seconds(root, entry, 1600.0, _sample()) == 600.0
     # CPU used: progress.
-    assert holders.idle_seconds(root, entry, 1700.0, _sample(cpu_s=2.0)) == 0.0
+    assert otto_queue.holders.idle_seconds(root, entry, 1700.0, _sample(cpu_s=2.0)) == 0.0
     # A child started: progress.
-    assert holders.idle_seconds(root, entry, 1900.0, _sample(cpu_s=2.0)) == 200.0
-    assert holders.idle_seconds(root, entry, 2000.0, _sample(cpu_s=2.0, pids=(4242, 4243))) == 0.0
-    assert holders.idle_seconds(root, entry, 2100.0, None) is None
+    assert otto_queue.holders.idle_seconds(root, entry, 1900.0, _sample(cpu_s=2.0)) == 200.0
+    assert otto_queue.holders.idle_seconds(root, entry, 2000.0, _sample(cpu_s=2.0, pids=(4242, 4243))) == 0.0
+    assert otto_queue.holders.idle_seconds(root, entry, 2100.0, None) is None
 
 
 def test_a_holder_is_stuck_once_idle_for_the_threshold_and_not_before():
     ledger = Ledger.open()
     entry = _running(ledger)
-    first = holders.holders(ledger, EntryClass.HEAVY, now=entry.started_at, threshold_s=THRESHOLD_S,
+    first = otto_queue.holders.holders(ledger, EntryClass.HEAVY, now=entry.started_at, threshold_s=THRESHOLD_S,
                             sampler=lambda _pid: _sample())
     assert [(h.entry.id, h.stuck) for h in first] == [(entry.id, False)]
-    just_short = holders.holders(ledger, EntryClass.HEAVY, now=entry.started_at + THRESHOLD_S - 1,
+    just_short = otto_queue.holders.holders(ledger, EntryClass.HEAVY, now=entry.started_at + THRESHOLD_S - 1,
                                  threshold_s=THRESHOLD_S, sampler=lambda _pid: _sample())
-    at = holders.holders(ledger, EntryClass.HEAVY, now=entry.started_at + THRESHOLD_S,
+    at = otto_queue.holders.holders(ledger, EntryClass.HEAVY, now=entry.started_at + THRESHOLD_S,
                          threshold_s=THRESHOLD_S, sampler=lambda _pid: _sample())
     assert (just_short[0].stuck, at[0].stuck) == (False, True)
     assert at[0].held_s == THRESHOLD_S
@@ -90,7 +90,7 @@ def test_a_holder_is_stuck_once_idle_for_the_threshold_and_not_before():
 def test_a_holder_whose_tree_cannot_be_read_is_never_stuck():
     ledger = Ledger.open()
     _running(ledger)
-    found = holders.holders(ledger, EntryClass.HEAVY, now=1e12, threshold_s=THRESHOLD_S, sampler=lambda _pid: None)
+    found = otto_queue.holders.holders(ledger, EntryClass.HEAVY, now=1e12, threshold_s=THRESHOLD_S, sampler=lambda _pid: None)
     assert [(h.idle_s, h.stuck) for h in found] == [(None, False)]
 
 
@@ -100,30 +100,30 @@ def test_only_running_entries_of_the_class_are_holders():
     _running(ledger, entry_class=EntryClass.HEAVY)
     ledger.resolve(NewEntry(argv=("true",), cwd="/", kind=EntryKind.JOB, entry_class=EntryClass.AGENT),
                    force=False, pid=None)
-    found = holders.holders(ledger, EntryClass.AGENT, threshold_s=THRESHOLD_S, observe=False)
+    found = otto_queue.holders.holders(ledger, EntryClass.AGENT, threshold_s=THRESHOLD_S, observe=False)
     assert [h.entry.id for h in found] == [mine.id]
 
 
 def test_the_phrase_names_each_holder_and_how_long_it_has_held():
     ledger = Ledger.open()
     entry = _running(ledger, label="pr push")
-    found = holders.holders(ledger, EntryClass.HEAVY, now=entry.started_at + 3723, threshold_s=THRESHOLD_S,
+    found = otto_queue.holders.holders(ledger, EntryClass.HEAVY, now=entry.started_at + 3723, threshold_s=THRESHOLD_S,
                             observe=False)
-    assert holders.phrase(found) == f"held by #{entry.id} `pr push` for 1h 2m 3s"
-    assert holders.phrase([]) is None
+    assert otto_queue.holders.phrase(found) == f"held by #{entry.id} `pr push` for 1h 2m 3s"
+    assert otto_queue.holders.phrase([]) is None
 
 
 def test_the_phrase_counts_holders_past_the_named_limit():
     ledger = Ledger.open()
     for index in range(4):
         _running(ledger, label=f"job {index}")
-    found = holders.holders(ledger, EntryClass.HEAVY, threshold_s=THRESHOLD_S, observe=False)
-    assert holders.phrase(found).endswith("; and 1 more")
+    found = otto_queue.holders.holders(ledger, EntryClass.HEAVY, threshold_s=THRESHOLD_S, observe=False)
+    assert otto_queue.holders.phrase(found).endswith("; and 1 more")
 
 
 def test_the_threshold_is_the_policys_queue_setting_else_the_config_default():
-    assert holders.stuck_threshold_s(object()) == 1800.0
-    assert holders.stuck_threshold_s(SimpleNamespace(queue=QueueConfig(stuck_holder_minutes=5))) == 300.0
+    assert otto_queue.holders.stuck_threshold_s(object()) == 1800.0
+    assert otto_queue.holders.stuck_threshold_s(SimpleNamespace(queue=QueueConfig(stuck_holder_minutes=5))) == 300.0
     assert QueueConfig().stuck_holder_minutes == 30
 
 
@@ -136,7 +136,7 @@ def test_a_watch_names_a_stuck_holder_once():
     ledger = Ledger.open()
     entry = _running(ledger)
     lines = []
-    watch = holders.HolderWatch(ledger, EntryClass.HEAVY, 0.0, lines.append, sampler=lambda _pid: _sample())
+    watch = otto_queue.holders.HolderWatch(ledger, EntryClass.HEAVY, 0.0, lines.append, sampler=lambda _pid: _sample())
     watch.check()
     watch.check()
     assert len(lines) == 1

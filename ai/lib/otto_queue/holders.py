@@ -29,6 +29,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import core.serde
+import core.timeouts
 import otto_queue.ledger
 import otto_queue.paths
 import otto_queue.wait_report
@@ -92,7 +93,7 @@ def process_table() -> dict[int, tuple[int, float]]:
     """Every process as `pid -> (ppid, cpu seconds)`; empty when `ps` cannot be read."""
     try:
         out = subprocess.run(["ps", "-axo", "pid=,ppid=,cputime="], capture_output=True,
-                             text=True, timeout=10, check=True).stdout
+                             text=True, timeout=core.timeouts.LOCAL, check=True).stdout
     except (OSError, subprocess.SubprocessError):
         return {}
     table: dict[int, tuple[int, float]] = {}

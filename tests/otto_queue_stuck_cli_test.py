@@ -14,7 +14,7 @@ if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
 import cli.otto_queue  # noqa: E402
-import otto_queue.holders as holders  # noqa: E402
+import otto_queue.holders  # noqa: E402
 import otto_queue.lease  # noqa: E402
 from otto_queue.holders import TreeSample  # noqa: E402
 from otto_queue.ledger import Ledger  # noqa: E402
@@ -32,7 +32,7 @@ def holder(monkeypatch):
     lease = otto_queue.lease.take(ledger.root, entry_id)
     assert ledger.mark_running(entry_id, sleeper.pid)
     # The tree never changes: no CPU, no new process.
-    monkeypatch.setattr(holders, "process_table", lambda: {sleeper.pid: (1, 5.0)})
+    monkeypatch.setattr(otto_queue.holders, "process_table", lambda: {sleeper.pid: (1, 5.0)})
     yield ledger, entry_id, sleeper
     lease.release()
     sleeper.kill()
@@ -42,7 +42,7 @@ def holder(monkeypatch):
 def _idle_for(ledger, entry_id, seconds):
     """Record that the holder was first seen idle *seconds* ago."""
     entry = ledger.get(entry_id)
-    holders.idle_seconds(ledger.root, entry, time.time() - seconds, TreeSample(5.0, frozenset({entry.pid})))
+    otto_queue.holders.idle_seconds(ledger.root, entry, time.time() - seconds, TreeSample(5.0, frozenset({entry.pid})))
 
 
 def test_status_marks_a_holder_idle_past_the_threshold(holder, capsys):

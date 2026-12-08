@@ -435,7 +435,7 @@ competes with `job_start`/`run_in_background` as a way to spawn work.
   `ai/herdr/app/mods/_lib/` for every fetch and decision, binds `127.0.0.1`, and requires its access
   token (`PR_BOARD_TOKEN`) on every request but `GET /healthz`, `GET /login`, `GET /login.css` and
   `POST /login`; sign in once at `/login` and the browser keeps a host-only session cookie. Review and post actions (action bar; on a phone a bar plus ••• sheet) go through `POST /api/action` (same gate; a GitHub post asks to confirm). `ai/herdr/web/bin/pr-board-release --out DIR --ref REF` assembles a
-  self-contained, offline-startable release tree (no dependencies). Environment, routes, health, auth
+  self-contained, offline-startable release tree (no dependencies; brand fonts vendored by `bin/local/sync-web-board-fonts`). Environment, routes, health, auth
   behaviour, tools and memory: [PR board deploy contract](#pr-board-deploy-contract).
 - `herdr-app` with no arguments opens the main window through `open -n` and returns, so the
   window is not tied to the terminal and its log stays out of it; a window that already

@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# sync-web-board-fonts — vendor the brand's fonts into the PR board web view.
+#
+# Usage:
+#   bin/local/sync-web-board-fonts [--check] [--brand DIR]
+#
+#   --check      write nothing; exit 1 if the vendored copy differs from the brand package
+#   --brand DIR  the @otto-nation/brand package root (default: site/node_modules/@otto-nation/brand)
+#
+# The release tree is assembled offline from a checkout, so the faces the brand's DESIGN.md names
+# (League Spartan, League Mono, the Otto fallback subsets) and their OFL notices are copied verbatim from
+# the package's src/fonts.css and src/fonts/ into ai/herdr/web/public/brand/. Nothing is edited, so the
+# @font-face rules, weight ranges and unicode-range stay the brand's. Install the package with
+# `npm --prefix site ci`.
+#
+# Side effects: writes ai/herdr/web/public/brand/ (never under --check).
+# Exit codes: 0 in sync (or written); 1 stale under --check; 2 bad arguments or the brand package is absent.
+
+set -euo pipefail
+
+SELF="$(readlink -f "${BASH_SOURCE[0]}")"
+REPO="$(cd "$(dirname "$SELF")/../.." && pwd)"
+
+usage() { sed -n '2,17p' "$SELF" | sed 's/^# \{0,1\}//'; }
+
+check=0 brand="$REPO/site/node_modules/@otto-nation/brand"
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --check) check=1; shift ;;
+    --brand) [[ -n "${2:-}" ]] || { echo "Error: --brand requires an argument" >&2; exit 2; }; brand="$2"; shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "Error: unknown argument $1" >&2; exit 2 ;;
+  esac
+done
+[[ -f "$brand/src/fonts.css" && -d "$brand/src/fonts" ]] || {
+  echo "Error: no brand fonts under $brand/src — run npm --prefix site ci" >&2; exit 2; }
+
+dest="$REPO/ai/herdr/web/public/brand"
+if [[ "$check" -eq 1 ]]; then
+  diff -r "$brand/src/fonts" "$dest/fonts" >&2 || { echo "stale: $dest/fonts — run bin/local/sync-web-board-fonts" >&2; exit 1; }
+  diff "$brand/src/fonts.css" "$dest/fonts.css" >&2 || { echo "stale: $dest/fonts.css — run bin/local/sync-web-board-fonts" >&2; exit 1; }
+  exit 0
+fi
+
+rm -rf "$dest/fonts"
+mkdir -p "$dest"
+cp -R "$brand/src/fonts" "$dest/fonts"
+cp "$brand/src/fonts.css" "$dest/fonts.css"

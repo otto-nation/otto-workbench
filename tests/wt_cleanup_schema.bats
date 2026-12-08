@@ -91,7 +91,7 @@ FAKEWT
   # that moves one fails here instead of no-opping in production.
   [ "$(jq -r '.items | type' <<< "$real")" = "array" ]
   local row
-  row=$(jq -r '[.items[] | select(.worktree != null)][0]' <<< "$real")
+  row=$(_first_read_row <<< "$real")
   [ "$row" != "null" ]
   # `.branch` is null on a detached worktree, which is what `actions/checkout`
   # leaves behind — so this asserts the two shapes the field really has, not
@@ -110,6 +110,27 @@ FAKEWT
   local stamp
   stamp=$(jq -r '.head.committed_at' <<< "$row")
   [ -n "$(iso_to_epoch "$stamp")" ]
+}
+
+# passes-at-base: helper lives in tests/, so it is copied to the base worktree.
+@test "the contract row is the first one wt list finished reading" {
+  local payload row
+  payload='{"items":[
+    {"branch":"unread","worktree":{"changes":null},"display":{"state":"ahead"}},
+    {"branch":"no-state","worktree":{"changes":{}},"display":{"symbols":"!"}},
+    {"branch":"branch-only","worktree":null,"display":{"state":"ahead"}},
+    {"branch":"read","worktree":{"changes":{}},"display":{"state":"ahead"}}]}'
+  row=$(_first_read_row <<< "$payload")
+  [ "$(jq -r '.branch' <<< "$row")" = "read" ]
+}
+
+# passes-at-base: helper lives in tests/, so it is copied to the base worktree.
+@test "a payload with no fully read row yields null, not a partly read one" {
+  local payload
+  payload='{"items":[
+    {"branch":"unread","worktree":{"changes":null},"display":{"state":"ahead"}},
+    {"branch":"no-state","worktree":{"changes":{}},"display":{"symbols":"!"}}]}'
+  [ "$(_first_read_row <<< "$payload")" = "null" ]
 }
 
 @test "a branch row with no worktree is skipped" {

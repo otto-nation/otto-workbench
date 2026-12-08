@@ -156,6 +156,21 @@ _write_worktrees() {
     }' > "$WT_JSON"
 }
 
+# _first_read_row — the first row of a real `wt list --format json` payload on
+# stdin that `wt list` finished reading: it has a worktree, a `worktree.changes`
+# object (the same test `_changes_read` in bin/wt-cleanup applies) and a
+# `display.state`. Prints `null` when no row qualifies.
+#
+# `wt list` has an internal time limit, so under load the first row can be a
+# partly read one — `changes` null, or no `display.state` — and asserting field
+# types on it fails on load rather than on a schema change.
+_first_read_row() {
+  jq '[.items[]
+       | select(.worktree != null
+                and (.worktree.changes | type) == "object"
+                and .display.state != null)][0]'
+}
+
 # _make_worktrees — a repo checked out at `main` with a `feature` worktree of the
 # same commit, in MAIN_WT and FEAT_WT. The feature worktree's HEAD is the commit
 # main was at when it was cut, which is what lets a test land an ignore rule on

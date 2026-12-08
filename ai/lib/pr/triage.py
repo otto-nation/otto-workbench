@@ -79,6 +79,11 @@ _MISSING_ITEMS_HINT = (
     "carry \"comment_items\" — an empty list when no comment has an "
     "actionable point — beside \"threads\". Emit the JSON object alone.\n\n"
 )
+_WRONG_SHAPE_HINT = (
+    "IMPORTANT: A previous attempt returned JSON without a \"threads\" list. "
+    "Every reply must carry \"threads\" — an empty list when no thread has an "
+    "actionable point. Emit the JSON object alone.\n\n"
+)
 
 
 @dataclass(frozen=True)
@@ -144,14 +149,15 @@ def parses_as_json(text: str, *, require_comment_items: bool = False) -> bool:
 
 def _bad_ids_problem(
     offending: list[str], expected: list[str], omitted: list[str],
+    *, what: str,
 ) -> TriageReplyProblem:
     shown_off = ", ".join(offending) if offending else "(empty or non-object id)"
     shown_exp = ", ".join(expected) if expected else "(none)"
     hint = (
-        "IMPORTANT: A previous attempt returned JSON with thread or comment "
-        "ids that were not in the prompt, or duplicated a thread id. "
+        "IMPORTANT: A previous attempt returned JSON with "
+        f"{what} values that were not in the prompt, or duplicated a thread id. "
         f"Offending ids: {shown_off}. "
-        f"Use only these ids from the input: {shown_exp}."
+        f"Use only these {what} values from the input: {shown_exp}."
     )
     if omitted:
         hint += f" Omitted expected ids: {', '.join(omitted)}."
@@ -181,11 +187,13 @@ def _check_thread_ids(
     raw = parsed.get("threads")
     if raw is None:
         entries: list = []
-    elif not isinstance(raw, list):
-        return _bad_ids_problem(
-            ["threads (not a list)"], sorted(expected), sorted(expected))
-    else:
+    elif isinstance(raw, list):
         entries = raw
+    else:
+        return _bad_ids_problem(
+            ["threads (not a list)"], sorted(expected), sorted(expected),
+            what='thread "id"',
+        )
     seen: list[str] = []
     offending: list[str] = []
     for entry in entries:
@@ -196,14 +204,15 @@ def _check_thread_ids(
         if not tid:
             offending.append("(empty id)")
             continue
-        if tid in seen or tid not in expected:
-            if tid not in offending:
-                offending.append(tid)
+        if (tid in seen or tid not in expected) and tid not in offending:
+            offending.append(tid)
         seen.append(tid)
     if not offending:
         return None
     return _bad_ids_problem(
-        offending, sorted(expected), sorted(expected - set(seen)))
+        offending, sorted(expected), sorted(expected - set(seen)),
+        what='thread "id"',
+    )
 
 
 def _check_comment_ids(
@@ -222,15 +231,17 @@ def _check_comment_ids(
             offending.append(source_id or "(empty source_id)")
     if not offending:
         return None
-    return _bad_ids_problem(offending, sorted(expected), [])
+    return _bad_ids_problem(
+        offending, sorted(expected), [], what='comment_items "source_id"',
+    )
 
 
 def validate_triage_reply(
     text: str,
     *,
     require_comment_items: bool = False,
-    expected_thread_ids: frozenset[str] = frozenset(),
-    expected_comment_ids: frozenset[str] = frozenset(),
+    expected_thread_ids: frozenset[str] | None = None,
+    expected_comment_ids: frozenset[str] | None = None,
 ) -> TriageReplyProblem | None:
     """Why *text* cannot be consumed as a triage reply, or None if it can.
 
@@ -255,13 +266,13 @@ def validate_triage_reply(
         return TriageReplyProblem(
             "wrong_shape",
             "JSON without threads or comment_items",
-            _MISSING_ITEMS_HINT,
+            _WRONG_SHAPE_HINT,
         )
-    if expected_thread_ids:
+    if expected_thread_ids is not None:
         problem = _check_thread_ids(parsed, expected_thread_ids)
         if problem is not None:
             return problem
-    if expected_comment_ids:
+    if expected_comment_ids is not None:
         problem = _check_comment_ids(parsed, expected_comment_ids)
         if problem is not None:
             return problem
@@ -293,12 +304,22 @@ def _prompt_handles(
 
 def _apply_handles(triage_result: TriageResult, handles: _PromptHandles) -> None:
     """Replace prompt handles with the real GitHub ids they stand for."""
+    kept_threads = []
     for entry in triage_result.threads:
+        if not entry.id:
+            continue
         entry.id = handles.thread_by_handle[entry.id]
+        kept_threads.append(entry)
+    triage_result.threads[:] = kept_threads
+    kept_items = []
     for item in triage_result.comment_items:
+        if not item.source_id:
+            continue
         source = handles.comment_by_handle[item.source_id]
         item.source_id = source.source_id
         item.source_type = CommentSourceKind(source.source_type)
+        kept_items.append(item)
+    triage_result.comment_items[:] = kept_items
 
 
 def collect_unseen_comments(report: PRReport) -> list[dict]:

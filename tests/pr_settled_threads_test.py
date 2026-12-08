@@ -177,7 +177,7 @@ class TestTriageLeavesSettledThreadsAlone:
         assert [t.id for t in result.threads] == ["t2"]
         assert result.settled == ["t1"]
 
-    def test_a_verdict_on_a_settled_thread_is_dropped(self, tmp_path):
+    def test_a_verdict_on_a_settled_thread_fails_the_round(self, tmp_path):
         """A settled id is not a handle; naming it fails the round."""
         _saved_record(tmp_path, _outcome("t1"))
         report = _report(_open("t1", _comment("kgn", BEFORE)),

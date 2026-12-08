@@ -48,7 +48,7 @@ def _run(tmp_path, report, replies, trail=None):
 
     def prompt(text, **kw):
         prompts.append(text)
-        return (remaining.pop(0) if remaining else remaining[-1], 0)
+        return (remaining.pop(0) if remaining else replies[-1], 0)
 
     prompts = []
     with (
@@ -169,6 +169,73 @@ class TestHandlesRoundTripToRealIds:
         assert [it.source_id for it in result.comment_items] == [
             str(REVIEW_ID), str(REVIEW_ID),
         ]
+
+    def test_a_thread_on_a_comment_only_round_is_rejected(self, tmp_path):
+        """Empty expected thread ids still validate; a hallucinated T1 fails."""
+        hallucinated = json.dumps({
+            "threads": [{"id": "T1", "classification": "question", "summary": "s"}],
+            "comment_items": [{
+                "source_id": "C1", "source_type": "review_body", "index": 0,
+                "classification": "actionable_suggestion", "verification": "valid",
+                "summary": "rename x",
+            }],
+        })
+        result, rc, prompts = _run(
+            tmp_path, _comment_report(), [hallucinated, hallucinated],
+        )
+        assert (result, rc) == (None, 1)
+        assert len(prompts) == 2
+
+    def test_a_comment_item_on_a_thread_only_round_is_rejected(self, tmp_path):
+        hallucinated = json.dumps({
+            "threads": [{"id": "T1", "classification": "question", "summary": "s"}],
+            "comment_items": [{
+                "source_id": "C1", "source_type": "review_body", "index": 0,
+                "classification": "actionable_suggestion", "verification": "valid",
+                "summary": "rename x",
+            }],
+        })
+        result, rc, prompts = _run(
+            tmp_path, _thread_report(), [hallucinated, hallucinated],
+        )
+        assert (result, rc) == (None, 1)
+        assert len(prompts) == 2
+
+    def test_an_invented_enum_on_a_valid_handle_is_dropped_not_a_crash(
+            self, tmp_path):
+        """serde degrades the entry to a blank id; apply must skip it."""
+        degraded = json.dumps({"threads": [
+            {"id": "T1", "settled_by": "the-reviewer"},
+        ]})
+        result, rc, _ = _run(tmp_path, _thread_report(), [degraded])
+        assert rc == 0
+        assert result is not None
+        assert result.threads == []
+
+    def test_a_bad_comment_id_hint_names_comment_source_ids_not_threads(
+            self, tmp_path):
+        mixed = PRReport(
+            threads=[ReportThread(id=REAL_THREAD, reviewer="kgn")],
+            review_body_comments=[{
+                "id": REVIEW_ID, "user": "bob", "body": "nit: rename x",
+                "seen": False,
+            }],
+        )
+        bad = json.dumps({
+            "threads": [{"id": "T1", "classification": "question", "summary": "s"}],
+            "comment_items": [{
+                "source_id": "C99", "source_type": "review_body", "index": 0,
+                "classification": "actionable_suggestion", "verification": "valid",
+                "summary": "rename x",
+            }],
+        })
+        result, rc, prompts = _run(tmp_path, mixed, [bad, bad])
+        assert (result, rc) == (None, 1)
+        hint = prompts[1].replace(prompts[0], "")
+        assert 'comment_items "source_id"' in hint
+        assert "C1" in hint
+        assert "C99" in hint
+        assert "Use only these thread" not in hint
 
     def test_omitted_thread_ids_are_not_a_failure(self, tmp_path):
         result, rc, prompts = _run(

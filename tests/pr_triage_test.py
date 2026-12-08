@@ -85,6 +85,10 @@ class TestTriageThrashGuard:
             '{"cmd": "cat -n lib/registries.sh", "description": "Inspect reg_load"}'
         )
         assert not pr.triage.parses_as_json(reply)
+        problem = pr.triage.validate_triage_reply(reply)
+        assert problem is not None and problem.kind == "wrong_shape"
+        assert "threads" in problem.retry_hint
+        assert "top-level PR comments" not in problem.retry_hint
 
     def test_parses_as_json_rejects_a_bare_non_object(self):
         assert not pr.triage.parses_as_json("[]")

@@ -96,7 +96,11 @@ def _later_changed(
         return None
     if not later:
         return None
-    return _names(wt, local, since=created_at)
+    # git log --since truncates to whole seconds and is inclusive (>=),
+    # so the rebase/merge commit from the same wall-clock second as created_at
+    # would otherwise count as a later change of every file it touched.
+    since = f"@{int(datetime.fromisoformat(created_at).timestamp()) + 1}"
+    return _names(wt, local, since=since)
 
 
 def _names(wt: str, rev: str, *, since: str = "") -> set[str] | None:

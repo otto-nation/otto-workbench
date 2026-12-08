@@ -40,15 +40,17 @@ def _audit_stale_after_retry(
     if not stale or not Path(cwd).is_dir() or not tally.pre_rebase_head:
         return
     try:
+        replayed = tally.pre_rebase_head
+        onto = tally.fork_point or replayed
         base = git.client.out(
-            "merge-base", tally.pre_rebase_head, target_ref, cwd=cwd,
+            "merge-base", onto, target_ref, cwd=cwd,
         )
         if not base:
             return
         files = replay_audit.audit_paths(
             cwd, stale,
             base=base, target=target_ref,
-            replayed=tally.pre_rebase_head, resolved="HEAD",
+            replayed=replayed, resolved="HEAD",
             stale=stale,
         )
     except Exception as exc:

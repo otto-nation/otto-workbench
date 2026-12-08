@@ -303,7 +303,7 @@ def _audit_one_sided(
             return True
         files = replay_audit.audit_paths(
             cwd, paths, base=merge_base, target="MERGE_HEAD",
-            replayed="HEAD", resolved="", stale=tally.stale,
+            replayed="HEAD", resolved="",
         )
         sha, subject = _merge_head_info(cwd)
         audit = replay_audit.CommitAudit(sha, subject, files)

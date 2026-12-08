@@ -340,7 +340,7 @@ def test_non_remote_names_one_sided_as_recorded_not_push_held(mode, capsys):
     assert "a.py" in err
 
 
-def test_audit_one_sided_passes_stale_into_audit_paths():
+def test_audit_one_sided_does_not_pass_stale_into_audit_paths():
     tally = rebase.types.ResolutionTally(stale=["gen.lock"], files=["a.py"])
     captured = {}
 
@@ -360,7 +360,7 @@ def test_audit_one_sided_passes_stale_into_audit_paths():
              rebase.merge, "_merge_head_info", return_value=("sha", "subj"),
          ):
         assert rebase.merge._audit_one_sided("/fake", tally, ["a.py"]) is True
-    assert captured["stale"] == tally.stale
+    assert "stale" not in captured
     assert captured["paths"] == ["a.py"]
 
 

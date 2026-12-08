@@ -502,7 +502,6 @@ def test_post_retry_stale_audit_runs_in_a_real_repo_and_stays_completed(
     (repo / "f.txt").write_text("a\nBM\nc\nD\ne\nf\ng\n")
     git_in(repo, "commit", "-q", "-am", "main: edit")
     git_in(repo, "checkout", "-q", "feat")
-    git_in(repo, "reset", "--hard", "-q", "main")
     (repo / ".gitattributes").write_text("f.txt linguist-generated=true\n")
     trail = mock.MagicMock()
     tally = rebase.types.ResolutionTally(
@@ -528,3 +527,27 @@ def test_post_retry_stale_audit_runs_in_a_real_repo_and_stays_completed(
     assert action == "replay_audit"
     assert "taken whole" in detail
     assert trail.info.call_args.kwargs["data"]["files"] == ["f.txt"]
+    losses = trail.info.call_args.kwargs["data"]["losses"]["f.txt"]
+    assert any("the target branch" in loss for loss in losses)
+
+
+def test_post_retry_stale_audit_merge_base_uses_fork_point():
+    captured = {}
+
+    def fake_out(*args, **kwargs):
+        captured["args"] = args
+        return "base-sha"
+
+    tally = rebase.types.ResolutionTally(
+        stale=["f.txt"], pre_rebase_head="pre",
+        fork_point="fork",
+    )
+    with mock.patch.object(git.client, "out", side_effect=fake_out), \
+         mock.patch.object(
+             rebase.complete.replay_audit, "audit_paths", return_value=(),
+         ) as audit:
+        rebase.complete._audit_stale_after_retry(
+            "/tmp", tally, target_ref="main",
+        )
+    assert captured["args"][:3] == ("merge-base", "fork", "main")
+    assert audit.call_args.kwargs["replayed"] == "pre"

@@ -50,6 +50,26 @@ def test_remaining_drops_only_files_a_later_commit_changed(tmp_path, monkeypatch
     ) is True
 
 
+def test_later_changed_since_excludes_the_created_at_second(tmp_path, monkeypatch):
+    repo = init_repo(tmp_path)
+    created_at = "2099-01-01T00:00:00+00:00"
+    monkeypatch.setenv("GIT_AUTHOR_DATE", created_at)
+    monkeypatch.setenv("GIT_COMMITTER_DATE", created_at)
+    (repo / "kept.py").write_text("k0\n")
+    (repo / "fixed.py").write_text("f0\n")
+    commit_all(repo, "same-second rebase")
+    monkeypatch.setenv("GIT_AUTHOR_DATE", "2099-01-01T00:00:01+00:00")
+    monkeypatch.setenv("GIT_COMMITTER_DATE", "2099-01-01T00:00:01+00:00")
+    (repo / "fixed.py").write_text("fixed\n")
+    commit_all(repo, "fix one")
+    head = git_out(repo, "rev-parse", "HEAD").strip()
+    wt = str(repo)
+    files = ["kept.py", "fixed.py"]
+    assert rebase.touched.remaining(
+        wt, files, head, created_at=created_at,
+    ) == ["kept.py"]
+
+
 def test_stale_resolved_via_rebase_head_range(tmp_path):
     repo = init_repo(tmp_path)
     (repo / "a.pb.go").write_text("old\n")

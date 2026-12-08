@@ -74,6 +74,53 @@ def _merge_base_section(base: str | None) -> list[str]:
     ]
 
 
+def _excerpt_for_block(base_lines: list[str], block: ConflictBlock) -> str:
+    needles = [ln for ln in (block.context_before or "").splitlines() if ln.strip()]
+    if not needles:
+        needles = [
+            ln for ln in (block.conflict or "").splitlines()
+            if ln.strip() and not ln.startswith(("<<<<<<<", "=======", ">>>>>>>"))
+        ]
+    stripped = [ln.rstrip("\n") for ln in base_lines]
+    idx = -1
+    for needle in reversed(needles):
+        try:
+            idx = stripped.index(needle)
+            break
+        except ValueError:
+            continue
+    if idx < 0:
+        return ""
+    lo = max(0, idx - 30)
+    hi = min(len(base_lines), idx + 31)
+    return "".join(base_lines[lo:hi])
+
+
+def _merge_base_excerpts(
+    base: str | None, blocks: list[ConflictBlock],
+) -> list[str]:
+    """Per-conflict stage-1 windows, not the whole blob."""
+    if base is None:
+        return []
+    base_lines = base.splitlines(keepends=True)
+    if not base_lines:
+        return []
+    parts: list[str] = []
+    for block in blocks:
+        excerpt = _excerpt_for_block(base_lines, block)
+        if not excerpt:
+            continue
+        n = block.index
+        if not excerpt.endswith("\n"):
+            excerpt += "\n"
+        parts.append(
+            f"\n--- MERGE BASE EXCERPT FOR CONFLICT {n} ---\n"
+            f"{excerpt}"
+            f"--- END MERGE BASE EXCERPT {n} ---\n"
+        )
+    return parts
+
+
 def _conflict_legend(
     filepath: str, sha: str, subject: str, target_ref: str,
     orientation: ConflictOrientation, *, plural: bool = False,
@@ -177,7 +224,7 @@ def build_chunked_prompt(
     parts = _conflict_legend(
         filepath, sha, subject, target_ref, orientation, plural=True,
     )
-    parts.extend(_merge_base_section(base))
+    parts.extend(_merge_base_excerpts(base, blocks))
 
     if commit_diff is not None:
         parts.append(

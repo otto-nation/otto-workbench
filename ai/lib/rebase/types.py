@@ -192,7 +192,8 @@ _STRATEGY_DOCS = {
         without_fix=_ABORTS,
         with_fix="merged by AI region by region; an answer that loses its markers, keeps a "
                  "conflict marker, or no longer parses (gofmt -e, ast.parse, bash -n, "
-                 "JSON/YAML/TOML) leaves the file unresolved and the rebase paused",
+                 "JSON/YAML/TOML), or a resolution or splice that drops a cleanly merged "
+                 "change, leaves the file unresolved and the rebase paused",
     ),
 }
 

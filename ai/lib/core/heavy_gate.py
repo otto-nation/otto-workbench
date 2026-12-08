@@ -29,7 +29,15 @@ class HeavyWork(StrEnum):
 
 
 class GateUnavailable(RuntimeError):
-    """A nested heavy slot could not be obtained."""
+    """A nested heavy slot could not be obtained.
+
+    ``retryable`` is True when the refusal was only "no room yet" (the wait ran
+    out or the ledger was busy), so asking again may succeed.
+    """
+
+    def __init__(self, message: str = "", *, retryable: bool = False) -> None:
+        super().__init__(message)
+        self.retryable = retryable
 
 
 class HeavyHold(Protocol):

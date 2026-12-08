@@ -116,3 +116,96 @@ def test_gate_unavailable_is_a_failed_commit(monkeypatch):
     assert made.outcome.status is CommitStatus.COMMIT_FAILED
     assert made.outcome.error == "no slot"
     assert runs == []
+
+
+def _sequence_runs(monkeypatch, codes):
+    """Answer each `commit` with the next code in *codes*; return the call log."""
+    calls: list[tuple] = []
+
+    def fake_run(*args, **kwargs):
+        calls.append(args)
+        if args[:1] == ("commit",):
+            code = codes[len([a for a in calls if a[:1] == ("commit",)]) - 1]
+            return CmdResult(code, "", "queue busy" if code else "")
+        return CmdResult(0, "", "")
+
+    monkeypatch.setattr(git.client, "run", fake_run)
+    monkeypatch.setattr(git.land, "_pause", lambda attempt: None)
+    return calls
+
+
+def test_a_commit_exiting_75_is_retried_until_it_lands(monkeypatch):
+    _reach_commit(monkeypatch)
+    monkeypatch.setattr(git.client, "head_sha", lambda **k: "abc")
+    calls = _sequence_runs(monkeypatch, [75, 75, 0])
+
+    made = git.land._commit("/wt/repo", message="feat: x", paths=None, trail=None)
+
+    assert made.sha == "abc"
+    assert made.outcome is None
+    assert len([c for c in calls if c[:1] == ("commit",)]) == 3
+
+
+def test_a_commit_still_exiting_75_reports_uncommitted_and_staged(monkeypatch):
+    _reach_commit(monkeypatch)
+    calls = _sequence_runs(monkeypatch, [75, 75, 75])
+
+    made = git.land._commit("/wt/repo", message="feat: x", paths=None, trail=None)
+
+    assert made.sha == ""
+    assert made.outcome.status is CommitStatus.COMMIT_FAILED
+    assert "staged and uncommitted" in made.outcome.error
+    assert len([c for c in calls if c[:1] == ("commit",)]) == 3
+
+
+def test_an_ordinary_commit_failure_is_not_retried(monkeypatch):
+    _reach_commit(monkeypatch)
+    monkeypatch.setattr(git.land, "_hook_rewrites", lambda *a, **k: [])
+    calls = _sequence_runs(monkeypatch, [1])
+
+    made = git.land._commit("/wt/repo", message="feat: x", paths=None, trail=None)
+
+    assert made.outcome.status is CommitStatus.COMMIT_FAILED
+    assert "staged and uncommitted" not in made.outcome.error
+    assert len([c for c in calls if c[:1] == ("commit",)]) == 1
+
+
+def test_a_retryable_hold_refusal_is_asked_again_then_reported(monkeypatch):
+    attempts: list[int] = []
+
+    @contextmanager
+    def factory(work, *, cwd, label, hooks=True):
+        attempts.append(1)
+        if len(attempts) < 3:
+            raise GateUnavailable("no room in 900s", retryable=True)
+        yield _Hold()
+
+    _install(factory)
+    _reach_commit(monkeypatch)
+    monkeypatch.setattr(git.client, "head_sha", lambda **k: "abc")
+    _sequence_runs(monkeypatch, [0])
+
+    made = git.land._commit("/wt/repo", message="feat: x", paths=None, trail=None)
+
+    assert made.sha == "abc"
+    assert len(attempts) == 3
+
+
+def test_a_retryable_hold_refusal_that_persists_is_uncommitted(monkeypatch):
+    attempts: list[int] = []
+
+    @contextmanager
+    def factory(work, *, cwd, label, hooks=True):
+        attempts.append(1)
+        raise GateUnavailable("no room in 900s", retryable=True)
+        yield  # noqa: E402
+
+    _install(factory)
+    _reach_commit(monkeypatch)
+    _sequence_runs(monkeypatch, [0])
+
+    made = git.land._commit("/wt/repo", message="feat: x", paths=None, trail=None)
+
+    assert made.outcome.status is CommitStatus.COMMIT_FAILED
+    assert "staged and uncommitted" in made.outcome.error
+    assert len(attempts) == 3

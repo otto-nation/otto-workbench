@@ -909,6 +909,9 @@ Exit codes: `0` ok · `1` failure · `2` usage · `69` unavailable · `75` tempf
 | `--no-reuse` | With --key, run again when only a finished entry matches; a live one is still joined. |
 | `--run-here` | When no worker can start, run the job in this process (unattended callers such as scheduled maintenance). Not with `--queue-only`. |
 | `--queue-only` | When no worker can start, withdraw the job and exit 69 instead of running it here. Not with `--run-here`. |
+| `--follow` | After queueing, wait for the job and exit with its status (as `otto-queue wait ID`). |
+| `--wait` `<wait>` | With --follow, seconds to wait before exiting 75 and leaving the job queued (default: 3600). |
+| `--env` `<name>` | Pass only this environment variable to the job (repeatable); without it the job inherits the worker's environment. |
 | `...` | -- and the command to run. |
 
 **`otto-queue worker`** — Run queued jobs until idle; started by the supervisor
@@ -928,7 +931,8 @@ Exit codes: `0` ok · `1` failure · `2` usage · `69` unavailable · `75` tempf
 
 | Flag | Description |
 |------|-------------|
-| `<id>` | The entry's id, from status. |
+| `[<id>]` | The entry's id, from status. |
+| `--stuck` | Instead of an id: cancel every running entry that has made no CPU or child progress for queue.stuck_holder_minutes. |
 
 **`otto-queue wait`** — Wait for an entry to end and exit with its status
 

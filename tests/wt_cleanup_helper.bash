@@ -118,6 +118,9 @@ _run_cleanup() {
 # emits. Keeping the mapping here rather than in each case means one edit
 # adopts the next schema bump — and `wt list schema matches the fixture shape`
 # below fails if this drifts from the real thing.
+#
+# `"unread":true` gives a row `changes: null`, as `wt list` emits for a worktree
+# it ran out of time before reading.
 _write_worktrees() {
   jq --argjson schema "$WT_LIST_SCHEMA" '
     {
@@ -136,14 +139,14 @@ _write_worktrees() {
           path: (.path // "/nonexistent/\(.branch)"),
           main: (.is_main // false),
           current: (.is_current // false),
-          changes: ((.working_tree // {}) | {
+          changes: (if .unread then null else ((.working_tree // {}) | {
             staged:     (.staged // false),
             modified:   (.modified // false),
             untracked:  (.untracked // false),
             renamed:    (.renamed // false),
             deleted:    (.deleted // false),
             conflicted: (.conflicted // false)
-          })
+          }) end)
         },
         display: {
           state: (.main_state // ""),

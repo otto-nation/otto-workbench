@@ -39,6 +39,13 @@
 # written to `~/.local/state/workbench/logs/wt-cleanup.log` with its reason, so a
 # removal this widens can be audited afterwards.
 #
+# A worktree whose working-tree state `wt list` could not read is skipped, merged
+# or not. `wt list` has an internal time limit; on a loaded machine it exits 0
+# with the rows it finished and `worktree.changes` null on the rest, and null is
+# not "clean" — it is "not known", and a removal cannot be taken back. The skip is
+# per row, logged as SKIP-UNREAD, and a non-quiet run ends with one warning
+# counting them; a rerun may read them. `--count` does not include them.
+#
 # A worktree a live `pr` run is working in — one whose checkout lock
 # (`core.run_lock`, asked through `lib/run_lock_cli.py held-tree`) is held —
 # is skipped, merged or not, and so is one the probe could not answer for.
@@ -80,6 +87,9 @@ removing worktrees that another session is actively using.
 
 Worktrees a live pr run holds (its checkout run lock is taken) are always skipped.
 
+Worktrees whose working-tree state wt list could not read (it times out on a
+loaded machine and leaves it null) are always skipped: unknown is not clean.
+
 A merged worktree holding uncommitted changes is reported rather than removed,
 but two kinds of residue do not count as changes: a file the default branch
 already ignores, which a worktree cut before the rule landed still reports, and
@@ -109,6 +119,19 @@ _worktree_age_secs() {
   echo $((now - created))
 }
 
+# _changes_read IDX — whether `wt list` read row IDX's working-tree state:
+# `worktree.changes` is an object. A null there means the read did not finish,
+# which is not the same as a clean tree. The one owner of that distinction;
+# _has_uncommitted_changes is only meaningful for a row this accepts.
+_changes_read() {
+  local idx="$1" kind
+  kind=$(echo "$worktrees" | jq -r ".items[$idx].worktree.changes | type")
+  [[ "$kind" == "object" ]]
+}
+
+# _has_uncommitted_changes IDX — whether row IDX's change flags name any change.
+# Call only for a row _changes_read accepted: on an unread row the flags are
+# absent and this reads them as false.
 _has_uncommitted_changes() {
   local idx="$1"
   local result
@@ -415,6 +438,7 @@ main() {
 
   now=$(date +%s)
   removed=0
+  unread_skipped=0
   dirty_merged_branches=()
   dirty_merged_changes=()
   default_branch=$(git config worktrunk.default-branch 2>/dev/null \
@@ -508,6 +532,14 @@ main() {
     [[ "$is_main" == "true" ]] && continue
     [[ "$branch" == "$default_branch" ]] && continue
     [[ "$is_current" == "true" ]] && continue
+
+    # Asked before any removal decision: every check below reads this row's
+    # change flags, and an unread row has none to read.
+    if ! _changes_read "$i"; then
+      unread_skipped=$((unread_skipped + 1))
+      _log "SKIP-UNREAD branch=$branch"
+      continue
+    fi
 
     pr_state=$(_pr_state "$branch") || pr_state=""
 
@@ -609,14 +641,21 @@ main() {
     fi
   done
 
-  _log "END removed=$removed dirty_merged=${#dirty_merged_branches[@]}"
+  _log "END removed=$removed dirty_merged=${#dirty_merged_branches[@]} unread=$unread_skipped"
 
   if [[ "$count_report" == "true" ]]; then
     printf 'removed=%s dirty_merged=%s\n' "$removed" "${#dirty_merged_branches[@]}"
   fi
 
-  if [[ "$quiet" != "true" && "$removed" -eq 0 && ${#dirty_merged_branches[@]} -eq 0 ]]; then
+  # An unread worktree is not known to be fresh, so it does not get "no stale
+  # worktrees" said over it.
+  if [[ "$quiet" != "true" && "$removed" -eq 0 && ${#dirty_merged_branches[@]} -eq 0 \
+        && "$unread_skipped" -eq 0 ]]; then
     echo "no stale worktrees"
+  fi
+
+  if [[ "$quiet" != "true" && "$unread_skipped" -gt 0 ]]; then
+    warn "$unread_skipped worktree(s) skipped: wt list could not read their state — a rerun may read them"
   fi
 
   if [[ "$quiet" != "true" && ${#dirty_merged_branches[@]} -gt 0 ]]; then

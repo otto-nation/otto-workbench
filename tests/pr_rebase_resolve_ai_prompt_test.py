@@ -100,6 +100,53 @@ def test_both_prompts_bound_keep_both_with_the_duplicate_caveat():
         assert caveat - keep_both < 400, "caveat too far from the instruction to bind it"
 
 
+def test_both_prompts_show_merge_base_and_forbid_restoring_target_deletions():
+    """Stage-1 and the deletion rule must appear in both builders.
+
+    Failure (a) resurrected code the target deleted because the prompt never
+    showed the merge base and said to keep both non-overlapping additions.
+    `ours_content` is the target side, not stage-1: both must appear as
+    distinct sections, or relabelling the target as the merge base repeats
+    the original miss.
+    """
+    base = "stage-1 unique merge-base body\n"
+    ours = "target-side ours content\n"
+    full = rebase.resolve_ai.build_resolve_prompt(
+        "src/auth.py", "conflict content",
+        "abc123", "fix: auth refresh", target_ref=_TARGET,
+        ours_content=ours, base=base,
+    )
+    chunked = rebase.resolve_ai.build_chunked_prompt(
+        "src/auth.py",
+        [_block(conflict="<<<<<<< HEAD\na\n=======\nb\n>>>>>>> abc123\n")],
+        "abc123", "fix: auth refresh", target_ref=_TARGET,
+        base=base,
+    )
+    deletion_rule = (
+        "Lines present in the merge base and absent from the target "
+        "were deleted on purpose and must not be restored."
+    )
+    for prompt in (full, chunked):
+        assert "--- MERGE BASE (git stage 1) ---" in prompt
+        assert "stage-1 unique merge-base body" in prompt
+        assert "--- END MERGE BASE ---" in prompt
+        assert deletion_rule in prompt
+    assert "--- BASE VERSION (target side before this commit) ---" in full
+    assert "target-side ours content" in full
+    ours_block = full[
+        full.index("--- BASE VERSION (target side before this commit) ---"):
+        full.index("--- END BASE VERSION ---")
+    ]
+    merge_block = full[
+        full.index("--- MERGE BASE (git stage 1) ---"):
+        full.index("--- END MERGE BASE ---")
+    ]
+    assert "stage-1 unique merge-base body" in merge_block
+    assert "target-side ours content" in ours_block
+    assert "stage-1 unique merge-base body" not in ours_block
+    assert "target-side ours content" not in merge_block
+
+
 def test_build_resolve_prompt_names_the_resolved_ref():
     """The prompt tells the model which branch the commit is being replayed onto."""
     prompt = rebase.resolve_ai.build_resolve_prompt(
@@ -186,7 +233,9 @@ class TestFailureRecording:
             index=1, start=0, end=0, conflict="<<<<<<< ours\n",
             context_before="", context_after="",
         )
-        with mock.patch.object(rebase.conflicts, "get_commit_diff", return_value=""), \
+        with mock.patch.object(rebase.conflicts, "stage_texts",
+                               return_value=rebase.conflicts.StageTexts(None, "", None)), \
+             mock.patch.object(rebase.conflicts, "get_commit_diff", return_value=""), \
              mock.patch.object(agent.invoke, "run_prompt",
                                return_value=answer):
             resolved = rebase.resolve_ai.resolve_chunked(
@@ -201,6 +250,56 @@ class TestFailureRecording:
             "filepath": "a.py",
             "reason": f"{rebase.types.ParseFailure.MISSING_BLOCK_MARKERS}_1",
         }
+
+
+def test_resolve_full_file_passes_existing_stage_base_into_the_prompt(tmp_path):
+    """Callers that already have stages pass base= rather than re-reading."""
+    stages = rebase.conflicts.StageTexts(
+        base="unique-stage-1-from-index\n", target="target-side\n", replayed=None,
+    )
+    captured = {}
+    with mock.patch.object(rebase.conflicts, "stage_texts", return_value=stages) as st, \
+         mock.patch.object(rebase.conflicts, "get_commit_diff", return_value=""), \
+         mock.patch.object(
+             agent.invoke, "run_prompt",
+             side_effect=lambda *a, **kw: captured.update(prompt=a[1]) or mock.Mock(
+                 exit_code=1, text="",
+             ),
+         ):
+        rebase.resolve_ai.resolve_full_file(
+            "a.py", tmp_path / "a.py", "<<<<<<< ours\n", "1a2b3c4d",
+            "subject", str(tmp_path), target_ref=_TARGET,
+        )
+    assert st.call_count == 1
+    assert "unique-stage-1-from-index" in captured["prompt"]
+    assert "--- MERGE BASE (git stage 1) ---" in captured["prompt"]
+
+
+def test_resolve_chunked_passes_existing_stage_base_into_the_prompt(tmp_path):
+    """The chunked caller threads stage-1 into the prompt from one read."""
+    stages = rebase.conflicts.StageTexts(
+        base="unique-stage-1-from-index\n", target="target-side\n", replayed=None,
+    )
+    captured = {}
+    block = rebase.types.ConflictBlock(
+        index=1, start=0, end=0, conflict="<<<<<<< ours\n",
+        context_before="", context_after="",
+    )
+    with mock.patch.object(rebase.conflicts, "stage_texts", return_value=stages) as st, \
+         mock.patch.object(rebase.conflicts, "get_commit_diff", return_value=""), \
+         mock.patch.object(
+             agent.invoke, "run_prompt",
+             side_effect=lambda *a, **kw: captured.update(prompt=a[1]) or mock.Mock(
+                 exit_code=1, text="",
+             ),
+         ):
+        rebase.resolve_ai.resolve_chunked(
+            "a.py", tmp_path / "a.py", "<<<<<<< ours\n", [block], "1a2b3c4d",
+            "subject", str(tmp_path), target_ref=_TARGET,
+        )
+    assert st.call_count == 1
+    assert "unique-stage-1-from-index" in captured["prompt"]
+    assert "--- MERGE BASE (git stage 1) ---" in captured["prompt"]
 
 
 def test_build_chunked_prompt_structure():

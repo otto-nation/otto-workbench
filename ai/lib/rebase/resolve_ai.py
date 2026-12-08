@@ -53,6 +53,27 @@ _DUPLICATE_CAVEAT = (
     " single copy rather than both."
 )
 
+# Bounds "keep both" on the deletion side: lines the target dropped relative
+# to stage-1 are intentional, not missing content to restore from the replayed
+# commit. Both builders carry this next to the additions rule, since a model
+# that never sees the merge base will treat a target deletion as a gap.
+_DELETION_RULE = (
+    " Lines present in the merge base and absent from the target were"
+    " deleted on purpose and must not be restored."
+)
+
+
+def _merge_base_section(base: str | None) -> list[str]:
+    """The stage-1 block, or nothing when the path was absent at the merge base."""
+    if base is None:
+        return []
+    normalized = base if base.endswith("\n") else base + "\n"
+    return [
+        "\n--- MERGE BASE (git stage 1) ---\n"
+        f"{normalized}"
+        "--- END MERGE BASE ---\n"
+    ]
+
 
 def _conflict_legend(
     filepath: str, sha: str, subject: str, target_ref: str,
@@ -82,11 +103,13 @@ def _conflict_legend(
 def build_resolve_prompt(
     filepath: str, content: str, sha: str, subject: str,
     *, target_ref: str,
-    ours_content: str | None = None, commit_diff: str | None = None,
+    ours_content: str | None = None, base: str | None = None,
+    commit_diff: str | None = None,
     orientation: ConflictOrientation = ConflictOrientation.REBASE,
 ) -> str:
     """Build a prompt to resolve a merge conflict."""
     parts = _conflict_legend(filepath, sha, subject, target_ref, orientation)
+    parts.extend(_merge_base_section(base))
 
     if ours_content is not None:
         normalized = ours_content if ours_content.endswith("\n") else ours_content + "\n"
@@ -121,7 +144,8 @@ def build_resolve_prompt(
         )
     merge_instructions += (
         f" If both sides add non-overlapping content, keep both.{_DUPLICATE_CAVEAT}"
-        " If they modify the same lines, combine them sensibly.\n"
+        " If they modify the same lines, combine them sensibly."
+        f"{_DELETION_RULE}\n"
     )
     parts.append(merge_instructions)
 
@@ -148,11 +172,13 @@ def build_chunked_prompt(
     *,
     target_ref: str,
     orientation: ConflictOrientation = ConflictOrientation.REBASE,
+    base: str | None = None,
 ) -> str:
     """Build a prompt containing only conflict blocks with context."""
     parts = _conflict_legend(
         filepath, sha, subject, target_ref, orientation, plural=True,
     )
+    parts.extend(_merge_base_section(base))
 
     if commit_diff is not None:
         parts.append(
@@ -180,7 +206,8 @@ def build_chunked_prompt(
     parts.append(
         f"\nMerge both sides, {intent}"
         f"If both sides add non-overlapping content, keep both.{_DUPLICATE_CAVEAT}"
-        " If they modify the same lines, combine them sensibly.\n"
+        " If they modify the same lines, combine them sensibly."
+        f"{_DELETION_RULE}\n"
     )
 
     for block in blocks:
@@ -365,7 +392,7 @@ def resolve_full_file(
     )
     prompt = build_resolve_prompt(
         filepath, content, sha, subject, target_ref=target_ref,
-        ours_content=ours_content, commit_diff=commit_diff,
+        ours_content=ours_content, base=stages.base, commit_diff=commit_diff,
         orientation=orientation,
     )
     answer = agent.invoke.run_prompt(
@@ -433,16 +460,15 @@ def resolve_chunked(
     commit_diff = conflicts.get_commit_diff(
         filepath, cwd, orientation=orientation,
     )
-    prompt = build_chunked_prompt(
-        filepath, blocks, sha, subject, commit_diff, target_ref=target_ref,
-        orientation=orientation,
-    )
-    tinfo(trail, "chunked_resolve", f"using chunked resolution for {filepath}",
-           data={"blocks": len(blocks), "total_lines": content.count("\n") + 1})
-
     sides = cache(lambda: conflicts.stage_texts(
         filepath, cwd, orientation=orientation,
     ))
+    prompt = build_chunked_prompt(
+        filepath, blocks, sha, subject, commit_diff, target_ref=target_ref,
+        orientation=orientation, base=sides().base,
+    )
+    tinfo(trail, "chunked_resolve", f"using chunked resolution for {filepath}",
+           data={"blocks": len(blocks), "total_lines": content.count("\n") + 1})
     # The stages do not change between retries, so whether they parse is
     # settled once rather than once per distinct spliced answer.
     sides_parse = cache(lambda: _sides_parse(filepath, sides))

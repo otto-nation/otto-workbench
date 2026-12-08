@@ -14,7 +14,7 @@ import core.log
 import core.proc
 import core.publishing
 import core.report
-from core.trail import Trail, terr
+from core.trail import Trail, terr, tinfo
 import git.client
 import git.topology
 import pr.context
@@ -277,7 +277,7 @@ def _fix_conflicts(
             cwd, ctx, remaining, tally, target_ref=target_ref,
             lease_expect=lease_expect,
         )
-    if not _audit_one_sided(cwd, tally, list(resolved.files)):
+    if not _audit_one_sided(cwd, tally, list(resolved.files), trail=trail):
         remaining = rebase_inspect.detect_conflicts(cwd) or list(resolved.files)
         return _pause(
             cwd, ctx, remaining, tally, target_ref=target_ref,
@@ -290,7 +290,10 @@ def _fix_conflicts(
     )
 
 
-def _audit_one_sided(cwd: str, tally: ResolutionTally, paths: list[str]) -> bool:
+def _audit_one_sided(
+    cwd: str, tally: ResolutionTally, paths: list[str],
+    trail: Trail | None = None,
+) -> bool:
     """True when the continue may go ahead. Fail-open if the audit cannot run."""
     if not paths or not rebase_inspect.merge_in_progress(cwd):
         return True
@@ -308,10 +311,12 @@ def _audit_one_sided(cwd: str, tally: ResolutionTally, paths: list[str]) -> bool
         core.log.warn(f"replay audit could not run: {exc}")
         return True
     if audit.flagged:
+        flagged = [f.path for f in audit.flagged]
+        tinfo(trail, "replay_audit",
+              f"resolved to one side in {len(flagged)} file(s)",
+              data={"commit": audit.commit, "files": flagged})
         core.log.warn(replay_audit.render_advisory(audit))
-        tally.note_one_sided(
-            [f.path for f in audit.flagged], replay_audit.advisory_block(audit),
-        )
+        tally.note_one_sided(flagged, replay_audit.advisory_block(audit))
     if audit.ok:
         return True
     core.log.error(replay_audit.render_refusal(audit, "pr update --fix"))
@@ -337,6 +342,7 @@ def _complete(
     origin_has = rebase_inspect.ref_exists(
         cwd, f"refs/remotes/origin/{ctx.branch}",
     )
+    hold = "recorded" if not mode.reaches_remote else "push held"
 
     if not mode.reaches_remote:
         outcome = _completed_outcome(
@@ -345,6 +351,17 @@ def _complete(
         )
         outcome.save(ctx)
         outcome.emit()
+        if one_sided:
+            core.log.warn(
+                f"Resolved to one side: {', '.join(one_sided)} — {hold}. "
+                "Review the regions above, then publish with `pr update --push-only`.",
+            )
+        if stale:
+            core.log.warn(
+                f"Not regenerated: {', '.join(stale)} — {hold}. "
+                "Regenerate at the merged tip, commit, then publish with "
+                "`pr update --push-only`.",
+            )
         core.log.ok("Merge complete")
         return 0
 
@@ -395,12 +412,12 @@ def _complete(
         outcome.emit()
         if one_sided:
             core.log.warn(
-                f"Resolved to one side: {', '.join(one_sided)} — push held. "
+                f"Resolved to one side: {', '.join(one_sided)} — {hold}. "
                 "Review the regions above, then publish with `pr update --push-only`.",
             )
         if stale:
             core.log.warn(
-                f"Not regenerated: {', '.join(stale)} — push held. "
+                f"Not regenerated: {', '.join(stale)} — {hold}. "
                 "Regenerate at the merged tip, commit, then publish with "
                 "`pr update --push-only`.",
             )

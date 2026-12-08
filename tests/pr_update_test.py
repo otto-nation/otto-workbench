@@ -34,6 +34,17 @@ def test_conflicts_markdown_does_not_split_on_files():
     assert "`resolve each file in files hunk by hunk (never take a side whole)`" in md
 
 
+def test_ambiguous_base_next_step_names_fork_point_for_rewritten_parent():
+    steps = cli.pr_update.CONTRACT.next_steps(
+        int(ExitCode.REFUSED), branch="feat")
+    hint = next(s for s in steps if s.startswith("ambiguous_base:"))
+    assert "pr update --strategy rebase --branch feat" in hint
+    assert "pr update --strategy merge --branch feat" in hint
+    assert "--fork-point <old parent tip>" in hint
+    assert "parent was rewritten" in hint
+    assert "--strategy rebase, a stack" in hint
+
+
 def test_parser_accepts_plan_and_strategy():
     args = cli.pr_update.build_parser().parse_args(["--plan", "--strategy", "merge"])
     assert args.plan

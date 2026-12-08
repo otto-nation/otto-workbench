@@ -472,8 +472,8 @@ A verdict the gate could not write down stays unverified and is never demoted.
 
 `pr update` skips a prefix already in the base (`git rebase --onto <base>
 <fork-point>`) and may fold the rest into one commit first. `rebase.squash`
-is `auto` (the default), `always`, or `never`; opt out with
-`otto-workbench config set rebase.squash never --project`.
+is `auto`/`always`/`never` (`otto-workbench config set rebase.squash never --project`).
+A rewritten stack parent needs `--strategy rebase --fork-point <old parent tip>`.
 
 Where the replay starts: [`rebase/fork_point.py`](ai-libraries.md#rebasefork_pointpy).
 When a squash happens: [`rebase/squash.py`](ai-libraries.md#rebasesquashpy).

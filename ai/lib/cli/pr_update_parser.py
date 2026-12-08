@@ -144,7 +144,9 @@ CONTRACT = core.command_contract.CommandContract(
                 "read reason or `signal` in the JSON",
                 "unknown_pr: fix gh/auth/network and retry",
                 "ambiguous_base: pr update --strategy rebase --branch {branch} "
-                "or pr update --strategy merge --branch {branch}",
+                "or pr update --strategy merge --branch {branch}; with "
+                "--strategy rebase, a stack whose parent was rewritten needs "
+                "--fork-point <old parent tip>",
                 "already_landed usually means delete the branch",
                 "to rebase anyway: pr update --force-landed --branch {branch}",
             )),

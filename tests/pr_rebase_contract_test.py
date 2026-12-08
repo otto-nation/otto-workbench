@@ -30,6 +30,12 @@ def test_the_regenerate_doc_names_the_lockfiles_from_their_owner():
         assert name in ConflictStrategy.REGENERATE.doc.what
 
 
+def test_ai_merge_with_fix_refuses_a_dropped_clean_merge():
+    text = ConflictStrategy.AI_MERGE.doc.with_fix
+    assert "drops a cleanly merged" in text
+    assert "unresolved" in text
+
+
 def test_only_generated_classes_continue_without_fix():
     assert "continues" in ConflictStrategy.REGENERATE.doc.without_fix
     assert "continues" in ConflictStrategy.ACCEPT_THEIRS.doc.without_fix

@@ -53,6 +53,74 @@ _DUPLICATE_CAVEAT = (
     " single copy rather than both."
 )
 
+# Bounds "keep both" on the deletion side: lines the target dropped relative
+# to stage-1 are intentional, not missing content to restore from the replayed
+# commit. Both builders carry this next to the additions rule, since a model
+# that never sees the merge base will treat a target deletion as a gap.
+_DELETION_RULE = (
+    " Lines present in the merge base and absent from the target were"
+    " deleted on purpose and must not be restored."
+)
+
+
+def _merge_base_section(base: str | None) -> list[str]:
+    """The stage-1 block, or nothing when the path was absent at the merge base."""
+    if base is None:
+        return []
+    normalized = base if base.endswith("\n") else base + "\n"
+    return [
+        "\n--- MERGE BASE (git stage 1) ---\n"
+        f"{normalized}"
+        "--- END MERGE BASE ---\n"
+    ]
+
+
+def _excerpt_for_block(base_lines: list[str], block: ConflictBlock) -> str:
+    needles = [ln for ln in (block.context_before or "").splitlines() if ln.strip()]
+    if not needles:
+        needles = [
+            ln for ln in (block.conflict or "").splitlines()
+            if ln.strip() and not ln.startswith(("<<<<<<<", "=======", ">>>>>>>"))
+        ]
+    stripped = [ln.rstrip("\n") for ln in base_lines]
+    idx = -1
+    for needle in reversed(needles):
+        try:
+            idx = stripped.index(needle)
+            break
+        except ValueError:
+            continue
+    if idx < 0:
+        return ""
+    lo = max(0, idx - 30)
+    hi = min(len(base_lines), idx + 31)
+    return "".join(base_lines[lo:hi])
+
+
+def _merge_base_excerpts(
+    base: str | None, blocks: list[ConflictBlock],
+) -> list[str]:
+    """Per-conflict stage-1 windows, not the whole blob."""
+    if base is None:
+        return []
+    base_lines = base.splitlines(keepends=True)
+    if not base_lines:
+        return []
+    parts: list[str] = []
+    for block in blocks:
+        excerpt = _excerpt_for_block(base_lines, block)
+        if not excerpt:
+            continue
+        n = block.index
+        if not excerpt.endswith("\n"):
+            excerpt += "\n"
+        parts.append(
+            f"\n--- MERGE BASE EXCERPT FOR CONFLICT {n} ---\n"
+            f"{excerpt}"
+            f"--- END MERGE BASE EXCERPT {n} ---\n"
+        )
+    return parts
+
 
 def _conflict_legend(
     filepath: str, sha: str, subject: str, target_ref: str,
@@ -82,11 +150,13 @@ def _conflict_legend(
 def build_resolve_prompt(
     filepath: str, content: str, sha: str, subject: str,
     *, target_ref: str,
-    ours_content: str | None = None, commit_diff: str | None = None,
+    ours_content: str | None = None, base: str | None = None,
+    commit_diff: str | None = None,
     orientation: ConflictOrientation = ConflictOrientation.REBASE,
 ) -> str:
     """Build a prompt to resolve a merge conflict."""
     parts = _conflict_legend(filepath, sha, subject, target_ref, orientation)
+    parts.extend(_merge_base_section(base))
 
     if ours_content is not None:
         normalized = ours_content if ours_content.endswith("\n") else ours_content + "\n"
@@ -121,7 +191,8 @@ def build_resolve_prompt(
         )
     merge_instructions += (
         f" If both sides add non-overlapping content, keep both.{_DUPLICATE_CAVEAT}"
-        " If they modify the same lines, combine them sensibly.\n"
+        " If they modify the same lines, combine them sensibly."
+        f"{_DELETION_RULE}\n"
     )
     parts.append(merge_instructions)
 
@@ -148,11 +219,13 @@ def build_chunked_prompt(
     *,
     target_ref: str,
     orientation: ConflictOrientation = ConflictOrientation.REBASE,
+    base: str | None = None,
 ) -> str:
     """Build a prompt containing only conflict blocks with context."""
     parts = _conflict_legend(
         filepath, sha, subject, target_ref, orientation, plural=True,
     )
+    parts.extend(_merge_base_excerpts(base, blocks))
 
     if commit_diff is not None:
         parts.append(
@@ -180,7 +253,8 @@ def build_chunked_prompt(
     parts.append(
         f"\nMerge both sides, {intent}"
         f"If both sides add non-overlapping content, keep both.{_DUPLICATE_CAVEAT}"
-        " If they modify the same lines, combine them sensibly.\n"
+        " If they modify the same lines, combine them sensibly."
+        f"{_DELETION_RULE}\n"
     )
 
     for block in blocks:
@@ -299,11 +373,11 @@ def _syntax_failure(
     return f"{ParseFailure.DOES_NOT_PARSE}:{result.detail}"
 
 
-def judge_answer(filepath: str, stages: conflicts.StageTexts, text: str) -> AnswerVerdict:
-    """Parse a whole-file answer and audit it against the conflict's three stages."""
-    resolved, reason = conflicts.parse_resolved_content(text)
-    if resolved is None:
-        return AnswerVerdict(None, reason, ())
+def _audit_resolved(
+    filepath: str, stages: conflicts.StageTexts, resolved: str, *,
+    reason: str = "",
+) -> AnswerVerdict:
+    """Syntax-check and survival-audit already-parsed resolved text."""
     syntax_reason = _syntax_failure(
         filepath, resolved, lambda: _sides_parse(filepath, lambda: stages),
     )
@@ -316,11 +390,31 @@ def judge_answer(filepath: str, stages: conflicts.StageTexts, text: str) -> Answ
     return AnswerVerdict(resolved, reason, losses)
 
 
+def judge_answer(filepath: str, stages: conflicts.StageTexts, text: str) -> AnswerVerdict:
+    """Parse a whole-file answer and audit it against the conflict's three stages."""
+    resolved, reason = conflicts.parse_resolved_content(text)
+    if resolved is None:
+        return AnswerVerdict(None, reason, ())
+    return _audit_resolved(filepath, stages, resolved, reason=reason)
+
+
 def dropped_change_hint(losses: tuple[survival.Loss, ...]) -> str:
     """The retry correction naming each change the previous answer threw away."""
     return agent.retry.DROPPED_CHANGE_HINT + "".join(
         f"- {loss.describe()}\n" for loss in losses
     ) + "\n"
+
+
+def _chunked_answer_verdict(
+    filepath: str, stages: conflicts.StageTexts, content: str,
+    blocks: list[ConflictBlock], text: str,
+) -> AnswerVerdict:
+    """Parse a chunked answer, splice it, and audit the spliced file."""
+    parsed = conflicts.parse_chunked_resolutions(text, blocks)
+    if not parsed.ok:
+        return AnswerVerdict(None, parsed.reason, ())
+    spliced = conflicts.splice_resolutions(content, blocks, parsed.resolutions)
+    return _audit_resolved(filepath, stages, spliced)
 
 
 # ── Resolution paths ─────────────────────────────────────────────────────
@@ -338,8 +432,9 @@ def resolve_full_file(
     file through parses perfectly. So an answer is usable only once it parses
     *and* keeps every clean change — the same judgement the commit hook makes,
     applied before the file is written rather than after it is staged. The
-    chunked path needs no such check: it splices answers into the conflict
-    blocks alone, and the merged lines around them are never in its hands.
+    chunked path runs the same audit on the spliced file: a conflict block can
+    still restore a target deletion or drop a target change git had placed in
+    the markers.
     """
     stages = conflicts.stage_texts(filepath, cwd, orientation=orientation)
 
@@ -365,7 +460,7 @@ def resolve_full_file(
     )
     prompt = build_resolve_prompt(
         filepath, content, sha, subject, target_ref=target_ref,
-        ours_content=ours_content, commit_diff=commit_diff,
+        ours_content=ours_content, base=stages.base, commit_diff=commit_diff,
         orientation=orientation,
     )
     answer = agent.invoke.run_prompt(
@@ -433,47 +528,46 @@ def resolve_chunked(
     commit_diff = conflicts.get_commit_diff(
         filepath, cwd, orientation=orientation,
     )
+    stages = conflicts.stage_texts(
+        filepath, cwd, orientation=orientation,
+    )
     prompt = build_chunked_prompt(
         filepath, blocks, sha, subject, commit_diff, target_ref=target_ref,
-        orientation=orientation,
+        orientation=orientation, base=stages.base,
     )
     tinfo(trail, "chunked_resolve", f"using chunked resolution for {filepath}",
            data={"blocks": len(blocks), "total_lines": content.count("\n") + 1})
 
-    sides = cache(lambda: conflicts.stage_texts(
-        filepath, cwd, orientation=orientation,
-    ))
-    # The stages do not change between retries, so whether they parse is
-    # settled once rather than once per distinct spliced answer.
-    sides_parse = cache(lambda: _sides_parse(filepath, sides))
+    # One answer is judged by `usable`, by `retry_hint`, and once more after
+    # the prompt returns; `survival.audit` is diff-based, so each distinct
+    # spliced file is judged once and the verdict shared.
+    verdicts: dict[str, AnswerVerdict] = {}
 
-    # The checker is an external process, and one spliced file is judged by
-    # `usable`, by `retry_hint`, and once more after the prompt returns, so each
-    # distinct file is checked once and the verdict shared.
-    @cache
-    def syntax_failure(spliced: str) -> str:
-        return _syntax_failure(filepath, spliced, sides_parse)
+    def judge(text: str) -> AnswerVerdict:
+        if text not in verdicts:
+            verdicts[text] = _chunked_answer_verdict(
+                filepath, stages, content, blocks, text,
+            )
+        return verdicts[text]
 
-    def chunked_failure(text: str) -> str:
-        parsed = conflicts.parse_chunked_resolutions(text, blocks)
-        if not parsed.ok:
-            return parsed.reason
-        spliced = conflicts.splice_resolutions(
-            content, blocks, parsed.resolutions,
-        )
-        return syntax_failure(spliced)
+    def retry_hint(text: str) -> str:
+        verdict = judge(text)
+        if verdict.losses:
+            return dropped_change_hint(verdict.losses)
+        return hint_for_reason(verdict.reason)
 
     answer = agent.invoke.run_prompt(
         Phase.REBASE, prompt, cwd=cwd,
         label=f"chunked resolution for {filepath}",
-        usable=lambda s: not chunked_failure(s),
+        usable=lambda s: judge(s).usable,
         task="conflict-resolve-chunked",
         # The parser's own failure reason picks the correction. Discarding it
         # and taking the default is what sent a lecture about emitting markers
         # to an answer whose markers were perfect and whose mistake was
         # repeating the context back. A spliced file that does not parse is
-        # the same contract: the retry is told the checker's message.
-        retry_hint=lambda text: hint_for_reason(chunked_failure(text)),
+        # the same contract: the retry is told the checker's message. A splice
+        # that dropped a merged change is told which.
+        retry_hint=retry_hint,
         **billed_to(trail),
     )
     if answer.exit_code != 0:
@@ -507,22 +601,30 @@ def resolve_chunked(
         core.log.dim(f"Trimmed echoed context from {parsed.repaired} block(s) "
                 f"in {filepath}")
 
-    resolved_content = conflicts.splice_resolutions(
-        content, blocks, parsed.resolutions,
-    )
-    syntax_reason = syntax_failure(resolved_content)
-    if syntax_reason:
+    verdict = judge(answer.text)
+    if verdict.resolved is None:
         tfail(
             trail, "resolve_conflicts",
             f"failed to parse resolution for {filepath}",
             output=answer.text,
-            data={"filepath": filepath, "reason": syntax_reason},
+            data={"filepath": filepath, "reason": verdict.reason},
         )
         core.log.error(
-            f"Failed to parse resolution for {filepath} ({syntax_reason})"
+            f"Failed to parse resolution for {filepath} ({verdict.reason})"
         )
         return None
-    full_path.write_text(resolved_content)
+    if verdict.losses:
+        tfail(
+            trail, "resolve_conflicts",
+            f"resolution for {filepath} discards merged changes",
+            output=answer.text,
+            data={"filepath": filepath,
+                  "losses": [loss.describe() for loss in verdict.losses]},
+        )
+        core.log.error(f"Resolution for {filepath} throws away {len(verdict.losses)} change(s) "
+                       "git had merged cleanly — not writing it")
+        return None
+    full_path.write_text(verdict.resolved)
     if not conflicts.git_add(filepath, cwd):
         return None
     core.log.ok(f"Resolved: {filepath} ({len(blocks)} conflict(s), chunked)")

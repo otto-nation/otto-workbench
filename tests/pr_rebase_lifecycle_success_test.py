@@ -15,12 +15,14 @@ import git.client  # noqa: E402
 import git.land  # noqa: E402
 import core.publishing  # noqa: E402
 import core.report  # noqa: E402
+import rebase.complete  # noqa: E402
 import rebase.types  # noqa: E402
 import rebase.land  # noqa: E402
 import rebase.lifecycle  # noqa: E402
 import rebase.pr_snapshot  # noqa: E402
 from git.land import CommitStatus  # noqa: E402
 
+from conftest import git_in, git_out, init_repo
 from pr_rebase_support import _LANDED_SHA, _LEASE, _RESUME, _pushed, _lands, _TARGET
 
 
@@ -461,3 +463,91 @@ def test_remaining_stale_files_hold_the_push_even_when_posting(capsys):
     err = capsys.readouterr().err
     assert "pr update --push-only" in err
     assert "without --no-push" not in err
+
+
+def test_fix_only_names_stale_files_as_recorded_not_push_held(capsys):
+    ctx = mock.MagicMock()
+    tally = rebase.types.ResolutionTally(
+        files=["schema.hash"], stale=["schema.hash"], commits=1,
+        pre_rebase_head="p0",
+    )
+    with mock.patch.object(git.client, "commits_ahead", return_value=1), \
+         _lands(_held()), \
+         mock.patch.object(rebase.types.RebaseOutcome, "save", lambda self, c: None), \
+         mock.patch.object(core.report, "emit_json"):
+        rc = rebase.lifecycle.rebase_success(
+            "/fake", ctx, rebase.types.RunMode.FIX_ONLY, tally,
+            target_ref=_TARGET, lease=_LEASE,
+        )
+    assert rc == 0
+    err = capsys.readouterr().err
+    assert "push held" not in err
+    assert "recorded" in err
+    assert "pr update --push-only" in err
+    assert "schema.hash" in err
+
+
+def test_post_retry_stale_audit_runs_in_a_real_repo_and_stays_completed(
+        tmp_path, capsys):
+    """A leftover generated placeholder is audited at the tip, not skipped."""
+    repo = init_repo(tmp_path / "repo")
+    (repo / "f.txt").write_text("a\nb\nc\nd\ne\nf\ng\n")
+    git_in(repo, "add", "f.txt")
+    git_in(repo, "commit", "-q", "-m", "base")
+    git_in(repo, "checkout", "-q", "-b", "feat")
+    (repo / "f.txt").write_text("a\nB\nc\nd\ne\nF\ng\n")
+    git_in(repo, "commit", "-q", "-am", "feat: edit")
+    pre = git_out(repo, "rev-parse", "HEAD").strip()
+    git_in(repo, "checkout", "-q", "main")
+    (repo / "f.txt").write_text("a\nBM\nc\nD\ne\nf\ng\n")
+    git_in(repo, "commit", "-q", "-am", "main: edit")
+    git_in(repo, "checkout", "-q", "feat")
+    (repo / ".gitattributes").write_text("f.txt linguist-generated=true\n")
+    trail = mock.MagicMock()
+    tally = rebase.types.ResolutionTally(
+        files=["f.txt"], stale=["f.txt"], commits=1, pre_rebase_head=pre,
+    )
+    with mock.patch.object(
+             rebase.complete.regen_dispatch, "retry_stale_at_tip",
+         ), \
+         mock.patch.object(
+             rebase.types.RebaseOutcome, "save", lambda self, c: None,
+         ), \
+         mock.patch.object(core.report, "emit_json"):
+        rc = rebase.lifecycle.rebase_success(
+            str(repo), mock.MagicMock(), rebase.types.RunMode.PUSH, tally,
+            target_ref="main", trail=trail,
+        )
+    assert rc == 0
+    err = capsys.readouterr().err
+    assert "taken whole" in err
+    assert "f.txt" in err
+    trail.info.assert_called()
+    action, detail = trail.info.call_args.args[:2]
+    assert action == "replay_audit"
+    assert "taken whole" in detail
+    assert trail.info.call_args.kwargs["data"]["files"] == ["f.txt"]
+    losses = trail.info.call_args.kwargs["data"]["losses"]["f.txt"]
+    assert any("the target branch" in loss for loss in losses)
+
+
+def test_post_retry_stale_audit_merge_base_uses_fork_point():
+    captured = {}
+
+    def fake_out(*args, **kwargs):
+        captured["args"] = args
+        return "base-sha"
+
+    tally = rebase.types.ResolutionTally(
+        stale=["f.txt"], pre_rebase_head="pre",
+        fork_point="fork",
+    )
+    with mock.patch.object(git.client, "out", side_effect=fake_out), \
+         mock.patch.object(
+             rebase.complete.replay_audit, "audit_paths", return_value=(),
+         ) as audit:
+        rebase.complete._audit_stale_after_retry(
+            "/tmp", tally, target_ref="main",
+        )
+    assert captured["args"][:3] == ("merge-base", "fork", "main")
+    assert audit.call_args.kwargs["replayed"] == "pre"

@@ -22,7 +22,10 @@ query --script pr --event-type decision``).
 The order is the contract. Every refusal that costs nothing comes first
 (preflight, then the self-review gate), the nesting gate comes before
 anything leaves the machine, and the push comes before the AI call so a
-refused push never pays for one. A generation failure after that push
+refused push never pays for one. The queue follows that order: the command
+holds a light ticket, the push waits for a heavy slot and the AI call for an
+agent slot, each only while it runs, so a push stuck behind a heavy holder
+occupies no agent slot. A generation failure after that push
 still opens the PR with commit-derived title and body; ``--dry-run`` has
 not pushed, so the same failure still exits 1. ``--base`` is always
 passed to ``gh`` (D5): the base the gate and the content measured is the
@@ -44,6 +47,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import config.workbench_config
+import core.heavy_gate
 import core.proc
 import core.timeouts
 from core.trail import Trail, tdecision
@@ -374,6 +378,29 @@ def _self_review_gate(
     return False
 
 
+def _generate(
+    wt: Path, req: ContentRequest, ctx: ResolvedContext, opts: CreateOptions,
+) -> pr.create_content.PRContent:
+    """The title and body, with an agent slot held for the call that needs one.
+
+    The outer ticket is light (`cli.registry._create_need`), so the agent slot
+    is taken here, after the push, and only when an agent is asked for: a
+    `--dry-run` takes no ticket, and a `--title` with a `--body` calls no
+    agent. A slot that does not come is a generation failure, which the caller
+    already answers by opening the PR with commit-derived content.
+    """
+    needs_agent = not opts.dry_run and not (req.title and req.body)
+    try:
+        with core.heavy_gate.hold(
+            core.heavy_gate.HeavyWork.GENERATE, cwd=wt,
+            label=f"pr create description ({ctx.branch})", hooks=needs_agent,
+        ):
+            return pr.create_content.generate(wt, req, repo=ctx.repo, log=_say)
+    except core.heavy_gate.GateUnavailable as exc:
+        _say(f"✗ No agent slot for the PR description: {exc}")
+        raise GenerationError(str(exc)) from exc
+
+
 def run_create(
     ctx: ResolvedContext, opts: CreateOptions, *,
     self_review: SelfReviewGate, trail: Trail | None = None,
@@ -413,7 +440,7 @@ def run_create(
         title=opts.title, body=opts.body, closes=closes,
     )
     try:
-        content = pr.create_content.generate(wt, req, repo=ctx.repo, log=_say)
+        content = _generate(wt, req, ctx, opts)
     except GenerationError as exc:
         if opts.dry_run:
             _say(str(exc))

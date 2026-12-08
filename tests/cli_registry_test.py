@@ -36,6 +36,7 @@ from cli.registry import (  # noqa: E402
 import core.timeouts  # noqa: E402
 import core.tool_parser  # noqa: E402
 import pr.context  # noqa: E402
+from otto_queue.model import EntryClass  # noqa: E402
 
 FIND = pr.context.WorktreeNeed.FIND
 CREATE = pr.context.WorktreeNeed.CREATE
@@ -378,12 +379,20 @@ def test_create_takes_the_run_lock_only_when_it_may_publish():
     """`--dry-run` pushes nothing and creates nothing, so it holds no lock: a
     preview must not contend with a real run on the same branch."""
     spec = COMMANDS["create"]
-    assert need_for(spec, []) == Need(REMOTE, update=False, locks=TARGET_AND_CHECKOUT)
+    light = EntryClass.LIGHT
+    assert need_for(spec, []) == Need(
+        REMOTE, update=False, locks=TARGET_AND_CHECKOUT, queue_class=light)
     assert need_for(spec, ["--title", "t", "--draft"]) == Need(
-        REMOTE, update=False, locks=TARGET_AND_CHECKOUT)
+        REMOTE, update=False, locks=TARGET_AND_CHECKOUT, queue_class=light)
     assert need_for(spec, ["--dry-run"]) == Need(REMOTE, update=False, locks=NO_LOCK)
     assert need_for(spec, ["--title", "x", "--dry-run"]) == Need(
         REMOTE, update=False, locks=NO_LOCK)
+
+
+def test_board_holds_no_lock_but_takes_a_light_ticket():
+    """The board's loaders start processes on a timer; the ticket budgets them."""
+    need = need_for(COMMANDS["board"], [])
+    assert need == Need(NONE, update=False, locks=NO_LOCK, queue_class=EntryClass.LIGHT)
 
 
 @pytest.mark.parametrize("mode", ["--post", "--repair", "--summary", "--dismiss", "--recover"])

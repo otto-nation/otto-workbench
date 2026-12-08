@@ -40,6 +40,7 @@ from cli.needs import (
     LOCAL, NO_LOCK, NONE, REMOTE, TARGET_AND_CHECKOUT, TARGET_ONLY, Need,
     ci_need, comments_need, has_flag, update_need,
 )
+from otto_queue.model import EntryClass
 
 if TYPE_CHECKING:
     from core.command_contract import CommandContract
@@ -117,9 +118,18 @@ class CommandSpec:
 # delegates import them to pass `worktree=` to `pr.context.resolve`. `_create_need`
 # is read only by this table, so it stays beside it.
 def _create_need(argv: Sequence[str]) -> Need:
-    """`create`'s need: a `--dry-run` pushes and creates nothing, so it takes no lock."""
-    locks = NO_LOCK if has_flag(argv, "--dry-run") else TARGET_AND_CHECKOUT
-    return Need(REMOTE, update=False, locks=locks)
+    """`create`'s need: a `--dry-run` pushes and creates nothing, so it takes no lock.
+
+    The real run's ticket is light, not agent: it pushes first and only then
+    asks an agent for the title and body, so an agent slot held from the start
+    sat idle through the push's heavy wait. The push takes its nested heavy
+    hold and the generation its nested agent hold (`core.heavy_gate`), each
+    only for the step that needs it.
+    """
+    if has_flag(argv, "--dry-run"):
+        return Need(REMOTE, update=False, locks=NO_LOCK)
+    return Need(REMOTE, update=False, locks=TARGET_AND_CHECKOUT,
+                queue_class=EntryClass.LIGHT)
 
 
 _SPECS: tuple[CommandSpec, ...] = (
@@ -182,8 +192,12 @@ _SPECS: tuple[CommandSpec, ...] = (
                 Need(LOCAL,  update=False, locks=NO_LOCK),
                 handler="cli.pr_stack:main",
                 contract="cli.pr_stack:CONTRACT"),
+    # Holds no lock, but a board read starts `gh` and git processes of its own,
+    # and the web view's loaders call it on a timer: a light ticket puts them
+    # inside the machine's budget.
     CommandSpec("board",    "PR board document: facts, lanes, badges (JSON)",
-                Need(NONE, update=False, locks=NO_LOCK), takes_target=False,
+                Need(NONE, update=False, locks=NO_LOCK,
+                     queue_class=EntryClass.LIGHT), takes_target=False,
                 handler="cli.pr_board:cmd_board",
                 contract="cli.pr_board:CONTRACT"),
     CommandSpec("models",   "Models a phase can be set to (JSON)",

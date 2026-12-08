@@ -13,6 +13,7 @@ re-exec'd child with no entry of its own skip it.
 
 from __future__ import annotations
 
+import hashlib
 import os
 from collections.abc import Sequence
 
@@ -27,7 +28,9 @@ from otto_queue.model import ACTION_ENV, ADOPT_ENV, LEASE_FD_ENV, SUBJECT_ENV, E
 NO_QUEUE_ENV = "WORKBENCH_PR_NO_QUEUE"
 QUEUED_MARKER = "_WB_PR_QUEUED"
 
-_LABEL_FLAGS = ("--self", "--fix", "--triage", "--recover")
+FORCE_FLAG = "--force"
+
+_LABEL_FLAGS =("--self", "--fix", "--triage", "--recover")
 
 
 def class_for(command: str, argv: Sequence[str]) -> EntryClass | None:
@@ -96,7 +99,10 @@ def gate(command: str, argv: Sequence[str], *, reexec: Sequence[str],
     request = otto_queue.ticket.TicketRequest(
         argv=tuple(reexec), cwd=os.getcwd(), entry_class=entry_class,
         label=label, wait_s=_wait_s(), subject=subject,
-        action=_action(command, subject))
+        action=_action(command, subject),
+        idem_key=idem_key_for(command, argv, entry_class, pr_ref=pr_ref,
+                              repo_dir=repo_dir),
+        force=cli.needs.has_flag(argv, FORCE_FLAG))
     policy = cli.otto_queue.machine_policy()
     if adopt_raw is not None and fd_raw is not None:
         try:
@@ -107,6 +113,43 @@ def gate(command: str, argv: Sequence[str], *, reexec: Sequence[str],
     else:
         _close_fd(fd_raw)
     return otto_queue.ticket.run_ticket(request, policy).exit_status
+
+
+def idem_key_for(command: str, argv: Sequence[str], entry_class: EntryClass, *,
+                 pr_ref: str | None, repo_dir: str | None) -> str | None:
+    """The key identical agent launches share, or None when none can be named.
+
+    Repo, PR, HEAD, command and flags, hashed, so a second launch of the same
+    paid run for the same commit joins the live one or reuses its result
+    instead of paying again. Only an agent-class run that works on the local
+    checkout gets one: a launch naming a PR (`pr_ref`) acts on that PR's head,
+    which this tree's HEAD does not identify. A run is identified by the
+    commit it covers (a review's `covered_sha`), so uncommitted edits do not
+    change the key. `--force` bypasses the match (`gate` passes it as the request's
+    `force`); it is left out of the hashed flags so a forced run records the
+    key the next plain launch reuses.
+
+    ceiling: without a PR named, `pr review` fast-forwards the checkout after
+    the gate, so HEAD here can trail the PR head. Upgrade trigger: if a reused
+    review is seen older than the PR head, key on the remote tip.
+    """
+    if entry_class is not EntryClass.AGENT or pr_ref:
+        return None
+    if not cli.needs.runs_agent(command, argv, cli.review_modes.MODES):
+        return None
+    repo = _repo_label(repo_dir)
+    if repo is None:
+        return None
+    cwd = repo_dir or os.getcwd()
+    try:
+        head = git.client.head_sha(cwd)
+    except Exception:
+        return None
+    if not head:
+        return None
+    flags = [token for token in argv if token != FORCE_FLAG]
+    material = "\0".join((repo, head, command, *flags))
+    return "pr:" + hashlib.sha256(material.encode()).hexdigest()
 
 
 def _marker_value() -> str:

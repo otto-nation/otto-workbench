@@ -76,6 +76,8 @@ JSON
   [ ! -f "$WT_REMOVE_LOG" ]
 }
 
+# passes-at-base: guards existing dirty-merged reporting against regressions
+# from the unread check.
 @test "a readable dirty merged worktree is still reported, not skipped as unread" {
   _write_worktrees <<'JSON'
 [{"branch":"feat/dirty","is_main":false,"is_current":false,"main_state":"integrated","symbols":"⊂","commit":{"timestamp":0},"working_tree":{"untracked":true}}]

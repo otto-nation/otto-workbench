@@ -25,21 +25,23 @@ const hcRuns = [], hcCalls = [], refreshed = [], cancels = [];
 const term = {};
 let readOk = true, getOk = true, runFails = {}, cancelResult = { ok: true, message: "" };
 let n = 0, models = {};
-H.exec = async (cmd, args, opts = {}) => {
-  if (cmd !== "hc") return { code: 1, stdout: "", stderr: "unexpected " + cmd };
-  hcCalls.push(args[0]);
-  if (args[0] === "run") {
-    const line = args.join(" ");
-    hcRuns.push(line);
+const NO = { code: 1, stdout: "", stderr: "no" };
+const yes = (stdout) => ({ code: 0, stdout, stderr: "" });
+// One handler per hc subcommand (no `if` lines: the nesting validator reads this heredoc as shell).
+const HC = {
+  run: (args) => {
+    hcRuns.push(args.join(" "));
     const repo = args[args.indexOf("--label") + 1].replace("otto.repo=", "");
-    if (runFails[repo]) return { code: 1, stdout: "", stderr: runFails[repo] };
     const address = "t" + (++n);
     term[address] = { out: "", state: "live" };
-    return { code: 0, stdout: JSON.stringify({ address }), stderr: "" };
-  }
-  if (args[0] === "read") return readOk ? { code: 0, stdout: term[args[1]].out, stderr: "" } : { code: 1, stdout: "", stderr: "no" };
-  if (args[0] === "get") return getOk ? { code: 0, stdout: JSON.stringify({ address: args[1], state: term[args[1]].state }), stderr: "" } : { code: 1, stdout: "", stderr: "no" };
-  return { code: 1, stdout: "", stderr: "unexpected hc " + args[0] };
+    return runFails[repo] ? { code: 1, stdout: "", stderr: runFails[repo] } : yes(JSON.stringify({ address }));
+  },
+  read: (args) => (readOk ? yes(term[args[1]].out) : NO),
+  get: (args) => (getOk ? yes(JSON.stringify({ address: args[1], state: term[args[1]].state })) : NO),
+};
+H.exec = async (cmd, args) => {
+  hcCalls.push(args[0]);
+  return cmd === "hc" && HC[args[0]] ? HC[args[0]](args) : { code: 1, stdout: "", stderr: "unexpected " + cmd };
 };
 const wf = { machinesOf: () => [], refresh: () => refreshed.push("refresh"), cancel: async (on, id, o) => { cancels.push([on, id, o]); return cancelResult; } };
 const pr = (repo, number, extra = {}) => ({ repoSlug: repo, number, cwd: "/w/" + repo.split("/")[1], on: null, state: "OPEN", ...extra });
@@ -251,17 +253,19 @@ let lists = { "": [run("R1"), run("R2", { active: true })] };
 let docs = { R1: docOf("R1", ["o/n#7"]), R2: docOf("R2", ["o/n#7", "o/n#8"], true) };
 let failStatus = null, failList = false;
 const json = (v) => ({ code: 0, stdout: JSON.stringify(v), stderr: "" });
+// First match wins; no `if` lines (the nesting validator reads this heredoc as shell).
+const ANSWERS = [
+  [(l) => l.includes("batch status --list"), (o) => (failList ? { code: 1, stdout: "", stderr: "list boom" } : json({ runs: lists[o.on ?? ""] ?? [] }))],
+  [(l) => /batch status R\d/.test(l), (o, l) => (failStatus === l.match(/batch status (R\d)/)[1] ? { code: 1, stdout: "", stderr: "status boom" } : json(docs[l.match(/batch status (R\d)/)[1]]))],
+  [(l) => l.includes("batch cancel"), () => json({})],
+];
 H.exec = async (cmd, args, opts = {}) => {
   ({ cmd, args } = peel(cmd, args));
   const line = [cmd, ...args].join(" ");
   seen.push({ line, on: opts.on ?? null });
-  if (cmd === "nproc" || (cmd === "cat" && args[0] === "/proc/loadavg")) return { code: 1, stdout: "", stderr: "no load" };
-  const on = opts.on ?? "";
-  if (line.includes("batch status --list")) return failList ? { code: 1, stdout: "", stderr: "list boom" } : json({ runs: lists[on] ?? [] });
-  const m = line.match(/batch status (R\d)/);
-  if (m) return failStatus === m[1] ? { code: 1, stdout: "", stderr: "status boom" } : json(docs[m[1]]);
-  if (line.includes("batch cancel")) return json({});
-  return { code: 1, stdout: "", stderr: "unexpected " + line };
+  const load = cmd === "nproc" || (cmd === "cat" && args[0] === "/proc/loadavg");
+  const hit = ANSWERS.find(([match]) => match(line));
+  return load ? { code: 1, stdout: "", stderr: "no load" } : hit ? hit[1](opts, line) : { code: 1, stdout: "", stderr: "unexpected " + line };
 };
 const loadWf = async (targets = [{ on: null, cwd: "/w/box" }]) => {
   const host = fakeCx();

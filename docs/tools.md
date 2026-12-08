@@ -30,6 +30,7 @@ Complete catalog of workbench scripts, installed tools, and shell aliases. Gener
 | `wiki` | Mechanical operations over a compiled knowledge base — status, lint, signals, archive, source hashes, index, browsing link, snapshots |
 | `resolve-architecture` | Locate a repo's architecture.md (committed .agents/architecture.md or private <container>/architecture.md), or print the target path for a chosen mode |
 | `workspace-list` | Lists the plans and specs in a repository's workspace with their frontmatter status, branch and PR, derived title and task progress, and any frontmatter problems — read by the Plans herdr panel |
+| `workspace-doc-set` | Sets the status and PR on the plans and specs whose frontmatter names a branch — run when a PR opens and when it merges, so a document's state follows its work; refuses what the frontmatter contract refuses |
 | `workspace-doc-check` | Judges the frontmatter of a plan or spec read from stdin before it is written — called by both harnesses' edit guards |
 | `standup` | JSON inventory of the current user's PRs in one GitHub org, including unaddressed review comments |
 | `workbench-reference` | Reference card — lists all workbench skills, agents, and reuse modes |
@@ -1702,6 +1703,22 @@ Takes no flags.
 **`workbench-rules project show`** — Display the current repo's AGENTS.md
 
 Takes no flags.
+
+### `workspace-doc-set`
+
+Set the status and PR of the plans and specs naming a branch — see ai/lib/cli/workspace_doc_set.py.
+
+Called when a PR opens (`--pr`) and when it merges (`--status shipped`) so a document's state follows its work.
+
+**Flags**
+
+| Flag | Description |
+|------|-------------|
+| `-V`, `--version` | print version and exit. |
+| `--branch` `<branch>` | the branch the documents name in their frontmatter. Required. |
+| `--status` `<draft\|approved\|in-progress\|shipped\|parked\|superseded>` | the status to set. |
+| `--pr` `<pr>` | the PR number to set. |
+| `--repo-dir` `<repo-dir>` | a checkout of the repository (default: the current directory). |
 
 ### `workspace-list`
 

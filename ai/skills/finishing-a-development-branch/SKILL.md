@@ -128,6 +128,17 @@ pr create --draft
 
 Report the PR URL.
 
+Then point the branch's plan and spec at it, with the number from the URL:
+
+```bash
+workspace-doc-set --branch <branch> --status in-progress --pr <N>
+```
+
+It updates the plan and spec whose frontmatter `branch` names this one, and says so when
+none do — most branches have no plan, and that is fine. A `refused` line means the document
+breaks the frontmatter contract; fix it and run the command again. From another directory,
+add `--repo-dir /path/to/worktree`.
+
 On a detached HEAD there is no branch for `pr create` to push. Cut
 the branch first with `git switch -c <username>/<ISSUE-or-type>/<description_in_snake_case>`,
 then open the PR.
@@ -148,9 +159,16 @@ The worktree stays. Your human partner iterates on PR feedback there, and the
 branch is now shared — someone may be reading it, may have marked it ready, may
 be merging it.
 
-After the PR merges, cleanup is `wt-cleanup`, run without asking
-(`git-operations.md` § Worktree Cleanup). Plans and specs live in the
-workspace, which cleanup does not touch.
+After the PR merges, mark its documents shipped and then clean up:
+
+```bash
+workspace-doc-set --branch <branch> --status shipped
+```
+
+Cleanup is `wt-cleanup`, run without asking (`git-operations.md` § Worktree Cleanup).
+Plans and specs live in the workspace, which cleanup does not touch — which is why their
+status is yours to move, and why `shipped` goes first: `wt-cleanup` deletes the branch name
+the documents are found by.
 
 Prefer a follow-up PR. If you must push before merge,
 (`git-workflow/SKILL.md` § A Branch With an Open PR Is Shared) says when to comment,
@@ -172,7 +190,8 @@ and the push owes `pr review --self --fix --push`
 | Ready to ship | `pr create --draft` |
 | Human partner named a next step | Do that directly |
 | PR open, more work needed | Follow-up PR by default; if pushing by hand, comment first |
-| PR merged | `wt-cleanup` (`git-operations.md` § Worktree Cleanup) |
+| PR opened | `workspace-doc-set --branch <branch> --status in-progress --pr <N>` |
+| PR merged | `workspace-doc-set --branch <branch> --status shipped`, then `wt-cleanup` (`git-operations.md` § Worktree Cleanup) |
 
 ## Common Rationalizations
 

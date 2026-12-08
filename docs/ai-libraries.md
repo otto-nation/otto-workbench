@@ -9581,6 +9581,23 @@ cannot be read is reported in `errors` and the rest still list.
 `archive/` is not read. It holds work that is done, and it is not covered by the
 guards, so its files carry no contract to check.
 
+### workspace/update.py
+
+Move the plans and specs naming a branch to a new `status` and `pr`.
+
+`set_fields(container, branch, edit)` finds every plan and spec in the container's workspace
+whose frontmatter `branch` is *branch* and rewrites its `status` and `pr` lines, leaving every
+other line as it was. This is how a document's state follows its work: the PR opens and the
+documents name it, the PR merges and they are `shipped`.
+
+The rewritten text is judged by `core.workspace_docs.parse` — the contract the write guards
+use — before anything is written, so an update the contract refuses (`shipped` with no `pr`,
+`in-progress` on a draft's `not-created` branch) leaves that file untouched and says why. A
+file is replaced atomically, keeping its mode. A sentinel branch (`not-created`, `n/a`) names
+no branch and would match every draft, so it is refused rather than searched for.
+
+Public: `Edit`, `Outcome`, `Update`, `set_fields`.
+
 ## Command entry points
 
 The top of the stack. A binary under `ai/bin/` is a shim over one module here: the argument parser, the `main(argv) -> int`, and the flow that calls everything above. Nothing imports these, so a helper parked here would never have its dependencies checked — which is why the bodies live in the packages that own their subject and only the entry point lives at layer 9.
@@ -10565,6 +10582,27 @@ Exit codes:
   0  FILE is not a plan or spec, or its frontmatter is valid
   4  refused: stderr names each problem and shows a valid block
   2  usage error (argparse's code); a guard must not read this as a refusal
+
+### cli/workspace_doc_set.py
+
+``workspace-doc-set`` — move the plans and specs that name a branch to a new status and PR.
+
+```
+workspace-doc-set --branch BRANCH [--status STATUS] [--pr N] [--repo-dir DIR]
+```
+
+Finds every plan and spec in the workspace of the repository `DIR` belongs to (default: the
+current directory) whose frontmatter `branch` is `BRANCH`, and sets its `status` and/or `pr`.
+`workspace.update` does the rewriting and judges the result against `core.workspace_docs`, the
+contract the write guards enforce, so an update the contract refuses (`--status shipped` on a
+document with no `pr`) leaves that file as it was and prints why.
+
+Prints one line per matching document (`updated`, `unchanged` or `refused`), or says that no
+document names the branch. A repository with no workspace (an ordinary clone) has nothing to
+update; that is said and is not an error.
+
+Exit codes: 0 done (including no matching document); 1 a matching document was refused; 2 usage
+error, including a sentinel `--branch` (`not-created`, `n/a`) and no `--status` or `--pr`.
 
 ### cli/workspace_list.py
 

@@ -973,6 +973,29 @@ warning names ``artifacts/dirty-backup/``, which holds a bytes-exact copy of
 each such file as it was before the agent ran. It reports and never changes
 the tree.
 
+### fix/lint_guard.py
+
+Does the fix pass leave a file the repo's own nesting gate would refuse?
+
+A fix pass edits files and then lands them. The agent that edits is told what a
+review finding asked for, not what the repo's linters require, so a nit that
+asks to inline a helper can put a file back over the nesting limit that the
+helper existed to satisfy. The pass then reports the fix as made, the commit
+lands, and the repo's gate refuses the push — found by running the linter by
+hand. This runs `validate-nesting` over what the pass changed, before the
+commit, and reports a violation the same way a red check is reported.
+
+**Scope is the repo's to declare.** `lint.nesting_scope` is `diff` or `file`.
+`diff`, the default, checks only lines the pass added: a repo that has not
+adopted a nesting policy is never charged a cleanup of whole files it merely
+touched. `file` checks every touched file whole, which is the right reading
+for a repo that keeps its files under the limit and refuses a push that does
+not; this repo declares it.
+
+The command is `validate-nesting` on `PATH`, the one `pr create` already runs.
+A guard that cannot start or exits with anything but 0 or 1 is reported as one
+that could not tell, never as a pass.
+
 ### fix/pass_resume.py
 
 Checkpoint helpers for a resumable fix-engine pass.

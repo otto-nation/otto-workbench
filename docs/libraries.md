@@ -206,6 +206,7 @@ Every key any of them accepts:
 | `fix.verify_timeout` | integer | `900` |
 | `fix.verify_progress_interval` | integer | `60` |
 | `fix.plan_stage` | boolean | `true` |
+| `lint.nesting_scope` | `diff`, `file` | `diff` |
 | `wiki.dir` | string | `wiki` |
 | `wiki.link` | boolean | `false` |
 | `wiki.root` | string | — |
@@ -253,6 +254,8 @@ Every key any of them accepts:
 `github.owners` may only be written at global scope: it decides which repositories an agent may post to, and a repo's .workbench.yml is read by everyone who clones it — an upstream clone could otherwise declare itself ours.
 
 `github.ssh_over_443` may only be written at global scope: it describes the network this machine is on, never the repo, and a repo's .workbench.yml is read by everyone who clones it.
+
+`lint.nesting_scope` may only be written at container, project scope: whether files are kept under the nesting limit is a fact about one repo, and a machine-wide value would apply that repo's policy to every other.
 
 `maintenance.auto_tasks.dream.enabled`, `maintenance.auto_tasks.promote.enabled`, `maintenance.auto_tasks.retro.enabled`, `maintenance.auto_tasks.wiki_capture.enabled`, `maintenance.disk_pct`, `maintenance.prune.docker`, `maintenance.prune.go_cache`, `maintenance.prune.go_cache_gb` and `maintenance.prune.mise` may only be written at global scope: maintenance runs once per machine on its timer, from no repo in particular, so a repo's value would never be the one it read.
 

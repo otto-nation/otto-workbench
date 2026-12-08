@@ -382,6 +382,14 @@ keeps the next round from starting over:
   checks and the base re-run; the re-run gets what remains and is skipped at
   `<= 0`. A timeout reports `timed out after N s`, not red.
   `fix.verify_progress_interval` (default 60s, `<= 0` disables) heartbeats both.
+- **A pass that leaves a nesting violation is red.** Before the commit,
+  `validate-nesting` runs over what the pass changed and a violation is folded
+  into the checks result as red, even when `fix.verify_command` is empty or
+  green: fixes are recorded unverified and publishing is held. `lint.nesting_scope`
+  sets the reach: `diff` (default) blocks only lines the pass added and never
+  pulls a touched file's pre-existing violations into the change; `file` holds
+  every touched file whole, for a repo that keeps its files under the limit
+  (this one). A check that cannot run is warned and trailed, never a pass.
 - **`pr fix` skips the review** when only declined, skipped or held findings
   remain.
 - **An interrupted pass resumes.** The next run on the same HEAD stashes the

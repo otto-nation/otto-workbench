@@ -24,6 +24,7 @@ import core.publishing
 import core.trail
 import fix.baseline
 import fix.blame
+import fix.lint_guard
 import fix.suite
 from config.workbench_config import load_config_or_default
 from core.trail import tinfo
@@ -68,6 +69,12 @@ def _verify_suite(
         paths=(changed or set()) | dirty_before,
     )
     result = fix.suite.scoped_to(result, set(left_out))
+    # The repo's lint policy, which the declared command may not run: a pass can
+    # leave a file the push gate refuses while every selected test is green.
+    result = fix.lint_guard.fold_into(result, fix.lint_guard.check(
+        adapter.workdir, base=base, paths=(changed or set()) | dirty_before,
+        scope=cfg.lint.nesting_scope, trail=trail,
+    ))
     fix.suite.apply_to(outcomes, result)
     if result.demotes:
         # Only on red, and only as a lead. `fix.blame` reads the pass's own

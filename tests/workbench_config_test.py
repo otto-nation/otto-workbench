@@ -61,6 +61,19 @@ def test_rebase_squash_reads_an_enum_from_project_config(roots):
     assert cfg.rebase.squash is config.workbench_config.SquashPolicy.NEVER
 
 
+def test_lint_nesting_scope_defaults_to_diff(roots):
+    _, project = roots
+    cfg = config.workbench_config.load_config(project)
+    assert cfg.lint.nesting_scope is config.workbench_config.NestingScope.DIFF
+
+
+def test_lint_nesting_scope_reads_file_from_project_config(roots):
+    _, project = roots
+    _write(project / config.workbench_config.PROJECT_CONFIG_NAME, "lint:\n  nesting_scope: file\n")
+    cfg = config.workbench_config.load_config(project)
+    assert cfg.lint.nesting_scope is config.workbench_config.NestingScope.FILE
+
+
 def test_global_config_is_typed(roots):
     config_root, project = roots
     _write(config_root / "config.yml", """

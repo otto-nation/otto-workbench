@@ -594,6 +594,43 @@ class FixConfig:
     plan_stage: bool = True
 
 
+class NestingScope(StrEnum):
+    """How much of a touched file a nesting check holds a change to."""
+
+    DIFF = "diff"
+    FILE = "file"
+
+
+@dataclass(frozen=True)
+class LintConfig:
+    """How this repo's lint policy reaches the files a change touches.
+
+    ``nesting_scope`` is ``diff`` or ``file``. ``diff`` blocks only nesting
+    violations on lines the change added; a pre-existing violation elsewhere in
+    a touched file is not pulled into the change. ``file`` holds every touched
+    file to the limit, which is the right reading only for a repo that has
+    adopted a nesting policy and keeps its files under it.
+
+    The default is ``diff``, so a repo that declares nothing is never charged a
+    cleanup of whole files it merely touched. A repo that enforces nesting over
+    whole files declares ``file``, and this one does.
+
+    Scoped to the repo: whether a repo keeps its files under the limit is a fact
+    about that repo, and a machine-wide value would apply one repo's policy to
+    every other.
+    """
+
+    nesting_scope: NestingScope = field(
+        default=NestingScope.DIFF,
+        metadata={"scope": ScopeRule(
+            frozenset({CONTAINER_SCOPE, PROJECT_SCOPE}),
+            "whether files are kept under the nesting limit is a fact about one"
+            " repo, and a machine-wide value would apply that repo's policy to"
+            " every other",
+        )},
+    )
+
+
 @dataclass(frozen=True)
 class WikiConfig:
     """Where this machine, and this repo, keep compiled knowledge bases.
@@ -882,6 +919,7 @@ class WorkbenchConfig:
     github: GitHubConfig = field(default_factory=GitHubConfig)
     rebase: RebaseConfig = field(default_factory=RebaseConfig)
     fix: FixConfig = field(default_factory=FixConfig)
+    lint: LintConfig = field(default_factory=LintConfig)
     wiki: WikiConfig = field(default_factory=WikiConfig)
     batch: BatchConfig = field(default_factory=BatchConfig)
     maintenance: MaintenanceConfig = field(default_factory=MaintenanceConfig)

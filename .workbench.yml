@@ -11,3 +11,7 @@ fix:
   verify_command: bin/local/verify-fix
   # Covers the validators (about 150s) as well as the selected tests.
   verify_timeout: 1200
+lint:
+  # This repo keeps its files under the nesting limit, so a change owes the
+  # whole touched file, not only the lines it added.
+  nesting_scope: file

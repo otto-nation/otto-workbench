@@ -820,7 +820,10 @@ A verdict the gate could not write down stays unverified and is never demoted.
 `pr update` skips a prefix already in the base (`git rebase --onto <base>
 <fork-point>`) and may fold the rest into one commit first. `rebase.squash`
 is `auto` (the default), `always`, or `never`; opt out with
-`otto-workbench config set rebase.squash never --project`.
+`otto-workbench config set rebase.squash never --project`. A stack whose
+parent was rewritten needs
+`pr update --strategy rebase --fork-point <old parent tip>` so replay
+starts after that tip rather than a SHA the rewrite moved.
 
 Where the replay starts: [`rebase/fork_point.py`](ai-libraries.md#rebasefork_pointpy).
 When a squash happens: [`rebase/squash.py`](ai-libraries.md#rebasesquashpy).
@@ -1289,7 +1292,7 @@ Catch the branch up with its base: rebase or merge-main, chosen mechanically. Ne
 | `1` | pre-flight failure, git error, refused or lost push, missing or stale recorded lease | `read the ✗ line and the Resume line above` → `if the JSON reads "status": "completed" with "force_pushed": false, commit the fix for what the hook named, then: pr update --push-only --branch {branch}` → `if prepare-commit-msg refused a paused step, restore the conflict with git checkout -m -- <path>, or if each listed change is superseded: WORKBENCH_ALLOW_DROPPED_CHANGES=1 pr update --branch {branch}` |
 | `2` | unknown flag, invalid combination, or a rebase-only flag on a merge action |  |
 | `3` | conflicts need a person; ConflictReport on stdout, its tree says paused or clean | *paused:* `resolve each file in files hunk by hunk (never take a side whole)` → `git -C {worktree} add <file> for each resolved file` → `git -C {worktree} rebase --continue or git -C {worktree} merge --continue (repeat until the update finishes)` → `pr update --push-only --branch {branch} — pushes under the lease saved at the stop` → `(or let pr finish instead: pr update --fix --branch {branch} resumes here)`<br>*clean:* `the update was aborted; HEAD is back at pre_rebase_head` → `pr update --fix --branch {branch} to resolve with AI, or pr update --stop-on-conflict --branch {branch} to pause and resolve by hand` |
-| `4` | hold (unknown PR, merged/closed, ambiguous base, rebase_with_merges) or rebase refusal (already landed, unrelated history, conflict budget); JSON on stdout | `read reason or `signal` in the JSON` → `unknown_pr: fix gh/auth/network and retry` → `ambiguous_base: pr update --strategy rebase --branch {branch} or pr update --strategy merge --branch {branch}` → `already_landed usually means delete the branch` → `to rebase anyway: pr update --force-landed --branch {branch}` |
+| `4` | hold (unknown PR, merged/closed, ambiguous base, rebase_with_merges) or rebase refusal (already landed, unrelated history, conflict budget); JSON on stdout | `read reason or `signal` in the JSON` → `unknown_pr: fix gh/auth/network and retry` → `ambiguous_base: pr update --strategy rebase --branch {branch} or pr update --strategy merge --branch {branch}; a stack whose parent was rewritten needs --fork-point <old parent tip>` → `already_landed usually means delete the branch` → `to rebase anyway: pr update --force-landed --branch {branch}` |
 | `75` | another pr run holds this branch or checkout, or no otto-queue slot came in time; retry once it finishes |  |
 | `130` | waiting for an otto-queue slot was cancelled |  |
 

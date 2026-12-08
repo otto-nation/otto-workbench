@@ -65,7 +65,10 @@ to one conventional commit, then `pr update --fix --strategy rebase`. Never
 - **4** — hold. Read `reason` in the JSON. Do not merge or rebase around it.
   `unknown_pr`: fix gh/auth/network and retry. `ambiguous_base`: ask, then
   `pr update --fix --strategy rebase --branch <branch>` or
-  `pr update --fix --strategy merge --branch <branch>`. `pr_merged` /
+  `pr update --fix --strategy merge --branch <branch>`. A stack whose
+  parent was rewritten needs
+  `pr update --fix --strategy rebase --fork-point <old parent tip> --branch <branch>`.
+  `pr_merged` /
   `pr_closed`: stop. `rebase_with_merges`: they named rebase on a branch that
   already merged trunk.
 - **1** — update completed unpushed (`force_pushed` false). Commit the hook

@@ -1,0 +1,267 @@
+#!/usr/bin/env bash
+# Refresh MIDX, commit-graph, and bloated promisor packs in every registered repo.
+#
+# Usage: maintain-repos
+#
+# Called by otto-workbench-maintenance on the timer, before sweep-worktrees.
+# Walks one leader per registered repo and operates via git --git-dir.
+#
+# Exit codes:
+#   0  Always. A per-repo failure is counted and logged; the step is non-fatal
+#      for the maintenance run.
+#
+# Stdout:
+#   repos=<N> maintained=<M> compacted=<C> skipped=<S> failed=<F>
+#
+# Env:
+#   GIT_NO_LAZY_FETCH is set to 1 by this script.
+
+set -e
+
+usage() {
+  cat <<EOF
+Usage: maintain-repos
+
+Refresh multi-pack-index and commit-graph on every registered repo, and
+compact blobless partial clones whose .promisor pack count exceeds 100.
+
+Prints one line on stdout:
+  repos=<N> maintained=<M> compacted=<C> skipped=<S> failed=<F>
+Warnings go to stderr. Always exits 0.
+EOF
+}
+
+[[ "${1:-}" == "-h" || "${1:-}" == "--help" ]] && { usage; exit 0; }
+
+_SELF="$(readlink "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")"
+_WB="$(cd "$(dirname "$_SELF")/../.." && pwd)"
+# shellcheck source=../../lib/constants.sh
+. "$_WB/lib/constants.sh"
+# shellcheck source=../../lib/projects.sh
+. "$_WB/lib/projects.sh"
+# shellcheck source=../../lib/portable.sh
+. "$_WB/lib/portable.sh"
+# shellcheck source=../../lib/run_bounded.sh
+. "$_WB/lib/run_bounded.sh"
+
+export GIT_NO_LAZY_FETCH=1
+
+log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" >&2; }
+
+PROMISOR_PACK_THRESHOLD=100
+REPACK_DEADLINE_S=600
+
+# _count_pack_ext DIR EXT — files matching objects/pack/*.$EXT. A glob with
+# no match is not a file, so the count is 0 rather than 1.
+_count_pack_ext() {
+  local dir="$1" ext="$2" f n=0
+  for f in "$dir/objects/pack/"*."$ext"; do
+    [[ -f "$f" ]] || continue
+    n=$((n + 1))
+  done
+  printf '%s' "$n"
+  return 0
+}
+
+# _newest_pack_mtime DIR — epoch mtime of the newest *.pack, or 0.
+_newest_pack_mtime() {
+  local dir="$1" f t newest=0
+  for f in "$dir/objects/pack/"*.pack; do
+    [[ -f "$f" ]] || continue
+    t=$(file_mtime "$f") || t=0
+    if (( t > newest )); then
+      newest=$t
+    fi
+  done
+  printf '%s' "$newest"
+  return 0
+}
+
+# _is_promisor DIR — 0 when a remote.*.promisor config is true.
+_is_promisor() {
+  local dir="$1"
+  git --git-dir="$dir" config --get-regexp '^remote\..*\.promisor$' 2>/dev/null \
+    | grep -q 'true$'
+}
+
+# _locks_held DIR — 0 when gc.pid or packed-refs.lock exists.
+_locks_held() {
+  local dir="$1"
+  [[ -e "$dir/gc.pid" || -e "$dir/packed-refs.lock" ]]
+}
+
+# _midx_stale DIR — 0 when packs exist and MIDX is missing or older than one.
+_midx_stale() {
+  local dir="$1" midx pack t midx_mtime
+  midx="$dir/objects/pack/multi-pack-index"
+  pack=$(_count_pack_ext "$dir" pack)
+  if [[ "$pack" -eq 0 ]]; then
+    return 1
+  fi
+  if [[ ! -f "$midx" ]]; then
+    return 0
+  fi
+  midx_mtime=$(file_mtime "$midx") || midx_mtime=0
+  for pack in "$dir/objects/pack/"*.pack; do
+    [[ -f "$pack" ]] || continue
+    t=$(file_mtime "$pack") || t=0
+    if (( t > midx_mtime )); then
+      return 0
+    fi
+  done
+  return 1
+}
+
+# _commit_graph_stale DIR — 0 when both graph files are absent or older than
+# packed-refs / newest pack.
+_commit_graph_stale() {
+  local dir="$1" cg chain graph_mtime=0 t pack_mtime refs_mtime=0
+  cg="$dir/objects/info/commit-graph"
+  chain="$dir/objects/info/commit-graphs/commit-graph-chain"
+  if [[ ! -f "$cg" && ! -f "$chain" ]]; then
+    return 0
+  fi
+  if [[ -f "$cg" ]]; then
+    graph_mtime=$(file_mtime "$cg") || graph_mtime=0
+  fi
+  if [[ -f "$chain" ]]; then
+    t=$(file_mtime "$chain") || t=0
+    if (( t > graph_mtime )); then
+      graph_mtime=$t
+    fi
+  fi
+  if [[ -f "$dir/packed-refs" ]]; then
+    refs_mtime=$(file_mtime "$dir/packed-refs") || refs_mtime=0
+  fi
+  pack_mtime=$(_newest_pack_mtime "$dir")
+  if (( refs_mtime > graph_mtime || pack_mtime > graph_mtime )); then
+    return 0
+  fi
+  return 1
+}
+
+# _git_ok DIR ARGS... — git --git-dir=DIR ARGS, 0 on success.
+_git_ok() {
+  local dir="$1"
+  shift
+  git --git-dir="$dir" "$@"
+}
+
+# _repack_promisor DIR — 0 compacted, 1 not needed, 2 timeout, 3 failed.
+_repack_promisor() {
+  local dir="$1" n rc=0
+  _is_promisor "$dir" || return 1
+  n=$(_count_pack_ext "$dir" promisor)
+  [[ "$n" -gt "$PROMISOR_PACK_THRESHOLD" ]] || return 1
+  run_bounded "$REPACK_DEADLINE_S" 60 "repack $dir" "$_repack_out" "$_repack_err" \
+    git --git-dir="$dir" -c pack.threads=1 -c pack.windowMemory=256m \
+    repack -A -d --unpack-unreachable=2.weeks.ago --write-midx || rc=$?
+  if [[ $rc -eq 124 ]]; then
+    log "WARNING: repack timed out in $dir"
+    return 2
+  fi
+  if [[ $rc -ne 0 ]]; then
+    log "WARNING: repack failed in $dir (exit $rc)"
+    return 3
+  fi
+  return 0
+}
+
+# _write_midx DIR ALREADY — 0 wrote, 1 not needed, 2 failed.
+# ALREADY=1 means a prior step already refreshed MIDX (repack --write-midx).
+_write_midx() {
+  local dir="$1" already="$2"
+  [[ "$already" -eq 0 ]] || return 1
+  _midx_stale "$dir" || return 1
+  if _git_ok "$dir" multi-pack-index write; then
+    return 0
+  fi
+  log "WARNING: multi-pack-index write failed in $dir"
+  return 2
+}
+
+# _write_graph DIR — 0 wrote, 1 not needed, 2 failed.
+_write_graph() {
+  local dir="$1"
+  git --git-dir="$dir" rev-parse --verify --quiet HEAD >/dev/null || return 1
+  _commit_graph_stale "$dir" || return 1
+  if _git_ok "$dir" commit-graph write --reachable --changed-paths; then
+    return 0
+  fi
+  log "WARNING: commit-graph write failed in $dir"
+  return 2
+}
+
+repos=0
+maintained=0
+compacted=0
+skipped=0
+failed=0
+line=""
+# shellcheck disable=SC2034
+id=""
+leader=""
+dir=""
+did=0
+rc=0
+
+_repack_out=$(mktemp)
+_repack_err=$(mktemp)
+trap 'rm -f "$_repack_out" "$_repack_err" "$_repack_out.timeout"' EXIT
+
+while IFS= read -r line; do
+  _split_repo_worktree_line "$line" id leader
+  [[ -n "$id" ]] || continue
+  dir="$id"
+  repos=$((repos + 1))
+  if [[ ! -d "$dir" ]]; then
+    log "WARNING: skipping $leader (not a directory)"
+    skipped=$((skipped + 1))
+    continue
+  fi
+  if _locks_held "$dir"; then
+    log "WARNING: skipping $leader (git write lock held)"
+    skipped=$((skipped + 1))
+    continue
+  fi
+  did=0
+  rc=0
+  _repack_promisor "$dir" || rc=$?
+  if [[ $rc -eq 2 ]]; then
+    skipped=$((skipped + 1))
+    continue
+  fi
+  if [[ $rc -eq 3 ]]; then
+    failed=$((failed + 1))
+    continue
+  fi
+  if [[ $rc -eq 0 ]]; then
+    compacted=$((compacted + 1))
+    did=1
+  fi
+  rc=0
+  _write_midx "$dir" "$did" || rc=$?
+  if [[ $rc -eq 2 ]]; then
+    failed=$((failed + 1))
+    continue
+  fi
+  if [[ $rc -eq 0 ]]; then
+    did=1
+  fi
+  rc=0
+  _write_graph "$dir" || rc=$?
+  if [[ $rc -eq 2 ]]; then
+    failed=$((failed + 1))
+    continue
+  fi
+  if [[ $rc -eq 0 ]]; then
+    did=1
+  fi
+  if [[ $did -eq 1 ]]; then
+    maintained=$((maintained + 1))
+  fi
+done < <(project_repo_leaders)
+
+printf 'repos=%s maintained=%s compacted=%s skipped=%s failed=%s\n' \
+  "$repos" "$maintained" "$compacted" "$skipped" "$failed"
+exit 0

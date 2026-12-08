@@ -28,6 +28,7 @@ This is also enforced mechanically: `ai/claude/settings.json` sets `attribution.
 - For implementation work on any branch, prefer using a worktree to isolate changes from the working tree — this prevents accidental modifications to uncommitted work and keeps the primary checkout clean
 - Read-only operations (searching, reading files, exploring code) do not require a worktree
 - Use the `wt` CLI for worktree management (`wt switch -c <branch>`) — never a worktree tool built into the harness you are running in, and never the `superpowers:using-git-worktrees` skill. Only `wt` applies this machine's naming rules and pre-switch hooks; anything else cuts a worktree somewhere the rest of these rules do not describe
+- Use `git worktree list` (or `git worktree list --porcelain`) rather than `wt list` when only worktree paths and branch names are needed — no per-worktree status or ahead/behind
 
 ## The Installed Copy Is Read-Only
 

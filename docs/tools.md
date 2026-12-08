@@ -555,11 +555,13 @@ A worktree a live `pr` run is working in — one whose checkout lock
 (`core.run_lock`, asked through `lib/run_lock_cli.py held-tree`) is held —
 is skipped, merged or not, and so is one the probe could not answer for.
 
-The worktree list comes from `wt list --format json`, whose payload carries a
-`schema` number. The script reads schema 2 and refuses any other with an error
-rather than reading fields that may have moved — a mismatch means worktrunk
-changed the format and `wt-cleanup` needs updating for it. A schema mismatch
-is reported, not a silent no-op.
+The worktree list comes from `wt list --format json --config-set list.timeout-ms=30000`,
+whose payload carries a `schema` number. The per-invocation timeout keeps a hung
+collect from stalling unattended cleanup without clipping interactive `wt list --full`.
+The script reads schema 2 and refuses any other with an error rather than reading
+fields that may have moved — a mismatch means worktrunk changed the format and
+`wt-cleanup` needs updating for it. A schema mismatch is reported, not a silent no-op.
+`wt list` stderr is printed when the collect fails.
 
 ### `wt-init`
 

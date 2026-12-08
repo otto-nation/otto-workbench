@@ -10,6 +10,8 @@ _wt_cleanup_mocks() {
   cat > "$MOCK_BIN/wt" <<'FAKEWT'
 #!/usr/bin/env bash
 if [[ "$1" == "list" ]]; then
+  printf '%s\n' "$*" >> "${WT_LIST_ARGS_FILE:-/dev/null}"
+  printf '%s\n' "${WORKTRUNK_MAX_CONCURRENT_COMMANDS-UNSET}" >> "${WT_LIST_ENV_FILE:-/dev/null}"
   cat "$WT_JSON_FILE"
 elif [[ "$1" == "remove" ]]; then
   echo "$*" >> "$WT_REMOVE_LOG_FILE"
@@ -87,6 +89,11 @@ FAKEGH
 _wt_cleanup_env() {
   WT_JSON="$TMPDIR/wt-list.json"
   WT_REMOVE_LOG="$TMPDIR/wt-removes.log"
+  WT_LIST_ARGS_FILE="$TMPDIR/wt-list-args.log"
+  WT_LIST_ENV_FILE="$TMPDIR/wt-list-env.log"
+  export WT_LIST_ARGS_FILE WT_LIST_ENV_FILE
+  : > "$WT_LIST_ARGS_FILE"
+  : > "$WT_LIST_ENV_FILE"
   GH_PR_MERGED="$TMPDIR/gh-pr-merged.txt"
   GH_PR_OPEN="$TMPDIR/gh-pr-open.txt"
   GH_PR_CLOSED="$TMPDIR/gh-pr-closed.txt"

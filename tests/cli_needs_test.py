@@ -375,9 +375,18 @@ def test_ticket_class_agent_for_ai_or_mixed():
     assert ticket_class(locked, "comments", ["--fix"], MODES) is EntryClass.AGENT
     assert ticket_class(target, "ci", ["--fix"], MODES) is EntryClass.AGENT
     assert ticket_class(locked, "update", ["--fix"], MODES) is EntryClass.AGENT
-    assert ticket_class(locked, "create", [], MODES) is EntryClass.AGENT
     assert ticket_class(locked, "update", ["--fix", "--no-verify"], MODES) is EntryClass.AGENT
-    assert ticket_class(locked, "create", ["--no-verify"], MODES) is EntryClass.AGENT
+
+
+def test_ticket_class_returns_the_class_a_need_declares():
+    """A declared class wins over the derivation, with or without locks."""
+    lockless = Need(NONE, update=False, locks=NO_LOCK, queue_class=EntryClass.LIGHT)
+    locked = Need(REMOTE, update=False, locks=TARGET_AND_CHECKOUT,
+                  queue_class=EntryClass.LIGHT)
+    assert ticket_class(lockless, "board", [], MODES) is EntryClass.LIGHT
+    # Derived, `create` would be heavy (a hook-on push) and `review` agent.
+    assert ticket_class(locked, "create", [], MODES) is EntryClass.LIGHT
+    assert ticket_class(locked, "review", [], MODES) is EntryClass.LIGHT
 
 
 def test_ticket_class_heavy_for_pure_hook_on_push():

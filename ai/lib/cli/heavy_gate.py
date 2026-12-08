@@ -35,7 +35,12 @@ def install() -> None:
 @contextmanager
 def open_hold(work: HeavyWork, *, cwd: str | Path, label: str,
               hooks: bool = True) -> Iterator[HeavyHold]:
-    """Wait for a nested heavy slot, or yield `NO_HOLD` when the work is exempt."""
+    """Wait for a nested slot, or yield `NO_HOLD` when the work is exempt.
+
+    The class is heavy except for `GENERATE`, which is agent. Both `PUSH` and
+    `GENERATE` are held in every repo; every other work only in a repo listed
+    in `queue.heavy_repos`.
+    """
     if not hooks:
         yield NO_HOLD
         return
@@ -48,15 +53,17 @@ def open_hold(work: HeavyWork, *, cwd: str | Path, label: str,
         return
     import otto_queue.heavy_repos
 
-    if work is not HeavyWork.PUSH and not otto_queue.heavy_repos.is_listed(cwd):
+    always_held = work in (HeavyWork.PUSH, HeavyWork.GENERATE)
+    if not always_held and not otto_queue.heavy_repos.is_listed(cwd):
         yield NO_HOLD
         return
     import cli.otto_queue
     import otto_queue.hold
 
+    entry_class = EntryClass.AGENT if work is HeavyWork.GENERATE else EntryClass.HEAVY
     try:
         with otto_queue.hold.hold_ticket(
-            EntryClass.HEAVY, label=label, cwd=cwd,
+            entry_class, label=label, cwd=cwd,
             policy=cli.otto_queue.machine_policy(),
         ) as ticket:
             yield ticket

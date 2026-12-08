@@ -50,12 +50,19 @@ class Need:
       NONE never fetch, and creating a worktree is a write that starts from the
       remote tip. Enforced here rather than in a registry check, so it covers
       every resolver output whatever flags produced it.
+    * ``queue_class`` — the otto-queue class this command takes, declared
+      outright. None leaves it to `ticket_class`, which derives the class from
+      the locks and the argv. Declared where the derivation cannot say it: a
+      read that holds no lock but still starts processes (`board`), and a
+      command whose outer ticket must be lighter than its heaviest step
+      (`create`, which pushes before it asks an agent for anything).
     """
 
     depth: pr.context.ContextDepth
     update: bool
     locks: frozenset[core.run_lock.LockScope]
     worktree: pr.context.WorktreeNeed = pr.context.WorktreeNeed.FIND
+    queue_class: EntryClass | None = None
 
     def __post_init__(self) -> None:
         if (
@@ -357,17 +364,18 @@ def ticket_class(
 ) -> EntryClass | None:
     """Queue class for this invocation, or None to run unqueued.
 
-    No locks -> None. Agent/mixed commands (`pr review`, `--fix`, `pr create`,
+    A class the Need declares (`Need.queue_class`) is the answer. Otherwise no
+    locks -> None. Agent/mixed commands (`pr review`, `--fix`,
     `pr update --fix`) -> AGENT (inner git push / commit / verify acquire
     nested HEAVY tickets). Pure hook-on pushes (`pr push`, bare `pr update`,
     `pr update --push-only`) -> HEAVY. Other locked commands (including
     `--no-verify` pushes, `--no-push`, `--abort`) -> LIGHT.
     """
+    if need.queue_class is not None:
+        return need.queue_class
     if not need.locks:
         return None
     if runs_agent(command, argv, review_modes_table):
-        return EntryClass.AGENT
-    if command == "create" and not has_flag(argv, "--dry-run"):
         return EntryClass.AGENT
     if git_pushes(command, argv) and not has_flag(argv, "--no-verify"):
         return EntryClass.HEAVY

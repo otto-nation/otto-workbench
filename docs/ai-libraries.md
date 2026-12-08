@@ -2925,7 +2925,10 @@ query --script pr --event-type decision``).
 The order is the contract. Every refusal that costs nothing comes first
 (preflight, then the self-review gate), the nesting gate comes before
 anything leaves the machine, and the push comes before the AI call so a
-refused push never pays for one. A generation failure after that push
+refused push never pays for one. The queue follows that order: the command
+holds a light ticket, the push waits for a heavy slot and the AI call for an
+agent slot, each only while it runs, so a push stuck behind a heavy holder
+occupies no agent slot. A generation failure after that push
 still opens the PR with commit-derived title and body; ``--dry-run`` has
 not pushed, so the same failure still exits 1. ``--base`` is always
 passed to ``gh`` (D5): the base the gate and the content measured is the

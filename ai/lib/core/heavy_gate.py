@@ -20,12 +20,18 @@ GateFactory = Callable[..., AbstractContextManager["HeavyHold"]]
 
 
 class HeavyWork(StrEnum):
-    """The compute/hook boundary asking for a nested heavy slot."""
+    """The compute/hook boundary asking for a nested slot.
+
+    Every member but `GENERATE` asks for a heavy slot. `GENERATE` is one agent
+    call (a PR's title and body) that a lighter outer ticket wraps, so the
+    agent slot is held for that call alone.
+    """
 
     COMMIT = "commit"
     PUSH = "push"
     VERIFY = "verify"
     REGEN = "regen"
+    GENERATE = "generate"
 
 
 class GateUnavailable(RuntimeError):

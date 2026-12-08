@@ -105,6 +105,7 @@ import core.cli_reference  # noqa: E402
 import core.command_contract  # noqa: E402
 import core.proc  # noqa: E402
 import core.timeouts  # noqa: E402
+import otto_queue.model  # noqa: E402
 from config.tool_registry import RegistryEntry, load_registry_entries, registry_files  # noqa: E402
 
 # Seconds a tool call gets before the client is told it timed out. Not a tier
@@ -112,6 +113,16 @@ from config.tool_registry import RegistryEntry, load_registry_entries, registry_
 # while this is a budget for whichever tool the client asked for — `pr review`
 # drives agents for minutes. Same carve-out as `eval.task.EVAL_CASE_BUDGET`.
 TOOL_CALL_BUDGET = 300
+
+# Seconds before the tool budget at which a queued `pr` call gives up waiting
+# for a slot. The queue's own wait is an hour, so on a busy machine a call would
+# otherwise sit in line until `_run_script` killed it, leaving the ticket reaped
+# as failed with nothing telling the caller why. Giving up first returns exit 75
+# with the queue's message instead. The margin is what the call keeps for work
+# after admission; it is not a promise the command then fits in it.
+QUEUE_WAIT_MARGIN_S = 30
+
+QUEUE_WAIT_S = TOOL_CALL_BUDGET - QUEUE_WAIT_MARGIN_S
 
 # How much of a tool's output an error message quotes back. Enough to recognise
 # a usage line or a stack trace, short enough not to bury the sentence above it.
@@ -149,9 +160,14 @@ def _run_script(argv: list[str], timeout: float) -> core.proc.CmdResult:
     script's own. Nothing in the workbench exits 124 deliberately —
     ``bin/local/validate-magic-values`` holds that code's monopoly under
     ``ai/`` — so the two cannot be confused in practice.
+
+    The child's queue wait (``OTTO_QUEUE_WAIT_S``) is set to ``QUEUE_WAIT_S``,
+    below the tool budget, whatever the server's own environment holds: a
+    larger inherited value would put the kill back ahead of the queue's answer.
     """
     return core.proc.run(argv, timeout=timeout, kill_process_group=True,
-                    env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"})
+                    env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1",
+                         otto_queue.model.WAIT_ENV: str(QUEUE_WAIT_S)})
 
 
 # ── Tool Discovery ────────────────────────────────────────────────────────

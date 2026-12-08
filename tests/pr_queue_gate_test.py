@@ -42,11 +42,11 @@ def _clear_gate_env(monkeypatch):
 
 
 _CLASS_CASES = (
-    ("create", [], EntryClass.AGENT),
+    ("create", [], EntryClass.LIGHT),
     ("create", ["--dry-run"], None),
-    ("create", ["--title", "t"], EntryClass.AGENT),
-    ("create", ["--title", "t", "--body", "b"], EntryClass.AGENT),
-    ("create", ["--no-verify"], EntryClass.AGENT),
+    ("create", ["--title", "t"], EntryClass.LIGHT),
+    ("create", ["--title", "t", "--body", "b"], EntryClass.LIGHT),
+    ("create", ["--no-verify"], EntryClass.LIGHT),
     ("status", [], None),
     ("ci", [], EntryClass.LIGHT),
     ("ci", ["--fix"], EntryClass.AGENT),
@@ -85,7 +85,7 @@ _CLASS_CASES = (
     ("describe", ["--body", "x"], EntryClass.LIGHT),
     ("describe", ["--body-file", "f"], EntryClass.LIGHT),
     ("stack", [], None),
-    ("board", [], None),
+    ("board", [], EntryClass.LIGHT),
     ("models", [], None),
     ("batch", [], None),
     ("target", [], None),

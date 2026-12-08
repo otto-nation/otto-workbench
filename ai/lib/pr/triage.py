@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import agent.invoke
@@ -80,6 +81,29 @@ _MISSING_ITEMS_HINT = (
 )
 
 
+@dataclass(frozen=True)
+class TriageReplyProblem:
+    """Why a triage reply cannot be consumed, and what to tell the retry."""
+
+    kind: str
+    log_summary: str
+    retry_hint: str
+
+
+@dataclass(frozen=True)
+class _CommentHandle:
+    source_id: str
+    source_type: str
+
+
+@dataclass(frozen=True)
+class _PromptHandles:
+    threads: list
+    comments: list[dict]
+    thread_by_handle: dict[str, str]
+    comment_by_handle: dict[str, _CommentHandle]
+
+
 def _parsed_object(text: str) -> dict | None:
     """The reply's JSON object, or None when there is none to read."""
     try:
@@ -114,20 +138,167 @@ def parses_as_json(text: str, *, require_comment_items: bool = False) -> bool:
     nothing taken from them — the same silent loss one key over. An empty list
     is an answer (no actionable point); an absent key is not.
     """
+    return validate_triage_reply(
+        text, require_comment_items=require_comment_items) is None
+
+
+def _bad_ids_problem(
+    offending: list[str], expected: list[str], omitted: list[str],
+) -> TriageReplyProblem:
+    shown_off = ", ".join(offending) if offending else "(empty or non-object id)"
+    shown_exp = ", ".join(expected) if expected else "(none)"
+    hint = (
+        "IMPORTANT: A previous attempt returned JSON with thread or comment "
+        "ids that were not in the prompt, or duplicated a thread id. "
+        f"Offending ids: {shown_off}. "
+        f"Use only these ids from the input: {shown_exp}."
+    )
+    if omitted:
+        hint += f" Omitted expected ids: {', '.join(omitted)}."
+    hint += " Emit the JSON object alone.\n\n"
+    return TriageReplyProblem(
+        "bad_ids", f"JSON with unknown or duplicate ids ({shown_off})", hint,
+    )
+
+
+def _id_of(entry: object, key: str) -> str | None:
+    """The id field as a string, or None when the entry is not an object."""
+    if not isinstance(entry, dict):
+        return None
+    value = entry.get(key)
+    if isinstance(value, bool) or value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, int):
+        return str(value)
+    return ""
+
+
+def _check_thread_ids(
+    parsed: dict, expected: frozenset[str],
+) -> TriageReplyProblem | None:
+    raw = parsed.get("threads")
+    if raw is None:
+        entries: list = []
+    elif not isinstance(raw, list):
+        return _bad_ids_problem(
+            ["threads (not a list)"], sorted(expected), sorted(expected))
+    else:
+        entries = raw
+    seen: list[str] = []
+    offending: list[str] = []
+    for entry in entries:
+        tid = _id_of(entry, "id")
+        if tid is None:
+            offending.append("(non-object)")
+            continue
+        if not tid:
+            offending.append("(empty id)")
+            continue
+        if tid in seen or tid not in expected:
+            if tid not in offending:
+                offending.append(tid)
+        seen.append(tid)
+    if not offending:
+        return None
+    return _bad_ids_problem(
+        offending, sorted(expected), sorted(expected - set(seen)))
+
+
+def _check_comment_ids(
+    parsed: dict, expected: frozenset[str],
+) -> TriageReplyProblem | None:
+    raw = parsed.get("comment_items")
+    if not isinstance(raw, list):
+        return None
+    offending: list[str] = []
+    for entry in raw:
+        source_id = _id_of(entry, "source_id")
+        if source_id is None:
+            offending.append("(non-object)")
+            continue
+        if not source_id or source_id not in expected:
+            offending.append(source_id or "(empty source_id)")
+    if not offending:
+        return None
+    return _bad_ids_problem(offending, sorted(expected), [])
+
+
+def validate_triage_reply(
+    text: str,
+    *,
+    require_comment_items: bool = False,
+    expected_thread_ids: frozenset[str] = frozenset(),
+    expected_comment_ids: frozenset[str] = frozenset(),
+) -> TriageReplyProblem | None:
+    """Why *text* cannot be consumed as a triage reply, or None if it can.
+
+    Shape first (the same contract as :func:`parses_as_json`), then membership
+    of every thread id and comment ``source_id`` against the handles that were
+    put in the prompt. An omitted expected id is not a failure; an unknown,
+    empty, non-object, or duplicate thread id is.
+    """
     parsed = _parsed_object(text)
     if parsed is None:
-        return False
+        return TriageReplyProblem(
+            "non_json", "non-JSON output", agent.retry.JSON_RESPONSE_HINT)
     if require_comment_items:
-        return isinstance(parsed.get("comment_items"), list)
-    return any(isinstance(parsed.get(key), list)
-               for key in ("threads", "comment_items"))
+        if not isinstance(parsed.get("comment_items"), list):
+            return TriageReplyProblem(
+                "missing_comment_items",
+                "JSON without comment_items",
+                _MISSING_ITEMS_HINT,
+            )
+    elif not any(isinstance(parsed.get(key), list)
+                 for key in ("threads", "comment_items")):
+        return TriageReplyProblem(
+            "wrong_shape",
+            "JSON without threads or comment_items",
+            _MISSING_ITEMS_HINT,
+        )
+    if expected_thread_ids:
+        problem = _check_thread_ids(parsed, expected_thread_ids)
+        if problem is not None:
+            return problem
+    if expected_comment_ids:
+        problem = _check_comment_ids(parsed, expected_comment_ids)
+        if problem is not None:
+            return problem
+    return None
 
 
-def _triage_retry_hint(response: str) -> str:
-    """Name what the unusable reply got wrong: no JSON, or no `comment_items`."""
-    if _parsed_object(response) is not None:
-        return _MISSING_ITEMS_HINT
-    return agent.retry.JSON_RESPONSE_HINT
+def _prompt_handles(
+    non_resolved: list, unseen_comments: list[dict],
+) -> _PromptHandles:
+    """Short T1/C1 aliases for the prompt, mapped back after parse."""
+    thread_by_handle: dict[str, str] = {}
+    handled_threads = []
+    for index, thread in enumerate(non_resolved, 1):
+        handle = f"T{index}"
+        thread_by_handle[handle] = thread.id
+        handled_threads.append(replace(thread, id=handle))
+    comment_by_handle: dict[str, _CommentHandle] = {}
+    handled_comments = []
+    for index, comment in enumerate(unseen_comments, 1):
+        handle = f"C{index}"
+        comment_by_handle[handle] = _CommentHandle(
+            str(comment["id"]), str(comment["source_type"]),
+        )
+        handled_comments.append({**comment, "id": handle})
+    return _PromptHandles(
+        handled_threads, handled_comments, thread_by_handle, comment_by_handle,
+    )
+
+
+def _apply_handles(triage_result: TriageResult, handles: _PromptHandles) -> None:
+    """Replace prompt handles with the real GitHub ids they stand for."""
+    for entry in triage_result.threads:
+        entry.id = handles.thread_by_handle[entry.id]
+    for item in triage_result.comment_items:
+        source = handles.comment_by_handle[item.source_id]
+        item.source_id = source.source_id
+        item.source_type = CommentSourceKind(source.source_type)
 
 
 def collect_unseen_comments(report: PRReport) -> list[dict]:
@@ -253,27 +424,6 @@ def recorded_settlements(report: PRReport, ctx_args: dict) -> set[str]:
     )
 
 
-def _drop_settled(
-    triage_result: TriageResult, settled: set[str], trail: Trail | None,
-) -> None:
-    """Take any verdict on a settled thread back out of *triage_result*, in place.
-
-    The prompt never names those threads, so a verdict on one is the model
-    answering about an id it was not asked about. Leaving it would put a
-    settled thread in a bucket — where the agent can commit against it and the
-    record merge replaces its outcome — which is what keeping it out of the
-    prompt was for.
-    """
-    stray = [t.id for t in triage_result.threads if t.id in settled]
-    if not stray:
-        return
-    triage_result.threads = [t for t in triage_result.threads if t.id not in settled]
-    if trail:
-        trail.info("triage_drop_settled",
-                   f"dropped {len(stray)} verdict(s) on settled threads",
-                   data={"threads": stray})
-
-
 def run_triage(report: PRReport, repo_dir: Path, ctx_args: dict,
                trail: Trail | None = None) -> tuple[TriageResult | None, int]:
     """Classify non-resolved threads and decompose top-level comments via AI.
@@ -309,23 +459,39 @@ def run_triage(report: PRReport, repo_dir: Path, ctx_args: dict,
     if not non_resolved and not unseen_comments:
         return TriageResult(settled=skipped), 0
 
+    handles = _prompt_handles(non_resolved, unseen_comments)
+    expected_threads = frozenset(handles.thread_by_handle)
+    expected_comments = frozenset(handles.comment_by_handle)
+    needs_items = bool(unseen_comments)
+
+    def reply_problem(text: str) -> TriageReplyProblem | None:
+        return validate_triage_reply(
+            text,
+            require_comment_items=needs_items,
+            expected_thread_ids=expected_threads,
+            expected_comment_ids=expected_comments,
+        )
+
     code_context = pr.thread_context.gather_code_context(non_resolved, repo_dir)
     prompt = pr.triage_prompt.build_triage_prompt(
-        non_resolved, code_context,
-        unseen_comments=unseen_comments or None,
+        handles.threads, code_context,
+        unseen_comments=handles.comments or None,
         commit_log=pr.thread_context.branch_commit_log(repo_dir),
     )
 
     pr_number = ctx_args.get("pr_number")
-    needs_items = bool(unseen_comments)
     answer = agent.invoke.run_prompt(
         Phase.COMMENTS_TRIAGE, prompt,
         cwd=repo_dir, task="comment-triage",
-        usable=lambda text: parses_as_json(text, require_comment_items=needs_items),
+        usable=lambda text: reply_problem(text) is None,
         repo=ctx_args.get("repo"), pr=str(pr_number) if pr_number else None,
         # This prompt asks for a bare JSON object, so the default retry hint —
         # which asks for markers — would name a format it never mentioned.
-        retry_hint=_triage_retry_hint,
+        retry_hint=lambda text: (
+            reply_problem(text) or TriageReplyProblem(
+                "non_json", "non-JSON output", agent.retry.JSON_RESPONSE_HINT,
+            )
+        ).retry_hint,
     )
     if answer.exit_code != 0:
         # On a failed call the backend's reply is its reason — a provider error,
@@ -342,10 +508,13 @@ def run_triage(report: PRReport, repo_dir: Path, ctx_args: dict,
     # wrong shape read as a triage reports nothing to do on a PR full of
     # feedback — and marks its comments read.
     stdout = answer.text
-    if not answer.usable:
+    problem = reply_problem(stdout or "")
+    if not answer.usable or problem is not None:
+        # Defense-in-depth: usable already ran this predicate. Checking again
+        # after parse so a caller that bypasses usable cannot persist a phantom
+        # id.
         preview = (stdout or "")[:core.proc.DETAIL_LIMIT]
-        what = ("JSON without comment_items" if _parsed_object(stdout or "") is not None
-                else "non-JSON output")
+        what = problem.log_summary if problem is not None else "unusable output"
         if trail:
             trail.failure("triage", f"AI returned {what}", output=stdout or "")
         core.log.error(f"ai returned {what} ({len(stdout or '')} chars): {preview}")
@@ -353,8 +522,8 @@ def run_triage(report: PRReport, repo_dir: Path, ctx_args: dict,
     raw = json.loads(extract_json(stdout))
 
     triage_result = triage_result_from_dict(raw)
+    _apply_handles(triage_result, handles)
     triage_result.settled = skipped
-    _drop_settled(triage_result, settled, trail)
     assign_item_ids(triage_result.comment_items)
     for entry in (*triage_result.threads, *triage_result.comment_items):
         entry.decided_at = read_at

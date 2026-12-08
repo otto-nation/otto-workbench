@@ -36,7 +36,7 @@ def _report(path="feat.txt"):
 
 def _reply(verification="already_addressed", path="feat.txt"):
     return json.dumps({"threads": [{
-        "id": "t1",
+        "id": "T1",
         "classification": "actionable_suggestion",
         "verification": verification,
         "complexity": "low",

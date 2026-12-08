@@ -13,7 +13,7 @@ if str(LIB_DIR) not in sys.path:
 # never referenced by name.
 from review_threads_support import _no_published_summary  # noqa: E402
 import pr.triage_prompt
-from pr.thread_models import Complexity, Verification
+from pr.thread_models import Complexity, ReportThread, Verification
 
 
 class TestTriagePromptVerificationValues:
@@ -171,3 +171,22 @@ class TestTheSchemaExampleIsValidJson:
         )
         assert "source_id" in schema["comment_items"][0]
         assert "classification" in schema["comment_items"][0]
+
+
+class TestPromptOmitsNestedCommentNodeIds:
+    def test_graphql_comment_ids_are_not_in_the_payload(self):
+        thread = ReportThread(
+            id="T1",
+            reviewer="alice",
+            comments=[{
+                "id": "PRRC_kwDOsecret",
+                "databaseId": 99,
+                "user": "alice",
+                "body": "rename this flag",
+            }],
+        )
+        prompt = pr.triage_prompt.build_triage_prompt([thread], "diff")
+        assert "PRRC_kwDOsecret" not in prompt
+        assert "databaseId" not in prompt
+        assert "rename this flag" in prompt
+        assert "alice" in prompt

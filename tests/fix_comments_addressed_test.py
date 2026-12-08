@@ -386,7 +386,7 @@ def test_run_pass_with_a_dirty_leftover_posts_no_already_addressed_reply(
         )],
     )
     reply = (
-        '{"threads": [{"id": "t1", "classification": "actionable_suggestion",'
+        '{"threads": [{"id": "T1", "classification": "actionable_suggestion",'
         ' "verification": "already_addressed", "complexity": "low",'
         ' "summary": "s", "file": "feat.txt", "line": 1,'
         ' "evidence_file": "feat.txt", "evidence_line": 1,'

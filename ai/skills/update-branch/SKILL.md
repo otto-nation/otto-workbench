@@ -69,7 +69,13 @@ step. In short:
 - **75** — lock or queue. Retry once it finishes.
 
 An AI-resolved rebase reports `files_one_sided` / `one_sided_regions` when it
-kept one side; check each listed region against both sides. `files_stale`
+kept one side; check each listed region against both sides. When the base
+restructured the file, also check where the kept text landed: the resolver
+placed a replayed paragraph under an unrelated heading and duplicated a rule
+the base had already condensed (observed 2026-12 on two PRs through
+`pr update` on a repo's `AGENTS.md`; re-check when the resolver changes). The
+held push is the gate, so fix with a new commit, then
+`pr rebase --push-only --branch <branch>`. `files_stale`
 remaining after a completed rebase is a regenerate-by-hand report, not a
 re-run.
 

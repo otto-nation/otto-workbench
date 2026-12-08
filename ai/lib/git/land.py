@@ -78,6 +78,10 @@ name:
   and `git commit` runs once more, hooks still on. Nothing is retried when that
   set is empty; a second refusal is `COMMIT_FAILED`. `--no-verify` is never
   used here: the rewrite is the hook's, but the commit is still the pass's.
+- A commit that exits 75 (`EX_TEMPFAIL`, the queue's "no room, run again"), or
+  whose heavy hold is refused as retryable, is asked again up to three times
+  rather than reported as a failed commit. When it is still refused the status
+  is `COMMIT_FAILED` and the error says the change is staged and uncommitted.
 """
 
 # doc-group: platform
@@ -85,6 +89,7 @@ name:
 from __future__ import annotations
 
 import os
+import time
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -107,6 +112,17 @@ _EMPTY_COMMIT_MARKERS = (
     "nothing added to commit",
     "no changes added to commit",
 )
+
+# sysexits.h EX_TEMPFAIL: the queue's "no room, run again". The commit is asked
+# again up to this many times before it is reported as uncommitted.
+_EX_TEMPFAIL = 75
+_COMMIT_TRIES = 3
+_LEFT_STAGED = "the queue was busy; the change is staged and uncommitted"
+
+
+def _pause(attempt: int) -> None:
+    """Back off between commit tries; a seam so tests do not sleep."""
+    time.sleep(5.0 * attempt)
 
 
 class CommitStatus(StrEnum):
@@ -576,6 +592,39 @@ def _held_commit(
         return committed
 
 
+def _reraise_unless_retry(exc: core.heavy_gate.GateUnavailable, *, last: bool) -> None:
+    """Raise *exc* when it is final or not retryable; return when asking again."""
+    if last or not exc.retryable:
+        raise exc
+
+
+def _commit_waiting(
+    wt_path: str | Path, message: str, limit: list[str],
+    paths: Iterable[str] | None, whole_tree: bool,
+) -> CmdResult:
+    """`_held_commit`, asked again while the queue only says "no room yet".
+
+    Exit 75 (`EX_TEMPFAIL`) from the commit, or a hold refused as retryable,
+    means wait and run again, not that the commit failed. After `_COMMIT_TRIES`
+    the last answer is returned (or the refusal raised) for the caller to
+    report as an uncommitted, still-staged change.
+    """
+    attempt = 0
+    while True:
+        attempt += 1
+        last = attempt >= _COMMIT_TRIES
+        try:
+            committed = _held_commit(wt_path, message, limit, paths, whole_tree)
+        except core.heavy_gate.GateUnavailable as exc:
+            _reraise_unless_retry(exc, last=last)
+            core.log.info(f"commit waiting for the queue (try {attempt}): {exc}")
+            continue
+        if last or committed.returncode != _EX_TEMPFAIL:
+            return committed
+        core.log.info(f"commit got exit {_EX_TEMPFAIL}; retrying (try {attempt})")
+        _pause(attempt)
+
+
 def _commit(
     wt_path: str | Path,
     *,
@@ -597,9 +646,10 @@ def _commit(
     # staged before the pass started stays staged instead of riding along.
     limit = [] if whole_tree else ["--", *scope]
     try:
-        committed = _held_commit(wt_path, message, limit, paths, whole_tree)
+        committed = _commit_waiting(wt_path, message, limit, paths, whole_tree)
     except core.heavy_gate.GateUnavailable as exc:
-        return _Commit(outcome=LandResult(CommitStatus.COMMIT_FAILED, error=str(exc)))
+        error = f"{exc} ({_LEFT_STAGED})" if exc.retryable else str(exc)
+        return _Commit(outcome=LandResult(CommitStatus.COMMIT_FAILED, error=error))
     if not committed.ok:
         if committed_nothing(committed):
             return _Commit(outcome=LandResult(CommitStatus.NO_CHANGES))
@@ -607,6 +657,8 @@ def _commit(
             committed.stderr.strip() or committed.stdout.strip()
             or f"git commit exited {committed.returncode} with no output"
         )
+        if committed.returncode == _EX_TEMPFAIL:
+            error = f"{error} ({_LEFT_STAGED})"
         core.log.error(f"commit failed: {error}")
         # combined, not `error`: a pre-commit chain prints its banner on
         # stdout and its verdict there too, so the stderr-first reading the

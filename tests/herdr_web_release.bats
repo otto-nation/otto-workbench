@@ -28,7 +28,10 @@ _sha_check() {
   for f in ai/herdr/web/server/main.js ai/herdr/web/package.json ai/herdr/web/.bun-version ai/herdr/web/lib/css.js \
            ai/herdr/web/public/index.html ai/herdr/app/mods/_lib/board_data.js ai/herdr/app/mods/_lib/brand.generated.js \
            ai/herdr/app/mods/_lib/board_store.js ai/herdr/app/mods/_lib/board_model.js ai/herdr/app/mods/_lib/board_pull.js ai/herdr/app/mods/_lib/board_doc.js \
-           ai/herdr/app/themes/otto-light.generated.json ai/herdr/app/themes/otto-dark.generated.json; do
+           ai/herdr/app/themes/otto-light.generated.json ai/herdr/app/themes/otto-dark.generated.json \
+           ai/herdr/web/public/brand/fonts.css ai/herdr/web/public/brand/fonts/LeagueSpartanVariable.woff2 \
+           ai/herdr/web/public/brand/fonts/LeagueMonoVariable.woff2 ai/herdr/web/public/brand/fonts/OFL-LeagueSpartan.txt \
+           ai/herdr/web/public/brand/fonts/OFL-LeagueMono.txt; do
     [ -f "$OUT/$f" ]
   done
   [ ! -e "$OUT/ai/herdr/app/mods/prs" ]

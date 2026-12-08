@@ -823,8 +823,9 @@ worktree is fast-forwarded by other processes while a pass runs, and that moves
 files the agent never wrote. When ``HEAD`` moved between two snapshots, a path
 that is clean at the new ``HEAD`` is left alone; a path the agent still changed
 goes back to the pre-pass bytes only if the move did not touch it, and to the
-new ``HEAD``'s content otherwise. A ``HEAD`` tree that cannot be read reverts
-nothing, as an unread snapshot does.
+new ``HEAD``'s content otherwise. A ``HEAD`` that cannot be read, or whose tree
+cannot, reverts nothing, as an unread snapshot does; only a positively unborn
+``HEAD`` records an empty one.
 
 The snapshot uses a temporary ``GIT_INDEX_FILE`` seeded from ``HEAD`` so it
 never touches the operator's real index or stash, and so a tracked file under
@@ -8559,6 +8560,10 @@ name:
   and `git commit` runs once more, hooks still on. Nothing is retried when that
   set is empty; a second refusal is `COMMIT_FAILED`. `--no-verify` is never
   used here: the rewrite is the hook's, but the commit is still the pass's.
+- A commit that exits 75 (`EX_TEMPFAIL`, the queue's "no room, run again"), or
+  whose heavy hold is refused as retryable, is asked again up to three times
+  rather than reported as a failed commit. When it is still refused the status
+  is `COMMIT_FAILED` and the error says the change is staged and uncommitted.
 
 ### git/numstat.py
 

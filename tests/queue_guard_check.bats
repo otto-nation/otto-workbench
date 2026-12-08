@@ -205,3 +205,17 @@ _check() {
   [[ "$output" == *"otto-queue submit --class heavy -- golangci-lint run"* ]]
   [[ "$output" != *"shadowed"* ]]
 }
+
+@test "the listed repo is the command's target, not the session cwd" {
+  _list "maximum"
+  _check "cd $CONTAINER/main && go test ./..." "$SOLO"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"This repo (maximum)"* ]]
+  _check "git -C $CONTAINER/main commit -m x" "$SOLO"
+  [ "$status" -eq 0 ]
+  _check "cd $SOLO && go test ./..." "$CONTAINER/main"
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+  _check "git -C $SOLO commit -m x" "$CONTAINER/main"
+  [ "$status" -eq 1 ]
+}

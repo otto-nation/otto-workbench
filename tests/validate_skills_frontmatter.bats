@@ -436,10 +436,10 @@ _link_real_lib() {
 
 @test "every pr subcommand with a ToolParser delegate resolves" {
   _link_real_lib
-  _make_skill_with_tool "rebase-skill" "pr rebase"
+  _make_skill_with_tool "update-skill" "pr update"
   _run_validate
   [ "$status" -eq 0 ]
-  [[ "$output" == *"output_schema tool 'pr rebase' supports --tool-schema"* ]]
+  [[ "$output" == *"output_schema tool 'pr update' supports --tool-schema"* ]]
 }
 
 @test "a pr subcommand that declares no schema is refused" {

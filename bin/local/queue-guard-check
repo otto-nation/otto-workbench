@@ -30,7 +30,9 @@
 # package cannot shadow `ai/lib`.
 #
 # A repo is named by the directory holding its `.git`: the container of a
-# bare-repo layout, the toplevel of a plain clone.
+# bare-repo layout, the toplevel of a plain clone. The repo asked about is the
+# one the heavy statement runs in: a preceding `cd X` or the statement's own
+# `git -C X` moves it off <cwd>, which is the fallback when neither is given.
 
 set -e
 

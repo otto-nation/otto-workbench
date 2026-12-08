@@ -130,3 +130,16 @@ _pi() {
   [ -z "$output" ]
   unset OTTO_QUEUE_ENTRY OTTO_QUEUE_CLASS
 }
+
+@test "both harnesses resolve the listed repo from the command's target" {
+  _claude "$UNLISTED" "git -C $LISTED commit -m x"
+  [ "$status" -eq 2 ]
+  local claude_reason="${stderr#BLOCKED: }"
+  _pi "$UNLISTED" "git -C $LISTED commit -m x"
+  [ "$output" = "$claude_reason" ]
+  [[ "$output" == *"This repo (listed)"* ]]
+  _claude "$LISTED" "git -C $UNLISTED commit -m x"
+  [ "$status" -eq 0 ]
+  _pi "$LISTED" "git -C $UNLISTED commit -m x"
+  [ -z "$output" ]
+}

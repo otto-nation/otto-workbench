@@ -1,0 +1,87 @@
+/*
+ * Agents: read DESIGN.md at the package root. Face stacks declared here feed
+ * that file's typography tokens; colour still lives in tokens.css.
+ *
+ * Both faces are vendored as variable woff2 and loaded by plain @font-face,
+ * not next/font. Three reasons: the build stops needing network access; the
+ * package stays free of any next/font coupling that would have to interact
+ * with transpilePackages; and the font story is identical for every consumer
+ * regardless of framework.
+ *
+ * font-weight ranges below are each face's actual fvar wght axis, not a
+ * uniform 100-900 — League Spartan's variable font only covers 200-900 and
+ * League Mono's only covers 100-800, confirmed via fontTools against the
+ * vendored files. A style asking for a weight outside a face's range is
+ * clamped by the browser to that face's nearest bound.
+ *
+ * Both are SIL OFL, but under two different copyright holders: see
+ * fonts/OFL-LeagueSpartan.txt and fonts/OFL-LeagueMono.txt, and the
+ * provenance table in README.md.
+ *
+ * The format keyword is plain woff2, matching what the pre-extraction
+ * next/font/local implementation emitted. A variable woff2 loads correctly
+ * under it. 'woff2-variations' is a draft keyword: a UA that does not
+ * recognise a format() must skip that src component entirely, so declaring it
+ * risks the face never loading at all.
+ */
+
+@font-face {
+  font-family: 'League Spartan';
+  src: url('./fonts/LeagueSpartanVariable.woff2') format('woff2');
+  font-weight: 200 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'League Mono';
+  src: url('./fonts/LeagueMonoVariable.woff2') format('woff2');
+  font-weight: 100 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+/*
+ * Neither League face draws eighth fractions, primes, sub/superscripts,
+ * arrows or the check mark, and League Mono also lacks the common fractions
+ * and superscripts.
+ * Without these two faces those characters fell through to whatever the OS
+ * had — Times, Menlo, Hiragino on macOS — so a single measurement like 52¾″
+ * mixed three typefaces, differently on every machine.
+ *
+ * Each is an IBM Plex variable font subset to the range below and renamed
+ * (Plex reserves its font name under the OFL; a subset is a Modified
+ * Version). They sit second in each stack, so League still draws every
+ * character it has; the browser reaches these only for the ones it lacks, and
+ * unicode-range keeps the file from loading on a page that uses none.
+ *
+ * bin/subset-fallback-fonts reads this unicode-range to build the subset, so
+ * the range is stated once, here. Both rules must carry the same value.
+ */
+
+@font-face {
+  font-family: 'Otto Fallback Sans';
+  src: url('./fonts/OttoFallbackSans.woff2') format('woff2');
+  font-weight: 100 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+00B2-00B3, U+00B9, U+00BC-00BE, U+2032-2033, U+2070, U+2074-2079, U+2080-2089, U+2150-2151, U+2153-215E, U+2190-2199, U+21A9-21AA, U+21B0-21B3, U+21B6-21B7, U+21BA-21BB, U+21C4, U+21C6, U+2713;
+}
+
+@font-face {
+  font-family: 'Otto Fallback Mono';
+  src: url('./fonts/OttoFallbackMono.woff2') format('woff2');
+  font-weight: 100 700;
+  font-style: normal;
+  font-display: swap;
+  unicode-range: U+00B2-00B3, U+00B9, U+00BC-00BE, U+2032-2033, U+2070, U+2074-2079, U+2080-2089, U+2150-2151, U+2153-215E, U+2190-2199, U+21A9-21AA, U+21B0-21B3, U+21B6-21B7, U+21BA-21BB, U+21C4, U+21C6, U+2713;
+}
+
+/* The fallback stack lives in the variable, not at each use site. Tailwind's
+ * own .font-sans and .font-mono utilities compile to a bare
+ * var(--font-display) / var(--font-mono), so a fallback stated only at a use
+ * site in tokens.css would not reach a consumer using the utility class. */
+:root {
+  --font-display: 'League Spartan', 'Otto Fallback Sans', system-ui, sans-serif;
+  --font-mono: 'League Mono', 'Otto Fallback Mono', ui-monospace, monospace;
+}

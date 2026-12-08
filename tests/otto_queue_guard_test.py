@@ -215,3 +215,70 @@ def test_grouping_and_background_do_not_hide_heavy(listed_repo, command):
 def test_fd_redirect_ampersand_is_not_a_separator(listed_repo):
     assert _decide("ls >&2", listed_repo).refuse is False
     assert _decide("ls 2>&1 | cat", listed_repo).refuse is False
+
+
+@pytest.fixture
+def two_repos(tmp_path: Path) -> tuple[Path, Path]:
+    heavy = tmp_path / "heavy-repo"
+    light = tmp_path / "light-repo"
+    for repo in (heavy, light):
+        subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+    return heavy, light
+
+
+@pytest.mark.parametrize("template", [
+    "cd {target} && go test ./...",
+    "cd {target}; golangci-lint run",
+    "git -C {target} commit -m x",
+    "bash -c 'cd {target} && go test ./...'",
+])
+def test_command_targeting_listed_repo_is_refused_from_unlisted_cwd(two_repos, template):
+    heavy, light = two_repos
+    verdict = decide(
+        template.format(target=heavy), str(light), {}, repos=[heavy.name],
+    )
+    assert verdict.refuse is True
+    assert f"This repo ({heavy.name})" in verdict.reason
+
+
+@pytest.mark.parametrize("template", [
+    "cd {target} && go test ./...",
+    "git -C {target} commit -m x",
+    "bash -c 'cd {target} && go test ./...'",
+])
+def test_command_targeting_unlisted_repo_is_not_queued_from_listed_cwd(
+    two_repos, template,
+):
+    heavy, light = two_repos
+    verdict = decide(
+        template.format(target=light), str(heavy), {}, repos=[heavy.name],
+    )
+    assert verdict.refuse is False
+
+
+def test_relative_cd_resolves_against_cwd_and_later_statements(two_repos):
+    heavy, light = two_repos
+    assert decide(
+        "cd ../heavy-repo && go test ./...", str(light), {}, repos=[heavy.name],
+    ).refuse is True
+    # After leaving the heavy cwd for the light repo, a heavy statement stays free.
+    assert decide(
+        f"go test ./a; cd {light} && go test ./b", str(light), {}, repos=[heavy.name],
+    ).refuse is False
+
+
+def test_any_heavy_statement_in_a_listed_repo_refuses(two_repos):
+    heavy, light = two_repos
+    verdict = decide(
+        f"cd {light} && go test ./a && cd {heavy} && go test ./b",
+        str(light), {}, repos=[heavy.name],
+    )
+    assert verdict.refuse is True
+    assert verdict.reason == _submit(heavy.name, "go test ./b").reason
+
+
+def test_missing_target_falls_back_to_session_cwd(two_repos):
+    heavy, _light = two_repos
+    assert decide(
+        "cd no-such-dir && go test ./...", str(heavy), {}, repos=[heavy.name],
+    ).refuse is True

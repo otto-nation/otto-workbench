@@ -12,12 +12,12 @@ import { DIFF, STATUS } from '../../app/mods/_lib/status.js';
 // breakpoint and the desktop board has no such header.
 export const HEADER_WRAP_PX = 760;
 
-// DESIGN.md: app roles are League Spartan, code is League Mono.
-// ceiling: no font files ship (they live in the brand package, not in a checkout, and the release is
-// offline), so a browser without the faces falls back to system ones. Upgrade trigger: once the brand
-// fonts are vendored into the repo or the release builder may fetch, add @font-face rules here.
-export const FONT_SANS = '"League Spartan", -apple-system, system-ui, "Segoe UI", sans-serif';
-export const FONT_MONO = '"League Mono", ui-monospace, "SF Mono", Menlo, monospace';
+// DESIGN.md: app roles are League Spartan, code is League Mono. The faces and the Otto fallback
+// subsets behind them (for the arrows, fractions and check mark League lacks) are loaded by
+// public/brand/fonts.css, the brand's own @font-face rules vendored by bin/local/sync-web-board-fonts,
+// so the stacks below name the same families in the brand's order.
+export const FONT_SANS = '"League Spartan", "Otto Fallback Sans", -apple-system, system-ui, "Segoe UI", sans-serif';
+export const FONT_MONO = '"League Mono", "Otto Fallback Mono", ui-monospace, "SF Mono", Menlo, monospace';
 
 const varName = (k) => `--${String(k).replace(/_/g, '-')}`;
 

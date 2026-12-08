@@ -61,4 +61,7 @@ def open_hold(work: HeavyWork, *, cwd: str | Path, label: str,
         ) as ticket:
             yield ticket
     except otto_queue.hold.HoldUnavailable as exc:
-        raise GateUnavailable(str(exc)) from exc
+        import otto_queue.ticket
+
+        retryable = exc.outcome is otto_queue.ticket.TicketOutcome.TIMED_OUT
+        raise GateUnavailable(str(exc), retryable=retryable) from exc

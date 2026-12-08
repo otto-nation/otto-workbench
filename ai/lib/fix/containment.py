@@ -19,8 +19,9 @@ worktree is fast-forwarded by other processes while a pass runs, and that moves
 files the agent never wrote. When ``HEAD`` moved between two snapshots, a path
 that is clean at the new ``HEAD`` is left alone; a path the agent still changed
 goes back to the pre-pass bytes only if the move did not touch it, and to the
-new ``HEAD``'s content otherwise. A ``HEAD`` tree that cannot be read reverts
-nothing, as an unread snapshot does.
+new ``HEAD``'s content otherwise. A ``HEAD`` that cannot be read, or whose tree
+cannot, reverts nothing, as an unread snapshot does; only a positively unborn
+``HEAD`` records an empty one.
 
 The snapshot uses a temporary ``GIT_INDEX_FILE`` seeded from ``HEAD`` so it
 never touches the operator's real index or stash, and so a tracked file under
@@ -131,17 +132,16 @@ def worktree_tree(workdir: str | Path) -> WorktreeTree:
 
     The temporary index is seeded from ``HEAD`` when there is one, so a tracked
     file under a ``.gitignore`` path still has an entry that ``add -A`` updates.
-    An unborn repo skips the seed and records no ``head``. Failed reads return
-    ``WorktreeTree(ok=False)`` and warn; callers must not treat that as an empty
-    tree.
+    A positively unborn repo skips the seed and records no ``head``. Failed
+    reads, an unreadable ``HEAD`` included, return ``WorktreeTree(ok=False)`` and
+    warn; callers must not treat that as an empty tree.
     """
     workdir = Path(workdir)
     with tempfile.TemporaryDirectory(prefix="fix-snap-") as tmp:
         env = os.environ | {"GIT_INDEX_FILE": str(Path(tmp) / "index")}
-        resolved = git.client.run(
-            "rev-parse", "--verify", "-q", "HEAD", cwd=workdir,
-        )
-        head = resolved.stdout.strip() if resolved.ok else ""
+        head = _read_head(workdir)
+        if head is None:
+            return WorktreeTree(ok=False)
         failed = _fill_index(workdir, env, head)
         if failed is not None:
             _unread(workdir, failed)
@@ -152,6 +152,29 @@ def worktree_tree(workdir: str | Path) -> WorktreeTree:
             _unread(workdir, written)
             return WorktreeTree(ok=False)
         return WorktreeTree(sha=sha, head=head)
+
+
+def _read_head(workdir: Path) -> str | None:
+    """The commit HEAD names, "" when HEAD is positively unborn, None when unreadable.
+
+    A failed ``rev-parse`` is not by itself an unborn repo: a transient git
+    failure would otherwise read as one and let a restore treat every path as
+    moved by a HEAD change. Unborn is shown, not assumed: HEAD is a symbolic
+    ref and the branch it names does not exist.
+    """
+    resolved = git.client.run("rev-parse", "--verify", "-q", "HEAD", cwd=workdir)
+    sha = resolved.stdout.strip()
+    if resolved.ok and sha:
+        return sha
+    target = git.client.run("symbolic-ref", "-q", "HEAD", cwd=workdir)
+    ref = target.stdout.strip()
+    if target.ok and ref:
+        # show-ref exits 1 for a ref that is absent and 128 for any other trouble.
+        absent = git.client.run("show-ref", "--verify", "--quiet", ref, cwd=workdir)
+        if absent.returncode == 1:
+            return ""
+    _unread(workdir, resolved)
+    return None
 
 
 def _fill_index(
@@ -313,6 +336,8 @@ def restore(
             "paths": changed,
             "saved_to": str(saved_to),
             "workdir": str(workdir),
+            "head_before": before.head,
+            "head_after": after.head,
         },
     )
     return Reverted(paths=tuple(changed), saved_to=saved_to)

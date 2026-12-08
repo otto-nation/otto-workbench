@@ -154,7 +154,7 @@ def test_skip_review_refuses_when_coverage_sha_is_not_head(h, capsys):
     err = capsys.readouterr().err
     assert "✗ --skip-review refused" in err
     assert "does not cover HEAD" in err
-    assert "464a08d9f31" in err
+    assert "review covers 464a08d, HEAD is " in err
     assert "pr review --self --fix" in err
     assert "→ Review file: /reviews/self.md" in err
     assert h.events == []
@@ -264,3 +264,32 @@ def test_run_create_without_a_gate_is_type_error(h):
     h.repo()
     with pytest.raises(TypeError):
         run_create_ungated(h.ctx(), CreateOptions())
+
+
+def test_refusals_and_skip_warning_name_reviewed_commit_and_head(h, capsys):
+    h.repo()
+    head = git.client.abbrev(git.client.head_sha(h.wt))
+    detail = f"review covers 464a08d, HEAD is {head}"
+    opts = CreateOptions(skip_review="one self review for a pr")
+    assert run_create_ungated(
+        h.ctx(repo="usemaximum/maximum"), opts, self_review=STALE,
+    ) == 1
+    assert f"does not cover HEAD ({detail})" in capsys.readouterr().err
+    assert run_create_ungated(
+        h.ctx(repo="usemaximum/maximum"), CreateOptions(), self_review=STALE,
+    ) == 1
+    assert f"✗ No self-review covers HEAD ({detail})" in capsys.readouterr().err
+    assert run_create_ungated(
+        h.ctx(), CreateOptions(skip_review="one self review per PR only"),
+        self_review=STALE,
+    ) == 0
+    assert (
+        f"(review does not cover HEAD: {detail})" in capsys.readouterr().err
+    )
+    assert run_create_ungated(
+        h.ctx(repo="usemaximum/maximum"), CreateOptions(), self_review=EMPTY_COVERAGE,
+    ) == 1
+    assert (
+        f"review covers an unknown head, HEAD is {head}"
+        in capsys.readouterr().err
+    )

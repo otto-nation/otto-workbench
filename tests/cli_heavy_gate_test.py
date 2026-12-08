@@ -198,3 +198,26 @@ def test_queue_gate_flag_sets_no_queue(monkeypatch):
         label="x", no_queue=True,
     ) is None
     assert flagged == [True]
+
+
+@pytest.mark.parametrize(
+    ("outcome", "retryable"),
+    [(TicketOutcome.TIMED_OUT, True), (TicketOutcome.STUCK, False),
+     (TicketOutcome.CANCELLED, False)],
+)
+def test_only_a_wait_that_ran_out_is_retryable(monkeypatch, tmp_path, outcome, retryable):
+    monkeypatch.setattr(otto_queue.heavy_repos, "is_listed", lambda cwd, repos=None: True)
+
+    @contextmanager
+    def fake_ticket(*a, **k):
+        raise HoldUnavailable(outcome, "refused")
+        yield  # noqa: E402
+
+    monkeypatch.setattr("otto_queue.hold.hold_ticket", fake_ticket)
+    monkeypatch.setattr("cli.otto_queue.machine_policy", lambda: "policy")
+    with pytest.raises(GateUnavailable) as caught:
+        with cli.heavy_gate.open_hold(
+            HeavyWork.COMMIT, cwd=tmp_path, label="x", hooks=True,
+        ):
+            pytest.fail("hold entered")
+    assert caught.value.retryable is retryable

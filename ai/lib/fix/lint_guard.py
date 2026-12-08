@@ -33,14 +33,15 @@ from pathlib import Path
 import core.log
 import core.timeouts
 from config.workbench_config import NestingScope
+from core.exit_codes import ExitCode
 from core.trail import Trail, twarn
 import fix.suite
 
 COMMAND = "validate-nesting"
 
-# validate-nesting's exits: 0 clean, 1 violations, 2 could not run. Spelled
-# where this reads them, since the script owns them.
-_VIOLATIONS_EXIT = 1
+# validate-nesting's exits: 0 clean, 1 violations, 2 could not run. Violations is
+# the registry's generic failure, so it is aliased rather than spelled again.
+_VIOLATIONS_EXIT = ExitCode.FAILURE
 
 
 class LintStatus(StrEnum):

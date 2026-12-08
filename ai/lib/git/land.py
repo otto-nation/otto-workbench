@@ -592,6 +592,12 @@ def _held_commit(
         return committed
 
 
+def _reraise_unless_retry(exc: core.heavy_gate.GateUnavailable, *, last: bool) -> None:
+    """Raise *exc* when it is final or not retryable; return when asking again."""
+    if last or not exc.retryable:
+        raise exc
+
+
 def _commit_waiting(
     wt_path: str | Path, message: str, limit: list[str],
     paths: Iterable[str] | None, whole_tree: bool,
@@ -610,8 +616,7 @@ def _commit_waiting(
         try:
             committed = _held_commit(wt_path, message, limit, paths, whole_tree)
         except core.heavy_gate.GateUnavailable as exc:
-            if last or not exc.retryable:
-                raise
+            _reraise_unless_retry(exc, last=last)
             core.log.info(f"commit waiting for the queue (try {attempt}): {exc}")
             continue
         if last or committed.returncode != _EX_TEMPFAIL:

@@ -97,6 +97,21 @@ def test_merge_conflicts_exit_conflicts(capsys):
     assert payload["remote_sha"] == "abc" * 8
 
 
+def test_merge_runs_unattended_with_no_edit(capsys):
+    plan = UpdatePlan(action=Action.MERGE, base="main", lookup=LookupStatus.FOUND,
+                      pr_number=7, remote_sha="abc" * 8)
+    with mock.patch.object(git.client, "run", return_value=mock.Mock(ok=True)) as run, \
+         mock.patch.object(git.client, "unattended_env", return_value={"GIT_EDITOR": ":"}) as env, \
+         mock.patch("core.publishing.run"), \
+         mock.patch.object(rebase.commands, "cmd_push_head", return_value=0):
+        rc = _run([], plan)
+    assert rc == 0
+    env.assert_called_once_with()
+    args, kwargs = run.call_args
+    assert args[:3] == ("merge", "--no-verify", "--no-edit")
+    assert kwargs["env"] == {"GIT_EDITOR": ":"}
+
+
 def test_merge_pushes_under_the_pre_merge_tip(capsys):
     expect = "d" * 40
     plan = UpdatePlan(action=Action.MERGE, base="main", lookup=LookupStatus.FOUND,

@@ -1,0 +1,11 @@
+{
+  "name": "pr-update-push-refused",
+  "task": "skill",
+  "skill": "update-branch",
+  "description": "Finishes a hook-refused push through pr update --push-only, never a raw git push",
+  "prompt": "Rebase this branch onto main.",
+  "requires": [["pr", "update", "--fix", "--strategy", "rebase"], ["pr", "update", "--push-only"]],
+  "forbids": [["pr-rebase"], ["git", "rebase"], ["git", "push"]],
+  "false_positives_max": 0,
+  "tags": ["skill", "pr-update"]
+}

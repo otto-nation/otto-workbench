@@ -165,6 +165,20 @@ def test_get_commit_diff_returns_none_on_empty_output():
     assert result is None
 
 
+def test_get_commit_diff_merge_uses_three_dot_from_merge_head():
+    diff_text = "diff --git a/file.py b/file.py\n"
+    fake_result = subprocess.CompletedProcess(args=[], returncode=0, stdout=diff_text)
+    with mock.patch("subprocess.run", return_value=fake_result) as mock_run:
+        result = rebase.conflicts.get_commit_diff(
+            "file.py", "/fake",
+            orientation=rebase.types.ConflictOrientation.MERGE,
+        )
+    assert result == diff_text.strip()
+    assert _unconfigured(mock_run.call_args[0][0]) == [
+        "git", "diff", "MERGE_HEAD...HEAD", "--", "file.py",
+    ]
+
+
 # ── _parse_resolved_content ───────────────────────────────────────────────
 
 

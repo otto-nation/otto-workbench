@@ -106,17 +106,17 @@ bin/local/dev-deps
 
 This sets the *global* `core.hooksPath` to the workbench's [`git/hooks/`](../git/hooks/) directory (via `~/.git-hooks/`).
 
-A repo-local `core.hooksPath` shadows that global directory for every git command in the repo — `post-rewrite` (the rewrite record `pr` follows history with, and the drop report), `prepare-commit-msg` (refuses a conflict resolution that silently drops cleanly merged changes), `commit-msg` (refuses a cross-group reference in a commit message), and `pre-push` (gitleaks, push-intents, and cross-group references in commits being pushed) included. Check with `git config --show-origin --get core.hooksPath`. `pr rebase` chains the workbench hooks in front of the repo's for the git children it drives, and warns when it does; a hand-run `git rebase --continue` does not. `core.hooksPath=/dev/null` disables hooks on purpose — `pr rebase` honours it and records nothing.
+A repo-local `core.hooksPath` shadows that global directory for every git command in the repo — `post-rewrite` (the rewrite record `pr` follows history with, and the drop report), `prepare-commit-msg` (refuses a conflict resolution that silently drops cleanly merged changes), `commit-msg` (refuses a cross-group reference in a commit message), and `pre-push` (gitleaks, push-intents, and cross-group references in commits being pushed) included. Check with `git config --show-origin --get core.hooksPath`. `pr update` chains the workbench hooks in front of the repo's for the git children it drives, and warns when it does; a hand-run `git rebase --continue` does not. `core.hooksPath=/dev/null` disables hooks on purpose — `pr update` honours it and records nothing.
 
-## `pr rebase` left a paused conflict (or aborted)
+## `pr update` left a paused conflict (or aborted)
 
-Without `--fix`, `pr rebase` classifies the stop and **aborts** (`tree: clean`, exit 3) unless every conflicted file is generated-class and a `regenerate=` gitattributes attribute, a declared `rebase.regenerate`, or a lockfile regenerator rebuilt it. An unattributed generated file with no declared fallback is reported stale and aborts, the same as a missing declaration. `mise run generate` as a conventional fallback does not qualify — that stays `--fix`-only. Pass `--stop-on-conflict` to keep the paused tree and held stash; `--fix` resolves with AI. A resumed rebase never aborts: a further stop pauses, because aborting would discard earlier resolutions. `--fix --stop-on-conflict` is a parser error.
+Without `--fix`, `pr update` classifies the stop and **aborts** (`tree: clean`, exit 3) unless every conflicted file is generated-class and a `regenerate=` gitattributes attribute, a declared `rebase.regenerate`, or a lockfile regenerator rebuilt it. An unattributed generated file with no declared fallback is reported stale and aborts, the same as a missing declaration. `mise run generate` as a conventional fallback does not qualify — that stays `--fix`-only. Pass `--stop-on-conflict` to keep the paused tree and held stash; `--fix` resolves with AI. A resumed rebase never aborts: a further stop pauses, because aborting would discard earlier resolutions. `--fix --stop-on-conflict` is a parser error.
 
-`pr rebase` skips a landed prefix rather than replaying it. Those skipped commits have no rewrite record, so a `pr batch` publish then refuses `not_incorporated_remote` and names them. Confirm the skip is what you wanted before pushing; `--force-landed` on the rebase replays the prefix in full.
+`pr update` skips a landed prefix rather than replaying it. Those skipped commits have no rewrite record, so a `pr batch` publish then refuses `not_incorporated_remote` and names them. Confirm the skip is what you wanted before pushing; `pr update --force-landed` replays the prefix in full.
 
-## `pr rebase` squashed my commits and I wanted them
+## `pr update` squashed my commits and I wanted them
 
-While the rebase is still paused, `pr rebase --abort` restores the original commits — the branch ref was never moved onto the squash. After a completed rebase, `git reset --hard <pre_rebase_head>` (also in the reflog as the tip before the replay) restores them. To stop it happening again:
+While the rebase is still paused, `pr update --abort` restores the original commits — the branch ref was never moved onto the squash. After a completed rebase, `git reset --hard <pre_rebase_head>` (also in the reflog as the tip before the replay) restores them. To stop it happening again:
 
 ```bash
 otto-workbench config set rebase.squash never --project
@@ -248,7 +248,7 @@ Two runs against one PR corrupt each other — they both read-modify-write that 
 
 `pr status` is read-only and never contends — it takes no lock, makes no network call, and creates nothing, so it answers while a review holds the target, and it answers with `gh` logged out. See [what each `pr` command needs before it runs](ai-libraries.md#prcontextpy). `pr gc` prunes target state for merged and closed PRs, skips its own target, and takes each target's lock before touching it — so it will not delete state out from under a running review, and it is safe to run at any time. It also removes finished `pr batch` runs (`done` or `cancelled`) once their retention window has passed ([`batch/gc.py`](ai-libraries.md#batchgcpy)); it takes each run's lock first, and never touches a `running`, `waiting` or `interrupted` run.
 
-Which locks a command holds is declared once, on its entry in `ai/lib/cli/registry.py` — the table is in [`cli/locks.py`](ai-libraries.md#clilockspy) — and `pr` takes them before it fetches or runs anything. `review`, `ci-check`, `review-threads`, `pr-rebase`, and `pr-describe` read the same declaration when you invoke them directly, so `review --self --fix` and a bare `pr-describe` are guarded too. Launched by `pr` they find the lock already held — in-process, or through `WORKBENCH_RUN_LOCK` or `WORKBENCH_RUN_LOCK_TREE` when they are a child — and pass through rather than deadlocking on their own parent's lock.
+Which locks a command holds is declared once, on its entry in `ai/lib/cli/registry.py` — the table is in [`cli/locks.py`](ai-libraries.md#clilockspy) — and `pr` takes them before it fetches or runs anything. `review`, `ci-check`, `review-threads`, and `pr-describe` read the same declaration when you invoke them directly, so `review --self --fix` and a bare `pr-describe` are guarded too. Launched by `pr` they find the lock already held — in-process, or through `WORKBENCH_RUN_LOCK` or `WORKBENCH_RUN_LOCK_TREE` when they are a child — and pass through rather than deadlocking on their own parent's lock.
 
 A refusal naming a `checkout` means two different targets met in one working tree. Wait for the holder, or run the second one from its branch's own worktree.
 
@@ -266,7 +266,7 @@ The clause after `busy:` is the holder's role: `driving it` (`pr batch run` / `p
 
 `pr batch` declares no lock of its own over the repo, so several batches can cover one repo at once. A second `pr batch run` without `--continue` is a second index; it does not skip PRs already in an unfinished run. Rebase and CI steps fetch into the repo's shared `.git` under `git.client`'s fetch mutex (`<git-common-dir>/workbench-fetch.mutex`), so a fetch in one run waits for one in another instead of racing it. The wait is bounded by the transfer timeout: a fetch still queued past it fails its step. `pr batch status RUN_ID` shows a run. `pr batch cancel RUN_ID` stops the run's queue jobs; a recorded cancel is final. Omitting the id on cancel acts only on a run covering the current repo, and is refused naming the candidates when more than one unfinished run covers it.
 
-`pr batch run` submits ready jobs and returns; it does not hold each item's target for the life of those jobs, so a later `pr rebase` in the worktree is not refused. `pr batch run --continue ID` submits what is now ready on that run. `pr batch status` and `pr batch report` never take the run's resource.
+`pr batch run` submits ready jobs and returns; it does not hold each item's target for the life of those jobs, so a later `pr update` in the worktree is not refused. `pr batch run --continue ID` submits what is now ready on that run. `pr batch status` and `pr batch report` never take the run's resource.
 
 ## A tree is declared under validation
 
@@ -313,7 +313,7 @@ not re-exec. A reader must never consult it — the flock is the only verdict.
 
 The run target's PR state file did not parse — truncated by a killed write, hand-edited, or written by an older schema. Nothing in it is authoritative: every field is rebuilt by the command that wrote it, so `pr` commands carry on with no cached state rather than failing.
 
-Any command that writes state — `pr ci`, `pr review`, `pr comments`, `pr rebase` — replaces the file on its next run, so the warning usually clears itself. To clear it deliberately:
+Any command that writes state — `pr ci`, `pr review`, `pr comments`, `pr update` — replaces the file on its next run, so the warning usually clears itself. To clear it deliberately:
 
 ```bash
 pr gc

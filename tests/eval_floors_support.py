@@ -6,4 +6,4 @@ same stem, model and incident entry, so the three are spelled once here.
 
 STEM = "claude-sonnet"
 MODEL = "sonnet"
-INCIDENT_ENTRY = "pr-rebase-push-refused"
+INCIDENT_ENTRY = "pr-update-push-refused"

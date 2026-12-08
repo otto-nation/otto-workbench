@@ -11,6 +11,21 @@ if str(LIB_DIR) not in sys.path:
 import rebase.types
 
 
+class TestConflictOrientation:
+    def test_values(self):
+        assert rebase.types.ConflictOrientation.REBASE == "rebase"
+        assert rebase.types.ConflictOrientation.MERGE == "merge"
+
+
+class TestRebaseOutcomeStrategy:
+    def test_defaults_to_rebase(self):
+        outcome = rebase.types.RebaseOutcome(target_base="origin/main")
+        assert outcome.strategy == "rebase"
+
+    def test_emitted_includes_strategy(self):
+        assert "strategy" in rebase.types.RebaseOutcome.EMITTED
+
+
 class TestRunMode:
     """RunMode properties resolve correctly."""
 

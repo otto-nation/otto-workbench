@@ -64,7 +64,7 @@ def test_pr_review_mode_flags_resolve_but_not_on_the_bare_review_binary(tmp_path
 
 def test_nested_commands_aliases_and_global_flags_resolve(tmp_path, tools, names):
     text = ("`pr batch run --checkout DIR`\n"
-            "`pr rebase --onto main`\n"
+            "`pr update --onto main`\n"
             "`pr create --draft --repo-dir /wt`\n")
     assert _reasons(tmp_path, text, tools, names) == []
 

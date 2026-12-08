@@ -35,7 +35,8 @@ def test_queues_itself(step, ai, want):
 
 def test_every_step_runs_drafted():
     assert batch.steps.step_argv(Step.REBASE, "pr", "/wt") == \
-        ["pr", "rebase", "--fix", "--no-push", "--no-queue", "--repo-dir", "/wt"]
+        ["pr", "update", "--fix", "--no-push", "--strategy", "rebase",
+         "--no-queue", "--repo-dir", "/wt"]
     assert batch.steps.step_argv(Step.COMMENTS, "pr", "/wt") == \
         ["pr", "comments", "--fix", "--no-queue", "--repo-dir", "/wt"]
     assert batch.steps.step_argv(Step.REVIEW, "pr", "/wt") == \
@@ -48,8 +49,8 @@ def test_no_step_argv_forces_a_rebase():
 
 def test_rebase_argv_passes_fork_point_when_set():
     argv = batch.steps.step_argv(Step.REBASE, "pr", "/wt", fork_point="abc")
-    assert argv == ["pr", "rebase", "--fix", "--no-push", "--fork-point", "abc",
-                    "--no-queue", "--repo-dir", "/wt"]
+    assert argv == ["pr", "update", "--fix", "--no-push", "--strategy", "rebase",
+                    "--fork-point", "abc", "--no-queue", "--repo-dir", "/wt"]
     assert "--force" not in argv
 
 

@@ -153,7 +153,7 @@ Complete a development branch — verify tests, self-review, then open a draft P
 
 ### `/git-workflow`
 
-Git and PR procedures: creating and describing a PR with pr create, the PR template, rebasing with pr rebase, answering review comments, pushing to a branch that has an open PR, keeping a branch fresh, finishing a branch, diagnosing a failed git command, and analysing what a branch holds. TRIGGER when: about to open, describe, update or push to a PR, rebase or resolve conflicts, reply to review comments, start work on an existing branch, or debug a failed push or fetch. SKIP: the always-on prohibitions (never commit on main, never amend, never raw force-push), which are already in context.
+Git and PR procedures: creating and describing a PR with pr create, the PR template, rebasing with pr update, answering review comments, pushing to a branch that has an open PR, keeping a branch fresh, finishing a branch, diagnosing a failed git command, and analysing what a branch holds. TRIGGER when: about to open, describe, update or push to a PR, rebase or resolve conflicts, reply to review comments, start work on an existing branch, or debug a failed push or fetch. SKIP: the always-on prohibitions (never commit on main, never amend, never raw force-push), which are already in context.
 
 ```
 /git-workflow
@@ -575,7 +575,7 @@ Every GitHub write is checked against `github.owners` and refused elsewhere; uns
 
 The user's overrides for publishing anyway are `WORKBENCH_ALLOW_UPSTREAM=1` (target) and `WORKBENCH_ALLOW_CROSS_REF=1` (text). Both are honoured only on user-run Python paths (`gh.client`, Linear, the git hooks); the agent guards never read them, and an agent command that names either is refused.
 
-The global `commit-msg` hook is advisory (`git commit --no-verify` / `-n` skips it). The global `pre-push` hook is the gate: it scans commits new to the destination remote against that destination's owner (`git push --no-verify` skips it). Non-GitHub destinations and unconfigured owners allow. A repo-local `core.hooksPath` (husky and similar) bypasses both hooks, but every push the workbench makes (`pr create`, `pr push`, `pr rebase`, `pr update`, fix passes) runs the pre-push check itself, `--no-verify` or not. Both fail open when the check cannot run. See [`git/hooks/commit-msg`](../git/hooks/commit-msg) and [`git/hooks/pre-push`](../git/hooks/pre-push). Annotated tag messages are not scanned.
+The global `commit-msg` hook is advisory (`git commit --no-verify` / `-n` skips it). The global `pre-push` hook is the gate: it scans commits new to the destination remote against that destination's owner (`git push --no-verify` skips it). Non-GitHub destinations and unconfigured owners allow. A repo-local `core.hooksPath` (husky and similar) bypasses both hooks, but every push the workbench makes (`pr create`, `pr push`, `pr update`, fix passes) runs the pre-push check itself, `--no-verify` or not. Both fail open when the check cannot run. See [`git/hooks/commit-msg`](../git/hooks/commit-msg) and [`git/hooks/pre-push`](../git/hooks/pre-push). Annotated tag messages are not scanned.
 
 ### Which model each phase runs on
 
@@ -815,9 +815,9 @@ Review, comments and CI fixes, and `already_addressed` verdicts, are checked by
 one verify gate before they land or post: [`fix/gate.py`](ai-libraries.md#fixgatepy).
 A verdict the gate could not write down stays unverified and is never demoted.
 
-### What pr rebase replays
+### What pr update replays
 
-`pr rebase` skips a prefix already in the base (`git rebase --onto <base>
+`pr update` skips a prefix already in the base (`git rebase --onto <base>
 <fork-point>`) and may fold the rest into one commit first. `rebase.squash`
 is `auto` (the default), `always`, or `never`; opt out with
 `otto-workbench config set rebase.squash never --project`.
@@ -827,7 +827,7 @@ When a squash happens: [`rebase/squash.py`](ai-libraries.md#rebasesquashpy).
 
 ### Which files the rebase fix pass is allowed to touch
 
-When a rebase's force-push is rejected by a pre-push check, `pr rebase` runs a
+When a rebase's force-push is rejected by a pre-push check, `pr update` runs a
 fix pass over the conflicted files, using the project's own check output as the
 oracle. The candidate list is every file the rebase resolved a conflict in —
 which on a long branch is dozens of files, listed once per conflict rather than
@@ -884,7 +884,7 @@ line predates the comment and cannot be what carried a fix made after it.
 ### A rebase renames the held commit, it does not unpublish it
 
 A fix pass that holds its push records the SHA it committed, and the run that
-clears the hold often comes *after* a rebase — `pr rebase --fix` is what a
+clears the hold often comes *after* a rebase — `pr update --fix` is what a
 supersession warning tells the operator to run. The rewrite leaves that SHA
 resolvable as an object and contained by no branch, the one shape "has this been
 pushed?" answers wrong
@@ -1058,16 +1058,16 @@ is spent). The error names the owning command; retry once that run finishes.
 
 ### pr and the otto-queue
 
-Locked `pr` subcommands wait for an otto-queue slot before they take any lock, so a waiting `pr` holds nothing. Nested heavy holds wait while holding the outer `pr` lock, bounded by `HOLD_WAIT_S` (900s). The class is `cli.needs.ticket_class` (no locks → none; agent/mixed commands → agent, with inner git push / commit / verify taking nested heavy tickets; pure hook-on pushes → heavy; else light). `pr review`, `--fix`, `pr create`, bare `pr rebase`, and AI `pr update` are agent; `pr rebase --push-only`, `pr push`, and non-AI `pr update` (`--stop-on-conflict`, `--strategy merge`) are heavy. `--no-verify` on a pure push is light (the hook is the 1.5 GiB claim); on an agent command it stays agent. `--no-push` and `--abort` are light, as are plain `pr ci` (including `--wait` polling), `comments --finish`, `review --post` and `gc`; `pr update --plan` takes no ticket. These held no ticket before. Class limits: heavy 1 (Linux) / 2 (macOS), overridable by `queue.heavy_max`; agent 4 / 6, overridable by `queue.agent_max`; light is every core but one. An untracked heavy process (a hog) blocks heavy admission until it exits; agent and light still admit. The wait shows as a labelled ticket (`pr comments --fix · repo#123`); `pr batch` supplies its own label. `--no-queue` or `WORKBENCH_PR_NO_QUEUE=1` skips the wait. A process that already holds `OTTO_QUEUE_ENTRY` (nested under another ticket) runs in place. Exit 75 means no slot came in time; 130 means the wait was cancelled (`otto-queue cancel`, the Herdr queue panel, or Ctrl-C). `ci-check` and `review` run bare queue the same way; `pr ci` / `pr review` / `pr fix` calling them in-process do not queue again.
+Locked `pr` subcommands wait for an otto-queue slot before they take any lock, so a waiting `pr` holds nothing. Nested heavy holds wait while holding the outer `pr` lock, bounded by `HOLD_WAIT_S` (900s). The class is `cli.needs.ticket_class` (no locks → none; agent/mixed commands → agent, with inner git push / commit / verify taking nested heavy tickets; pure hook-on pushes → heavy; else light). `pr review`, `--fix`, `pr create`, and AI `pr update` (`--fix`) are agent; `pr update --push-only`, `pr push`, and non-AI `pr update` (`--stop-on-conflict`, bare) are heavy. `--no-verify` on a pure push is light (the hook is the 1.5 GiB claim); on an agent command it stays agent. `--no-push` and `--abort` are light, as are plain `pr ci` (including `--wait` polling), `comments --finish`, `review --post` and `gc`; `pr update --plan` takes no ticket. These held no ticket before. Class limits: heavy 1 (Linux) / 2 (macOS), overridable by `queue.heavy_max`; agent 4 / 6, overridable by `queue.agent_max`; light is every core but one. An untracked heavy process (a hog) blocks heavy admission until it exits; agent and light still admit. The wait shows as a labelled ticket (`pr comments --fix · repo#123`); `pr batch` supplies its own label. `--no-queue` or `WORKBENCH_PR_NO_QUEUE=1` skips the wait. A process that already holds `OTTO_QUEUE_ENTRY` (nested under another ticket) runs in place. Exit 75 means no slot came in time; 130 means the wait was cancelled (`otto-queue cancel`, the Herdr queue panel, or Ctrl-C). `ci-check` and `review` run bare queue the same way; `pr ci` / `pr review` / `pr fix` calling them in-process do not queue again.
 
 ### pr command contracts
 
 What each `pr` command writes to origin or GitHub and how, what each exit means, and the
 next step after one, rendered from the command's `CONTRACT` (`pr <command> --help` prints
-the same text). Lease semantics for `pr rebase` and `pr push` live here and nowhere else.
-To finish a rebase `pr rebase` completed but did not push, run `pr rebase --push-only`;
-after a conflict stop, resolve, `git rebase --continue`, then the same command (the
-stop saved the lease). For a rebase never started by `pr` (no state), add
+the same text). Lease semantics for `pr update` and `pr push` live here and nowhere else.
+To finish an update `pr update` completed but did not push, run `pr update --push-only`;
+after a conflict stop, resolve, `git rebase --continue` or `git merge --continue`, then the same command (the
+stop saved the lease). For an update never started by `pr` (no state), add
 `--expect <full SHA>`.
 
 #### pr create contract
@@ -1131,7 +1131,7 @@ Report CI failures for the branch. --fix diagnoses and applies fixes; --post pus
 
 | Trigger | Writes | Where | How | If refused |
 |---|---|---|---|---|
-| `--fix --post` | a rebase force-push of refs/heads/<branch> (as pr rebase --fix) when behind and not --no-rebase, then the fix commit pushed to refs/heads/<branch> | origin | unless --no-rebase, and only when the branch is behind origin/main: rebase.commands.cmd_start(..., RunMode.FIX) — the same force-push as pr rebase --fix, git push --force-with-lease=refs/heads/<branch>:<expect> (docs/ai-automation.md#pr-rebase-contract). Then git.land.land -> git.push.push of the fix commit (plain, never forced), gated by --post via core.publishing.enabled(). | A paused conflicted rebase skips the fix pass (exit 1). A refused, failed, or aborted rebase continues the fix pass on the current base. A refused or held push leaves the fix commit local (not exit 1 unless the commit itself failed). |
+| `--fix --post` | a rebase force-push of refs/heads/<branch> (as pr update --fix) when behind and not --no-rebase, then the fix commit pushed to refs/heads/<branch> | origin | unless --no-rebase, and only when the branch is behind origin/main: rebase.commands.cmd_start(..., RunMode.FIX) — the same force-push as pr update --fix, git push --force-with-lease=refs/heads/<branch>:<expect> (docs/ai-automation.md#pr-update-contract). Then git.land.land -> git.push.push of the fix commit (plain, never forced), gated by --post via core.publishing.enabled(). | A paused conflicted rebase skips the fix pass (exit 1). A refused, failed, or aborted rebase continues the fix pass on the current base. A refused or held push leaves the fix commit local (not exit 1 unless the commit itself failed). |
 | `--no-verify` | nothing extra: changes how --fix lands locally | this machine | skips the verify gate (an agent exercising each claimed fix against the tree); every fix lands unverified; not git's pre-push hook | n/a — the flag does not write remotely |
 
 **Exit codes**
@@ -1265,46 +1265,49 @@ Run the review and CI fix passes from cached state, then revise the PR descripti
 > `--force` still overrides supersession; prefer `--force-superseded`.
 > Slow or hung? A push that prints '⏱ still pushing <branch>' every minute is slow, not hung: git is waiting on the pre-push hook or the transfer, and the workbench never kills a push (WORKBENCH_PUSH_HEARTBEAT_SECS sets the interval). This repo's own hook bounds each captured step (WORKBENCH_PREPUSH_STEP_TIMEOUT) and names the step it killed. Use --no-verify only for a hook failure already understood (a flake, or a check the branch did not cause), or when pushing a merge commit — never because a push is slow.
 
-#### pr rebase contract
+#### pr update contract
 
-Rebase the branch onto its base, handle conflicts, and force-push the result under an explicit lease. Never edits the PR on GitHub.
+Catch the branch up with its base: rebase or merge-main, chosen mechanically. Never treats a failed GitHub read as no PR. Never edits the PR on GitHub.
 
 **Writes remotely**
 
 | Trigger | Writes | Where | How | If refused |
 |---|---|---|---|---|
-| `(bare invocation)` | refs/heads/<branch> := the rebased HEAD | origin | git push [--no-verify] --force-with-lease=refs/heads/<branch>:<expect>, where <expect> is origin/<branch> as this checkout saw it before the run's own fetch (empty when origin has no such branch, which creates it). The git pre-push hook runs unless --no-verify; the workbench owner check (gh.owner_hooks.refuse_outgoing) runs either way. | origin moved since the lease was taken: git reports stale info, nothing is written, exit 1. Resume line: git ls-remote origin refs/heads/<branch>. A refused pre-push hook leaves the rebase complete and unpushed (JSON force_pushed false). |
-| `--fix` | the same push, after AI conflict resolution | origin | git push [--no-verify] --force-with-lease=refs/heads/<branch>:<expect> (same lease as the bare invocation) | origin moved since the lease was taken: git reports stale info, nothing is written, exit 1. Resume line: git ls-remote origin refs/heads/<branch>. |
-| `--push-only` | refs/heads/<branch> := current HEAD, commits added since the rebase included; no rebase runs | origin | git push [--no-verify] --force-with-lease=refs/heads/<branch>:<expect>, where <expect> is RebaseSummary.lease_expect that the last rebase saved in the target's state.json (a completed run or a conflict stop) | No recorded rebase: exit 1. A recorded empty lease while origin has the branch: exit 1 ('recorded lease is stale'). origin moved since the lease was taken: git reports stale info, nothing is written, exit 1. Resume line: git ls-remote origin refs/heads/<branch>. |
-| `--push-only --expect` | refs/heads/<branch> := current HEAD; no rebase runs | origin | git push [--no-verify] --force-with-lease=refs/heads/<branch>:<expect>, where <expect> is exactly the SHA given (use the full SHA); no recorded rebase is needed | origin moved since the lease was taken: git reports stale info, nothing is written, exit 1. Resume line: git ls-remote origin refs/heads/<branch>. |
+| `(bare invocation)` | refs/heads/<branch> := rebased or merged HEAD | origin | rebase: git push [--no-verify] --force-with-lease=refs/heads/<branch>:<expect>, where <expect> is origin/<branch> as this checkout saw it before the run's own fetch (empty when origin has no such branch, which creates it). merge: cmd_push_head fast-forward of that same pre-fetch tip (verify=False). The git pre-push hook runs unless --no-verify; the workbench owner check (gh.owner_hooks.refuse_outgoing) runs either way. | origin moved since the lease was taken: git reports stale info, nothing is written, exit 1. Resume line: git ls-remote origin refs/heads/<branch>. A refused pre-push hook leaves the update complete and unpushed (JSON force_pushed false). UNKNOWN / MERGED / CLOSED / ambiguous base: nothing written, exit 4 |
+| `--fix` | the same push, after AI conflict resolution | origin | rebase: git push [--no-verify] --force-with-lease=refs/heads/<branch>:<expect> (same lease as the bare invocation). merge: cmd_push_head fast-forward after AI resolve | origin moved since the lease was taken: git reports stale info, nothing is written, exit 1. Resume line: git ls-remote origin refs/heads/<branch>. |
+| `--push-only` | refs/heads/<branch> := current HEAD; no update runs | origin | rebase: git push [--no-verify] --force-with-lease=refs/heads/<branch>:<expect>, where <expect> is RebaseSummary.lease_expect that the last update saved in the target's state.json. merge: cmd_push_head fast-forward under that recorded lease | No recorded update: exit 1. A recorded empty lease while origin has the branch: exit 1 ('recorded lease is stale'). origin moved since the lease was taken: git reports stale info, nothing is written, exit 1. Resume line: git ls-remote origin refs/heads/<branch>. |
+| `--push-only --expect` | refs/heads/<branch> := current HEAD; no update runs | origin | git push [--no-verify] --force-with-lease=refs/heads/<branch>:<expect>, where <expect> is exactly the SHA given (use the full SHA); no recorded update is needed | origin moved since the lease was taken: git reports stale info, nothing is written, exit 1. Resume line: git ls-remote origin refs/heads/<branch>. |
 | `--no-verify` | nothing extra: changes how the push above runs | origin | adds --no-verify to git push, skipping the git pre-push hook; the owner check still runs. For a hook failure already understood — a flake, or a check the branch did not cause | as for the push it modifies |
+| `--plan` | nothing | none | prints the frozen plan as JSON; git fetch is skipped; gh pr view still runs | none |
+| `--no-push` | local rebase or merge only | none | skips the push after a clean replay or merge; saves the lease in state.json | none |
 
 **Exit codes**
 
 | Code | Meaning | Next |
 |---|---|---|
-| `0` | rebased, and pushed unless --no-push (or a one-sided resolution held the push) |  |
-| `1` | pre-flight failure, git error, refused or lost push, missing or stale recorded lease | `read the ✗ line and the Resume line above` → `if the JSON reads "status": "completed" with "force_pushed": false, commit the fix for what the hook named, then: pr rebase --push-only --branch {branch}` → `if prepare-commit-msg refused a paused step, restore the conflict with git checkout -m -- <path>, or if each listed change is superseded: WORKBENCH_ALLOW_DROPPED_CHANGES=1 pr rebase --branch {branch}` |
-| `2` | flags that cannot combine (--push-only with --fix/--abort/--no-push, --expect without --push-only, --fix with --stop-on-conflict) |  |
-| `3` | conflicts need a person; ConflictReport on stdout, its tree says paused or clean | *paused:* `resolve each file in `files` hunk by hunk (never take a side whole)` → `git -C {worktree} add <file> for each resolved file` → `git -C {worktree} rebase --continue (repeat until the rebase finishes)` → `pr rebase --push-only --branch {branch} — pushes under the lease saved at the stop` → `(or let pr finish instead: pr rebase --fix --branch {branch} resumes here)`<br>*clean:* `the rebase was aborted; HEAD is back at pre_rebase_head` → `pr rebase --fix --branch {branch} to resolve with AI, or pr rebase --stop-on-conflict --branch {branch} to pause and resolve by hand` |
-| `4` | refused before changing anything (already landed, unrelated history, conflicts over budget); RefusalReport on stdout | `read `signal` in the JSON — already_landed usually means delete the branch` → `to rebase anyway: pr rebase --force-landed --branch {branch}` |
+| `0` | updated (and pushed unless --no-push or a one-sided resolution held the push), or --plan printed |  |
+| `1` | pre-flight failure, git error, refused or lost push, missing or stale recorded lease | `read the ✗ line and the Resume line above` → `if the JSON reads "status": "completed" with "force_pushed": false, commit the fix for what the hook named, then: pr update --push-only --branch {branch}` → `if prepare-commit-msg refused a paused step, restore the conflict with git checkout -m -- <path>, or if each listed change is superseded: WORKBENCH_ALLOW_DROPPED_CHANGES=1 pr update --branch {branch}` |
+| `2` | unknown flag, invalid combination, or a rebase-only flag on a merge action |  |
+| `3` | conflicts need a person; ConflictReport on stdout, its tree says paused or clean | *paused:* `resolve each file in files hunk by hunk (never take a side whole)` → `git -C {worktree} add <file> for each resolved file` → `git -C {worktree} rebase --continue or git -C {worktree} merge --continue (repeat until the update finishes)` → `pr update --push-only --branch {branch} — pushes under the lease saved at the stop` → `(or let pr finish instead: pr update --fix --branch {branch} resumes here)`<br>*clean:* `the update was aborted; HEAD is back at pre_rebase_head` → `pr update --fix --branch {branch} to resolve with AI, or pr update --stop-on-conflict --branch {branch} to pause and resolve by hand` |
+| `4` | hold (unknown PR, merged/closed, ambiguous base, rebase_with_merges) or rebase refusal (already landed, unrelated history, conflict budget); JSON on stdout | `read reason or `signal` in the JSON` → `unknown_pr: fix gh/auth/network and retry` → `ambiguous_base: pr update --strategy rebase --branch {branch} or pr update --strategy merge --branch {branch}` → `already_landed usually means delete the branch` → `to rebase anyway: pr update --force-landed --branch {branch}` |
 | `75` | another pr run holds this branch or checkout, or no otto-queue slot came in time; retry once it finishes |  |
 | `130` | waiting for an otto-queue slot was cancelled |  |
 
 **Examples**
 
-- `pr rebase --fix` — rebase onto the PR's base, AI-resolve conflicts, force-push under the lease
-- `pr rebase --no-push` — rebase only; the push command is printed
-- `pr rebase --push-only` — push what a --no-push run, or a run whose push failed, left — under its recorded lease
-- `pr rebase --push-only --expect 0123456789abcdef0123456789abcdef01234567` — push a branch finished outside pr, leasing on the SHA origin must hold
-- `pr rebase --stop-on-conflict` — pause on conflicts to resolve by hand
-- `pr rebase --onto origin/release/1.2` — rebase onto a ref, used verbatim
-- `pr rebase --force-landed --fix` — rebase even though the work landed
+- `pr update --plan` — print the decision, change nothing
+- `pr update --strategy merge --branch feat/x` — merge origin/<base> even on a draft
+- `pr update --fix` — rebase or merge, AI-resolve conflicts, push under the lease
+- `pr update --stop-on-conflict` — pause on conflicts to resolve by hand
+- `pr update --push-only` — push what a --no-push run, or a run whose push failed, left
+- `pr update --onto origin/release/1.2` — replay or merge a ref, used verbatim
+- `pr update --abort` — abort an in-progress rebase or merge
 
 **JSON on stdout:**
-- exit 0/1: RebaseOutcome (status, commits_replayed, conflicts_resolved, files_resolved, files_stale, files_one_sided, one_sided_regions, pre_rebase_head, resolution, fork_point, squashed_commits, force_pushed — only when the push ran)
+- exit 0/1: RebaseOutcome (status, strategy, commits_replayed, conflicts_resolved, files_resolved, files_stale, files_one_sided, one_sided_regions, pre_rebase_head, resolution, fork_point, squashed_commits, force_pushed — only when the push ran)
 - exit 3: ConflictReport (status, files, rebase_head, rebase_head_subject, remaining_commits, aborted, tree, classes, files_stale, pre_rebase_head)
 - exit 4: RefusalReport (branch, signal, detail, commits_ahead — a count on the git signals, null on pr_merged, which is asked before checkout, pr_number — set on pr_merged only, status, override)
+- exit 4 hold: UpdatePlan (action, base, hold_reason, remote_sha, lookup, pr_number, pr_url, target_ref, lease_expect, remembered_tip)
 
 | `classes` | Meaning |
 |---|---|
@@ -1316,8 +1319,8 @@ Rebase the branch onto its base, handle conflicts, and force-push the result und
 
 | `tree` | Meaning |
 |---|---|
-| `paused` | the rebase is still in the worktree; what was resolved is staged; an auto-stash is held |
-| `clean` | the rebase was aborted; HEAD is at pre_rebase_head |
+| `paused` | a rebase or merge is still in the worktree; what was resolved is staged; an auto-stash is held |
+| `clean` | the update was aborted; HEAD is at pre_rebase_head |
 
 | `signal` | Meaning |
 |---|---|
@@ -1328,40 +1331,6 @@ Rebase the branch onto its base, handle conflicts, and force-push the result und
 | `conflicts_over_budget` | status conflicts_over_budget: conflicts span more files than automatic resolution should attempt; the rebase was aborted |
 | `resolutions_over_budget` | status conflicts_over_budget: the same files conflict commit after commit, past the AI call budget; the rebase was aborted |
 | `tracker_refused` | status tracker_unread: GitHub was not asked whether the PR merged (budget latch), so landing could not be ruled out |
-
-> AI work waits for an otto-queue slot first (exit 75 if none came in time, 130 if cancelled); --no-queue or WORKBENCH_PR_NO_QUEUE=1 skips it.
-> `--force` is a deprecated alias of `--force-landed`.
-> Slow or hung? A push that prints '⏱ still pushing <branch>' every minute is slow, not hung: git is waiting on the pre-push hook or the transfer, and the workbench never kills a push (WORKBENCH_PUSH_HEARTBEAT_SECS sets the interval). This repo's own hook bounds each captured step (WORKBENCH_PREPUSH_STEP_TIMEOUT) and names the step it killed. Use --no-verify only for a hook failure already understood (a flake, or a check the branch did not cause), or when pushing a merge commit — never because a push is slow.
-
-#### pr update contract
-
-Catch the branch up with its base: rebase or merge-main, chosen mechanically. Never treats a failed GitHub read as no PR.
-
-**Writes remotely**
-
-| Trigger | Writes | Where | How | If refused |
-|---|---|---|---|---|
-| `(bare invocation)` | refs/heads/<branch> := rebased or merged HEAD | origin | rebase path: pr rebase --fix. merge path: git merge --no-verify origin/<base> then pr push --expect <pre-merge origin tip> --no-verify | UNKNOWN / MERGED / CLOSED / ambiguous base: nothing written, exit 4 |
-| `--plan` | nothing | none | prints the frozen plan as JSON; git fetch is skipped; gh pr view still runs | none |
-| `--no-push` | local rebase or merge only | none | skips the push after a clean replay or merge | none |
-
-**Exit codes**
-
-| Code | Meaning | Next |
-|---|---|---|
-| `0` | updated and pushed, or --plan printed |  |
-| `1` | git error, or merge/rebase failed without conflicts |  |
-| `2` | unknown flag or invalid --strategy |  |
-| `3` | merge or rebase conflicts; JSON names files | *merge:* `resolve each file in files hunk by hunk (never take a side whole)` → `git -C {worktree} add <file> for each resolved file` → `git -C {worktree} commit --no-verify (only while MERGE_HEAD exists)` → `pure merge commit: pr push --expect {remote_sha} --no-verify --branch {branch}` → `if extra non-merge commits were added: pr push --expect {remote_sha} --branch {branch}`<br>*merge_local:* `resolve each file in files hunk by hunk (never take a side whole)` → `git -C {worktree} add <file> for each resolved file` → `git -C {worktree} commit --no-verify (only while MERGE_HEAD exists)` → `no origin/<branch> yet: pr create --draft --branch {branch} (pr push never creates a branch)`<br>*rebase:* `pr rebase prints the rebase Next: block; follow that` |
-| `4` | hold: unknown PR, merged/closed, or ambiguous base | `read reason in the JSON` → `unknown_pr: fix gh/auth/network and retry` → `ambiguous_base: pr update --strategy rebase --branch {branch} or pr update --strategy merge --branch {branch}` |
-| `75` | another pr run holds this branch or checkout |  |
-| `130` | waiting for an otto-queue slot was cancelled |  |
-
-**Examples**
-
-- `pr update` — choose and run
-- `pr update --plan` — print the decision, change nothing
-- `pr update --strategy merge --branch feat/x` — merge origin/<base> even on a draft
 
 > AI work waits for an otto-queue slot first (exit 75 if none came in time, 130 if cancelled); --no-queue or WORKBENCH_PR_NO_QUEUE=1 skips it.
 > Slow or hung? A push that prints '⏱ still pushing <branch>' every minute is slow, not hung: git is waiting on the pre-push hook or the transfer, and the workbench never kills a push (WORKBENCH_PUSH_HEARTBEAT_SECS sets the interval). This repo's own hook bounds each captured step (WORKBENCH_PREPUSH_STEP_TIMEOUT) and names the step it killed. Use --no-verify only for a hook failure already understood (a flake, or a check the branch did not cause), or when pushing a merge commit — never because a push is slow.
@@ -1382,7 +1351,7 @@ Push HEAD to origin under a lease on the remote tip you planned from. Never reba
 | Code | Meaning | Next |
 |---|---|---|
 | `0` | pushed, and origin holds HEAD |  |
-| `1` | refused, lost, unverified, or a rebase is in progress | `git -C {worktree} ls-remote origin refs/heads/{branch}` → `if HEAD belongs on top of what origin holds, run pr rebase first; otherwise re-run pr push --expect <that SHA>` |
+| `1` | refused, lost, unverified, or a rebase is in progress | `git -C {worktree} ls-remote origin refs/heads/{branch}` → `if HEAD belongs on top of what origin holds, run pr update first; otherwise re-run pr push --expect <that SHA>` |
 | `2` | --expect missing or empty |  |
 | `75` | another pr run holds this branch or checkout; retry once it finishes |  |
 

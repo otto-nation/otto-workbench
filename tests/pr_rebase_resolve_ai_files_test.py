@@ -424,7 +424,7 @@ def test_resolve_file_conflicts_handles_delete_conflict():
         assert result.files == [filepath]
         mock_delete.assert_called_once_with(
             filepath, "abc123", tmpdir, rebase.types.DeleteSide.THEIRS_DELETED,
-            trail=None,
+            orientation=rebase.types.ConflictOrientation.REBASE, trail=None,
         )
 
 

@@ -6,7 +6,7 @@ One entry per phase, and the entry is the whole declaration — the config key,
 the ``WORKBENCH_AI_*`` override keys, the review directory's filenames and the
 preflight model list are all derived from it, so adding a phase is a member on
 ``Phase`` and a spec here. Not only the review pipeline: the conflict
-resolutions behind ``pr rebase --fix``, the description ``pr describe`` writes,
+resolutions behind ``pr update --fix``, the description ``pr describe`` writes,
 and the thread triage ``pr comments`` runs each resolve their model and thinking
 level from this registry through the same chain, so ``WORKBENCH_AI_REBASE_MODEL``,
 ``WORKBENCH_AI_DESCRIBE_THINKING`` and their siblings set those calls' model and
@@ -285,7 +285,7 @@ _SPECS: tuple[PhaseSpec, ...] = (
         scaling=ItemScaling(turns_per_item=8, turns_cap=40,
                             budget_per_item=0.80, budget_cap=4.0),
     ),
-    # One phase, three ledger labels: pr-rebase asks for conflict resolutions,
+    # One phase, three ledger labels: pr update asks for conflict resolutions,
     # chunked resolutions and stash resolutions. They are the same call sized
     # the same way, and an operator moving the rebase model means all of them.
     # Repairing the checks a rebased branch failed was a fourth until it became

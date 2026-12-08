@@ -11,7 +11,6 @@ LIB_DIR = REPO_ROOT / "ai" / "lib"
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
-import cli.pr_rebase  # noqa: E402
 import core.publishing  # noqa: E402
 import core.report  # noqa: E402
 import git.client  # noqa: E402
@@ -77,7 +76,7 @@ def test_a_one_sided_resolution_holds_the_push_even_when_posting(capsys):
     assert report["files_one_sided"] == ["a.py"] and report["pre_rebase_head"] == "p0"
     assert saved[0].files_one_sided == ["a.py"]
     err = capsys.readouterr().err
-    assert "pr rebase --push-only" in err
+    assert "pr update --push-only" in err
     assert "without --no-push" not in err
 
 

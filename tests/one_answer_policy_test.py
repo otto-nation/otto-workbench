@@ -14,7 +14,7 @@ LIB_DIR = REPO_ROOT / "ai" / "lib"
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
-import cli.pr_rebase  # noqa: E402
+import cli.pr_update  # noqa: E402
 import pr.create  # noqa: E402
 from core.exit_codes import ExitCode  # noqa: E402
 
@@ -44,40 +44,41 @@ def _section(text: str, heading: str) -> str:
 
 
 def _exit1_push_only_finish() -> str:
-    lines = cli.pr_rebase.CONTRACT.next_steps(
+    lines = cli.pr_update.CONTRACT.next_steps(
         int(ExitCode.FAILURE), branch="<branch>",
     )
-    found = [line for line in lines if "pr rebase --push-only" in line]
+    found = [line for line in lines if "pr update --push-only" in line]
     assert found, lines
-    match = re.search(r"pr rebase --push-only", found[0])
+    match = re.search(r"pr update --push-only", found[0])
     assert match, found[0]
     return match.group(0)
 
 
-def test_unpushed_rebase_finish_is_push_only_from_the_contract():
+def test_unpushed_update_finish_is_push_only_from_the_contract():
     finish = _exit1_push_only_finish()
+    assert finish == "pr update --push-only"
     pushing = _section(GIT_OPS.read_text(), "Pushing")
     skill = UPDATE_BRANCH_SKILL.read_text()
     docs = AI_AUTOMATION.read_text()
-
     for prose in (pushing, skill, docs):
-        assert finish in prose
+        assert "pr update --push-only" in prose
+        assert "pr rebase --push-only" not in prose
         assert _BARE_REBASE not in prose
 
 
-def test_a_rebase_request_is_pr_rebase():
+def test_a_rebase_request_is_pr_update():
     rebase = _section(GIT_WORKFLOW.read_text(), "Rebase, Cherry-Pick, Merge Conflicts")
-    assert "is `pr rebase`" in rebase
+    assert "is `pr update --fix --strategy rebase`" in rebase
 
     flags = [
         flag
-        for action in cli.pr_rebase.build_parser()._actions
+        for action in cli.pr_update.build_parser()._actions
         for flag in action.option_strings
     ]
     assert "--squash" not in flags
 
     implementation = _section(SUBAGENTS.read_text(), "Implementation")
-    assert "pr rebase --repo-dir" in implementation
+    assert "pr update --fix --strategy rebase --repo-dir" in implementation
     assert "git rebase" in implementation
 
 

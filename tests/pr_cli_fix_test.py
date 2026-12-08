@@ -372,7 +372,6 @@ _SCRIPT_HANDLERS = {
     "review": "cli.review_entry:main",
     "ci-check": "cli.ci_check:main",
     "pr-describe": "cli.pr_describe:main",
-    "pr-rebase": "cli.pr_rebase:main",
     "review-threads": "cli.review_threads:main",
     "review-post": "cli.review_post:main",
     "review-rebuild": "cli.review_rebuild:main",

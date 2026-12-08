@@ -18,15 +18,15 @@ no `cd`, no `&&`, no `;`. Push `--expect` is the full 40-hex SHA.
 
 | Finding | Command | Action |
 |---|---|---|
-| `conflict_handwritten` | `pr rebase --fix --no-push --repo-dir WT` | `rebase` |
-| `conflict_generated` | `pr rebase --fix --no-push --repo-dir WT` | `rebase_generated` |
+| `conflict_handwritten` | `pr update --fix --no-push --repo-dir WT` | `rebase` |
+| `conflict_generated` | `pr update --fix --no-push --repo-dir WT` | `rebase_generated` |
 | `stale_generated` | guidance note; the lease push stays in `commands` | |
 | `ci_failing` | `pr ci --fix --repo-dir WT` | `ci` |
 | `review_findings` | `pr review --self --fix --repo-dir WT` | `review` |
 | `threads_need_human` | `pr comments --fix --repo-dir WT` | `comments` |
 | `closeout_owed` | `pr comments --finish --post --repo-dir WT` | `closeout` |
 | `ready_to_push` | `publish.plan` push argv | `push` |
-| `push_refused` (`not_incorporated_remote`) | `pr rebase --push-only --expect SHA --repo-dir WT` | `push` |
+| `push_refused` (`not_incorporated_remote`) | `pr update --push-only --expect SHA --repo-dir WT` | `push` |
 | `wrong_branch` | `git -C WT switch <branch>` | `switch_branch` |
 | deferred issue | `pr comments --finish --track ID… --post --repo-dir WT` (on request) | `file_threads_issue` |
 | open review findings | `pr review --self --track ID… --post --repo-dir WT` (on request) | `file_review_issue` |
@@ -429,7 +429,7 @@ def _commands(run: Run, item: Item, findings: list[Finding],
             and item.remote_sha and (repo := _repo_args(item, checkout))):
         nv = ("--no-verify",) if run.no_verify else ()
         commands.append(SessionCommand(
-            ("pr", "rebase", "--push-only", "--expect", item.remote_sha, *nv, *repo),
+            ("pr", "update", "--push-only", "--expect", item.remote_sha, *nv, *repo),
             "push under the planned lease once listed remote commits are confirmed",
             action="push", push=True))
     if filing := _filing_command(item, checkout):
@@ -442,12 +442,12 @@ def _commands(run: Run, item: Item, findings: list[Finding],
 def _command_for(item: Item, finding: Finding, checkout: str | None) -> SessionCommand | None:
     repo = _repo_args(item, checkout)
     if finding.reason is FindingReason.CONFLICT_HANDWRITTEN and repo:
-        return SessionCommand(("pr", "rebase", "--fix", "--no-push", *repo),
+        return SessionCommand(("pr", "update", "--fix", "--no-push", *repo),
                               "resolve hand-written conflicts", action="rebase")
     if finding.reason is FindingReason.CONFLICT_GENERATED and repo:
         return SessionCommand(
-            ("pr", "rebase", "--fix", "--no-push", *repo),
-            "rebuild generated files, or declare `rebase.regenerate` and run `pr rebase --no-push`",
+            ("pr", "update", "--fix", "--no-push", *repo),
+            "rebuild generated files, or declare `rebase.regenerate` and run `pr update --no-push`",
             action="rebase_generated",
         )
     if finding.reason.value in pr.needs_person.NEXT_REASONS and repo:

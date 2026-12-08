@@ -466,6 +466,23 @@ def test_a_paused_rebase_stops_the_fix_pass(tmp_path):
     assert trail.error.call_args[0][0] == "rebase_paused"
 
 
+def test_a_paused_merge_stops_the_fix_pass(tmp_path):
+    trail = MagicMock()
+    report = _report(failures=_ONE_FAILURE, run_number=1)
+    with patch("rebase.ci_fix.rebase_if_behind", return_value=False), \
+         patch("rebase.inspect.rebase_in_progress", return_value=False), \
+         patch("rebase.inspect.merge_in_progress", return_value=True), \
+         patch("fix.engine.run") as run:
+        rc = rebase.ci_fix.run_fix(
+            trail, report,
+            make_ctx(worktree_root=tmp_path, target_dir=tmp_path),
+        )
+
+    assert rc == 1
+    run.assert_not_called()
+    assert trail.error.call_args[0][0] == "rebase_paused"
+
+
 def test_ci_fix_pass_that_checks_nothing_off_is_retried_with_the_hint(tmp_path):
     """The hint is CI's own, not whichever one the diagnosis happens to name.
 

@@ -46,8 +46,9 @@ CREATE = pr.context.WorktreeNeed.CREATE
 
 def test_the_registry_names_every_subcommand():
     assert set(COMMANDS) == {"create", "status", "ci", "review", "comments",
-                             "fix", "rebase", "update", "push", "describe", "stack", "board", "models",
+                             "fix", "update", "push", "describe", "stack", "board", "models",
                              "focus", "batch", "target", "gc"}
+    assert "rebase" not in COMMANDS
 
 
 def test_no_command_is_declared_twice():
@@ -77,13 +78,12 @@ def test_the_delegating_commands_name_their_script():
         "ci": "ci-check",
         "review": "review",
         "comments": "review-threads",
-        "rebase": "pr-rebase",
         "describe": "pr-describe",
     }
 
 
 def test_the_internal_commands_name_no_script():
-    for name in ("create", "status", "fix", "gc", "push", "stack", "board", "models", "focus", "target"):
+    for name in ("create", "status", "fix", "gc", "push", "update", "stack", "board", "models", "focus", "target"):
         assert COMMANDS[name].script is None, name
 
 
@@ -124,7 +124,6 @@ _HANDLERS = {
     "review":   "cli.review_entry:main",
     "comments": "cli.review_threads:main",
     "fix":      "cli.pr_commands:cmd_fix",
-    "rebase":   "cli.pr_rebase:main",
     "update":   "cli.pr_update:main",
     "push":     "cli.pr_push:main",
     "describe": "cli.pr_describe:main",
@@ -168,7 +167,7 @@ def test_the_registry_is_the_only_list_of_subcommands():
 # the order tracks whatever the registry says, which is the one thing the
 # reordering would change.
 _DISPLAY_ORDER = ["create", "status", "ci", "review", "comments",
-                  "fix", "rebase", "update", "push", "describe", "stack", "board", "models",
+                  "fix", "update", "push", "describe", "stack", "board", "models",
                   "focus", "batch", "target", "gc"]
 
 
@@ -225,7 +224,7 @@ def test_the_global_flags_block_is_bare_flags_with_no_argparse_heading():
 # `PARSER_FACTORIES`: deriving the expectation from the thing under test is
 # how a schema test passes while reporting nothing, and these three are the
 # reason `subcommand_schema` exists.
-_COMMANDS_WITH_AN_OUTPUT_CONTRACT = ("ci", "rebase", "describe")
+_COMMANDS_WITH_AN_OUTPUT_CONTRACT = ("ci", "update", "describe")
 
 
 @pytest.mark.parametrize("command", _COMMANDS_WITH_AN_OUTPUT_CONTRACT)
@@ -302,14 +301,14 @@ def test_the_union_schema_still_declares_no_output_contract():
     assert "output_schema" not in cli.schema.tool_schema()
 
 
-def test_rebase_carries_the_exit_codes_that_are_not_failures():
+def test_update_carries_the_exit_codes_that_are_not_failures():
     """A refusal and a conflict are answers, and a consumer must not read
     either as the command having broken."""
-    assert cli.schema.subcommand_schema("rebase")["ok_exit_codes"] == [0, 3, 4]
+    assert cli.schema.subcommand_schema("update")["ok_exit_codes"] == [0, 3, 4]
 
 
 def test_a_contracted_subcommand_schema_carries_exits_and_remote_effects():
-    doc = cli.schema.subcommand_schema("rebase")
+    doc = cli.schema.subcommand_schema("update")
     assert [e["code"] for e in doc["exit_codes"]] == [0, 1, 2, 3, 4, 75, 130]
     assert any(e["trigger"] == "--push-only" for e in doc["remote_effects"])
 
@@ -317,10 +316,10 @@ def test_a_contracted_subcommand_schema_carries_exits_and_remote_effects():
 def test_the_union_schema_carries_contracts_inside_input_schema():
     """MCP clients see inputSchema only, so the contracts ride there."""
     contracts = cli.schema.tool_schema()["input_schema"]["x-contracts"]
-    assert set(contracts) >= {"rebase", "push"}
+    assert set(contracts) >= {"update", "push"}
     assert contracts["push"]["exit_codes"][0] == {"code": 0, "name": "ok",
                                                   "meaning": "pushed, and origin holds HEAD"}
-    assert contracts["rebase"]["ok_exit_codes"] == [0, 3, 4]
+    assert contracts["update"]["ok_exit_codes"] == [0, 3, 4]
 
 
 @pytest.mark.parametrize("command", ["status", "fix", "gc"])
@@ -457,10 +456,10 @@ def test_comments_creates_a_worktree_only_with_fix():
     assert need_for(COMMANDS["comments"], ["--fix", "--finish"]).worktree is FIND
 
 
-def test_rebase_creates_a_worktree_unless_abort_or_push_only():
-    assert need_for(COMMANDS["rebase"], []).worktree is CREATE
-    assert need_for(COMMANDS["rebase"], ["--abort"]).worktree is FIND
-    assert need_for(COMMANDS["rebase"], ["--push-only"]).worktree is FIND
+def test_update_creates_a_worktree_unless_abort_or_push_only():
+    assert need_for(COMMANDS["update"], []).worktree is CREATE
+    assert need_for(COMMANDS["update"], ["--abort"]).worktree is FIND
+    assert need_for(COMMANDS["update"], ["--push-only"]).worktree is FIND
 
 
 def test_fix_always_creates_a_worktree():

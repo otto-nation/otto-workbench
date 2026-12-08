@@ -11,7 +11,7 @@ LIB_DIR = REPO_ROOT / "ai" / "lib"
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
-import cli.pr_rebase  # noqa: E402
+import cli.pr_update  # noqa: E402
 import config.workbench_config  # noqa: E402
 import core.run_lock  # noqa: E402
 import fix.ci  # noqa: E402
@@ -60,10 +60,10 @@ def test_run_lock_scopes_are_target_and_checkout():
 
 
 def test_rebase_parser_exposes_fork_point_flag():
-    """Owner: `rebase.fork_point.FLAG` among `cli.pr_rebase.build_parser()` options."""
+    """Owner: `rebase.fork_point.FLAG` among `cli.pr_update.build_parser()` options."""
     strings = {
         s
-        for a in cli.pr_rebase.build_parser()._actions
+        for a in cli.pr_update.build_parser()._actions
         for s in a.option_strings
     }
     assert rebase.fork_point.FLAG in strings

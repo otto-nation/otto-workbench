@@ -38,7 +38,7 @@ import cli.review_modes
 import pr.context
 from cli.needs import (
     LOCAL, NO_LOCK, NONE, REMOTE, TARGET_AND_CHECKOUT, TARGET_ONLY, Need,
-    ci_need, comments_need, has_flag, rebase_need, update_need,
+    ci_need, comments_need, has_flag, update_need,
 )
 
 if TYPE_CHECKING:
@@ -113,7 +113,7 @@ class CommandSpec:
     parser: str | None = None
 
 
-# `ci_need`, `comments_need` and `rebase_need` live in `cli.needs` because the
+# `ci_need`, `comments_need` and `update_need` live in `cli.needs` because the
 # delegates import them to pass `worktree=` to `pr.context.resolve`. `_create_need`
 # is read only by this table, so it stays beside it.
 def _create_need(argv: Sequence[str]) -> Need:
@@ -161,10 +161,6 @@ _SPECS: tuple[CommandSpec, ...] = (
                      worktree=pr.context.WorktreeNeed.CREATE),
                 handler="cli.pr_commands:cmd_fix",
                 contract="cli.pr_commands:FIX_CONTRACT"),
-    CommandSpec("rebase",   "Rebase onto the branch's base",
-                rebase_need,  script="pr-rebase",
-                handler="cli.pr_rebase:main",
-                contract="cli.pr_rebase:CONTRACT"),
     CommandSpec("update",   "Catch the branch up with its base (rebase or merge-main)",
                 update_need,
                 handler="cli.pr_update:main",

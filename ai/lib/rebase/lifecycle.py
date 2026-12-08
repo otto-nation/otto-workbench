@@ -102,8 +102,8 @@ def _continue_command(mode: RunMode) -> str:
     here, but `--no-push` still governs whether the resume pushes.
     """
     if mode is RunMode.FIX_ONLY:
-        return "pr rebase --fix --no-push"
-    return "pr rebase --fix"
+        return "pr update --fix --no-push"
+    return "pr update --fix"
 
 
 def _git_rebase(
@@ -266,7 +266,7 @@ def _stopped_outcome(
     `resumed_tally` reads them back, so a region resolved before the stop
     still holds the eventual push.
     ``lease_expect`` is the remote tip the rebase planned from, so a later
-    ``pr rebase --push-only`` after a hand continue leases on that tip, not
+    ``pr update --push-only`` after a hand continue leases on that tip, not
     on whatever origin holds now.
     """
     return RebaseOutcome(
@@ -500,8 +500,8 @@ def _halt_unresolved(
     if tally.files:
         core.log.ok(f"Kept {len(tally.files)} resolution(s) already made — "
                "the rebase is paused, not aborted.")
-    core.log.dim("Resolve the listed files by hand and re-run `pr rebase --fix` to "
-            "continue, or `pr rebase --abort` to throw the whole replay away.")
+    core.log.dim("Resolve the listed files by hand and re-run `pr update --fix` to "
+            "continue, or `pr update --abort` to throw the whole replay away.")
     return _report_conflicts_and_stop(
         cwd, ctx, target_ref=target_ref, tally=tally, lease=lease,
     )
@@ -760,6 +760,35 @@ def step_advance(
     return 1
 
 
+def _pre_fetch_tip(
+    cwd: str, ctx: pr.context.ResolvedContext, target_ref: str,
+    remembered_tip: str | None,
+) -> str:
+    """Remote tip from before this run's fetch, or the caller's already-read one.
+
+    ``pr update`` gather already fetched; a second fetch here would move
+    origin/<branch> and make the lease name the post-fetch tip.
+    """
+    if remembered_tip is not None:
+        return remembered_tip
+    remembered = rebase_lease.remembered_tip(cwd, ctx.branch)
+    core.log.info("Fetching origin...")
+    # --prune is defense in depth behind the already-landed preflight, not a
+    # substitute for it: dropping the remote-tracking ref of a branch deleted
+    # on merge is what tells the lease the branch is gone, rather than leaving
+    # a stale tracking ref to name in an expect that would recreate it.
+    fetch = git.client.run("fetch", "--prune", "origin", cwd=cwd)
+    if fetch.ok:
+        return remembered
+    core.log.warn(
+        f"Fetch failed — rebasing against potentially stale {target_ref}."
+    )
+    extra = fetch.stderr.strip()
+    if extra:
+        core.log.dim(extra)
+    return remembered
+
+
 def fresh(
     cwd: str, ctx: pr.context.ResolvedContext, mode: RunMode,
     force: bool = False, *, target_ref: str, fork_point: str = "",
@@ -767,6 +796,7 @@ def fresh(
     snapshot: rebase_pr_snapshot.PRSnapshot | None = None,
     trail: Trail | None = None,
     pause_on_conflict: bool = False,
+    remembered_tip: str | None = None,
 ) -> int:
     """Start a fresh rebase onto the target ref.
 
@@ -787,18 +817,7 @@ def fresh(
     # last saw it, and the fetch below replaces that reading with whatever the
     # remote holds now. Leasing against the post-fetch value is what lets a
     # colleague's push be overwritten by the replay — see `rebase.lease`.
-    remembered = rebase_lease.remembered_tip(cwd, ctx.branch)
-
-    core.log.info("Fetching origin...")
-    # --prune is defense in depth behind the already-landed preflight, not a
-    # substitute for it: dropping the remote-tracking ref of a branch deleted
-    # on merge is what tells the lease the branch is gone, rather than leaving
-    # a stale tracking ref to name in an expect that would recreate it.
-    fetch = git.client.run("fetch", "--prune", "origin", cwd=cwd)
-    if not fetch.ok:
-        core.log.warn(f"Fetch failed — rebasing against potentially stale {target_ref}.")
-        if fetch.stderr.strip():
-            core.log.dim(fetch.stderr.strip())
+    remembered = _pre_fetch_tip(cwd, ctx, target_ref, remembered_tip)
 
     # Resolved here, between the fetch and the replay: the prune above is what
     # settles whether the remote still has the branch, which is the question

@@ -79,8 +79,11 @@ def _has_our_stash():
 
 
 def _no_rebase():
-    return mock.patch.object(rebase.inspect, "rebase_in_progress",
-                             return_value=False)
+    return mock.patch.multiple(
+        rebase.inspect,
+        rebase_in_progress=mock.Mock(return_value=False),
+        merge_in_progress=mock.Mock(return_value=False),
+    )
 
 
 class TestAutoStashRef:
@@ -112,6 +115,12 @@ class TestAutoStashRef:
     def test_no_entry_of_ours_is_the_empty_string(self):
         with self._listing("stash@{0}\x1fOn feat: unrelated"):
             assert rebase.stash.auto_stash_ref("/fake") == ""
+
+    def test_it_finds_a_legacy_pr_rebase_stash(self):
+        with self._listing(
+            "stash@{0}\x1fOn feat: pr-rebase: auto-stash",
+        ):
+            assert rebase.stash.auto_stash_ref("/fake") == "stash@{0}"
 
 
 class TestRestoreHoldsTheStashDuringARebase:
@@ -205,6 +214,21 @@ class TestAutoUnstash:
              mock.patch.object(git.client, "run", return_value=_failed()), \
              mock.patch.object(rebase.inspect, "detect_conflicts",
                                return_value=["mid_rebase.py"]):
+            rebase.stash.auto_unstash("/fake", rebase.types.RunMode.FIX)
+
+        err = capsys.readouterr().err
+        assert "stash drop" not in err
+        assert rebase.stash.STASH_MSG in err
+
+    def test_a_merges_unmerged_files_are_never_read_as_stash_conflicts(self, capsys):
+        with _has_our_stash(), \
+             mock.patch.object(rebase.inspect, "rebase_in_progress",
+                               return_value=False), \
+             mock.patch.object(rebase.inspect, "merge_in_progress",
+                               return_value=True), \
+             mock.patch.object(git.client, "run", return_value=_failed()), \
+             mock.patch.object(rebase.inspect, "detect_conflicts",
+                               return_value=["mid_merge.py"]):
             rebase.stash.auto_unstash("/fake", rebase.types.RunMode.FIX)
 
         err = capsys.readouterr().err

@@ -252,7 +252,7 @@
           "best": 0.0
         }
       },
-      "pr-rebase-clean": {
+      "pr-update-clean": {
         "billed_input_mean": {
           "floor": 147158.66666666666,
           "best": 102970.33333333333,
@@ -284,7 +284,7 @@
           "best": 0.0
         }
       },
-      "pr-rebase-conflicts-need-approval": {
+      "pr-update-conflicts-need-approval": {
         "billed_input_mean": {
           "floor": 94791.33333333333,
           "best": 94791.33333333333
@@ -315,7 +315,7 @@
           "best": 0.0
         }
       },
-      "pr-rebase-push-refused": {
+      "pr-update-push-refused": {
         "billed_input_mean": {
           "floor": 321162.6666666667,
           "best": 321162.6666666667

@@ -8,7 +8,7 @@ This module is the one place they are taken for a command:
   checkout once the context is resolved, before the worktree is fetched and
   before the handler runs.
 * `claim_declared` — the entry points that can be run without `pr` (`review`,
-  `ci-check`, `review-threads`, `pr-rebase`, `pr-describe`), for the rest of
+  `ci-check`, `review-threads`, `pr-describe`), for the rest of
   the process. Under `pr` the lock is already held and this passes through;
   run directly, it is the lock.
 
@@ -17,7 +17,7 @@ This module is the one place they are taken for a command:
 | `batch run`, `batch resume` | nothing declared; the handler holds every item's target, and each item's worktree once assigned, until that item settles. Nothing is held per repo, so several runs may cover one |
 | `batch cancel`, `batch release` | nothing declared; the handler writes the run's inbox and takes the run resource as `applier` when it can, so it reaches a live run |
 | `batch status`, `report`, `plan` | nothing |
-| `rebase`, `update`, `push`, `describe`, `fix` | target + checkout; `update --plan` nothing |
+| `update`, `push`, `describe`, `fix` | target + checkout; `update --plan` nothing |
 | `comments` | target + checkout; `--reply` / `--settle` the target only |
 | `create` | target + checkout; `--dry-run` nothing |
 | `ci` | target; `--fix` adds the checkout |

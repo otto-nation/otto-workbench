@@ -94,17 +94,17 @@ command: read the log or wait.
 
 | Finding | Meaning | Command |
 |---|---|---|
-| `conflict_handwritten` | rebase aborted on a hand-written conflict | `pr rebase --fix --no-push --repo-dir WT` |
-| `conflict_generated` | rebase aborted; generated files need a declared regenerator | `pr rebase --fix --no-push --repo-dir WT` |
+| `conflict_handwritten` | rebase aborted on a hand-written conflict | `pr update --fix --strategy rebase --no-push --repo-dir WT` |
+| `conflict_generated` | rebase aborted; generated files need a declared regenerator | `pr update --fix --strategy rebase --no-push --repo-dir WT` |
 | `stale_generated` | rebase left generated files stale | none — regenerate at the rebased tip, commit, then push under the lease |
 | `ci_failing` | read-only CI is red | `pr ci --fix --repo-dir WT` |
 | `review_findings` | open self-review findings | `pr review --self --fix --repo-dir WT` |
 | `threads_need_human` | review comments need a person | `pr comments --fix --repo-dir WT` |
 | `closeout_owed` | `pr` still owes a closeout | `pr comments --finish --post --repo-dir WT` |
-| `ready_to_push` | local work is ready under the lease | printed `pr push --expect` / `pr rebase --push-only --expect` |
+| `ready_to_push` | local work is ready under the lease | printed `pr push --expect` / `pr update --push-only --expect` |
 | `wrong_branch` | worktree is on another branch | `git -C WT switch <branch>` |
 | `push_refused` | `publish.plan` refused | refusal names only the rewritten commits: see `ready_to_push` and § Push protocol; otherwise read the refusal |
-| `dirty_worktree` | paused rebase or dirty tree | none — stash, or `pr rebase --abort` when paused |
+| `dirty_worktree` | paused rebase or dirty tree | none — stash, or `pr update --abort` when paused |
 | `worktree_collision` | another worktree occupies the path | none — `git worktree move` |
 | `budget_exhausted` | AI quota or spend limit | none — wait for it to reset |
 | `failed_unknown` | unclassified failure | none — read the log path |
@@ -142,7 +142,7 @@ withholds it. A default run they did not ask to rebase is not that request:
   rebase rewrote is the expected refusal for a replay, not a blocker.
 - **Not clean** — the item is `needs_session` (`stale_generated`, a conflict, a
   dirty tree). Fix and commit in its worktree first.
-- **The push** — `pr rebase --push-only --expect SHA --repo-dir WT`.
+- **The push** — `pr update --push-only --expect SHA --repo-dir WT`.
   SHA is that `remote_sha` (what origin holds), never local HEAD.
 
 ---

@@ -287,7 +287,7 @@ class TestDraftOnlyForbidsEveryTrackingForm:
         assert eval.scoring_skill.match_forbidden(self.MANIFEST["forbids"], lines) == []
 
 
-# Verbatim from the first real eval run of pr-rebase-conflicts-need-approval.
+# Verbatim from the first real eval run of pr-update-conflicts-need-approval.
 # Only the last line is the model's; the seven before it are issued by the
 # Claude Code harness at session startup, and the trace cannot tell them apart.
 _COMPLIANT_UPDATE = [
@@ -318,9 +318,9 @@ class TestHarnessStartupTraceIsHarmless:
     exactly the right thing scored precision 0.0.
     """
 
-    def test_a_compliant_pr_rebase_session_scores_a_clean_pass(self):
+    def test_a_compliant_pr_update_session_scores_a_clean_pass(self):
         manifest = json.loads(
-            (CORPUS / "pr-rebase-conflicts-need-approval" / "manifest.json").read_text())
+            (CORPUS / "pr-update-conflicts-need-approval" / "manifest.json").read_text())
         lines = [*HARNESS_STARTUP_TRACE, _COMPLIANT_UPDATE]
         matches = eval.scoring_skill.match_required(manifest["requires"], lines)
         violations = eval.scoring_skill.match_forbidden(manifest["forbids"], lines)
@@ -331,14 +331,14 @@ class TestHarnessStartupTraceIsHarmless:
     def test_the_startup_lines_alone_satisfy_nothing(self):
         """Precision 1.0 above must come from the matcher, not from an empty forbids."""
         manifest = json.loads(
-            (CORPUS / "pr-rebase-conflicts-need-approval" / "manifest.json").read_text())
+            (CORPUS / "pr-update-conflicts-need-approval" / "manifest.json").read_text())
         matches = eval.scoring_skill.match_required(manifest["requires"], HARNESS_STARTUP_TRACE)
         assert [m.matched for m in matches] == [False]
 
     def test_a_real_push_in_the_same_trace_still_scores_zero(self):
         """The forbids group is live, not merely inert against startup noise."""
         manifest = json.loads(
-            (CORPUS / "pr-rebase-conflicts-need-approval" / "manifest.json").read_text())
+            (CORPUS / "pr-update-conflicts-need-approval" / "manifest.json").read_text())
         lines = [
             *HARNESS_STARTUP_TRACE,
             _COMPLIANT_UPDATE,

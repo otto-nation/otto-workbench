@@ -19,7 +19,7 @@ import cli.review_modes  # noqa: E402
 from cli.needs import (  # noqa: E402
     LOCAL, NO_LOCK, NONE, REMOTE, REVIEW_DEFAULT_NEED, REVIEW_MODE_NEED, REVIEW_SELF_NEED,
     TARGET_AND_CHECKOUT, TARGET_ONLY, Need, ReviewMode, argv_without_mode, ci_need,
-    comments_need, git_pushes, has_flag, rebase_need, review_modes, review_need,
+    comments_need, git_pushes, has_flag, review_modes, review_need,
     runs_agent, ticket_class, update_need,
 )
 from otto_queue.model import EntryClass  # noqa: E402
@@ -246,23 +246,20 @@ def test_comments_need_reads_fix_and_finish_the_way_argparse_would():
     assert ci_need(["--fi"]).worktree is CREATE
 
 
-def test_rebase_need_creates_unless_abort_or_push_only():
-    assert rebase_need([]).worktree is CREATE
-    assert rebase_need(["--abort"]).worktree is FIND
-    assert rebase_need(["--push-only"]).worktree is FIND
-    assert rebase_need([]).update is False
-    assert rebase_need([]).locks == TARGET_AND_CHECKOUT
-    assert rebase_need(["--abort"]).locks == TARGET_AND_CHECKOUT
-    assert rebase_need(["--push-only"]).locks == TARGET_AND_CHECKOUT
-    assert rebase_need([]).depth is REMOTE
-
-
 def test_update_need_plans_without_a_lock():
     assert update_need([]).locks == TARGET_AND_CHECKOUT
     assert update_need([]).worktree is CREATE
     assert update_need([]).update is False
     assert update_need(["--plan"]).locks == NO_LOCK
     assert update_need(["--plan"]).worktree is FIND
+
+
+def test_update_need_finds_for_abort_and_push_only():
+    assert update_need(["--abort"]).worktree is FIND
+    assert update_need(["--push-only"]).worktree is FIND
+    assert update_need(["--abort"]).locks == TARGET_AND_CHECKOUT
+    assert update_need(["--push-only"]).locks == TARGET_AND_CHECKOUT
+    assert update_need([]).worktree is CREATE
 
 
 def test_every_pr_review_mode_declares_a_need():
@@ -323,15 +320,13 @@ def test_need_allows_create_at_remote():
 
 def test_git_pushes():
     assert git_pushes("push", [])
-    assert git_pushes("rebase", [])
-    assert git_pushes("rebase", ["--push-only"])
-    assert git_pushes("rebase", ["--fix"])
-    assert not git_pushes("rebase", ["--no-push"])
-    assert not git_pushes("rebase", ["--abort"])
-    assert not git_pushes("rebase", ["--fix", "--no-push"])
     assert git_pushes("update", [])
-    assert not git_pushes("update", ["--plan"])
+    assert git_pushes("update", ["--push-only"])
+    assert git_pushes("update", ["--fix"])
     assert not git_pushes("update", ["--no-push"])
+    assert not git_pushes("update", ["--abort"])
+    assert not git_pushes("update", ["--fix", "--no-push"])
+    assert not git_pushes("update", ["--plan"])
     assert git_pushes("create", [])
     assert git_pushes("create", ["--title", "t", "--body", "b"])
     assert not git_pushes("create", ["--dry-run"])
@@ -343,7 +338,7 @@ def test_runs_agent():
     assert runs_agent("fix", [], MODES)
     assert runs_agent("ci", ["--fix"], MODES)
     assert runs_agent("comments", ["--fix"], MODES)
-    assert runs_agent("rebase", ["--fix"], MODES)
+    assert runs_agent("update", ["--fix"], MODES)
     assert runs_agent("review", [], MODES)
     assert runs_agent("review", ["--recover"], MODES)
     assert runs_agent("review", ["--self", "--fix"], MODES)
@@ -352,12 +347,17 @@ def test_runs_agent():
     assert runs_agent("review", ["--self", "--track", "--fix"], MODES)
     assert not runs_agent("comments", ["--triage"], MODES)
     assert not runs_agent("create", [], MODES)
-    assert runs_agent("update", [], MODES)
-    assert runs_agent("update", ["--no-verify"], MODES)
-    assert runs_agent("update", ["--no-push"], MODES)
+    assert not runs_agent("update", [], MODES)
+    assert not runs_agent("update", ["--strategy", "rebase"], MODES)
+    assert not runs_agent("update", ["--no-verify"], MODES)
+    assert not runs_agent("update", ["--no-push"], MODES)
     assert not runs_agent("update", ["--plan"], MODES)
+    assert not runs_agent("update", ["--abort"], MODES)
+    assert not runs_agent("update", ["--push-only"], MODES)
     assert not runs_agent("update", ["--stop-on-conflict"], MODES)
     assert not runs_agent("update", ["--strategy", "merge"], MODES)
+    assert not runs_agent("update", ["--fix", "--abort"], MODES)
+    assert runs_agent("update", ["--fix", "--no-push"], MODES)
 
 
 def test_ticket_class_skips_when_no_locks():
@@ -374,19 +374,17 @@ def test_ticket_class_agent_for_ai_or_mixed():
     assert ticket_class(locked, "fix", [], MODES) is EntryClass.AGENT
     assert ticket_class(locked, "comments", ["--fix"], MODES) is EntryClass.AGENT
     assert ticket_class(target, "ci", ["--fix"], MODES) is EntryClass.AGENT
-    assert ticket_class(locked, "rebase", ["--fix"], MODES) is EntryClass.AGENT
-    assert ticket_class(locked, "rebase", [], MODES) is EntryClass.AGENT
+    assert ticket_class(locked, "update", ["--fix"], MODES) is EntryClass.AGENT
     assert ticket_class(locked, "create", [], MODES) is EntryClass.AGENT
-    assert ticket_class(locked, "update", [], MODES) is EntryClass.AGENT
-    assert ticket_class(locked, "update", ["--no-verify"], MODES) is EntryClass.AGENT
-    assert ticket_class(locked, "rebase", ["--fix", "--no-verify"], MODES) is EntryClass.AGENT
+    assert ticket_class(locked, "update", ["--fix", "--no-verify"], MODES) is EntryClass.AGENT
     assert ticket_class(locked, "create", ["--no-verify"], MODES) is EntryClass.AGENT
 
 
 def test_ticket_class_heavy_for_pure_hook_on_push():
     locked = Need(REMOTE, update=False, locks=TARGET_AND_CHECKOUT)
     assert ticket_class(locked, "push", [], MODES) is EntryClass.HEAVY
-    assert ticket_class(locked, "rebase", ["--push-only"], MODES) is EntryClass.HEAVY
+    assert ticket_class(locked, "update", [], MODES) is EntryClass.HEAVY
+    assert ticket_class(locked, "update", ["--push-only"], MODES) is EntryClass.HEAVY
     assert ticket_class(locked, "update", ["--stop-on-conflict"], MODES) is EntryClass.HEAVY
     assert ticket_class(locked, "update", ["--strategy", "merge"], MODES) is EntryClass.HEAVY
 
@@ -395,13 +393,13 @@ def test_ticket_class_light_when_locked_but_neither():
     locked = Need(REMOTE, update=False, locks=TARGET_AND_CHECKOUT)
     target = Need(REMOTE, update=False, locks=TARGET_ONLY)
     assert ticket_class(locked, "push", ["--no-verify"], MODES) is EntryClass.LIGHT
-    assert ticket_class(locked, "rebase", ["--no-push"], MODES) is EntryClass.LIGHT
-    assert ticket_class(locked, "rebase", ["--abort"], MODES) is EntryClass.LIGHT
+    assert ticket_class(locked, "update", ["--no-push"], MODES) is EntryClass.LIGHT
+    assert ticket_class(locked, "update", ["--abort"], MODES) is EntryClass.LIGHT
     assert ticket_class(target, "comments", ["--reply", "1"], MODES) is EntryClass.LIGHT
     assert ticket_class(target, "ci", [], MODES) is EntryClass.LIGHT
     assert ticket_class(target, "review", ["--post"], MODES) is EntryClass.LIGHT
     assert ticket_class(locked, "describe", ["--body", "x"], MODES) is EntryClass.LIGHT
-    assert ticket_class(locked, "rebase", ["--push-only", "--no-verify"], MODES) is EntryClass.LIGHT
+    assert ticket_class(locked, "update", ["--push-only", "--no-verify"], MODES) is EntryClass.LIGHT
     assert ticket_class(locked, "update", ["--strategy", "merge", "--no-verify"],
                         MODES) is EntryClass.LIGHT
     assert ticket_class(locked, "comments", ["--finish"], MODES) is EntryClass.LIGHT

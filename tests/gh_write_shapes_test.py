@@ -157,3 +157,9 @@ def test_a_graphql_query_read_from_a_file_is_a_write():
 ])
 def test_a_reparsed_string_is_expanded_into_its_statements(command, expanded):
     assert gh.write_shapes.statements(command) == expanded
+
+
+def test_pr_update_is_not_classified_as_a_github_write_when_args_name_review():
+    """`update` is a workbench subcommand; `--branch review` is not `pr review`."""
+    assert not gh.write_shapes.command_is_write("pr update --branch review")
+    assert not gh.write_shapes.command_is_write("pr update --branch create")

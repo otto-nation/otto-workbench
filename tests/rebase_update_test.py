@@ -5,6 +5,7 @@ from pathlib import Path
 from unittest import mock
 
 import pytest
+from conftest import commit_all, git_in, git_out, init_repo
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LIB_DIR = REPO_ROOT / "ai" / "lib"
@@ -123,3 +124,51 @@ class TestGatherFetch:
             facts = gather("/wt", ctx, fetch=False)
         run.assert_not_called()
         assert facts.default_branch == "main"
+        assert facts.target_ref == "origin/main"
+
+    def test_gather_lease_is_the_pre_fetch_tip(self, tmp_path):
+        origin = init_repo(tmp_path / "origin")
+        (origin / "f.txt").write_text("a\n")
+        commit_all(origin, "a")
+        git_in(origin, "checkout", "-b", "feat")
+        (origin / "f.txt").write_text("feat-a\n")
+        commit_all(origin, "feat-a")
+        sha_a = git_out(origin, "rev-parse", "HEAD").strip()
+
+        local = tmp_path / "local"
+        git_in(tmp_path, "clone", "-q", "--branch", "feat", str(origin), str(local))
+
+        (origin / "f.txt").write_text("feat-b\n")
+        commit_all(origin, "feat-b")
+        sha_b = git_out(origin, "rev-parse", "HEAD").strip()
+        assert sha_a != sha_b
+
+        ctx = mock.Mock(branch="feat", pr_number=0)
+        with mock.patch("rebase.pr_snapshot.fetch",
+                        return_value=PRSnapshot(lookup=LookupStatus.NO_PR)), \
+             mock.patch("git.topology.default_branch", return_value="main"), \
+             mock.patch("pr.context.base_branch", return_value="main"):
+            facts = gather(str(local), ctx, fetch=True)
+
+        assert facts.lease_expect == sha_a
+        assert facts.remote_sha == sha_b
+        assert facts.target_ref == "origin/main"
+
+    def test_gather_onto_is_verbatim_target_ref(self, tmp_path):
+        origin = init_repo(tmp_path / "origin")
+        (origin / "f.txt").write_text("a\n")
+        commit_all(origin, "a")
+        git_in(origin, "checkout", "-b", "feat")
+        (origin / "f.txt").write_text("feat\n")
+        commit_all(origin, "feat")
+        local = tmp_path / "local"
+        git_in(tmp_path, "clone", "-q", "--branch", "feat", str(origin), str(local))
+
+        ctx = mock.Mock(branch="feat", pr_number=0)
+        with mock.patch("rebase.pr_snapshot.fetch",
+                        return_value=PRSnapshot(lookup=LookupStatus.NO_PR)), \
+             mock.patch("git.topology.default_branch", return_value="main"), \
+             mock.patch("pr.context.base_branch", return_value="main"):
+            facts = gather(str(local), ctx, fetch=False, onto="origin/feat")
+
+        assert facts.target_ref == "origin/feat"

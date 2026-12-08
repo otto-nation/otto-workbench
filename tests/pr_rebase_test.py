@@ -1,4 +1,4 @@
-"""Tests for cli.pr_rebase: the published schema, cmd_start, main and cmd_push."""
+"""Tests for cli.pr_update: the published schema, cmd_start, main and cmd_push."""
 
 import json
 import sys
@@ -14,7 +14,7 @@ LIB_DIR = REPO_ROOT / "ai" / "lib"
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
-import cli.pr_rebase  # noqa: E402
+import cli.pr_update  # noqa: E402
 import rebase.commands  # noqa: E402
 
 import git.topology  # noqa: E402
@@ -25,8 +25,11 @@ import rebase.lifecycle  # noqa: E402
 import rebase.stash  # noqa: E402
 import rebase.target  # noqa: E402
 import rebase.pr_snapshot  # noqa: E402
+import rebase.update  # noqa: E402
 import pr.context  # noqa: E402
 import core.run_lock
+from rebase.pr_snapshot import LookupStatus  # noqa: E402
+from rebase.update import Action, UpdatePlan  # noqa: E402
 
 from pr_rebase_support import _pushed, _lands, _TARGET, _OTHER_BASE, _OTHER_TARGET
 
@@ -40,8 +43,8 @@ def _no_recorded_rebase(monkeypatch):
 
 def _tool_schema(capsys) -> dict:
     """The --tool-schema document, which parse_args prints before resolving."""
-    with mock.patch("sys.argv", ["pr-rebase", "--tool-schema"]), pytest.raises(SystemExit):
-        cli.pr_rebase.main()
+    with mock.patch("sys.argv", ["pr-update", "--tool-schema"]), pytest.raises(SystemExit):
+        cli.pr_update.main()
     return json.loads(capsys.readouterr().out)
 
 
@@ -56,7 +59,7 @@ def test_force_is_published_in_the_input_schema(capsys):
 
 
 def test_main_threads_force_into_cmd_start():
-    exit_code, _, mock_start = _run_main(0, "--force")
+    exit_code, _, mock_start = _run_main(0, "--force-landed")
 
     assert exit_code == 0
     assert mock_start.call_args.kwargs["force"] is True
@@ -96,29 +99,34 @@ def test_main_lets_onto_override_every_probe():
 
 def test_main_threads_one_ref_into_both_commands():
     """cmd_push records the base, so a second resolution could disagree."""
-    _, mock_push, mock_start = _run_main(0, "--push", default_branch="master")
+    _, mock_push, mock_start = _run_main(0, default_branch="master")
 
     assert mock_start.call_args.kwargs["target_ref"] == "origin/master"
     assert mock_push.call_args.kwargs["target_ref"] == "origin/master"
 
 
 def test_main_resolves_the_target_ref_once():
-    """Each resolution can hit the GitHub API, and both answers must agree."""
-    with mock.patch.object(rebase.target, "resolve_target_ref",
-                           return_value=_TARGET) as resolve:
-        _run_main(0)
-
-    resolve.assert_called_once()
+    """gather runs once; cmd_start and cmd_push share its target_ref."""
+    _, mock_push, mock_start = _run_main(0)
+    mock_start.assert_called_once()
+    mock_push.assert_called_once()
+    assert mock_start.call_args.kwargs["target_ref"] == mock_push.call_args.kwargs["target_ref"]
 
 
 def test_main_aborts_without_asking_the_network():
     """Abort is the escape hatch for a hung rebase — it cannot need a round trip."""
-    with mock.patch.object(rebase.types, "recorded_target_base",
+    fake_ctx = mock.MagicMock()
+    fake_ctx.require_worktree.return_value = Path("/fake")
+    with mock.patch.object(pr.context, "resolve", return_value=fake_ctx), \
+         mock.patch.object(rebase.types, "recorded_target_base",
                            return_value="origin/release/1.2"), \
          mock.patch.object(rebase.target, "resolve_target_ref") as resolve, \
+         mock.patch.object(rebase.update, "gather") as gather, \
+         mock.patch.object(cli.pr_update, "Trail") as trail_cls, \
          mock.patch.object(rebase.commands, "cmd_abort", return_value=0) as abort:
-        _run_main(0, "--abort")
-
+        trail_cls.start.return_value = mock.MagicMock()
+        assert cli.pr_update.main(["--abort"]) == 0
+    gather.assert_not_called()
     resolve.assert_not_called()
     assert abort.call_args.kwargs["target_ref"] == "origin/release/1.2"
 
@@ -242,15 +250,9 @@ def _run_main(cmd_start_rc: int, *flags: str,
               ) -> tuple[int, mock.MagicMock, mock.MagicMock]:
     """Run main() with the given flags. Returns (exit_code, cmd_push, cmd_start).
 
-    The target-ref resolution runs for real off the two probes it consults, so
-    a test can move the repo's trunk or the PR's base and watch what main()
-    hands the commands.
-
-    The lock is stubbed rather than taken. A MagicMock's `target_dir` is a
-    MagicMock, and `main()` now hands it to a lock that creates the directory —
-    which, left real, writes a `MagicMock/mock.target_dir/<id>/` tree into
-    whatever directory the suite happens to run from. What main() does with the
-    lock is pinned in run_lock_test and the pr_cli suites against real paths.
+    gather/choose are stubbed to a rebase plan whose target_ref follows the
+    same origin/<base> rule the real chooser uses, so tests can still move
+    the trunk or the PR base and watch what main() hands the commands.
     """
     fake_ctx = mock.MagicMock()
     fake_ctx.worktree_root = Path("/fake")
@@ -258,28 +260,36 @@ def _run_main(cmd_start_rc: int, *flags: str,
     fake_trail = mock.MagicMock()
     fake_trail.__enter__ = mock.Mock(return_value=fake_trail)
     fake_trail.__exit__ = mock.Mock(return_value=False)
+    base = pr_base or default_branch
+    onto = None
+    tokens = list(flags)
+    if "--onto" in tokens:
+        onto = tokens[tokens.index("--onto") + 1]
+    target_ref = onto or f"origin/{base}"
+    plan = UpdatePlan(action=Action.REBASE, base=base, lookup=LookupStatus.NO_PR,
+                      target_ref=target_ref)
 
     with mock.patch.object(pr.context, "resolve", return_value=fake_ctx), \
-         mock.patch.object(core.run_lock, "claim_for_process"), \
-         mock.patch.object(rebase.target, "pr_base_branch", return_value=pr_base), \
-         mock.patch.object(git.topology, "default_branch",
-                           return_value=default_branch), \
-         mock.patch.object(cli.pr_rebase, "Trail") as mock_trail_cls, \
+         mock.patch.object(rebase.inspect, "rebase_in_progress", return_value=False), \
+         mock.patch.object(rebase.inspect, "merge_in_progress", return_value=False), \
+         mock.patch.object(rebase.update, "gather", return_value=mock.Mock(snapshot=None)), \
+         mock.patch.object(rebase.update, "choose", return_value=plan), \
+         mock.patch.object(cli.pr_update, "Trail") as mock_trail_cls, \
          mock.patch.object(rebase.commands, "cmd_start", return_value=cmd_start_rc) as mock_start, \
          mock.patch.object(rebase.commands, "cmd_push", return_value=0) as mock_push:
         mock_trail_cls.start.return_value = fake_trail
-        exit_code = cli.pr_rebase.main([*flags])
+        exit_code = cli.pr_update.main([*flags])
     return exit_code, mock_push, mock_start
 
 
 def _run_main_with_push(cmd_start_rc: int) -> tuple[int, mock.MagicMock]:
-    """Run main() with --push and return (exit_code, mock_cmd_push)."""
-    exit_code, mock_push, _ = _run_main(cmd_start_rc, "--push")
+    """Run main() with the default push and return (exit_code, mock_cmd_push)."""
+    exit_code, mock_push, _ = _run_main(cmd_start_rc)
     return exit_code, mock_push
 
 
 def test_push_flag_calls_cmd_push_when_start_succeeds():
-    """--push must call cmd_push after cmd_start returns 0 (the bug being fixed)."""
+    """A bare run must call cmd_push after cmd_start returns 0."""
     exit_code, mock_push = _run_main_with_push(cmd_start_rc=0)
 
     mock_push.assert_called_once()
@@ -371,14 +381,11 @@ def test_main_resolves_with_find_for_abort():
     fake_ctx.worktree_root = Path("/fake")
     fake_ctx.require_worktree.return_value = Path("/fake")
     with mock.patch.object(pr.context, "resolve", return_value=fake_ctx) as resolve, \
-         mock.patch.object(core.run_lock, "claim_for_process"), \
-         mock.patch.object(cli.pr_rebase, "Trail") as trail_cls, \
-         mock.patch.object(rebase.commands, "_run", return_value=0):
-        trail = mock.MagicMock()
-        trail.__enter__ = mock.Mock(return_value=trail)
-        trail.__exit__ = mock.Mock(return_value=False)
-        trail_cls.start.return_value = trail
-        assert cli.pr_rebase.main(["--abort"]) == 0
+         mock.patch.object(cli.pr_update, "Trail") as trail_cls, \
+         mock.patch.object(rebase.types, "recorded_target_base", return_value="origin/main"), \
+         mock.patch.object(rebase.commands, "cmd_abort", return_value=0):
+        trail_cls.start.return_value = mock.MagicMock()
+        assert cli.pr_update.main(["--abort"]) == 0
     assert resolve.call_args.kwargs["worktree"] is pr.context.WorktreeNeed.FIND
 
 
@@ -387,24 +394,22 @@ def test_main_resolves_with_find_for_push_only():
     fake_ctx.worktree_root = Path("/fake")
     fake_ctx.require_worktree.return_value = Path("/fake")
     with mock.patch.object(pr.context, "resolve", return_value=fake_ctx) as resolve, \
-         mock.patch.object(core.run_lock, "claim_for_process"), \
-         mock.patch.object(cli.pr_rebase, "Trail") as trail_cls, \
-         mock.patch.object(rebase.commands, "_run", return_value=0):
-        trail = mock.MagicMock()
-        trail.__enter__ = mock.Mock(return_value=trail)
-        trail.__exit__ = mock.Mock(return_value=False)
-        trail_cls.start.return_value = trail
-        cli.pr_rebase.main(["--push-only"])
+         mock.patch.object(cli.pr_update, "Trail") as trail_cls, \
+         mock.patch.object(rebase.types, "recorded_target_base", return_value="origin/main"), \
+         mock.patch.object(rebase.commands, "cmd_push", return_value=0), \
+         mock.patch("core.publishing.run"):
+        trail_cls.start.return_value = mock.MagicMock()
+        cli.pr_update.main(["--push-only"])
     assert resolve.call_args.kwargs["worktree"] is pr.context.WorktreeNeed.FIND
 
 
 def test_main_without_a_worktree_exits_with_guidance(capsys):
     """The old code coerced None to "None" and handed it to git -C."""
     ctx = make_ctx(branch="isaac/feat/x", worktree_root=None, head_sha="abc1234")
-    with mock.patch("sys.argv", ["pr-rebase"]), \
+    with mock.patch("sys.argv", ["pr-update"]), \
          mock.patch.object(pr.context, "resolve", return_value=ctx), \
-         mock.patch.object(cli.pr_rebase, "Trail") as mock_trail_cls:
-        assert_no_worktree_exit(capsys, "isaac/feat/x", cli.pr_rebase.main)
+         mock.patch.object(cli.pr_update, "Trail") as mock_trail_cls:
+        assert_no_worktree_exit(capsys, "isaac/feat/x", cli.pr_update.main)
     mock_trail_cls.start.assert_not_called()
 
 
@@ -423,7 +428,7 @@ def _push_state(lease_expect="abc123"):
 
 
 def test_the_default_invocation_names_the_pr_before_pushing(capsys):
-    """A bare `pr rebase` is RunMode.PUSH, which pushes from cmd_push.
+    """A bare `pr update` is RunMode.PUSH, which pushes from cmd_push.
 
     The notice first lived only in rebase_success, whose `lands_here` is false
     for exactly this mode — so the single most common way to run the command
@@ -505,17 +510,13 @@ def test_push_only_pushes_with_the_lease_and_never_rebases(monkeypatch, extra):
         return 0
 
     monkeypatch.setattr(rebase.commands, "cmd_push", fake_push)
-    monkeypatch.setattr(rebase.commands, "_resolve",
-                        lambda args: rebase.commands.RebaseTarget(make_ctx(), "/wt", "origin/main"))
-    # main() still resolves context, claims the lock, and opens a trail before
-    # _run; stub those so this case does not need a real checkout.
     fake_ctx = mock.MagicMock()
-    fake_ctx.require_worktree.return_value = Path("/fake")
+    fake_ctx.require_worktree.return_value = Path("/wt")
     fake_trail = mock.MagicMock()
     monkeypatch.setattr(pr.context, "resolve", lambda **k: fake_ctx)
-    monkeypatch.setattr(core.run_lock, "claim_for_process", lambda *a, **k: None)
-    monkeypatch.setattr(cli.pr_rebase.Trail, "start", lambda **k: fake_trail)
-    assert cli.pr_rebase.main(["--push-only", *extra]) == 0
+    monkeypatch.setattr(rebase.types, "recorded_target_base", lambda ctx: "origin/main")
+    monkeypatch.setattr(cli.pr_update.Trail, "start", lambda **k: fake_trail)
+    assert cli.pr_update.main(["--push-only", *extra]) == 0
     assert pushed == {"cwd": "/wt", "ref": "origin/main",
                       "verify": "--no-verify" not in extra}
 
@@ -523,5 +524,5 @@ def test_push_only_pushes_with_the_lease_and_never_rebases(monkeypatch, extra):
 @pytest.mark.parametrize("other", ["--fix", "--abort", "--no-push"])
 def test_push_only_refuses_other_modes(other):
     with pytest.raises(SystemExit) as exc:
-        cli.pr_rebase.main(["--push-only", other])
+        cli.pr_update.main(["--push-only", other])
     assert exc.value.code == 2

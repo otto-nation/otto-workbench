@@ -234,7 +234,7 @@ def test_not_incorporated_remote_carries_commits_and_expect_push_command(tmp_pat
     refused = next(f for f in entries[0].findings if f.reason is FindingReason.PUSH_REFUSED)
     assert refused.data["refusal"] == "not_incorporated_remote"
     assert refused.data["commits"] == ["c1 subj one", "c2 subj two"]
-    expected = ("pr", "rebase", "--push-only", "--expect", item.remote_sha,
+    expected = ("pr", "update", "--push-only", "--expect", item.remote_sha,
                 "--repo-dir", wt)
     push = next(c for c in entries[0].commands if c.action == "push")
     assert push.argv == expected
@@ -244,7 +244,7 @@ def test_not_incorporated_remote_carries_commits_and_expect_push_command(tmp_pat
         run, closeout=no_debt, tree=lambda i: tree)
     nv_push = next(c for c in with_nv[0].commands if c.action == "push")
     assert "--no-verify" in nv_push.argv
-    assert nv_push.argv == ("pr", "rebase", "--push-only", "--expect", item.remote_sha,
+    assert nv_push.argv == ("pr", "update", "--push-only", "--expect", item.remote_sha,
                             "--no-verify", "--repo-dir", wt)
 
 

@@ -361,7 +361,7 @@ def _start_run(held: contextlib.ExitStack, args, plan, inbox: batch.inbox.Inbox,
     fails before then, `create` leaves no directory behind. Any failure before
     the commit drops the plan's refs, since nothing else would record them to
     drop later. Item targets are not held: submit_ready returns without waiting,
-    so a later `pr rebase` in the worktree must not be refused.
+    so a later `pr update` in the worktree must not be refused.
     """
     try:
         keys = {k for k in args.prs.split(",") if k}
@@ -418,7 +418,7 @@ def _cmd_run(args, bin_dir: Path) -> int:
     plan = _plan(args)
     reporter = _Reporter()
     # The run lock is held only while writing the index and submitting; it is
-    # released before return so a later `pr rebase` in the worktree is not refused.
+    # released before return so a later `pr update` in the worktree is not refused.
     with contextlib.ExitStack() as held:
         started = _start_run(held, args, plan, _driver_inbox(bin_dir, reporter), focus=focus)
         _emit_started(started.session.run)

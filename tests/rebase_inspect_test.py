@@ -39,6 +39,31 @@ class TestRebaseInProgress:
             assert rebase.inspect.rebase_in_progress(str(tmp_path)) is False
 
 
+class TestMergeInProgress:
+    def test_true_during_a_conflicted_merge(self, tmp_path):
+        repo = init_repo(tmp_path / "repo")
+        (repo / "f.txt").write_text("base\n")
+        commit_all(repo, "base")
+        git_in(repo, "checkout", "-b", "feat")
+        (repo / "f.txt").write_text("feat\n")
+        commit_all(repo, "feat")
+        git_in(repo, "checkout", "main")
+        (repo / "f.txt").write_text("main\n")
+        commit_all(repo, "main2")
+        git_in(repo, "checkout", "feat")
+        r = git.client.run("merge", "--no-edit", "main", cwd=str(repo))
+        assert not r.ok
+        assert rebase.inspect.merge_in_progress(str(repo)) is True
+        assert rebase.inspect.rebase_in_progress(str(repo)) is False
+
+    def test_false_on_a_clean_repo(self, tmp_path):
+        repo = init_repo(tmp_path / "clean")
+        assert rebase.inspect.merge_in_progress(str(repo)) is False
+
+    def test_false_when_cwd_is_missing(self):
+        assert rebase.inspect.merge_in_progress("/fake") is False
+
+
 class TestRemainingRebaseCommits:
     """remaining_rebase_commits counts from todo or apply."""
 

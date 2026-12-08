@@ -70,6 +70,13 @@ def test_prs_in_command_reads_pr_subcommand_numbers_and_the_pr_flag():
     assert {r.repo for r in refs} == {"acme/widget"}
 
 
+def test_prs_in_command_reads_pr_update_positional_numbers():
+    refs = pi_sessions.facts.prs_in_command("pr update 9", "", "acme/widget", "github.com")
+    assert refs == [pi_sessions.facts.PrRef(
+        repo="acme/widget", number=9, url="https://github.com/acme/widget/pull/9",
+    )]
+
+
 def test_prs_in_command_reads_urls_from_a_pr_create_output():
     refs = pi_sessions.facts.prs_in_command(
         "pr create --draft", "Created https://github.com/acme/widget/pull/41\n", "acme/widget", "github.com")

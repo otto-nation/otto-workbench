@@ -35,7 +35,6 @@ Complete catalog of workbench scripts, installed tools, and shell aliases. Gener
 | `standup` | JSON inventory of the current user's PRs in one GitHub org, including unaddressed review comments |
 | `workbench-reference` | Reference card — lists all workbench skills, agents, and reuse modes |
 | `ci-check` | Fetch CI run data, classify failures, and output status dashboard |
-| `pr-rebase` | Rebase current branch onto its base with conflict detection and force-push |
 | `pr-describe` | Revise the PR description against the repo's PR template once the branch stops moving |
 | `review-orchestrate` | Review orchestration engine for review — manages tier classification, file grouping, and review merging |
 | `review-post` | Deterministic posting of review findings to GitHub as a PENDING PR review |
@@ -1086,32 +1085,22 @@ Exit codes: `0` ok · `1` failure · `2` usage · `75` tempfail · `130` cancell
 
 Exit codes: `0` ok · `1` failure · `2` usage · `4` refused · `75` tempfail · `130` cancelled — writes remotely; [contract](ai-automation.md#pr-fix-contract)
 
-**`pr rebase`** — Rebase onto the branch's base
-
-| Flag | Description |
-|------|-------------|
-| `--onto`, `--base` `<ref>` | Ref to rebase onto — overrides the PR's base branch and the repo's default branch. |
-| `--fork-point` `<ref>` | Replay only the commits after REF, overriding the landed prefix pr rebase detects on its own. |
-| `--fix` | Autonomous mode — resolve conflicts with AI and rebase (force-pushes unless --no-push). |
-| `--stop-on-conflict` | Pause on conflicts (stash held) instead of aborting; incompatible with --fix. |
-| `--no-push` | Skip the force-push — print the command instead. |
-| `--push-only` | Push HEAD with the lease an earlier --no-push run recorded; do not rebase. |
-| `--expect` `<sha>` | With --push-only: lease against SHA instead of the lease a recorded rebase saved; no recorded rebase is needed. |
-| `--no-verify` | Skip the pre-push hook on the force-push. For a hook failure already understood — a flake, or one the branch did not cause. |
-| `--force-landed` | Rebase even when the branch's work already landed on the target ref, and replay its landed prefix too. Not a force push: every push is leased. |
-| `--abort` | Abort in-progress rebase. |
-
-Exit codes: `0` ok · `1` failure · `2` usage · `3` conflicts · `4` refused · `75` tempfail · `130` cancelled — writes remotely; [contract](ai-automation.md#pr-rebase-contract)
-
 **`pr update`** — Catch the branch up with its base (rebase or merge-main)
 
 | Flag | Description |
 |------|-------------|
 | `--plan` | Print the decision as JSON and change nothing. |
 | `--strategy` `<auto\|rebase\|merge>` | Override the chooser (default: auto). |
-| `--stop-on-conflict` | On the rebase path, pause on conflicts instead of AI-resolving. |
-| `--no-push` | Rebase or merge locally and do not push. |
-| `--no-verify` | Skip the pre-push hook. |
+| `--onto`, `--base` `<ref>` | Ref to rebase onto or merge — overrides the PR's base branch and the repo's default branch. |
+| `--fork-point` `<ref>` | Replay only the commits after REF, overriding the landed prefix pr update detects on its own (rebase only). |
+| `--fix` | Resolve conflicts with AI (pushes unless --no-push). |
+| `--stop-on-conflict` | Pause on conflicts (stash held) instead of aborting or calling AI; incompatible with --fix. |
+| `--no-push` | Update locally and do not push. |
+| `--push-only` | Push HEAD with the lease an earlier --no-push run recorded; do not rebase or merge. |
+| `--expect` `<sha>` | With --push-only: lease against SHA instead of the lease a recorded update saved; no recorded update is needed. |
+| `--no-verify` | Skip the pre-push hook on the push. For a hook failure already understood — a flake, or one the branch did not cause. |
+| `--force-landed` | Rebase even when the branch's work already landed on the target ref, and replay its landed prefix too. Rebase only. Not a force push: every push is leased. |
+| `--abort` | Abort in-progress rebase or merge. |
 
 Exit codes: `0` ok · `1` failure · `2` usage · `3` conflicts · `4` refused · `75` tempfail · `130` cancelled — writes remotely; [contract](ai-automation.md#pr-update-contract)
 

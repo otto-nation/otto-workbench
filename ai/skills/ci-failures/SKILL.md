@@ -134,14 +134,14 @@ Check the `behind_main` field in the JSON report. If the branch is behind
 `origin/main`:
 
 1. Report to the user: "Branch is N commits behind main — rebasing before applying fixes."
-2. Run `pr rebase --fix` (auto-resolves conflicts and force-pushes)
+2. Run `pr update --fix` (auto-resolves conflicts and force-pushes)
 3. Continue to step 6 with the original failure report — do NOT re-run `pr ci`
    (the rebased HEAD has no CI results yet; the original run's failures are what
    we need to fix)
 
 If `behind_main` is 0, skip this step.
 
-If a rebase finished outside `pr` and you publish with `pr rebase --push-only
+If a rebase finished outside `pr` and you publish with `pr update --push-only
 --expect <SHA>` or `pr push --expect <SHA>`, `<SHA>` is the commit origin
 currently holds, never the new local HEAD. Passing the commit you want to
 publish is refused as `stale info`.

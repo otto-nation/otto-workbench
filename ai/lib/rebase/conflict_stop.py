@@ -1,6 +1,6 @@
 """Default-mode conflict stop: classify, regenerate if declared, else abort.
 
-``pr rebase`` without ``--fix`` never calls the AI backend. A stop where every
+``pr update`` without ``--fix`` never calls the AI backend. A stop where every
 conflicted file is generated-class continues only when each rebuild succeeds
 with ``files_stale`` empty; otherwise ``git rebase --abort`` leaves a clean
 tree and exit 3. ``--stop-on-conflict`` and a resumed rebase keep the paused
@@ -27,6 +27,7 @@ from . import inspect as rebase_inspect
 from . import regen_dispatch
 from . import types as rebase_types
 
+ConflictOrientation = rebase_types.ConflictOrientation
 ConflictPlan = rebase_types.ConflictPlan
 ConflictStrategy = rebase_types.ConflictStrategy
 GeneratedSignal = rebase_types.GeneratedSignal
@@ -35,6 +36,7 @@ RegenQueue = git.regenerate.RegenQueue
 
 def _stage_generated(
     filepath: str, plan: ConflictPlan, cwd: str, queue: RegenQueue,
+    *, orientation: ConflictOrientation = ConflictOrientation.REBASE,
 ) -> bool:
     full_path = Path(cwd) / filepath
     if plan.strategy is ConflictStrategy.REGENERATE:
@@ -42,18 +44,23 @@ def _stage_generated(
             return False
         return regen_dispatch.dispatch_regenerate(
             filepath, full_path, cwd, plan.regenerator, queue,
+            orientation=orientation,
         )
     signal = plan.signal or GeneratedSignal.HEADER
     return regen_dispatch.dispatch_accept_theirs(
         filepath, full_path, cwd, signal, queue, conventional=False,
+        orientation=orientation,
     )
 
 
-def classify_stop(cwd: str, files: list[str]) -> dict[str, ConflictPlan]:
+def classify_stop(
+    cwd: str, files: list[str], *,
+    orientation: ConflictOrientation = ConflictOrientation.REBASE,
+) -> dict[str, ConflictPlan]:
     """Map each conflicted path to a ConflictPlan while still paused."""
     return {
         filepath: conflicts.classify_conflict(
-            filepath, Path(cwd) / filepath, cwd,
+            filepath, Path(cwd) / filepath, cwd, orientation=orientation,
         )
         for filepath in files
     }
@@ -61,6 +68,7 @@ def classify_stop(cwd: str, files: list[str]) -> dict[str, ConflictPlan]:
 
 def try_generated(
     cwd: str, plans: dict[str, ConflictPlan], tally: rebase_types.ResolutionTally,
+    *, orientation: ConflictOrientation = ConflictOrientation.REBASE,
 ) -> bool:
     """Stage and rebuild generated-class conflicts. True only when none are stale.
 
@@ -73,7 +81,9 @@ def try_generated(
         return False
     queue = RegenQueue()
     for filepath, plan in plans.items():
-        if not _stage_generated(filepath, plan, cwd, queue):
+        if not _stage_generated(
+            filepath, plan, cwd, queue, orientation=orientation,
+        ):
             return False
     failed = regen_dispatch.run_deferred_regenerations(queue, cwd, trail=None)
     stale = list(queue.unrebuildable) + failed

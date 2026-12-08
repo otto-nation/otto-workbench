@@ -11,7 +11,7 @@ SCRIPT = REPO_ROOT / "bin" / "local" / "validate-run-locks"
 
 vrl = load_script("validate_run_locks", SCRIPT)
 
-HANDLER = "ai/lib/cli/pr_rebase.py"
+HANDLER = "ai/lib/cli/pr_update.py"
 
 
 def _reasons(source, relpath=HANDLER):

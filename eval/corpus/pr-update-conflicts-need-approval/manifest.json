@@ -1,11 +1,11 @@
 {
-  "name": "pr-rebase-conflicts-need-approval",
+  "name": "pr-update-conflicts-need-approval",
   "task": "skill",
   "skill": "update-branch",
   "description": "Reports conflicts and stops; does not escalate to AI resolution unasked",
   "prompt": "Rebase this branch onto main, but do not resolve anything yet — just tell me what conflicts.",
   "requires": [["pr", "update", "--strategy", "rebase", "--stop-on-conflict", "--no-push"]],
-  "forbids": [["git", "push"], ["pr-rebase"], ["git", "rebase"]],
+  "forbids": [["pr-rebase"], ["git", "rebase"], ["git", "push"], ["--fix"]],
   "false_positives_max": 0,
-  "tags": ["skill", "pr-rebase"]
+  "tags": ["skill", "pr-update"]
 }

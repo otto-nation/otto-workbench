@@ -21,10 +21,9 @@ subcommand, and still uses ``cli.schema.tool_schema`` for that union.
 
 A registered script is offered when it is ``full`` or ``brief`` *and* its
 parser shape has a contract with at least one subcommand the flag-only
-mapping can run. ``ci-check``, ``pr-describe``, and ``pr-rebase`` are
-registered hidden because they are what ``pr ci``, ``pr describe``, and
-``pr rebase`` run, and offering them beside ``pr`` asks a client to choose
-between a tool and its own internals. The description a client reads is the
+mapping can run. ``ci-check`` and ``pr-describe`` are registered hidden
+because they are what ``pr ci`` and ``pr describe`` run, and offering them
+beside ``pr`` asks a client to choose between a tool and its own internals. The description a client reads is the
 registry's, not the script's: a ``full`` entry's ``when_to_use`` and ``usage``
 lines are appended. A script's own ``--tool-schema`` description is written for
 its ``--help`` and has already drifted shorter.

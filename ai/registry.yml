@@ -147,11 +147,6 @@ tools:
     visibility: hidden
     description: "Fetch CI run data, classify failures, and output status dashboard"
 
-  - name: pr-rebase
-    permission: false
-    visibility: hidden
-    description: "Rebase current branch onto its base with conflict detection and force-push"
-
   - name: pr-describe
     permission: false
     visibility: hidden

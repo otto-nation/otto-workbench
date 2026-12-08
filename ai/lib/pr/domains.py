@@ -626,7 +626,7 @@ class TriageSummary(Domain):
                 f"({self.valid} valid), {self.questions} questions"]
 
 
-# Every status `pr rebase` refuses on, and the phrase the dashboard reports it
+# Every status `pr update` refuses on, and the phrase the dashboard reports it
 # with. One table so a new refusal shows up here by adding a row, rather than by
 # being forgotten and rendering as a completed rebase. The module docstring
 # above says what each one reads and when it fires.
@@ -634,7 +634,7 @@ _REFUSAL_REASONS = {
     RebaseStatus.ALREADY_LANDED.value: "branch already landed",
     RebaseStatus.UNRELATED_HISTORY.value: "branch shares no history with its base",
     RebaseStatus.PARTIALLY_LANDED.value:
-        "part of the branch already landed — re-run `pr rebase`; it now skips the landed part itself",
+        "part of the branch already landed — re-run `pr update`; it now skips the landed part itself",
     RebaseStatus.CONFLICTS_OVER_BUDGET.value: "too many conflicts to resolve automatically",
     RebaseStatus.TRACKER_UNREAD.value: "GitHub was not asked whether the PR merged",
 }
@@ -642,7 +642,7 @@ _REFUSAL_REASONS = {
 
 @dataclass
 class RebaseSummary(Domain):
-    """Snapshot written by ``pr rebase``."""
+    """Snapshot written by ``pr update``."""
     status: str = ""
     target_base: str = ""
     commits_replayed: int = 0
@@ -668,17 +668,21 @@ class RebaseSummary(Domain):
     # Defaulted so older state files load. 0 means the run did not squash;
     # the live JSON reports that as null rather than 0.
     squashed_commits: int = 0
+    # Defaulted so older state files load. "rebase" is the historical value.
+    strategy: str = "rebase"
 
     def render_status(self) -> list[str]:
         if not self.updated_at:
             return ["**Rebase**: not run yet"]
+        if self.strategy == "merge":
+            return self._render_merge_status()
         if self.aborted or self.status == RebaseStatus.ABORTED.value:
             return ["**Rebase**: aborted, tree clean"]
         if self.status == RebaseStatus.CONFLICTS.value:
-            return ["**Rebase**: conflicts — paused; resolve manually or run `pr rebase --fix`"]
+            return ["**Rebase**: conflicts — paused; resolve manually or run `pr update --fix`"]
         if self.status in _REFUSAL_REASONS:
             return [f"**Rebase**: refused — {_REFUSAL_REASONS[self.status]} "
-                    f"(rerun with `pr rebase {REBASE_LANDED_OVERRIDE}` to override)"]
+                    f"(rerun with `pr update {REBASE_LANDED_OVERRIDE}` to override)"]
         if self.conflicts_resolved == 0:
             desc = f"clean rebase — {self.commits_replayed} commit(s) replayed"
         else:
@@ -689,18 +693,40 @@ class RebaseSummary(Domain):
         if self.force_pushed:
             desc += ", force-pushed"
         lines = [f"**Rebase**: {desc}"]
+        self._append_file_warnings(lines, prefix="**Rebase**")
+        return lines
+
+    def _render_merge_status(self) -> list[str]:
+        prefix = "**Update (merge)**"
+        if self.aborted or self.status == RebaseStatus.ABORTED.value:
+            return [f"{prefix}: aborted, tree clean"]
+        if self.status == RebaseStatus.CONFLICTS.value:
+            return [f"{prefix}: merge conflicts — paused"]
+        if self.status in _REFUSAL_REASONS:
+            return [f"{prefix}: refused — {_REFUSAL_REASONS[self.status]}"]
+        desc = f"merged {self.target_base}"
+        desc += ", pushed" if self.force_pushed else " (not pushed)"
+        lines = [f"{prefix}: {desc}"]
+        self._append_file_warnings(lines, prefix=prefix)
+        return lines
+
+    def _append_file_warnings(self, lines: list[str], *, prefix: str) -> None:
         if self.files_stale:
             reason = "content is the incoming side, unmerged"
             lines.append(
-                f"**Rebase**: not regenerated: {', '.join(self.files_stale)} — "
+                f"{prefix}: not regenerated: {', '.join(self.files_stale)} — "
                 + reason
             )
         if self.files_one_sided:
-            lines.append(
-                f"**Rebase**: resolved to one side: {', '.join(self.files_one_sided)} — "
-                "review before pushing (`pr rebase --push-only`)"
+            line = (
+                f"{prefix}: resolved to one side: {', '.join(self.files_one_sided)}"
             )
-        return lines
+            review = " — review before pushing"
+            if self.strategy != "merge":
+                line += f"{review} (`pr update --push-only`)"
+            elif not self.force_pushed:
+                line += review
+            lines.append(line)
 
 
 @dataclass

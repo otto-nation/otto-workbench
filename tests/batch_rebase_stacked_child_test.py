@@ -148,6 +148,7 @@ def test_batch_rebase_argv_uses_merge_base_of_parent_pre_rebase_head(tmp_path):
 
     assert "--fork-point" in argv
     assert argv[argv.index("--fork-point") + 1] == expected
+    assert argv[argv.index("--strategy") + 1] == "rebase"
     assert "--force" not in argv
 
 

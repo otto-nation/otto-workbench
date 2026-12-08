@@ -27,9 +27,9 @@ def _ctx(worktree):
     return make_ctx(worktree_root=worktree, target_dir=worktree / "target")
 
 
-def test_a_direct_rebase_holds_target_and_checkout(worktree):
+def test_a_direct_update_holds_target_and_checkout(worktree):
     ctx = _ctx(worktree)
-    cli.locks.claim_declared("rebase", [], ctx, command="pr-rebase")
+    cli.locks.claim_declared("update", [], ctx, command="pr update")
     assert core.run_lock.is_held(ctx.target_dir)
     assert flocked(git_dir(worktree) / core.run_lock.TREE_LOCK_FILE)
 
@@ -67,7 +67,7 @@ def test_contention_exits_75_naming_the_holder_and_the_target(worktree, capsys):
          }):
         seen = pid
         with pytest.raises(SystemExit) as exc:
-            cli.locks.claim_declared("rebase", [], ctx, command="pr-rebase")
+            cli.locks.claim_declared("update", [], ctx, command="pr update")
     assert exc.value.code == core.run_lock.EXIT_BUSY
     err = capsys.readouterr().err
     assert f"owns this target owner/repo@feat/test: pr batch run R (pid {seen}" in err

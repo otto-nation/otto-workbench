@@ -61,7 +61,7 @@ def test_global_flags_after_subcommand(mock_resolve, mock_call):
     """Global flags like --repo-dir work after the subcommand name."""
     mock_resolve.return_value = make_ctx()
     mock_call.return_value = 0
-    _run_main("rebase", "--repo-dir", "/some/path")
+    _run_main("update", "--repo-dir", "/some/path")
     mock_resolve.assert_called_once()
     call_kwargs = mock_resolve.call_args[1]
     assert call_kwargs["repo_dir"] == "/some/path"
@@ -73,7 +73,7 @@ def test_global_flags_before_subcommand(mock_resolve, mock_call):
     """Global flags also work before the subcommand name."""
     mock_resolve.return_value = make_ctx()
     mock_call.return_value = 0
-    _run_main("--repo-dir", "/some/path", "rebase")
+    _run_main("--repo-dir", "/some/path", "update")
     mock_resolve.assert_called_once()
     call_kwargs = mock_resolve.call_args[1]
     assert call_kwargs["repo_dir"] == "/some/path"
@@ -85,7 +85,7 @@ def test_global_flags_mixed_with_subcommand_flags(mock_resolve, mock_call):
     """--repo-dir after subcommand doesn't swallow subcommand-specific flags."""
     mock_resolve.return_value = make_ctx()
     mock_call.return_value = 0
-    _run_main("rebase", "--fix", "--repo-dir", "/some/path")
+    _run_main("update", "--fix", "--repo-dir", "/some/path")
     mock_resolve.assert_called_once()
     assert mock_resolve.call_args[1]["repo_dir"] == "/some/path"
     cmd = mock_call.call_args[0][1]
@@ -143,7 +143,7 @@ def test_run_delegate_builds_command():
 
 def test_run_delegate_passes_argv_through():
     ctx = make_ctx()
-    entry = command_spec(script="pr-rebase")
+    entry = command_spec(script="pr-describe")
     cmd = cli.dispatch.delegate_argv(
         entry, ["--fix", "--push", "--unknown-future-flag"], ctx)
     assert "--fix" in cmd
@@ -272,10 +272,10 @@ def test_main_auto_detected_forwards_pr_only(mock_resolve, mock_call):
 @patch("core.publishing.call_entry_point", return_value=0)
 @patch("pr.context.resolve")
 def test_main_positional_branch_not_forwarded_as_extra(mock_resolve, mock_call):
-    """Regression: 'pr rebase my-branch' must not pass my-branch as a bare positional."""
+    """Regression: 'pr update my-branch' must not pass my-branch as a bare positional."""
     mock_resolve.return_value = make_ctx(branch="my-branch", pr_number=None)
     mock_call.return_value = 0
-    _run_main("rebase", "my-branch")
+    _run_main("update", "my-branch")
     cmd = _delegate_cmd(mock_call)
     assert "--branch" in cmd
     assert cmd[cmd.index("--branch") + 1] == "my-branch"
@@ -314,7 +314,7 @@ def test_main_installs_the_stop_handler(mock_resolve, mock_call, signum, code):
     mock_resolve.return_value = make_ctx()
     mock_call.return_value = 0
     original = signal.getsignal(signum)
-    _run_main("--repo-dir", "/path", "rebase")
+    _run_main("--repo-dir", "/path", "update")
     handler = signal.getsignal(signum)
     assert handler is not original
     assert handler is not signal.SIG_DFL

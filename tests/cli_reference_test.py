@@ -250,9 +250,9 @@ class TestPrShape:
         from cli.registry import COMMANDS
         assert [c.name for c in shape.commands] == list(COMMANDS)
 
-    def test_rebase_documents_both_spellings_of_its_base(self, shape):
-        rebase = next(c for c in shape.commands if c.name == "rebase")
-        assert "--onto|--base" in core.cli_reference.synopsis(rebase.parser)
+    def test_update_documents_both_spellings_of_its_base(self, shape):
+        update = next(c for c in shape.commands if c.name == "update")
+        assert "--onto|--base" in core.cli_reference.synopsis(update.parser)
 
     def test_review_documents_the_mode_flags_its_dispatcher_adds(self, shape):
         import cli.review_modes
@@ -274,7 +274,7 @@ class TestPrShape:
         synopsis = core.cli_reference.synopsis(fix.parser)
         assert "[--post]" in synopsis
         assert "review-or-ci-flag" in synopsis
-        section = core.cli_reference.tables(shape).split("**`pr fix`**")[1].split("**`pr rebase`**")[0]
+        section = core.cli_reference.tables(shape).split("**`pr fix`**")[1].split("**`pr update`**")[0]
         assert "Takes no flags" not in section
 
     def test_a_command_with_no_parser_and_no_declaration_fails(self):

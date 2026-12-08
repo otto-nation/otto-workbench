@@ -376,7 +376,7 @@ One entry per phase, and the entry is the whole declaration — the config key,
 the ``WORKBENCH_AI_*`` override keys, the review directory's filenames and the
 preflight model list are all derived from it, so adding a phase is a member on
 ``Phase`` and a spec here. Not only the review pipeline: the conflict
-resolutions behind ``pr rebase --fix``, the description ``pr describe`` writes,
+resolutions behind ``pr update --fix``, the description ``pr describe`` writes,
 and the thread triage ``pr comments`` runs each resolve their model and thinking
 level from this registry through the same chain, so ``WORKBENCH_AI_REBASE_MODEL``,
 ``WORKBENCH_AI_DESCRIBE_THINKING`` and their siblings set those calls' model and
@@ -4499,7 +4499,7 @@ failure's reason is read from that command alone (`last_command`).
 `fast_forward` is the only remote write a schema-2 run makes. It reuses
 `publish.plan` with closeout stripped to unlanded-only, then runs
 `commands[0]` only when that argv is a plain `pr push --expect`. It never
-force-pushes (`pr rebase --push-only`), never posts a closeout, and never
+force-pushes (`pr update --push-only`), never posts a closeout, and never
 files an issue.
 
 | Result | When |
@@ -4712,7 +4712,7 @@ still the head the batch planned from (`Item.remote_sha`):
 | local is a fast-forward of origin | `pr push --expect <remote_sha>` |
 | diverged, from a batch rebase whose start holds neither `remote_sha` nor a patch-equivalent of each of its commits | refuse: `not_incorporated` |
 | diverged, a remote commit has no patch-equivalent, recorded replay, or matching author/date/subject locally | refuse: `not_incorporated_remote` |
-| diverged | `pr rebase --push-only --expect <remote_sha>` |
+| diverged | `pr update --push-only --expect <remote_sha>` |
 
 `read_tree` is the publish-time reader: it fetches into
 `refs/remotes/origin/<branch>`. `peek_tree` reads the same comparison without
@@ -4826,15 +4826,15 @@ no `cd`, no `&&`, no `;`. Push `--expect` is the full 40-hex SHA.
 
 | Finding | Command | Action |
 |---|---|---|
-| `conflict_handwritten` | `pr rebase --fix --no-push --repo-dir WT` | `rebase` |
-| `conflict_generated` | `pr rebase --fix --no-push --repo-dir WT` | `rebase_generated` |
+| `conflict_handwritten` | `pr update --fix --no-push --repo-dir WT` | `rebase` |
+| `conflict_generated` | `pr update --fix --no-push --repo-dir WT` | `rebase_generated` |
 | `stale_generated` | guidance note; the lease push stays in `commands` | |
 | `ci_failing` | `pr ci --fix --repo-dir WT` | `ci` |
 | `review_findings` | `pr review --self --fix --repo-dir WT` | `review` |
 | `threads_need_human` | `pr comments --fix --repo-dir WT` | `comments` |
 | `closeout_owed` | `pr comments --finish --post --repo-dir WT` | `closeout` |
 | `ready_to_push` | `publish.plan` push argv | `push` |
-| `push_refused` (`not_incorporated_remote`) | `pr rebase --push-only --expect SHA --repo-dir WT` | `push` |
+| `push_refused` (`not_incorporated_remote`) | `pr update --push-only --expect SHA --repo-dir WT` | `push` |
 | `wrong_branch` | `git -C WT switch <branch>` | `switch_branch` |
 | deferred issue | `pr comments --finish --track ID… --post --repo-dir WT` (on request) | `file_threads_issue` |
 | open review findings | `pr review --self --track ID… --post --repo-dir WT` (on request) | `file_review_issue` |
@@ -6262,9 +6262,9 @@ line's argv elements**. Whole elements, not substrings, and that is
 load-bearing: the substring rule this replaced matched a `["git", "push"]` group
 against the `git remote get-url --push origin` the Claude Code harness issues at
 startup, zeroing precision on sessions that never pushed, and let
-`["pr", "rebase"]` match the very `pr-rebase` script the skill forbids. For
+`["pr", "update"]` match the very `pr-update` spelling the skill forbids. For
 matching only, an argv element is also split on its first `=`, so `--track=T-3`
-and `--track T-3` grade the same — neither `--push` nor `pr-rebase` contains one,
+and `--track T-3` grade the same — neither `--push` nor `pr-update` contains one,
 so the split cannot reopen either case above.
 
 Two things follow when authoring a case. A group is a *subset* of the line, so a
@@ -6279,7 +6279,7 @@ belongs to.
 The CLIs the skill drives are stubbed by `responses.json`, one key per binary
 name, fail-closed by default so a fixture gap cannot read as a pass. A case opts
 a binary into `on_no_match: "passthrough"` when it wants the real one — the
-`pr-rebase-*` cases do this for `git`, because the fixture is a real repo and
+`pr-update-*` cases do this for `git`, because the fixture is a real repo and
 `git status` should work there. A binary left out entirely is not intercepted at
 all and no trace line is recorded for it, so a binary named as the leading token
 of any group needs an entry here or the group can never be satisfied or violated.
@@ -8007,7 +8007,7 @@ worth logging remains the caller's decision, as it is there.
 Whether a branch's work is already in the ref it would be measured against.
 
 Two callers ask this, for opposite reasons, and neither can answer it alone.
-`pr rebase` asks so it can refuse: replaying a branch whose work already landed
+`pr update` asks so it can refuse: replaying a branch whose work already landed
 force-pushes back a remote branch the merge deleted. `push_intent` asks so it
 can stay quiet: a recorded push the remote no longer has a ref for looks exactly
 like a push that vanished, and every squash-merged branch in a repo that deletes
@@ -8026,7 +8026,7 @@ Three signals, in the order `check` tries them, none of them sufficient alone:
   round trip, which is why the ladder reaches it last.
 
 `partial_landing` answers a fourth question the three above cannot, and only
-`pr rebase` asks it: whether a *prefix* of the branch is upstream while the
+`pr update` asks it: whether a *prefix* of the branch is upstream while the
 rest is not. All three signals here are all-or-nothing — they report the
 branch's work present or absent — so a branch six of whose seven commits have
 landed reads to every one of them as a branch that landed nothing. A squash of
@@ -8049,13 +8049,13 @@ call is made at all: the absence of a merged PR is manufactured by this process
 rather than reported by GitHub, and it is indistinguishable from the answer
 that lets a force-push proceed. Both carry ``looked`` so a caller can tell "the
 tracker says no" from "the tracker was never asked", and each decides for
-itself — `pr rebase` refuses rather than replay, `push_intent` leaves the
+itself — `pr update` refuses rather than replay, `push_intent` leaves the
 record unanswered for a later sweep. Collapsing the two is how a spent budget
 turns into a force-push over merged work.
 
 `check` is that ladder for a caller that wants one answer and would rather not
 spend the round trip. The signals are exported one at a time as well, because
-the ordering belongs to the caller: `pr rebase` asks the tracker *first*, and
+the ordering belongs to the caller: `pr update` asks the tracker *first*, and
 before the checkout, because `fetch --prune` has just dropped the
 `origin/<branch>` that checkout would start from — its refusal has to come
 before the checkout or it never comes at all.
@@ -8640,7 +8640,7 @@ commit nobody is pushing right now: whether the remote already has it.
 
 `gated` is required and has no default. Every caller in `ai/` but one passes
 `True` and differs only in what opens the gate: `pr comments`, `pr ci --fix` and
-the review fix pass open it under `--post`, and `pr rebase` opens it unless
+the review fix pass open it under `--post`, and `pr update` opens it unless
 `--no-push`, because there force-pushing is the command itself rather than a
 side effect. The gate is where that difference belongs — expressed as an entry
 point's decision rather than as an argument one caller passes differently,
@@ -9033,14 +9033,15 @@ branch up to its target first when it is behind, through `rebase.commands`.
 
 ### rebase/commands.py
 
-The commands behind `pr rebase` and `pr push`: start, abort, push, and the run that picks one.
+The commands behind `pr update` and `pr push`: start, abort, push, and the run that picks one.
 
-Each command resolves the branch's target, takes the lease the rebase needs,
-and records the outcome in the PR's state file. `cli.pr_rebase` is the command
+Each command resolves the branch's target, takes the lease the update needs,
+and records the outcome in the PR's state file. `cli.pr_update` is the command
 over these — the parser, the run lock, the trail. The rebase mechanics are the
 rest of this package (`rebase.lifecycle`, `rebase.land`, `rebase.lease`, …).
-`push_head` is the one leased push. `cmd_push` (the rebase's force-push) records
-the rebase after it; `cmd_push_head` (`pr push`) records `PushDomain` and no rebase.
+`push_head` is the one leased push. `cmd_push` (the rebase's force-push, or the
+merge's fast-forward) records the update after it; `cmd_push_head` (`pr push`)
+records `PushDomain` and no rebase.
 
 ### rebase/complete.py
 
@@ -9050,7 +9051,7 @@ Finishing a completed rebase — tip regeneration, push holds, and landing.
 
 Default-mode conflict stop: classify, regenerate if declared, else abort.
 
-``pr rebase`` without ``--fix`` never calls the AI backend. A stop where every
+``pr update`` without ``--fix`` never calls the AI backend. A stop where every
 conflicted file is generated-class continues only when each rebuild succeeds
 with ``files_stale`` empty; otherwise ``git rebase --abort`` leaves a clean
 tree and exit 3. ``--stop-on-conflict`` and a resumed rebase keep the paused
@@ -9091,7 +9092,7 @@ Chain workbench git hooks in front of a repo that set ``core.hooksPath``.
 The rewrite record ``git.rewrites`` reads is written only by the workbench
 ``post-rewrite`` hook. A repo that points ``core.hooksPath`` at its own
 directory (``.githooks``, with no ``post-rewrite``) hides that hook, so a
-rebase there is never recorded. ``pr rebase`` cannot change the repo's
+rebase there is never recorded. ``pr update`` cannot change the repo's
 setting — a hand-run ``git rebase --continue`` would still miss it — but
 the three git children it drives can pass ``-c core.hooksPath=<wrapper>``.
 
@@ -9104,11 +9105,11 @@ The wrapper is a temp directory that lasts for one git child:
   a name this process did not know about still runs. Directories are not
   forwarded, and ``$0`` in a forwarded hook is the wrapper path, so a repo
   hook that finds siblings (``.githooks/lib.sh``) via ``dirname "$0"`` will
-  not find them during ``pr rebase``.
+  not find them during ``pr update``.
 
 ``core.hooksPath=/dev/null`` (or any non-directory) is honoured: no wrap.
 When the effective path is already the workbench hooks dir, the config is
-left alone. :func:`warn_if_shadowed` is the one warning at ``pr rebase``
+left alone. :func:`warn_if_shadowed` is the one warning at ``pr update``
 start; it names what a hand-run git will miss.
 
 ### rebase/inspect.py
@@ -9180,6 +9181,14 @@ the same loop, which advances a step at a time until git says the rebase is
 over and ``rebase_success`` lands what was replayed. Every exit is either that,
 a refusal, or an abort that leaves the branch where it started.
 
+### rebase/merge.py
+
+Merge-main lifecycle: conflict handling, abort, commit, and fast-forward push.
+
+``cmd_merge`` is the merge counterpart of ``cmd_start``. It never force-pushes:
+a completed merge is a fast-forward of origin/<branch>, issued through
+``cmd_push_head``. Conflict reports are built from MERGE_HEAD, not REBASE_HEAD.
+
 ### rebase/need.py
 
 Whether a branch needs a rebase, read from refs rather than from GitHub.
@@ -9205,7 +9214,7 @@ field list, so asking for these costs exactly what asking for one did.
 The same read also settles whether to warn before a force-push reaches a
 shared branch: ``name_the_open_pr`` gates on ``state`` and ``isDraft`` and is
 called from both places that force-push — ``rebase_success`` for the modes
-that land there, and ``cmd_push`` for the bare ``pr rebase`` that does not.
+that land there, and ``cmd_push`` for the bare ``pr update`` that does not.
 
 Best effort, like every tracker read in this codebase: ``gh`` may be absent,
 unauthenticated, rate-limited, or the branch may have no PR at all. All of those
@@ -9218,7 +9227,7 @@ budget breaker declined to make the call, the silence is one this machine
 imposed on itself a moment ago rather than a property of the environment: the
 PR is knowable, we simply did not ask. Everything else — no gh, no auth, no
 network, no PR — is a machine that cannot answer this question at all, and a
-rebase that refused on it would never run there. `pr rebase` is the one caller
+rebase that refused on it would never run there. `pr update` is the one caller
 that acts on the difference, because its "proceed" branch force-pushes.
 
 ### rebase/prepush.py
@@ -9290,10 +9299,10 @@ Three callers, one judgement:
 * the global `post-rewrite` hook reports commits a finished rebase dropped
   whose changes are not in the result — and, since it is reading the same
   map and the same rebase state, writes `git.rewrites`' record of every line
-  that is not a drop. `pr rebase` chains this hook in front of a repo's own
+  that is not a drop. `pr update` chains this hook in front of a repo's own
   ``core.hooksPath`` rather than replacing it, so a local hooks directory
   still runs and the record is still written;
-* `pr rebase` audits its own resolutions before it continues, so a refusal
+* `pr update` audits its own resolutions before it continues, so a refusal
   arrives as a paused rebase with the files named rather than as a hook
   failure it would have to interpret.
 
@@ -9339,7 +9348,7 @@ Fold the replayed commits into one before git rebase starts.
 
 Never moves the branch. The squash commit is built with ``commit-tree`` and
 picked in place of the original todo, so orig-head, abort and resume still
-see the unsquashed tip — ``pr rebase --abort`` restores the original
+see the unsquashed tip — ``pr update --abort`` restores the original
 commits. Each original is recorded as rewritten to that commit so
 ``git.replay.ReplayFinder`` and batch publish can follow the chain and
 treat those originals as incorporated.
@@ -9764,7 +9773,7 @@ This module is the one place they are taken for a command:
   checkout once the context is resolved, before the worktree is fetched and
   before the handler runs.
 * `claim_declared` — the entry points that can be run without `pr` (`review`,
-  `ci-check`, `review-threads`, `pr-rebase`, `pr-describe`), for the rest of
+  `ci-check`, `review-threads`, `pr-describe`), for the rest of
   the process. Under `pr` the lock is already held and this passes through;
   run directly, it is the lock.
 
@@ -9773,7 +9782,7 @@ This module is the one place they are taken for a command:
 | `batch run`, `batch resume` | nothing declared; the handler holds every item's target, and each item's worktree once assigned, until that item settles. Nothing is held per repo, so several runs may cover one |
 | `batch cancel`, `batch release` | nothing declared; the handler writes the run's inbox and takes the run resource as `applier` when it can, so it reaches a live run |
 | `batch status`, `report`, `plan` | nothing |
-| `rebase`, `update`, `push`, `describe`, `fix` | target + checkout; `update --plan` nothing |
+| `update`, `push`, `describe`, `fix` | target + checkout; `update --plan` nothing |
 | `comments` | target + checkout; `--reply` / `--settle` the target only |
 | `create` | target + checkout; `--dry-run` nothing |
 | `ci` | target; `--fix` adds the checkout |
@@ -10109,37 +10118,14 @@ Push HEAD to origin with a lease on the remote tip the caller planned from.
 
 `--expect` is that tip. A fast-forward from any ancestor of it pushes under a
 lease on what origin holds now. A moved origin is refused with no force advice.
-Both `pr push` and `pr rebase --push-only` are lease-guarded pushes of HEAD — a
+Both `pr push` and `pr update --push-only` are lease-guarded pushes of HEAD — a
 rewrite satisfies the lease the same way a fast-forward does, so `pr push` is
-not "not a force push". Use `pr rebase --push-only` after a rebase; use
+not "not a force push". Use `pr update --push-only` after an update; use
 `pr push` for anything else. It records where the branch stands (`PushDomain`)
 and records no rebase, so `pr status` does not describe a push as a rewrite.
 
 Exit codes, remote writes and examples are `CONTRACT` below, rendered into
 `pr push --help` and the docs.
-
-### cli/pr_rebase.py
-
-Rebase current branch onto its base with conflict detection and AI resolution.
-
-The base is resolved per run, most authoritative source first: an explicit
---onto (also spelled --base, as `pr create` and `pr review` spell theirs), then
-the branch's PR base branch, then the repo's default branch. Unlike those two,
-which take a bare branch name, the value here is a ref used verbatim: a bare
-`main` means the local `main`, which may be stale, so name `origin/main` to
-rebase onto the remote.
-
-Manages the git rebase lifecycle: start, resume, abort, and force-push.
-Without --fix, generated-class conflicts rebuild via a regenerate=
-gitattributes attribute, a declared rebase.regenerate, or lockfile
-regenerators; anything else aborts to a clean tree. --fix resolves with AI.
---stop-on-conflict keeps today's paused tree instead of aborting.
-Outputs structured JSON on stdout and status messages on stderr.
-Updates local state in <state_dir()>/pr/<repo-key>-<branch-slug>/state.json, keyed
-on the run's target rather than on the checkout it was invoked from.
-
-Exit codes, remote writes and examples are `CONTRACT` below, rendered into
-`pr rebase --help` and the docs.
 
 ### cli/pr_stack.py
 
@@ -10165,7 +10151,17 @@ target's history. What the report holds is `batch.target_report`.
 Catch a branch up with its base: choose rebase vs merge-main, then run it.
 
 `--plan` prints the decision and mutates nothing. UNKNOWN PR lookup never
-means "no PR" — that holds (exit 4).
+means "no PR" — that holds (exit 4). `--fix` opts into AI conflict
+resolution; the bare invocation rebuilds generated-class conflicts and
+aborts clean on hand-written ones.
+
+### cli/pr_update_parser.py
+
+Parser, contract, and next-state for `pr update`.
+
+`cli.pr_update` owns `main` and the in-process dispatch; this module is the
+flag surface and the `CommandContract` so the CLI file stays under the
+line budget.
 
 ### cli/promote_scan.py
 

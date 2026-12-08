@@ -1,4 +1,4 @@
-"""`pr rebase` chains workbench hooks when a repo sets its own hooksPath."""
+"""`pr update` chains workbench hooks when a repo sets its own hooksPath."""
 
 import os
 import sys
@@ -191,7 +191,7 @@ def test_shadowed_dir_warns_and_names_what_hand_run_git_misses(repo, capsys):
     assert "prepare-commit-msg" in err
     assert "post-rewrite" in err
     assert "pre-push" in err
-    assert "pr rebase" in err
+    assert "pr update" in err
 
 
 def test_cmd_start_warns_at_the_start():

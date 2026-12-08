@@ -25,7 +25,7 @@ actually predicts the right answer is **what bounds the cost**:
 | `TRANSFER` | Data-proportional over a socket — `fetch`, `gh api --paginate` | As large as the history or the result set, but a socket can stall in a way waiting will not fix. |
 | `REFRESH` | A package or self-update that downloads and installs (`pi update`) | Bounded to catch a stall, not to size the work — git fetch and npm install can hang on a dead socket. |
 | `SYNC` | A whole `otto-workbench sync` run by an unattended scheduler | The sum of the bounded refreshes it contains, so a healthy sync is never cut short and a hung one still ends. |
-| `UNBOUNDED` | `worktree add`, `commit`, `push`, `rebase`, `checkout`, `stash`, `add`, `status` | A bound would be wrong, not merely large. |
+| `UNBOUNDED` | `worktree add`, `commit`, `push`, `rebase`, `checkout`, `stash`, `add`, `status`, `merge` | A bound would be wrong, not merely large. |
 
 For QUICK, LOCAL, NETWORK and LAUNCH the cost is the same whatever the
 repository holds, so a breach means something is genuinely wrong — a hang, a

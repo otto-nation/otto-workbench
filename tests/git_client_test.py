@@ -84,11 +84,18 @@ def test_a_fetch_takes_the_transfer_tier():
 
 @pytest.mark.parametrize("subcommand", [
     "worktree", "commit", "push", "rebase", "checkout", "stash", "add",
-    "status",
+    "status", "merge",
 ])
 def test_input_and_hook_bound_subcommands_run_unbounded(subcommand):
     """A fixed bound here reports a large repo, or a slow hook, as a breakage."""
     assert git.client.timeout_for((subcommand, "-m", "x")) is core.timeouts.UNBOUNDED
+
+
+def test_a_merge_runs_unbounded():
+    """`pr update` merges origin/main into a tree that cost 16.8s to rewrite."""
+    assert git.client.timeout_for(
+        ("merge", "--no-verify", "origin/main"),
+    ) is core.timeouts.UNBOUNDED
 
 
 @pytest.mark.parametrize("args", [

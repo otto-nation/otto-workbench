@@ -40,7 +40,7 @@ REVIEW_BODY = {
     "body": "should-fix: handle the error path\nnit: rename x\nnit: typo\nnit: spacing",
 }
 DECOMPOSED = json.dumps({"threads": [], "comment_items": [{
-    "source_id": str(REVIEW_ID), "source_type": "review_body", "index": 0,
+    "source_id": "C1", "source_type": "review_body", "index": 0,
     "reviewer": "bob", "classification": "suggestion", "verification": "valid",
     "summary": "handle the error path", "body": "should-fix: handle the error path",
 }]})
@@ -120,7 +120,7 @@ class TestSeenFollowsTriage:
         code, prompt, seen = _run(tmp_path, ["--triage"], _decomposed())
         assert code == 0
         prompt_text = prompt.call_args.args[1]
-        assert str(REVIEW_ID) in prompt_text
+        assert '"C1"' in prompt_text
         assert "handle the error path" in prompt_text
         assert seen == {REVIEW_ID: ""}
 
@@ -138,7 +138,7 @@ class TestSeenFollowsTriage:
         assert REVIEW_ID not in seen
         # And the triage after it still gets the comment.
         _code, prompt, _seen = _run(tmp_path, ["--triage"], _decomposed())
-        assert str(REVIEW_ID) in prompt.call_args.args[1]
+        assert '"C1"' in prompt.call_args.args[1]
 
     def test_threads_without_comment_items_leaves_the_comment_unseen(self, tmp_path):
         # Real retry, real predicate: a reply that never decomposed the review

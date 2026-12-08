@@ -3,7 +3,7 @@
 A settlement lives in the fix record until `--finish` publishes its reply, so
 GitHub shows the thread as unanswered in between. These cover the one rule every
 reader now shares — `pr.settlement.settled_ids` — and the places that act on it:
-triage leaves the thread out of its prompt and drops any verdict on it, the
+triage leaves the thread out of its prompt and rejects any verdict on it, the
 record keeps the settled outcome, and `pr batch` counts it as owed only once the
 reviewer has replied since.
 """
@@ -171,27 +171,26 @@ class TestTriageLeavesSettledThreadsAlone:
         _saved_record(tmp_path, _outcome("t1"))
         report = _report(_open("t1", _comment("kgn", BEFORE)),
                          _open("t2", _comment("kgn", BEFORE)))
-        result, rc, prompts = _triage(tmp_path, report, _VALID.format(tid="t2"))
+        result, rc, prompts = _triage(tmp_path, report, _VALID.format(tid="T1"))
         assert rc == 0
-        assert '"t1"' not in prompts[0] and '"t2"' in prompts[0]
+        assert '"t1"' not in prompts[0] and '"T1"' in prompts[0]
         assert [t.id for t in result.threads] == ["t2"]
         assert result.settled == ["t1"]
 
-    def test_a_verdict_on_a_settled_thread_is_dropped(self, tmp_path):
-        """The record merge would replace the settled outcome with this one."""
+    def test_a_verdict_on_a_settled_thread_fails_the_round(self, tmp_path):
+        """A settled id is not a handle; naming it fails the round."""
         _saved_record(tmp_path, _outcome("t1"))
         report = _report(_open("t1", _comment("kgn", BEFORE)),
                          _open("t2", _comment("kgn", BEFORE)))
         result, rc, _ = _triage(tmp_path, report, _VALID.format(tid="t1"))
-        assert rc == 0
-        assert result.threads == []
+        assert (result, rc) == (None, 1)
 
     def test_a_settled_thread_the_reviewer_answered_is_triaged_again(self, tmp_path):
         _saved_record(tmp_path, _outcome("t1"))
         report = _report(_open("t1", _comment("kgn", BEFORE), _comment("kgn", AFTER)))
-        result, rc, prompts = _triage(tmp_path, report, _VALID.format(tid="t1"))
+        result, rc, prompts = _triage(tmp_path, report, _VALID.format(tid="T1"))
         assert rc == 0
-        assert '"t1"' in prompts[0]
+        assert '"T1"' in prompts[0]
         assert [t.id for t in result.threads] == ["t1"]
         assert result.settled == []
 
@@ -203,7 +202,7 @@ class TestTriageLeavesSettledThreadsAlone:
 
     def test_every_verdict_is_dated_before_the_model_was_asked(self, tmp_path):
         report = _report(_open("t2", _comment("kgn", BEFORE)))
-        result, _, _ = _triage(tmp_path, report, _VALID.format(tid="t2"))
+        result, _, _ = _triage(tmp_path, report, _VALID.format(tid="T1"))
         assert pr.comments._instant(result.threads[0].decided_at) is not None
 
 

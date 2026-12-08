@@ -118,7 +118,7 @@ CONTRACT = core.command_contract.CommandContract(
             ExitCode.CONFLICTS, "conflicts need a person; ConflictReport on "
                                 "stdout, its tree says paused or clean", (
             core.command_contract.NextStep("paused", (
-                "resolve each file in `files` hunk by hunk (never take a side "
+                "resolve each file in files hunk by hunk (never take a side "
                 "whole)",
                 "git -C {worktree} add <file> for each resolved file",
                 "git -C {worktree} rebase --continue or git -C {worktree} "

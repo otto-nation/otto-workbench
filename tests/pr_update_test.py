@@ -13,6 +13,7 @@ if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
 import cli.pr_update  # noqa: E402
+import core.command_contract  # noqa: E402
 import core.publishing  # noqa: E402
 from core.exit_codes import ExitCode  # noqa: E402
 from core.proc import CmdResult  # noqa: E402
@@ -26,6 +27,11 @@ import rebase.update  # noqa: E402
 from rebase.pr_snapshot import LookupStatus  # noqa: E402
 from rebase.types import RunMode  # noqa: E402
 from rebase.update import Action, UpdatePlan  # noqa: E402
+
+
+def test_conflicts_markdown_does_not_split_on_files():
+    md = core.command_contract.render_markdown("pr update", cli.pr_update.CONTRACT)
+    assert "`resolve each file in files hunk by hunk (never take a side whole)`" in md
 
 
 def test_parser_accepts_plan_and_strategy():

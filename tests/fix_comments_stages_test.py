@@ -19,6 +19,7 @@ from review_threads_support import (  # noqa: E402
 )
 
 import agent.invoke
+import agent.phases
 import core.log
 import fix.comment_checklist
 import fix.comments
@@ -130,8 +131,8 @@ def test_unset_deep_tier_logs_one_error_and_stays_on_today_s_path(tmp_path):
 
 def test_forced_light_model_logs_one_error_and_stays_off(tmp_path):
     with patch.object(
-        fix.comments_stages.agent.phases, "resolve_phase_model",
-        side_effect=fix.comments_stages.agent.phases.ReviewModelTooLight(
+        agent.phases, "resolve_phase_model",
+        side_effect=agent.phases.ReviewModelTooLight(
             Phase.COMMENTS_PLAN, "models.deep", "haiku",
         ),
     ), patch.object(core.log, "error") as error:

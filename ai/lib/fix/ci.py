@@ -14,6 +14,7 @@ from dataclasses import dataclass
 
 import agent.retry
 import fix.engine
+import fix.stage_wiring
 import fix.suite
 import fix.types
 import pr.ci_annotations
@@ -36,6 +37,14 @@ from pr.fix import FixOutcome, FixRecord, ItemOutcome
 _SKIP_KINDS = frozenset((
     pr.ci_failures.FailureKind.INFRA, pr.ci_failures.FailureKind.FLAKY, pr.ci_failures.FailureKind.EXTERNAL,
 ))
+
+# Plan and implement only: a failure the plan hands back is reported as is, so
+# CI names no escalation phase and the engine skips that pass.
+STAGES = fix.stage_wiring.Stages(
+    plan=Phase.CI_PLAN,
+    implement=Phase.CI_IMPLEMENT,
+    fallback=Phase.CI_FIX,
+)
 
 
 @dataclass(frozen=True)
@@ -147,6 +156,11 @@ class CIFixAdapter(fix.engine.FixAdapter):
         failures = flatten(report.failures, report.progression)
         self.skipped = [f for f in failures if f.group.kind in _SKIP_KINDS]
         self.fixable = [f for f in failures if f.group.kind not in _SKIP_KINDS]
+        fix.stage_wiring.apply(self, STAGES)
+
+    def pr_files(self) -> frozenset[str] | None:
+        """Files this branch touches, for the plan's `outside_pr` flag."""
+        return fix.stage_wiring.pr_files(self)
 
     def items(self) -> list[fix.types.FixItem]:
         return [

@@ -345,7 +345,8 @@ turns on top of whatever the winning layer said, where a level it flattened
 would discard a per-phase override.
 
 **Reviews, plan and escalation never run on the light tier.** Every
-review-domain phase, plus ``comments_plan`` and ``comments_escalate``, reads
+review-domain phase, plus ``comments_plan``, ``comments_escalate`` and
+``ci_plan``, reads
 the standard or deep tier, and a phase that ``refuses_light`` and resolves to
 the light tier or a Haiku model — from any layer, a tier set to Haiku included
 — raises `ReviewModelTooLight`. A review pass that finds nothing on a light
@@ -795,10 +796,10 @@ checkpoint; ``fix.comments.run_pass`` and the adapter's ``advance`` do that.
 
 Comments-domain wiring for the plan / implement / escalate stages.
 
-The engine's hooks are defaulted off. This module turns them on for a comments
-pass when ``fix.plan_stage`` is set and the plan model can actually run. Off,
-or when the deep tier is unset or a light model is forced, the adapter is
-today's ``comments_fix`` path — one error line, nothing else.
+The stage switch, availability check and branch-file listing are
+`fix.stage_wiring`'s, shared with every other domain; this module names the
+comments stages and holds what is comments-only — which threads may escalate,
+and whether triage routes high-complexity valids to the plan.
 
 ### fix/containment.py
 
@@ -1128,6 +1129,21 @@ Checklists the plan, implement and escalate stages answer in.
 Reuses :mod:`fix.tracking`'s box type and parser so the three vocabularies
 cannot drift from the format the engine already reads. An untouched item still
 reads as ``DEFERRED``.
+
+### fix/stage_wiring.py
+
+Turns a domain's plan / implement / escalate stages on from one switch.
+
+The engine's stage hooks are defaulted off. A domain names its stages in a
+`Stages` and calls `apply` from its adapter's constructor: the hooks are set
+when ``fix.plan_stage`` is on and the plan phase can actually run, and cleared
+otherwise. ``fix.plan_stage`` is the one switch for every domain — comments and
+CI read the same key. Off, or when the deep tier is unset or a light model is
+forced, the adapter is its domain's single-agent path and the only trace is one
+error line.
+
+`pr_files` is the shared answer to "which files does this branch touch", the
+set a plan's `outside_pr` flag is judged against.
 
 ### fix/stages.py
 

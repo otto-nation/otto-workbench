@@ -91,6 +91,8 @@ class Phase(StrEnum):
     COMMENTS_ESCALATE = "comments_escalate"
     CI_FIX = "ci_fix"
     CI_VERIFY = "ci_verify"
+    CI_PLAN = "ci_plan"
+    CI_IMPLEMENT = "ci_implement"
     REBASE = "rebase"
     PREPUSH_FIX = "prepush_fix"
     DESCRIBE = "describe"

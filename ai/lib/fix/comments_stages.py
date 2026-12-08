@@ -1,25 +1,28 @@
 """Comments-domain wiring for the plan / implement / escalate stages.
 
-The engine's hooks are defaulted off. This module turns them on for a comments
-pass when ``fix.plan_stage`` is set and the plan model can actually run. Off,
-or when the deep tier is unset or a light model is forced, the adapter is
-today's ``comments_fix`` path — one error line, nothing else.
+The stage switch, availability check and branch-file listing are
+`fix.stage_wiring`'s, shared with every other domain; this module names the
+comments stages and holds what is comments-only — which threads may escalate,
+and whether triage routes high-complexity valids to the plan.
 """
 
 # doc-group: pipeline
 
 from __future__ import annotations
 
-import agent.models
-import agent.phases
-import core.log
-import git.client
-import git.topology
+import fix.stage_wiring
 from config.workbench_config import load_config_or_default
 from core.phases import Phase
 from pr.comments_state import ThreadState
 from pr.fix import Handoff
 from pr.thread_models import Classification, CommentItem
+
+STAGES = fix.stage_wiring.Stages(
+    plan=Phase.COMMENTS_PLAN,
+    implement=Phase.COMMENTS_IMPLEMENT,
+    escalate=Phase.COMMENTS_ESCALATE,
+    fallback=Phase.COMMENTS_FIX,
+)
 
 _SKIP_CLASSIFICATIONS = frozenset({
     Classification.QUESTION,
@@ -29,24 +32,12 @@ _SKIP_CLASSIFICATIONS = frozenset({
 
 def apply(adapter) -> None:
     """Set or clear the staged-pass hooks from config."""
-    cfg = adapter.config or load_config_or_default(adapter.workdir)
-    adapter.config = cfg
-    if not cfg.fix.plan_stage:
-        _clear(adapter)
-        return
-    reason = unavailable(cfg)
-    if reason:
-        core.log.error(reason)
-        _clear(adapter)
-        return
-    adapter.plan_phase = Phase.COMMENTS_PLAN
-    adapter.implement_phase = Phase.COMMENTS_IMPLEMENT
-    adapter.escalate_phase = Phase.COMMENTS_ESCALATE
+    fix.stage_wiring.apply(adapter, STAGES)
 
 
 def active(cfg) -> bool:
     """True when the staged comments path (and complex→fixable routing) will run."""
-    return bool(cfg.fix.plan_stage) and not unavailable(cfg)
+    return fix.stage_wiring.active(cfg, STAGES)
 
 
 def plan_complex_for(workdir) -> bool:
@@ -56,22 +47,7 @@ def plan_complex_for(workdir) -> bool:
 
 def unavailable(cfg) -> str:
     """Why the plan stage cannot run, or empty when it can."""
-    if not cfg.models.deep:
-        return (
-            "plan stage cannot run: deep tier is unset — "
-            "using today's comments_fix path"
-        )
-    try:
-        agent.phases.resolve_phase_model(Phase.COMMENTS_PLAN, None, cfg)
-    except (agent.phases.ReviewModelTooLight, agent.models.UnsetTier) as exc:
-        return f"plan stage cannot run: {exc} — using today's comments_fix path"
-    return ""
-
-
-def _clear(adapter) -> None:
-    adapter.plan_phase = None
-    adapter.implement_phase = None
-    adapter.escalate_phase = None
+    return fix.stage_wiring.unavailable(cfg, STAGES)
 
 
 def escalates(adapter, outcome, staged=None) -> bool:
@@ -90,17 +66,8 @@ def escalates(adapter, outcome, staged=None) -> bool:
 
 
 def pr_files(adapter) -> frozenset[str] | None:
-    """Names from ``git diff --name-only <merge-base default>...HEAD``."""
-    default = git.topology.default_branch_cached(adapter.workdir)
-    if not default:
-        return None
-    base = git.client.out("merge-base", default, "HEAD", cwd=adapter.workdir)
-    if not base:
-        return None
-    names = git.client.lines(
-        "diff", "--name-only", f"{base}...HEAD", cwd=adapter.workdir,
-    )
-    return frozenset(names)
+    """Names in the branch diff against the default branch."""
+    return fix.stage_wiring.pr_files(adapter)
 
 
 def _entry(adapter, item_id: str) -> CommentItem | None:

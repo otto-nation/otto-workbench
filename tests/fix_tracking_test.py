@@ -558,7 +558,7 @@ class TestEveryFixTemplateAsksForTheTest:
             and spec.template_for() != "verify-fixes.md"
             # The plan and escalate passes answer in their own checklists (a verdict and a
             # plan, not a `fixed` box), and the plan pass is read-only, so neither owes a test.
-            and spec.template_for() not in {"plan-comments.md", "escalate-comments.md"}
+            and spec.template_for() not in {"plan-comments.md", "escalate-comments.md", "plan-ci.md"}
         }
 
     def test_the_shared_ask_names_a_test_and_the_way_out_of_one(self):
@@ -584,7 +584,7 @@ class TestEveryFixTemplateAsksForTheTest:
         what fails when one arrives, naming the phase nobody decided about.
         """
         behaviour = {"fix", "comments_fix"}
-        check_driven = {"ci_fix", "prepush_fix"}
+        check_driven = {"ci_fix", "prepush_fix", "ci_implement"}
         staged = {"comments_implement"}
         assert set(self._fix_templates()) == behaviour | check_driven | staged, (
             "a fix phase belongs to neither domain group — decide whether it "
@@ -609,7 +609,7 @@ class TestEveryFixTemplateAsksForTheTest:
         stop.
         """
         templates = self._fix_templates()
-        for phase in ("ci_fix", "prepush_fix"):
+        for phase in ("ci_fix", "prepush_fix", "ci_implement"):
             assert "name the check you re-ran" in templates[phase], (
                 f"{phase} does not ask which check was re-run"
             )

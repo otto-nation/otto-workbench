@@ -488,7 +488,9 @@ main() {
     _changes_read "$pr_idx" || continue
     wt_branch=$(echo "$worktrees" | jq -r ".items[$pr_idx]
       | select(.worktree.path != null and .worktree.path != \"\") | .branch // empty")
-    [[ -n "$wt_branch" && "$wt_branch" != "null" ]] && pr_branches+=("$wt_branch")
+    if [[ -n "$wt_branch" && "$wt_branch" != "null" ]]; then
+      pr_branches+=("$wt_branch")
+    fi
   done
 
   # A refusal is carried into the loop rather than discarded. `|| true` alone

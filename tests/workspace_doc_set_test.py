@@ -205,3 +205,45 @@ def test_cli_in_an_ordinary_clone_says_so_and_exits_0(tmp_path):
 
     assert result.returncode == 0
     assert result.stdout.endswith("(an ordinary clone); nothing to update\n")
+
+
+def test_cli_version_exits_0_without_branch(container):
+    assert run_cli(container, "--version").returncode == 0
+
+
+def test_cli_usage_errors_exit_2_in_an_ordinary_clone(tmp_path):
+    clone = tmp_path / "clone"
+    clone.mkdir()
+    git("init", "-q", cwd=clone)
+
+    for args in (["--branch", "not-created", "--pr", "7"], ["--branch", "feat/x"]):
+        result = subprocess.run([str(BIN), "--repo-dir", str(clone), *args],
+                                capture_output=True, text=True, env=GIT_ENV)
+        assert result.returncode == 2
+
+
+def test_cli_rejects_a_non_ascii_digit_pr(container):
+    assert run_cli(container, "--branch", "feat/x", "--pr", "\u00b2").returncode == 2
+
+
+def test_crlf_document_keeps_its_line_endings(container):
+    path = write(container, "plans", "p.md", "status: in-progress", "branch: feat/x")
+    path.write_bytes(path.read_bytes().replace(b"\n", b"\r\n"))
+
+    workspace.update.set_fields(container, "feat/x", Edit(None, 7))
+
+    assert b"\n" not in path.read_bytes().replace(b"\r\n", b"")
+    assert b"pr: 7\r\n" in path.read_bytes()
+
+
+def test_an_unreadable_document_is_refused_not_skipped(container):
+    path = write(container, "plans", "p.md", "status: in-progress", "branch: feat/x")
+    path.chmod(0)
+    try:
+        if os.access(path, os.R_OK):
+            pytest.skip("permissions not enforced")
+        updates = workspace.update.set_fields(container, "feat/x", Edit(None, 7))
+    finally:
+        path.chmod(0o644)
+
+    assert [(u.path, u.outcome) for u in updates] == [(str(path), Outcome.REFUSED)]

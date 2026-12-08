@@ -36,7 +36,7 @@ SCRIPT = "workspace-doc-set"
 
 
 def _pr_number(text: str) -> int:
-    if not text.isdigit() or int(text) < 1:
+    if not (text.isascii() and text.isdigit()) or int(text) < 1:
         raise argparse.ArgumentTypeError(f"{text!r} is not a PR number")
     return int(text)
 
@@ -47,7 +47,7 @@ def build_parser() -> argparse.ArgumentParser:
         prog=SCRIPT, description="Set the status and PR of the plans and specs naming a branch.",
     )
     parser.add_argument("-V", "--version", action="store_true", help="print version and exit")
-    parser.add_argument("--branch", required=True, help="the branch the documents name in their frontmatter")
+    parser.add_argument("--branch", help="the branch the documents name in their frontmatter")
     parser.add_argument("--status", choices=[s.value for s in core.workspace_docs.Status],
                         help="the status to set")
     parser.add_argument("--pr", type=_pr_number, help="the PR number to set")
@@ -62,18 +62,21 @@ def main(argv: list[str] | None = None) -> int:
     if args.version:
         print(core.version.version_string(SCRIPT))
         return ExitCode.OK
+    if not args.branch:
+        parser.error("--branch is required")
     if not Path(args.repo_dir).is_dir():
         parser.error(f"--repo-dir {args.repo_dir}: not a directory")
+    status = core.workspace_docs.Status(args.status) if args.status else None
+    edit = workspace.update.Edit(status, args.pr)
+    try:
+        workspace.update.validate(args.branch, edit)
+    except ValueError as exc:
+        parser.error(str(exc))
     containers = workspace.listing.containers_of([Path(args.repo_dir)])
     if not containers:
         print(f"{SCRIPT}: no workspace for {args.repo_dir} (an ordinary clone); nothing to update")
         return ExitCode.OK
-    status = core.workspace_docs.Status(args.status) if args.status else None
-    try:
-        updates = workspace.update.set_fields(containers[0], args.branch,
-                                              workspace.update.Edit(status, args.pr))
-    except ValueError as exc:
-        parser.error(str(exc))
+    updates = workspace.update.set_fields(containers[0], args.branch, edit)
     if not updates:
         print(f"{SCRIPT}: no plan or spec names branch {args.branch}")
         return ExitCode.OK

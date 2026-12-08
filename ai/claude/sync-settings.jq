@@ -24,7 +24,12 @@
 #   Managed hooks are tracked by command string in the manifest's hooks.
 #   User-added hooks are preserved; managed hooks are replaced with the template.
 #
-# Top-level keys (e.g. enabledPlugins) are added from the template only if absent.
+# enabledPlugins is merged per plugin: a plugin the template names is added when
+# the live file lacks it, and a value already in the live file wins, so a plugin
+# the operator disabled stays disabled and one they added is kept. A whole-key
+# "only if absent" rule would never deliver a plugin the template adds later.
+#
+# Other top-level keys are added from the template only if absent.
 # `env` is deliberately not one of them: ai/claude/steps.sh mirrors that block
 # from ~/.env.local after this script runs, because a key added here once is a
 # key no later sync ever corrects.
@@ -72,6 +77,9 @@
     | .permissions.deny  = ($new_deny  + $user_deny)
     | .permissions.additionalDirectories = ($new_dirs + $user_dirs | unique)
     | .hooks = $merged_hooks
+    | if ($t.enabledPlugins | type) == "object"
+      then .enabledPlugins = ($t.enabledPlugins + ($e.enabledPlugins // {}))
+      else . end
     | . + ($t | with_entries(select(.key != "permissions" and .key != "hooks" and (.key | in($e) | not))))
   ),
   manifest: {

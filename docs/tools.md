@@ -476,11 +476,14 @@ deliberately not restated here — this text once said Go was 3 while every
 checker had long since settled on 2.
 
 ```
-validate-nesting [--quiet] [--max-depth N] [--diff BASE_REF] [file...]
+validate-nesting [--quiet] [--max-depth N] [--diff BASE_REF [--worktree]] [file...]
 ```
 
 When no files are given, discovers all scripts in the repo by extension and
-shebang. `--diff` is mutually exclusive with positional files. The flag table
+shebang. `--diff` is mutually exclusive with positional files. `--worktree`
+(with `--diff`) measures the added lines against the working tree rather than
+HEAD, and counts an untracked file's every line as added, so it covers edits
+not yet committed. The flag table
 below the exit codes is rendered from the parser, so it is not written here.
 
 | Exit | Meaning |
@@ -496,6 +499,7 @@ below the exit codes is rendered from the parser, so it is not written here.
 | `--quiet` | Only show failures and summary. |
 | `--max-depth` `<n>` | Maximum nesting depth (overrides per-language defaults). |
 | `--diff` `<base-ref>` | Only check violations in lines added since BASE_REF. |
+| `--worktree` | With --diff: compare BASE_REF to the working tree, including uncommitted and untracked changes. |
 | `[<file> ...]` | Files to check (auto-discovers if omitted). |
 
 ### `wt-cleanup`

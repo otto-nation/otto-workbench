@@ -324,6 +324,18 @@
         }
       }
     },
+    "lint": {
+      "type": "object",
+      "properties": {
+        "nesting_scope": {
+          "type": "string",
+          "enum": [
+            "diff",
+            "file"
+          ]
+        }
+      }
+    },
     "wiki": {
       "type": "object",
       "properties": {

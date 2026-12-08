@@ -7,11 +7,14 @@ deliberately not restated here — this text once said Go was 3 while every
 checker had long since settled on 2.
 
 ```
-validate-nesting [--quiet] [--max-depth N] [--diff BASE_REF] [file...]
+validate-nesting [--quiet] [--max-depth N] [--diff BASE_REF [--worktree]] [file...]
 ```
 
 When no files are given, discovers all scripts in the repo by extension and
-shebang. `--diff` is mutually exclusive with positional files. The flag table
+shebang. `--diff` is mutually exclusive with positional files. `--worktree`
+(with `--diff`) measures the added lines against the working tree rather than
+HEAD, and counts an untracked file's every line as added, so it covers edits
+not yet committed. The flag table
 below the exit codes is rendered from the parser, so it is not written here.
 
 | Exit | Meaning |
@@ -155,11 +158,34 @@ def _parse_diff(diff_output: str) -> dict[str, set[int]]:
     return files
 
 
-def _resolve_diff_files(base_ref: str, repo_root: str):
-    """Resolve changed files and added line numbers from a diff against base_ref."""
+def _line_count(path: str) -> int:
+    try:
+        with open(path, 'rb') as f:
+            return sum(1 for _ in f)
+    except OSError:
+        return 0
+
+
+def _untracked_lines(repo_root: str) -> dict[str, set[int]]:
+    """Every line of each untracked, unignored file, keyed by repo-relative path."""
+    listed = subprocess.check_output(
+        ['git', 'ls-files', '--others', '--exclude-standard', '-z'],
+        cwd=repo_root, stderr=subprocess.DEVNULL,
+    ).decode()
+    counts = {p: _line_count(os.path.join(repo_root, p)) for p in listed.split('\0') if p}
+    return {p: set(range(1, n + 1)) for p, n in counts.items() if n}
+
+
+def _resolve_diff_files(base_ref: str, repo_root: str, worktree: bool = False):
+    """Resolve changed files and added line numbers from a diff against base_ref.
+
+    *worktree* diffs base_ref against the working tree, so uncommitted edits
+    are in it, and adds the untracked files.
+    """
+    spec = [base_ref] if worktree else [f'{base_ref}...HEAD']
     try:
         diff_output = subprocess.check_output(
-            ['git', 'diff', f'{base_ref}...HEAD'],
+            ['git', 'diff', *spec],
             stderr=subprocess.DEVNULL,
         ).decode()
     except subprocess.CalledProcessError:
@@ -173,6 +199,8 @@ def _resolve_diff_files(base_ref: str, repo_root: str):
         sys.exit(2)
 
     added_lines = _parse_diff(diff_output)
+    if worktree:
+        added_lines.update(_untracked_lines(repo_root))
     result = []
     for relpath, lines in added_lines.items():
         filepath = os.path.join(repo_root, relpath)
@@ -194,6 +222,9 @@ def build_parser() -> argparse.ArgumentParser:
                         help='Maximum nesting depth (overrides per-language defaults)')
     parser.add_argument('--diff', metavar='BASE_REF',
                         help='Only check violations in lines added since BASE_REF')
+    parser.add_argument('--worktree', action='store_true',
+                        help='With --diff: compare BASE_REF to the working tree, '
+                             'including uncommitted and untracked changes')
     parser.add_argument('files', nargs='*', metavar='FILE',
                         help='Files to check (auto-discovers if omitted)')
     return parser
@@ -206,6 +237,10 @@ def main():
         print('error: --diff and positional files are mutually exclusive', file=sys.stderr)
         sys.exit(2)
 
+    if args.worktree and not args.diff:
+        print('error: --worktree requires --diff', file=sys.stderr)
+        sys.exit(2)
+
     try:
         repo_root = subprocess.check_output(
             ['git', 'rev-parse', '--show-toplevel'], stderr=subprocess.DEVNULL,
@@ -214,7 +249,7 @@ def main():
         repo_root = os.getcwd()
 
     if args.diff:
-        file_checkers = _resolve_diff_files(args.diff, repo_root)
+        file_checkers = _resolve_diff_files(args.diff, repo_root, args.worktree)
     else:
         file_checkers = [(f, c, None) for f, c in _resolve_files(args, repo_root)]
 

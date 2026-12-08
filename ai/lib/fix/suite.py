@@ -300,7 +300,7 @@ class SuiteResult:
         )
 
 
-def _clip_tail(text: str, limit: int = OUTPUT_TAIL_CHARS) -> str:
+def clip_tail(text: str, limit: int = OUTPUT_TAIL_CHARS) -> str:
     """The last `limit` characters of `text`, marked when it had to give.
 
     Clipped in Python on captured output rather than by piping the runner
@@ -535,7 +535,7 @@ def _invoke(
         return SuiteResult(
             status=SuiteStatus.ERROR, command=command,
             duration_s=time.monotonic() - started,
-            output_tail=_clip_tail(_combine_streams(stdout, stderr)),
+            output_tail=clip_tail(_combine_streams(stdout, stderr)),
         )
     green = proc.returncode == 0
     combined = "" if green else _combine_streams(stdout, stderr)
@@ -543,7 +543,7 @@ def _invoke(
         status=SuiteStatus.GREEN if green else SuiteStatus.RED,
         command=command,
         duration_s=time.monotonic() - started,
-        output_tail=_clip_tail(combined) if combined else "",
+        output_tail=clip_tail(combined) if combined else "",
         failures=failing_tests(combined),
     )
 
@@ -835,6 +835,7 @@ __all__ = [
     "SuiteStatus",
     "apply_to",
     "checks_trailer",
+    "clip_tail",
     "detail_lines",
     "failing_tests",
     "qualify_tally",

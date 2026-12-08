@@ -20,6 +20,7 @@ from . import types as rebase_types
 ChunkedResolutions = rebase_types.ChunkedResolutions
 ConflictBlock = rebase_types.ConflictBlock
 ConflictPlan = rebase_types.ConflictPlan
+ConflictOrientation = rebase_types.ConflictOrientation
 ConflictStrategy = rebase_types.ConflictStrategy
 ContextEcho = rebase_types.ContextEcho
 DeleteSide = rebase_types.DeleteSide
@@ -90,16 +91,15 @@ def is_generated_file(
 
 # ── Delete conflicts ──────────────────────────────────────────────────────
 
-def detect_delete_conflict(filepath: str, cwd: str) -> DeleteSide | None:
+def detect_delete_conflict(
+    filepath: str, cwd: str, *,
+    orientation: ConflictOrientation = ConflictOrientation.REBASE,
+) -> DeleteSide | None:
     """Detect modify/delete conflicts by checking git index stages.
 
-    During a rebase, stage 2 = ours (target), stage 3 = theirs (branch commit).
-    A missing stage means that side deleted the file.
-
-    Returns:
-        OURS_DELETED if target deleted the file, branch modifies it
-        THEIRS_DELETED if branch commit deletes the file, target has it
-        None if both stages present (normal content conflict)
+    ``OURS_DELETED`` always means the target/base deleted the file;
+    ``THEIRS_DELETED`` always means the feature side deleted it. During a
+    rebase that is stage 2 vs stage 3; during a merge the stages swap.
     """
     r = git.client.run("ls-files", "-u", "--stage", "--", filepath, cwd=cwd)
     if not r.ok or not r.stdout.strip():
@@ -115,19 +115,28 @@ def detect_delete_conflict(filepath: str, cwd: str) -> DeleteSide | None:
     if not stages:
         return None
 
-    if 2 not in stages:
+    target_stage, feature_stage = (
+        (3, 2) if orientation is ConflictOrientation.MERGE else (2, 3)
+    )
+    if target_stage not in stages:
         return DeleteSide.OURS_DELETED
-    if 3 not in stages:
+    if feature_stage not in stages:
         return DeleteSide.THEIRS_DELETED
     return None
 
 
 def resolve_delete_conflict(
     filepath: str, sha: str, cwd: str, delete_side: DeleteSide,
-    *, trail: Trail | None = None,
+    *, orientation: ConflictOrientation = ConflictOrientation.REBASE,
+    trail: Trail | None = None,
 ) -> bool:
     """Resolve a modify/delete conflict by accepting the deletion."""
-    if delete_side is DeleteSide.THEIRS_DELETED:
+    if orientation is ConflictOrientation.MERGE:
+        if delete_side is DeleteSide.THEIRS_DELETED:
+            reason = "branch deletes this file"
+        else:
+            reason = "deleted on target, branch modifies stale version"
+    elif delete_side is DeleteSide.THEIRS_DELETED:
         reason = f"commit {sha} deletes this file"
     else:
         reason = f"deleted on target, commit {sha} modifies stale version"
@@ -153,24 +162,45 @@ class StageTexts:
     """A conflicted path's three index stages; None where the path is absent."""
     # Stage 1: the merge base — for a replayed commit, its parent.
     base: str | None
-    # Stage 2: HEAD, the tip being replayed onto (`--ours` during a rebase).
+    # The incoming base / target version (rebase stage 2, merge stage 3).
     target: str | None
-    # Stage 3: the replayed commit's version (`--theirs` during a rebase).
+    # The feature-side version (rebase stage 3, merge stage 2).
     replayed: str | None
 
 
-def stage_texts(filepath: str, cwd: str) -> StageTexts:
-    """*filepath*'s three conflict stages, read from the index."""
-    return StageTexts(*(git.client.blob(f":{n}", filepath, cwd=cwd) for n in (1, 2, 3)))
+def stage_texts(
+    filepath: str, cwd: str, *,
+    orientation: ConflictOrientation = ConflictOrientation.REBASE,
+) -> StageTexts:
+    """*filepath*'s three conflict stages, read from the index.
 
-
-def get_commit_diff(filepath: str, cwd: str) -> str | None:
-    """Get the diff of REBASE_HEAD for a specific file.
-
-    Shows what the commit being replayed intended to change, helping the AI
-    understand the branch's intent separately from the conflict markers.
+    ``target`` is always the base version and ``replayed`` the feature version,
+    regardless of which git stage holds each under rebase vs merge.
     """
-    return git.client.out("diff", "REBASE_HEAD^", "REBASE_HEAD", "--", filepath, cwd=cwd) or None
+    base, ours, theirs = (
+        git.client.blob(f":{n}", filepath, cwd=cwd) for n in (1, 2, 3)
+    )
+    if orientation is ConflictOrientation.MERGE:
+        return StageTexts(base=base, target=theirs, replayed=ours)
+    return StageTexts(base=base, target=ours, replayed=theirs)
+
+
+def get_commit_diff(
+    filepath: str, cwd: str, *,
+    orientation: ConflictOrientation = ConflictOrientation.REBASE,
+) -> str | None:
+    """The feature side's intended change for *filepath*.
+
+    Rebase: what the replayed commit changed. Merge: what the feature branch
+    changed since its merge-base with the incoming base.
+    """
+    if orientation is ConflictOrientation.MERGE:
+        return git.client.out(
+            "diff", "MERGE_HEAD...HEAD", "--", filepath, cwd=cwd,
+        ) or None
+    return git.client.out(
+        "diff", "REBASE_HEAD^", "REBASE_HEAD", "--", filepath, cwd=cwd,
+    ) or None
 
 
 def is_binary(path: Path) -> bool:
@@ -529,22 +559,38 @@ def git_add(filepath: str, cwd: str) -> bool:
     return False
 
 
-def accept_theirs_and_stage(filepath: str, cwd: str) -> bool:
-    """Accept theirs for a generated file and stage it."""
-    if not git.client.ok("checkout", "--theirs", filepath, cwd=cwd):
-        core.log.error(f"git checkout --theirs failed for {filepath}")
+def accept_feature_and_stage(
+    filepath: str, cwd: str, *,
+    orientation: ConflictOrientation = ConflictOrientation.REBASE,
+) -> bool:
+    """Stage the feature-side version of a generated conflict.
+
+    Rebase: ``--theirs`` (the replayed commit). Merge: ``--ours`` (HEAD).
+    """
+    flag = "--ours" if orientation is ConflictOrientation.MERGE else "--theirs"
+    if not git.client.ok("checkout", flag, filepath, cwd=cwd):
+        core.log.error(f"git checkout {flag} failed for {filepath}")
         return False
     if not git_add(filepath, cwd):
         return False
-    core.log.info(f"Accepted theirs: {filepath}")
+    side = "ours" if orientation is ConflictOrientation.MERGE else "theirs"
+    core.log.info(f"Accepted {side}: {filepath}")
     return True
+
+
+def accept_theirs_and_stage(filepath: str, cwd: str) -> bool:
+    """Accept theirs for a generated file and stage it (rebase orientation)."""
+    return accept_feature_and_stage(filepath, cwd)
 
 
 # ── Classification ────────────────────────────────────────────────────────
 
-def classify_conflict(filepath: str, full_path: Path, cwd: str) -> ConflictPlan:
+def classify_conflict(
+    filepath: str, full_path: Path, cwd: str, *,
+    orientation: ConflictOrientation = ConflictOrientation.REBASE,
+) -> ConflictPlan:
     """Determine the resolution strategy for a conflicted file."""
-    delete_side = detect_delete_conflict(filepath, cwd)
+    delete_side = detect_delete_conflict(filepath, cwd, orientation=orientation)
     if delete_side is not None:
         return ConflictPlan(ConflictStrategy.DELETE, delete_side=delete_side)
 

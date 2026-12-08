@@ -28,7 +28,6 @@
     "command:pi-sessions",
     "command:pr",
     "command:pr-describe",
-    "command:pr-rebase",
     "command:promote-scan",
     "command:record-filed-issue",
     "command:report-agent-worktree",

@@ -414,7 +414,7 @@ def help_parser(name: str) -> argparse.ArgumentParser:
     """The parser `pr <name> --help` prints: its reference parser, its contract attached.
 
     One path for every command, so `pr status --help` and `pr fix --help` say
-    as much as `pr rebase --help`, and the epilog is the same text the docs
+    as much as `pr update --help`, and the epilog is the same text the docs
     and the schema render from.
     """
     parser = _reference_parser(name, core.tool_parser.subparsers(_build_parser()))
@@ -732,7 +732,7 @@ def main(argv: list[str] | None = None, *, bin_dir: Path) -> int:
 
     # Two-pass parse: extract global flags first, then route the subcommand.
     # Argparse subparsers swallow flags after the subcommand name, so
-    # `pr rebase --repo-dir /path` would lose --repo-dir without this.
+    # `pr update --repo-dir /path` would lose --repo-dir without this.
     global_args, remaining = build_global_parser().parse_known_args(argv)
 
     parser = _build_parser()

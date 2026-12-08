@@ -91,7 +91,7 @@ def subcommand_schema(command: str) -> dict | None:
     """What `pr <command>` accepts and returns, or None if it cannot say.
 
     The delegate's own `ToolParser` answers, so `pr ci` reports `CIDomain`
-    and `pr rebase` reports `RebaseSummary` with its two non-failing exit
+    and `pr update` reports `RebaseSummary` with its two non-failing exit
     codes — the contracts those commands already declare and that
     `pr --tool-schema` cannot carry, because it answers for the whole
     command at once.

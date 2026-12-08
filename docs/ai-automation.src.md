@@ -228,7 +228,7 @@ Every GitHub write is checked against `github.owners` and refused elsewhere; uns
 
 The user's overrides for publishing anyway are `WORKBENCH_ALLOW_UPSTREAM=1` (target) and `WORKBENCH_ALLOW_CROSS_REF=1` (text). Both are honoured only on user-run Python paths (`gh.client`, Linear, the git hooks); the agent guards never read them, and an agent command that names either is refused.
 
-The global `commit-msg` hook is advisory (`git commit --no-verify` / `-n` skips it). The global `pre-push` hook is the gate: it scans commits new to the destination remote against that destination's owner (`git push --no-verify` skips it). Non-GitHub destinations and unconfigured owners allow. A repo-local `core.hooksPath` (husky and similar) bypasses both hooks, but every push the workbench makes (`pr create`, `pr push`, `pr rebase`, `pr update`, fix passes) runs the pre-push check itself, `--no-verify` or not. Both fail open when the check cannot run. See [`git/hooks/commit-msg`](../git/hooks/commit-msg) and [`git/hooks/pre-push`](../git/hooks/pre-push). Annotated tag messages are not scanned.
+The global `commit-msg` hook is advisory (`git commit --no-verify` / `-n` skips it). The global `pre-push` hook is the gate: it scans commits new to the destination remote against that destination's owner (`git push --no-verify` skips it). Non-GitHub destinations and unconfigured owners allow. A repo-local `core.hooksPath` (husky and similar) bypasses both hooks, but every push the workbench makes (`pr create`, `pr push`, `pr update`, fix passes) runs the pre-push check itself, `--no-verify` or not. Both fail open when the check cannot run. See [`git/hooks/commit-msg`](../git/hooks/commit-msg) and [`git/hooks/pre-push`](../git/hooks/pre-push). Annotated tag messages are not scanned.
 
 ### Which model each phase runs on
 
@@ -468,9 +468,9 @@ Review, comments and CI fixes, and `already_addressed` verdicts, are checked by
 one verify gate before they land or post: [`fix/gate.py`](ai-libraries.md#fixgatepy).
 A verdict the gate could not write down stays unverified and is never demoted.
 
-### What pr rebase replays
+### What pr update replays
 
-`pr rebase` skips a prefix already in the base (`git rebase --onto <base>
+`pr update` skips a prefix already in the base (`git rebase --onto <base>
 <fork-point>`) and may fold the rest into one commit first. `rebase.squash`
 is `auto` (the default), `always`, or `never`; opt out with
 `otto-workbench config set rebase.squash never --project`.
@@ -480,7 +480,7 @@ When a squash happens: [`rebase/squash.py`](ai-libraries.md#rebasesquashpy).
 
 ### Which files the rebase fix pass is allowed to touch
 
-When a rebase's force-push is rejected by a pre-push check, `pr rebase` runs a
+When a rebase's force-push is rejected by a pre-push check, `pr update` runs a
 fix pass over the conflicted files, using the project's own check output as the
 oracle. The candidate list is every file the rebase resolved a conflict in —
 which on a long branch is dozens of files, listed once per conflict rather than
@@ -537,7 +537,7 @@ line predates the comment and cannot be what carried a fix made after it.
 ### A rebase renames the held commit, it does not unpublish it
 
 A fix pass that holds its push records the SHA it committed, and the run that
-clears the hold often comes *after* a rebase — `pr rebase --fix` is what a
+clears the hold often comes *after* a rebase — `pr update --fix` is what a
 supersession warning tells the operator to run. The rewrite leaves that SHA
 resolvable as an object and contained by no branch, the one shape "has this been
 pushed?" answers wrong
@@ -711,14 +711,14 @@ is spent). The error names the owning command; retry once that run finishes.
 
 ### pr and the otto-queue
 
-Locked `pr` subcommands wait for an otto-queue slot before they take any lock, so a waiting `pr` holds nothing. Nested heavy holds wait while holding the outer `pr` lock, bounded by `HOLD_WAIT_S` (900s). The class is `cli.needs.ticket_class` (no locks → none; agent/mixed commands → agent, with inner git push / commit / verify taking nested heavy tickets; pure hook-on pushes → heavy; else light). `pr review`, `--fix`, `pr create`, bare `pr rebase`, and AI `pr update` are agent; `pr rebase --push-only`, `pr push`, and non-AI `pr update` (`--stop-on-conflict`, `--strategy merge`) are heavy. `--no-verify` on a pure push is light (the hook is the 1.5 GiB claim); on an agent command it stays agent. `--no-push` and `--abort` are light, as are plain `pr ci` (including `--wait` polling), `comments --finish`, `review --post` and `gc`; `pr update --plan` takes no ticket. These held no ticket before. Class limits: heavy 1 (Linux) / 2 (macOS), overridable by `queue.heavy_max`; agent 4 / 6, overridable by `queue.agent_max`; light is every core but one. An untracked heavy process (a hog) blocks heavy admission until it exits; agent and light still admit. The wait shows as a labelled ticket (`pr comments --fix · repo#123`); `pr batch` supplies its own label. `--no-queue` or `WORKBENCH_PR_NO_QUEUE=1` skips the wait. A process that already holds `OTTO_QUEUE_ENTRY` (nested under another ticket) runs in place. Exit 75 means no slot came in time; 130 means the wait was cancelled (`otto-queue cancel`, the Herdr queue panel, or Ctrl-C). `ci-check` and `review` run bare queue the same way; `pr ci` / `pr review` / `pr fix` calling them in-process do not queue again.
+Locked `pr` subcommands wait for an otto-queue slot before they take any lock, so a waiting `pr` holds nothing. Nested heavy holds wait while holding the outer `pr` lock, bounded by `HOLD_WAIT_S` (900s). The class is `cli.needs.ticket_class` (no locks → none; agent/mixed commands → agent, with inner git push / commit / verify taking nested heavy tickets; pure hook-on pushes → heavy; else light). `pr review`, `--fix`, `pr create`, and AI `pr update` (`--fix`) are agent; `pr update --push-only`, `pr push`, and non-AI `pr update` (`--stop-on-conflict`, bare) are heavy. `--no-verify` on a pure push is light (the hook is the 1.5 GiB claim); on an agent command it stays agent. `--no-push` and `--abort` are light, as are plain `pr ci` (including `--wait` polling), `comments --finish`, `review --post` and `gc`; `pr update --plan` takes no ticket. These held no ticket before. Class limits: heavy 1 (Linux) / 2 (macOS), overridable by `queue.heavy_max`; agent 4 / 6, overridable by `queue.agent_max`; light is every core but one. An untracked heavy process (a hog) blocks heavy admission until it exits; agent and light still admit. The wait shows as a labelled ticket (`pr comments --fix · repo#123`); `pr batch` supplies its own label. `--no-queue` or `WORKBENCH_PR_NO_QUEUE=1` skips the wait. A process that already holds `OTTO_QUEUE_ENTRY` (nested under another ticket) runs in place. Exit 75 means no slot came in time; 130 means the wait was cancelled (`otto-queue cancel`, the Herdr queue panel, or Ctrl-C). `ci-check` and `review` run bare queue the same way; `pr ci` / `pr review` / `pr fix` calling them in-process do not queue again.
 
 ### pr command contracts
 
 What each `pr` command writes to origin or GitHub and how, what each exit means, and the
 next step after one, rendered from the command's `CONTRACT` (`pr <command> --help` prints
-the same text). Lease semantics for `pr rebase` and `pr push` live here and nowhere else.
-To finish a rebase `pr rebase` completed but did not push, run `pr rebase --push-only`;
+the same text). Lease semantics for `pr update` and `pr push` live here and nowhere else.
+To finish a rebase `pr update` completed but did not push, run `pr update --push-only`;
 after a conflict stop, resolve, `git rebase --continue`, then the same command (the
 stop saved the lease). For a rebase never started by `pr` (no state), add
 `--expect <full SHA>`.

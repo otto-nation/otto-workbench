@@ -17,6 +17,7 @@ import git.client
 import git.topology
 import pr.context
 
+from . import lease as rebase_lease
 from . import pr_snapshot as rebase_pr_snapshot
 from .pr_snapshot import LookupStatus, PRSnapshot
 
@@ -46,6 +47,11 @@ class UpdateFacts:
     merge_commits_from_trunk: bool
     remote_sha: str = ""
     resolved_base: str = ""
+    target_ref: str = ""
+    # None when the lease could not be resolved (remote ref exists with no
+    # pre-fetch tip); "" is lease.CREATES_THE_REF; a SHA is the pre-fetch tip.
+    lease_expect: str | None = ""
+    remembered_tip: str = ""
 
 
 @dataclass(frozen=True)
@@ -59,6 +65,9 @@ class UpdatePlan:
     lookup: LookupStatus = LookupStatus.UNKNOWN
     pr_number: int = 0
     pr_url: str = ""
+    target_ref: str = ""
+    lease_expect: str | None = ""
+    remembered_tip: str = ""
 
     def as_json(self) -> dict[str, object]:
         """JSON object for stdout."""
@@ -75,6 +84,10 @@ class UpdatePlan:
             payload["pr"] = self.pr_number
         if self.pr_url:
             payload["url"] = self.pr_url
+        if self.target_ref:
+            payload["target_ref"] = self.target_ref
+        if self.lease_expect:
+            payload["lease_expect"] = self.lease_expect
         return payload
 
 
@@ -88,7 +101,9 @@ def choose(facts: UpdateFacts, strategy: Strategy = Strategy.AUTO) -> UpdatePlan
     snap = facts.snapshot
     base = facts.resolved_base or snap.base_ref or facts.default_branch
     common = dict(base=base, remote_sha=facts.remote_sha, lookup=snap.lookup,
-                  pr_number=snap.number, pr_url=snap.url)
+                  pr_number=snap.number, pr_url=snap.url,
+                  target_ref=facts.target_ref, lease_expect=facts.lease_expect,
+                  remembered_tip=facts.remembered_tip)
 
     if snap.lookup is LookupStatus.UNKNOWN:
         return UpdatePlan(action=Action.HOLD, hold_reason="unknown_pr", **common)
@@ -122,22 +137,32 @@ def choose(facts: UpdateFacts, strategy: Strategy = Strategy.AUTO) -> UpdatePlan
 
 
 def gather(cwd: str, ctx: pr.context.ResolvedContext, *,
-           fetch: bool = True) -> UpdateFacts:
+           fetch: bool = True, onto: str | None = None) -> UpdateFacts:
     """One snapshot read plus the git facts the chooser needs.
 
     ``fetch=False`` is ``--plan``: existing origin refs, no remote-tracking write.
+
+    The remote tip is remembered *before* the fetch so a colleague's push
+    pulled in by that fetch cannot satisfy the lease we later push under.
+    ``onto`` overrides the target ref verbatim; otherwise it is
+    ``origin/<resolved_base>``.
     """
+    remembered = rebase_lease.remembered_tip(cwd, ctx.branch)
     if fetch:
-        fetched = git.client.run("fetch", "origin", cwd=cwd)
+        fetched = git.client.run("fetch", "origin", "--prune", cwd=cwd)
         if not fetched.ok:
             raise OperatorError(core.proc.failure_message(
                 "git fetch origin failed", fetched))
+        resolved = rebase_lease.resolve(cwd, ctx.branch, remembered)
+        lease_expect: str | None = resolved.expect if resolved is not None else None
+    else:
+        lease_expect = remembered
     snapshot = rebase_pr_snapshot.fetch(cwd, ctx)
     default = git.topology.default_branch(cwd)
     base = pr.context.base_branch(ctx, known=snapshot.base_ref or "", cwd=cwd)
-    target = f"origin/{base}"
+    target_ref = onto if onto else f"origin/{base}"
     merges = git.client.lines(
-        "log", "--merges", "--format=%H", f"{target}..HEAD", cwd=cwd,
+        "log", "--merges", "--format=%H", f"{target_ref}..HEAD", cwd=cwd,
     )
     remote_sha = git.client.out("rev-parse", f"origin/{ctx.branch}", cwd=cwd)
     return UpdateFacts(
@@ -146,4 +171,7 @@ def gather(cwd: str, ctx: pr.context.ResolvedContext, *,
         merge_commits_from_trunk=bool(merges),
         remote_sha=remote_sha,
         resolved_base=base,
+        target_ref=target_ref,
+        lease_expect=lease_expect,
+        remembered_tip=remembered,
     )

@@ -102,8 +102,8 @@ def _continue_command(mode: RunMode) -> str:
     here, but `--no-push` still governs whether the resume pushes.
     """
     if mode is RunMode.FIX_ONLY:
-        return "pr rebase --fix --no-push"
-    return "pr rebase --fix"
+        return "pr update --fix --no-push"
+    return "pr update --fix"
 
 
 def _git_rebase(
@@ -266,7 +266,7 @@ def _stopped_outcome(
     `resumed_tally` reads them back, so a region resolved before the stop
     still holds the eventual push.
     ``lease_expect`` is the remote tip the rebase planned from, so a later
-    ``pr rebase --push-only`` after a hand continue leases on that tip, not
+    ``pr update --push-only`` after a hand continue leases on that tip, not
     on whatever origin holds now.
     """
     return RebaseOutcome(
@@ -500,8 +500,8 @@ def _halt_unresolved(
     if tally.files:
         core.log.ok(f"Kept {len(tally.files)} resolution(s) already made — "
                "the rebase is paused, not aborted.")
-    core.log.dim("Resolve the listed files by hand and re-run `pr rebase --fix` to "
-            "continue, or `pr rebase --abort` to throw the whole replay away.")
+    core.log.dim("Resolve the listed files by hand and re-run `pr update --fix` to "
+            "continue, or `pr update --abort` to throw the whole replay away.")
     return _report_conflicts_and_stop(
         cwd, ctx, target_ref=target_ref, tally=tally, lease=lease,
     )

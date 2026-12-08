@@ -1,6 +1,5 @@
-"""`pr rebase`'s contract and the vocabulary it renders."""
+"""`pr update`'s contract and the vocabulary it renders."""
 
-import argparse
 import json
 import sys
 from pathlib import Path
@@ -10,7 +9,7 @@ LIB_DIR = REPO_ROOT / "ai" / "lib"
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
-import cli.pr_rebase  # noqa: E402
+import cli.pr_update  # noqa: E402
 import cli.pr_push  # noqa: E402
 import core.command_contract  # noqa: E402
 import git.regenerate  # noqa: E402
@@ -49,17 +48,16 @@ def test_the_landed_override_is_force_landed_everywhere():
     assert rebase.types.RefusalReport("b", "pr_merged", "d").override == "--force-landed"
 
 
-def test_force_landed_and_the_hidden_force_alias_set_the_same_flag():
-    parser = cli.pr_rebase.build_parser()
+def test_force_landed_sets_force_and_hidden_force_is_gone():
+    parser = cli.pr_update.build_parser()
     assert parser.parse_args(["--force-landed"]).force is True
-    assert parser.parse_args(["--force"]).force is True
-    hidden = [a for a in parser._actions if "--force" in a.option_strings]
-    assert hidden and hidden[0].help is argparse.SUPPRESS
+    strings = {s for a in parser._actions for s in a.option_strings}
+    assert "--force" not in strings
 
 
 def test_the_status_line_names_the_new_override():
     summary = pr.domains.RebaseSummary(status="already_landed", updated_at="x")
-    assert "pr rebase --force-landed" in " ".join(summary.render_status())
+    assert "pr update --force-landed" in " ".join(summary.render_status())
 
 
 def _effect(contract, trigger):
@@ -69,27 +67,27 @@ def _effect(contract, trigger):
 def test_the_lease_argv_in_the_contract_is_the_one_pushed():
     """The contract quotes the refspec PushLease builds, so the two cannot drift."""
     argv = rebase.lease.PushLease(branch="<branch>", expect="<expect>").args[0]
-    assert argv in _effect(cli.pr_rebase.CONTRACT, "").how
-    assert argv in _effect(cli.pr_rebase.CONTRACT, "--push-only --expect").how
+    assert argv in _effect(cli.pr_update.CONTRACT, "").how
+    assert argv in _effect(cli.pr_update.CONTRACT, "--push-only --expect").how
 
 
 def test_push_only_leases_on_the_recorded_rebase():
-    how = _effect(cli.pr_rebase.CONTRACT, "--push-only").how
+    how = _effect(cli.pr_update.CONTRACT, "--push-only").how
     assert "lease_expect" in how and "state.json" in how
 
 
 def test_no_verify_skips_the_hook_but_not_the_owner_check():
-    text = _effect(cli.pr_rebase.CONTRACT, "--no-verify").how
+    text = _effect(cli.pr_update.CONTRACT, "--no-verify").how
     assert "--no-verify" in text and "owner check" in text
 
 
 def test_rebase_exit_codes():
-    codes = [int(o.code) for o in cli.pr_rebase.CONTRACT.exits]
+    codes = [int(o.code) for o in cli.pr_update.CONTRACT.exits]
     assert codes == [0, 1, 2, 3, 4, 75, 130]
 
 
 def test_the_classes_vocabulary_is_rendered_from_the_enum():
-    enums = {d.field: d for d in cli.pr_rebase.CONTRACT.json_output.enums}
+    enums = {d.field: d for d in cli.pr_update.CONTRACT.json_output.enums}
     values = {v.value: v.meaning for v in enums["classes"].values}
     assert set(values) == {s.value for s in ConflictStrategy}
     assert ConflictStrategy.DELETE.doc.with_fix in values["delete"]
@@ -104,7 +102,7 @@ def test_push_exit_codes():
 
 
 def _contract_json_names(cls: type) -> list[str]:
-    report = next(r for r in cli.pr_rebase.CONTRACT.json_output.reports if r.cls is cls)
+    report = next(r for r in cli.pr_update.CONTRACT.json_output.reports if r.cls is cls)
     return list(core.command_contract._json_field_names(report.cls))
 
 

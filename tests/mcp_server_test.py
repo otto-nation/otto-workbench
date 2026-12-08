@@ -156,8 +156,8 @@ class TestArgsToCLI:
         assert args == ["gc", "HEAD", "--fix"]
 
 
-def _pr_call_schema(*, rebase_ok=(0, 3, 4), extra_ok=()):
-    """A `pr` tool schema whose rebase contract lists *rebase_ok*."""
+def _pr_call_schema(*, update_ok=(0, 3, 4), extra_ok=()):
+    """A `pr` tool schema whose update contract lists *update_ok*."""
     return {
         "name": "pr",
         "_script": "/bin/pr",
@@ -165,7 +165,7 @@ def _pr_call_schema(*, rebase_ok=(0, 3, 4), extra_ok=()):
             "type": "object",
             "properties": {"command": {"type": "string"}},
             "x-contracts": {
-                "rebase": {"ok_exit_codes": list(rebase_ok) + list(extra_ok)},
+                "update": {"ok_exit_codes": list(update_ok) + list(extra_ok)},
             },
         },
     }
@@ -174,14 +174,14 @@ def _pr_call_schema(*, rebase_ok=(0, 3, 4), extra_ok=()):
 class TestContractExitCodes:
     """A contracted non-zero exit is an answer, not an MCP error."""
 
-    def test_pr_rebase_exit_3_is_not_an_error_and_includes_stderr(self):
+    def test_pr_update_exit_3_is_not_an_error_and_includes_stderr(self):
         result = core.proc.CmdResult(
             returncode=3,
             stdout='{"status": "conflicts"}',
             stderr="Next:\n  1. resolve each file hunk by hunk\n",
         )
         answer = _answer_tool_call(
-            "pr", _pr_call_schema(), {"command": "rebase"}, result)
+            "pr", _pr_call_schema(), {"command": "update"}, result)
 
         assert answer.is_error is False
         assert "Next:" in answer.text
@@ -190,7 +190,7 @@ class TestContractExitCodes:
     def test_exit_1_is_still_an_error(self):
         result = core.proc.CmdResult(returncode=1, stderr="pre-flight failed\n")
         answer = _answer_tool_call(
-            "pr", _pr_call_schema(), {"command": "rebase"}, result)
+            "pr", _pr_call_schema(), {"command": "update"}, result)
 
         assert answer.is_error is True
         assert "pre-flight failed" in answer.text
@@ -217,7 +217,7 @@ class TestContractExitCodes:
         schema["output_schema"] = {"type": "object"}
         result = core.proc.CmdResult(returncode=3, stdout='{"status": "conflicts"}')
         answer = _answer_tool_call(
-            "pr", schema, {"command": "rebase"}, result)
+            "pr", schema, {"command": "update"}, result)
 
         assert answer.is_error is False
         assert answer.structured == {"status": "conflicts"}
@@ -229,18 +229,18 @@ class TestContractExitCodes:
             assert answer.is_error is True
 
     def test_ok_codes_still_read_command_from_the_arguments_dict(self):
-        arguments = {"command": "rebase", "dry_run": True}
+        arguments = {"command": "update", "dry_run": True}
         schema = _pr_call_schema()
         _args_to_cli(arguments, schema["input_schema"])
 
-        assert arguments["command"] == "rebase"
+        assert arguments["command"] == "update"
         assert 3 in _ok_codes(schema, arguments)
 
     def test_timeout_is_still_an_error_even_if_listed_ok(self):
         schema = _pr_call_schema(extra_ok=(core.proc.TIMEOUT_RETURNCODE,))
         result = core.proc.CmdResult(returncode=core.proc.TIMEOUT_RETURNCODE)
         answer = _answer_tool_call(
-            "pr", schema, {"command": "rebase"}, result)
+            "pr", schema, {"command": "update"}, result)
 
         assert answer.is_error is True
         assert "timed out" in answer.text
@@ -558,7 +558,7 @@ class TestWorkbenchDiscovery:
 
     def test_the_pr_subcommands_are_not_offered_beside_pr(self):
         """The case that motivated visibility: hidden in the registry, hidden here."""
-        if not (WORKBENCH_DIR / "ai" / "bin" / "pr-rebase").exists():
+        if not (WORKBENCH_DIR / "ai" / "bin" / "ci-check").exists():
             pytest.skip("scripts not found")
 
         tools = discover_tools()

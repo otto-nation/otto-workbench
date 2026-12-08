@@ -91,7 +91,7 @@ class EvidenceKind(StrEnum):
 
     open_findings — review.md's open findings; checks_unverified — a Fix-Checks
     trailer of red/timed_out/error on the step's commits; ci_unfixed — ci-check's
-    stdout tally; one_sided — `pr rebase`'s stdout report; stale — `pr rebase`'s
+    stdout tally; one_sided — `pr update`'s stdout report; stale — `pr update`'s
     stdout `files_stale` (generated files taken from the base and not rebuilt);
     stacked_on — another item in the run whose publish goes first;
     ci_failing — read-only ci-check's failing jobs.

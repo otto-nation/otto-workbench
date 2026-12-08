@@ -51,7 +51,6 @@ DELEGATES = {
     "ci": "ci-check",
     "review": "review",
     "comments": "review-threads",
-    "rebase": "pr-rebase",
     "describe": "pr-describe",
 }
 
@@ -65,7 +64,7 @@ COMMANDS_WITHOUT_PHASE_DOMAIN = frozenset({
 
 ALL_COMMANDS = frozenset({
     "create", "status", "ci", "review", "comments",
-    "fix", "rebase", "update", "push", "describe", "stack", "board", "models", "focus", "batch", "target", "gc",
+    "fix", "update", "push", "describe", "stack", "board", "models", "focus", "batch", "target", "gc",
 })
 
 # Ten PRState domain fields. COMMENTS owns three of them; follow_ups and
@@ -121,7 +120,10 @@ def test_every_phase_domain_is_reachable_from_a_command():
     unreachable from `pr`.
     """
     assert {d.value for d in PhaseDomain} == PHASE_DOMAINS
-    assert PHASE_DOMAINS <= set(COMMANDS)
+    # `rebase` the phase is served by `pr update`; the subcommand is gone.
+    assert PHASE_DOMAINS - {"rebase"} <= set(COMMANDS)
+    assert "update" in COMMANDS
+    assert "rebase" not in COMMANDS
 
 
 def test_commands_with_no_phase_domain_are_explicitly_accounted_for():

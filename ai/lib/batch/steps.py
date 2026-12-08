@@ -43,8 +43,9 @@ def step_argv(step: Step, pr_bin: str, worktree: str, *, remote_sha: str = "",
     `pr ci`: the `pr` dispatcher fetches into the repo's shared `.git` before the
     command starts, and a CI step that waits on GitHub must hold no git lock.
 
-    *fork_point* adds ``--fork-point``; the scheduler passes none. ``pr rebase``
-    skips a landed parent itself, and publish gates the skipped commits.
+    *fork_point* adds ``--strategy rebase --fork-point`` so auto cannot pick
+    merge; the scheduler passes none. ``pr update`` skips a landed parent
+    itself, and publish gates the skipped commits.
     Never ``--force``. Only the review step takes *focus*.
 
     *ai* defaults True. False drops `--fix` from rebase and CI; the CLI's
@@ -52,11 +53,11 @@ def step_argv(step: Step, pr_bin: str, worktree: str, *, remote_sha: str = "",
     scheduler never spawns a non-AI comments step; review is AI).
     """
     if step is Step.REBASE:
-        argv = [pr_bin, "rebase", "--no-push"]
+        argv = [pr_bin, "update", "--no-push"]
         if ai:
             argv.insert(2, "--fix")
         if fork_point:
-            argv += ["--fork-point", fork_point]
+            argv += ["--strategy", "rebase", "--fork-point", fork_point]
     elif step is Step.CI:
         # ci-check claims the run lock itself and makes no startup fetch.
         # --no-rebase because the batch rebases in its own step

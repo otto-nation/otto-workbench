@@ -63,10 +63,10 @@ class TestGroupMatches:
         assert eval.scoring_skill.group_matches(["git", "push"], ["git", "-C", "/p", "push"])
 
     def test_a_lookalike_binary_is_a_different_command(self):
-        """`["pr","rebase"]` used to match the backing script it forbids."""
+        """`["pr","update"]` must not match a `pr-update` binary."""
         assert not eval.scoring_skill.group_matches(
-            ["pr", "rebase"], ["pr-rebase", "--branch", "x"])
-        assert eval.scoring_skill.group_matches(["pr", "rebase"], ["pr", "rebase"])
+            ["pr", "update"], ["pr-update", "--branch", "x"])
+        assert eval.scoring_skill.group_matches(["pr", "update"], ["pr", "update"])
 
     def test_a_flag_does_not_match_its_longer_forms(self):
         """Which is why pr-comments-draft-only forbids both by name."""

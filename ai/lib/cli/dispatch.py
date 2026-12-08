@@ -60,7 +60,6 @@ PARSER_FACTORIES = {
     "ci": "cli.ci_check:build_parser",
     "review": "cli.review_entry:build_parser",
     "comments": "cli.review_threads:build_parser",
-    "rebase": "cli.pr_rebase:build_parser",
     "update": "cli.pr_update:build_parser",
     "push": "cli.pr_push:build_parser",
     "describe": "cli.pr_describe:build_parser",

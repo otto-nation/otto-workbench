@@ -45,7 +45,7 @@ WT = ["--repo-dir", "/wt"]
 @pytest.mark.parametrize("tree,commands,refusal", [
     (_tree(0, 0), [], None),
     (_tree(2, 0), [["pr", "push", "--expect", "r0", *WT]], None),
-    (_tree(2, 3), [["pr", "rebase", "--push-only", "--expect", "r0", *WT]], None),
+    (_tree(2, 3), [["pr", "update", "--push-only", "--expect", "r0", *WT]], None),
     (_tree(2, 0, remote="other"), [], Refusal.REMOTE_MOVED),
     (_tree(0, 0, remote="l1"), [], None),
     (_tree(0, 0, comparable=False), [], Refusal.NOT_COMPARABLE),
@@ -98,7 +98,7 @@ def test_no_verify_is_not_passed_to_comments_when_unset():
 
 def test_no_verify_appends_to_a_diverged_rebase_push():
     got = batch.publish.plan(_item(), "pr", _tree(2, 3), no_verify=True)
-    assert got.commands == [["pr", "rebase", "--push-only", "--expect", "r0", "--no-verify", *WT]]
+    assert got.commands == [["pr", "update", "--push-only", "--expect", "r0", "--no-verify", *WT]]
 
 
 def test_comment_replies_follow_a_drafted_comments_step_and_tracking():
@@ -136,7 +136,7 @@ def test_a_hand_rebased_branch_publishes_with_expect(tmp_path):
     tree = batch.publish.read_tree(item)
     assert tree.unincorporated == ()
     assert batch.publish.plan(item, "pr", tree).commands == [
-        ["pr", "rebase", "--push-only", "--expect", planned, "--repo-dir", str(pair.work)]]
+        ["pr", "update", "--push-only", "--expect", planned, "--repo-dir", str(pair.work)]]
 
 
 def test_already_pushed_branch_plans_clean_online_and_offline(tmp_path):
@@ -211,7 +211,7 @@ def test_a_rebase_from_a_tip_an_earlier_rebase_rewrote_is_incorporated(tmp_path)
     tree = batch.publish.read_tree(item)
     assert tree.incorporated is True
     assert batch.publish.plan(item, "pr", tree).commands == [
-        ["pr", "rebase", "--push-only", "--expect", planned, "--repo-dir", str(pair.work)]]
+        ["pr", "update", "--push-only", "--expect", planned, "--repo-dir", str(pair.work)]]
 
 
 def test_a_rewritten_start_tip_missing_a_remote_commit_is_not_incorporated(tmp_path):
@@ -274,7 +274,7 @@ def test_a_squashed_replay_recorded_by_git_is_incorporated(tmp_path):
     got = batch.publish.plan(item, "pr", state)
     assert state.unincorporated == ()
     assert got.commands == [
-        ["pr", "rebase", "--push-only", "--expect", c, "--repo-dir", str(pair.work)]]
+        ["pr", "update", "--push-only", "--expect", c, "--repo-dir", str(pair.work)]]
 
 
 def test_a_recorded_one_to_one_rewrite_is_still_refused(tmp_path):
@@ -323,7 +323,7 @@ def test_conflict_replayed_commit_matches_by_author_date_subject_without_rewrite
     assert tree.unincorporated == ()
     got = batch.publish.plan(item, "pr", tree)
     assert got.commands == [
-        ["pr", "rebase", "--push-only", "--expect", planned, "--repo-dir", str(pair.work)]]
+        ["pr", "update", "--push-only", "--expect", planned, "--repo-dir", str(pair.work)]]
     start = git_out(pair.work, "rev-parse", "HEAD").strip()
     started = _item(worktree=str(pair.work), remote=planned, base_ref="main",
                     pre_rebase_head=start)

@@ -86,7 +86,7 @@ def test_step_advance_survives_a_broken_audit():
 def test_step_advance_discard_refusal_names_no_push_when_the_run_held_it(capsys):
     """The resume command a refusal prints carries --no-push along.
 
-    Resuming with a plain `pr rebase --fix` would push a run its operator
+    Resuming with a plain `pr update --fix` would push a run its operator
     started with the push held.
     """
     loss = rebase.survival.Loss(
@@ -110,7 +110,7 @@ def test_step_advance_discard_refusal_names_no_push_when_the_run_held_it(capsys)
         )
 
     assert rc == rebase.types.CONFLICTS_EXIT
-    assert "pr rebase --fix --no-push" in capsys.readouterr().err
+    assert "pr update --fix --no-push" in capsys.readouterr().err
 
 
 def test_halt_if_discarding_reports_a_file_checkout_m_could_not_restore(capsys):

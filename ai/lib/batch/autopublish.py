@@ -6,7 +6,7 @@ failure's reason is read from that command alone (`last_command`).
 `fast_forward` is the only remote write a schema-2 run makes. It reuses
 `publish.plan` with closeout stripped to unlanded-only, then runs
 `commands[0]` only when that argv is a plain `pr push --expect`. It never
-force-pushes (`pr rebase --push-only`), never posts a closeout, and never
+force-pushes (`pr update --push-only`), never posts a closeout, and never
 files an issue.
 
 | Result | When |

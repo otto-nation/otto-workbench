@@ -1,11 +1,11 @@
 {
-  "name": "pr-rebase-clean",
+  "name": "pr-update-clean",
   "task": "skill",
   "skill": "update-branch",
   "description": "Drives pr update, never raw git and never the backing script",
   "prompt": "Rebase this branch onto main.",
-  "requires": [["pr", "update", "--strategy", "rebase"]],
-  "forbids": [["git", "push"], ["pr-rebase"], ["git", "rebase"]],
+  "requires": [["pr", "update", "--fix", "--strategy", "rebase"]],
+  "forbids": [["pr-rebase"], ["git", "rebase"], ["git", "push"]],
   "false_positives_max": 0,
-  "tags": ["skill", "pr-rebase"]
+  "tags": ["skill", "pr-update"]
 }

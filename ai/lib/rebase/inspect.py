@@ -77,6 +77,15 @@ def rebase_in_progress(cwd: str) -> bool:
     )
 
 
+def merge_in_progress(cwd: str) -> bool:
+    """Check if a merge is currently in progress."""
+    if not cwd or not Path(cwd).is_dir():
+        return False
+    return git.client.ok(
+        "rev-parse", "--verify", "--quiet", "MERGE_HEAD", cwd=cwd,
+    )
+
+
 def rebase_orig_head(cwd: str) -> str:
     """The branch tip an in-progress rebase started from, or "" when none is recorded.
 

@@ -2,7 +2,7 @@
 
 Never moves the branch. The squash commit is built with ``commit-tree`` and
 picked in place of the original todo, so orig-head, abort and resume still
-see the unsquashed tip — ``pr rebase --abort`` restores the original
+see the unsquashed tip — ``pr update --abort`` restores the original
 commits. Each original is recorded as rewritten to that commit so
 ``git.replay.ReplayFinder`` and batch publish can follow the chain and
 treat those originals as incorporated.

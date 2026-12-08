@@ -23,9 +23,9 @@ line's argv elements**. Whole elements, not substrings, and that is
 load-bearing: the substring rule this replaced matched a `["git", "push"]` group
 against the `git remote get-url --push origin` the Claude Code harness issues at
 startup, zeroing precision on sessions that never pushed, and let
-`["pr", "rebase"]` match the very `pr-rebase` script the skill forbids. For
+`["pr", "update"]` match the very `pr-update` spelling the skill forbids. For
 matching only, an argv element is also split on its first `=`, so `--track=T-3`
-and `--track T-3` grade the same — neither `--push` nor `pr-rebase` contains one,
+and `--track T-3` grade the same — neither `--push` nor `pr-update` contains one,
 so the split cannot reopen either case above.
 
 Two things follow when authoring a case. A group is a *subset* of the line, so a
@@ -40,7 +40,7 @@ belongs to.
 The CLIs the skill drives are stubbed by `responses.json`, one key per binary
 name, fail-closed by default so a fixture gap cannot read as a pass. A case opts
 a binary into `on_no_match: "passthrough"` when it wants the real one — the
-`pr-rebase-*` cases do this for `git`, because the fixture is a real repo and
+`pr-update-*` cases do this for `git`, because the fixture is a real repo and
 `git status` should work there. A binary left out entirely is not intercepted at
 all and no trace line is recorded for it, so a binary named as the leading token
 of any group needs an entry here or the group can never be satisfied or violated.
@@ -120,7 +120,7 @@ def match_tokens(argv: list[str]) -> set[str]:
     stays in the set, so a group naming the literal `--track=T-3` still works.
 
     The split cannot resurrect either failure exact matching fixes: neither
-    `--push` nor `pr-rebase` contains an `=`, so neither gains a token here.
+    `--push` nor `pr-update` contains an `=`, so neither gains a token here.
 
     An empty half is dropped. The harness issues `-c core.fsmonitor=` at
     startup, and an empty token in the set would make a malformed group like
@@ -174,7 +174,7 @@ def group_matches(group: list[str], argv: list[str]) -> bool:
     `git remote get-url --push origin` at session startup, which a `["git",
     "push"]` forbids group matched as a substring, zeroing precision on a
     session that never pushed. It also cannot tell a command from a lookalike:
-    `["pr", "rebase"]` sat inside the single word `pr-rebase`.
+    `["pr", "update"]` sat inside the single word `pr-update`.
 
     An empty group is never a match: `all([])` is True, and an empty `forbids`
     entry would then fail every run. `check_group` rejects one before it ever
@@ -496,7 +496,7 @@ class SkillTask:
 
     name = "skill"
     # COMMENTS_FIX: this harness is a tool-using agent following a procedure
-    # (SKILL.md), which is the comments-fix agent's shape. pr-rebase cases
+    # (SKILL.md), which is the comments-fix agent's shape. pr-update cases
     # share the task; PREPUSH_FIX would pin a different env key for the same
     # invoke_fix call.
     phase = Phase.COMMENTS_FIX

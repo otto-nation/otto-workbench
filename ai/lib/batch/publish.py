@@ -16,7 +16,7 @@ still the head the batch planned from (`Item.remote_sha`):
 | local is a fast-forward of origin | `pr push --expect <remote_sha>` |
 | diverged, from a batch rebase whose start holds neither `remote_sha` nor a patch-equivalent of each of its commits | refuse: `not_incorporated` |
 | diverged, a remote commit has no patch-equivalent, recorded replay, or matching author/date/subject locally | refuse: `not_incorporated_remote` |
-| diverged | `pr rebase --push-only --expect <remote_sha>` |
+| diverged | `pr update --push-only --expect <remote_sha>` |
 
 `read_tree` is the publish-time reader: it fetches into
 `refs/remotes/origin/<branch>`. `peek_tree` reads the same comparison without
@@ -473,7 +473,7 @@ def plan(item: Item, pr_bin: str, tree: TreeState, *,
                            f"{len(tree.unincorporated)} remote commit(s) have no equivalent "
                            f"in {item.branch}", list(tree.unincorporated))
         commands.append(
-            [pr_bin, "rebase", "--push-only", "--expect", item.remote_sha] + nv + wt)
+            [pr_bin, "update", "--push-only", "--expect", item.remote_sha] + nv + wt)
     elif div.ahead:
         commands.append([pr_bin, "push", "--expect", item.remote_sha] + nv + wt)
     pushes = bool(commands)

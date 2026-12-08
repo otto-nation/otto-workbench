@@ -24,7 +24,9 @@ from . import types as rebase_types
 
 RunMode = rebase_types.RunMode
 
-STASH_MSG = "pr-rebase: auto-stash"
+STASH_MSG = "pr-update: auto-stash"
+_LEGACY_STASH_MSG = "pr-rebase: auto-stash"
+_STASH_MESSAGES = (STASH_MSG, _LEGACY_STASH_MSG)
 
 # The same hold-off the rebase steps run under, for the same reason. A pop is a
 # merge of the stashed worktree onto the rewritten branch, so rerere replays
@@ -84,7 +86,7 @@ def auto_stash_ref(cwd: str) -> str:
     ):
         ref, _, subject = line.partition("\x1f")
         _, _, message = subject.partition(": ")
-        if ref and (message == STASH_MSG or subject == STASH_MSG):
+        if ref and (message in _STASH_MESSAGES or subject in _STASH_MESSAGES):
             return ref
     return ""
 
@@ -105,12 +107,12 @@ def restore(cwd: str, mode: RunMode, *, trail: Trail | None = None) -> None:
     stash_ref = auto_stash_ref(cwd)
     if not stash_ref:
         return
-    if rebase_inspect.rebase_in_progress(cwd):
+    if rebase_inspect.rebase_in_progress(cwd) or rebase_inspect.merge_in_progress(cwd):
         tinfo(trail, "stash", "held the auto-stash — rebase still in progress")
         core.log.warn(f"Your uncommitted changes stay stashed as '{STASH_MSG}' — "
-                 "the rebase is still in progress.")
+                 "the rebase or merge is still in progress.")
         core.log.dim("They are restored by the run that finishes it: re-run "
-                "`pr rebase --fix`, or `pr rebase --abort` then `git stash pop`.")
+                "`pr update --fix`, or `pr update --abort` then `git stash pop`.")
         return
     auto_unstash(cwd, mode, ref=stash_ref, trail=trail)
 

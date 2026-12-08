@@ -289,9 +289,9 @@ def build_parser() -> argparse.ArgumentParser:
         "--expand-focus", action="store_true",
         help="Expand --focus text with the configured deep model before reviewing",
     )
-    # `--onto` is accepted for symmetry with `pr rebase`, which spells the same
+    # `--onto` is accepted for symmetry with `pr update`, which spells the same
     # question that way. The value differs in kind from that one, though: this
-    # is a bare branch name resolved as `origin/<name>`, where rebase takes any
+    # is a bare branch name resolved as `origin/<name>`, where update takes any
     # ref verbatim. A review's every range is anchored to the remote-tracking
     # ref, so accepting an arbitrary ref here would silently anchor half of them
     # somewhere else.

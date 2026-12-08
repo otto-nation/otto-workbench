@@ -27,7 +27,7 @@ class Need:
     """What one command needs of dispatch before its handler runs.
 
     Four independent axes, declared rather than opted out of. Independent
-    because they routinely disagree: `rebase` needs `gh` to name its PR but
+    because they routinely disagree: `update` needs `gh` to name its PR but
     must not fetch (it does its own), and `gc` writes nothing to the remote yet
     still locks, because it deletes the directory other runs key on.
 
@@ -296,13 +296,13 @@ def comments_need(argv: Sequence[str]) -> Need:
     )
 
 
-def rebase_need(argv: Sequence[str]) -> Need:
-    """`rebase`'s need: target and checkout always; FIND for `--abort` and `--push-only`.
+def update_need(argv: Sequence[str]) -> Need:
+    """`update`'s need: `--plan` is a read; abort/push-only FIND; else CREATE.
 
-    Every rebase mode writes the checkout or its refs, so the lock scope does
-    not vary. Only the worktree axis does: aborting or pushing acts on a
-    rebase that already has a tree, so neither may create one.
+    Fetch stays off: gather does its own `git fetch`.
     """
+    if has_flag(argv, "--plan"):
+        return Need(REMOTE, update=False, locks=NO_LOCK)
     find = has_flag(argv, "--abort") or has_flag(argv, "--push-only")
     return Need(
         REMOTE, update=False, locks=TARGET_AND_CHECKOUT,
@@ -313,39 +313,18 @@ def rebase_need(argv: Sequence[str]) -> Need:
     )
 
 
-def update_need(argv: Sequence[str]) -> Need:
-    """`update`'s need: `--plan` is a read; otherwise target + checkout, CREATE.
-
-    Fetch stays off: gather does its own `git fetch`, matching rebase.
-    """
-    if has_flag(argv, "--plan"):
-        return Need(REMOTE, update=False, locks=NO_LOCK)
-    return Need(
-        REMOTE, update=False, locks=TARGET_AND_CHECKOUT,
-        worktree=pr.context.WorktreeNeed.CREATE,
-    )
-
-
 def git_pushes(command: str, argv: Sequence[str]) -> bool:
     """Whether this argv performs a git push (hook or ``--no-verify``)."""
     if command == "push":
         return True
-    if command == "rebase":
-        return not has_flag(argv, "--abort") and not has_flag(argv, "--no-push")
     if command == "update":
-        return not has_flag(argv, "--plan") and not has_flag(argv, "--no-push")
+        return not (
+            has_flag(argv, "--plan")
+            or has_flag(argv, "--abort")
+            or has_flag(argv, "--no-push")
+        )
     if command == "create":
         return not has_flag(argv, "--dry-run")
-    return False
-
-
-def _strategy_is_merge(argv: Sequence[str]) -> bool:
-    """Whether argv sets ``--strategy merge`` (value-taking, not a bare flag)."""
-    for i, arg in enumerate(argv):
-        if arg == "--strategy" and i + 1 < len(argv):
-            return argv[i + 1] == "merge"
-        if arg.startswith("--strategy="):
-            return arg.split("=", 1)[1] == "merge"
     return False
 
 
@@ -354,12 +333,14 @@ def runs_agent(
     review_modes_table: Mapping[str, ReviewMode],
 ) -> bool:
     """Whether this argv runs a long coding agent."""
+    if command == "update":
+        if (has_flag(argv, "--plan") or has_flag(argv, "--abort")
+                or has_flag(argv, "--push-only")
+                or has_flag(argv, "--stop-on-conflict")):
+            return False
+        return has_flag(argv, "--fix")
     if command == "fix" or has_flag(argv, "--fix"):
         return True
-    if command == "update":
-        if has_flag(argv, "--plan") or has_flag(argv, "--stop-on-conflict"):
-            return False
-        return not _strategy_is_merge(argv)
     if command != "review":
         return False
     found = review_modes(argv, review_modes_table)
@@ -377,19 +358,16 @@ def ticket_class(
     """Queue class for this invocation, or None to run unqueued.
 
     No locks -> None. Agent/mixed commands (`pr review`, `--fix`, `pr create`,
-    bare `pr rebase`, AI `pr update`) -> AGENT (inner git push / commit /
-    verify acquire nested HEAVY tickets). Pure hook-on pushes (`pr push`,
-    `pr rebase --push-only`, non-AI `pr update`) -> HEAVY. Other locked
-    commands (including `--no-verify` pushes) -> LIGHT.
+    `pr update --fix`) -> AGENT (inner git push / commit / verify acquire
+    nested HEAVY tickets). Pure hook-on pushes (`pr push`, bare `pr update`,
+    `pr update --push-only`) -> HEAVY. Other locked commands (including
+    `--no-verify` pushes, `--no-push`, `--abort`) -> LIGHT.
     """
     if not need.locks:
         return None
     if runs_agent(command, argv, review_modes_table):
         return EntryClass.AGENT
     if command == "create" and not has_flag(argv, "--dry-run"):
-        return EntryClass.AGENT
-    if (command == "rebase" and not has_flag(argv, "--abort")
-            and not has_flag(argv, "--no-push") and not has_flag(argv, "--push-only")):
         return EntryClass.AGENT
     if git_pushes(command, argv) and not has_flag(argv, "--no-verify"):
         return EntryClass.HEAVY

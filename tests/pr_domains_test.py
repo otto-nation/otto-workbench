@@ -508,7 +508,7 @@ def test_rebase_render_conflicts():
     ).render_status()
     assert len(result) == 1
     assert "conflicts" in result[0].lower()
-    assert "pr rebase --fix" in result[0]
+    assert "pr update --fix" in result[0]
 
 
 def test_rebase_render_stale_files():
@@ -547,7 +547,7 @@ def test_rebase_render_already_landed():
     ).render_status()
     assert len(result) == 1
     assert "already landed" in result[0]
-    assert "pr rebase --force-landed" in result[0]
+    assert "pr update --force-landed" in result[0]
 
 
 def test_rebase_render_unrelated_history():
@@ -564,6 +564,68 @@ def test_rebase_render_conflicts_over_budget():
         updated_at=_REBASE_RUN,
     )
     assert "too many conflicts" in r.render_status()[0]
+
+
+def test_rebase_summary_legacy_state_defaults_strategy_to_rebase():
+    from core.serde import from_dict
+    summary = from_dict(pr.domains.RebaseSummary, {
+        "status": "completed", "updated_at": _REBASE_RUN,
+    })
+    assert summary.strategy == "rebase"
+    assert "clean rebase" in summary.render_status()[0]
+
+
+def test_merge_summary_renders_pushed():
+    result = pr.domains.RebaseSummary(
+        status="completed", target_base="origin/main", strategy="merge",
+        force_pushed=True, updated_at=_REBASE_RUN,
+    ).render_status()
+    assert result[0] == "**Update (merge)**: merged origin/main, pushed"
+    assert "clean rebase" not in result[0]
+
+
+def test_merge_summary_renders_not_pushed():
+    result = pr.domains.RebaseSummary(
+        status="completed", target_base="origin/main", strategy="merge",
+        force_pushed=False, updated_at=_REBASE_RUN,
+    ).render_status()
+    assert result[0] == "**Update (merge)**: merged origin/main (not pushed)"
+
+
+def test_merge_summary_renders_conflicts_paused():
+    result = pr.domains.RebaseSummary(
+        status="conflicts", strategy="merge", updated_at=_REBASE_RUN,
+    ).render_status()
+    assert result == ["**Update (merge)**: merge conflicts — paused"]
+
+
+def test_merge_summary_renders_aborted():
+    result = pr.domains.RebaseSummary(
+        status="aborted", strategy="merge", updated_at=_REBASE_RUN,
+    ).render_status()
+    assert result == ["**Update (merge)**: aborted, tree clean"]
+
+
+def test_merge_summary_renders_stale_and_one_sided():
+    result = pr.domains.RebaseSummary(
+        status="completed", target_base="origin/main", strategy="merge",
+        files_stale=["pnpm-lock.yaml"], files_one_sided=["a.py"],
+        force_pushed=False, updated_at=_REBASE_RUN,
+    ).render_status()
+    assert result[0] == "**Update (merge)**: merged origin/main (not pushed)"
+    assert "not regenerated" in result[1]
+    assert "pnpm-lock.yaml" in result[1]
+    assert "resolved to one side: a.py" in result[2]
+    assert "review before pushing" in result[2]
+
+
+def test_merge_summary_suppresses_review_hint_once_pushed():
+    result = pr.domains.RebaseSummary(
+        status="completed", target_base="origin/main", strategy="merge",
+        files_one_sided=["a.py"], force_pushed=True, updated_at=_REBASE_RUN,
+    ).render_status()
+    assert "resolved to one side: a.py" in result[1]
+    assert "review before pushing" not in result[1]
 
 
 def test_every_refusal_status_renders_as_a_refusal():

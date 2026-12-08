@@ -3,7 +3,7 @@
 The rewrite record ``git.rewrites`` reads is written only by the workbench
 ``post-rewrite`` hook. A repo that points ``core.hooksPath`` at its own
 directory (``.githooks``, with no ``post-rewrite``) hides that hook, so a
-rebase there is never recorded. ``pr rebase`` cannot change the repo's
+rebase there is never recorded. ``pr update`` cannot change the repo's
 setting — a hand-run ``git rebase --continue`` would still miss it — but
 the three git children it drives can pass ``-c core.hooksPath=<wrapper>``.
 
@@ -16,11 +16,11 @@ The wrapper is a temp directory that lasts for one git child:
   a name this process did not know about still runs. Directories are not
   forwarded, and ``$0`` in a forwarded hook is the wrapper path, so a repo
   hook that finds siblings (``.githooks/lib.sh``) via ``dirname "$0"`` will
-  not find them during ``pr rebase``.
+  not find them during ``pr update``.
 
 ``core.hooksPath=/dev/null`` (or any non-directory) is honoured: no wrap.
 When the effective path is already the workbench hooks dir, the config is
-left alone. :func:`warn_if_shadowed` is the one warning at ``pr rebase``
+left alone. :func:`warn_if_shadowed` is the one warning at ``pr update``
 start; it names what a hand-run git will miss.
 """
 
@@ -83,7 +83,7 @@ def _disabled(path: Path) -> bool:
 
 
 def warn_if_shadowed(cwd: str) -> None:
-    """Warn once at ``pr rebase`` start when local hooks hide the workbench's.
+    """Warn once at ``pr update`` start when local hooks hide the workbench's.
 
     A missing *cwd* is a stub in a unit test, not a repo — skip rather than
     raise. Fail open on a git that will not answer: the rebase still runs.
@@ -100,7 +100,7 @@ def warn_if_shadowed(cwd: str) -> None:
     if _disabled(path):
         core.log.warn(
             f"core.hooksPath is {shown} — git hooks are disabled, so rebase "
-            "rewrites are not recorded and `pr rebase` will not wrap them."
+            "rewrites are not recorded and `pr update` will not wrap them."
         )
         return
     core.log.warn(
@@ -108,7 +108,7 @@ def warn_if_shadowed(cwd: str) -> None:
         "Hand-run git will not record rewrites for history following, "
         "refuse a lossy conflict resolution (prepare-commit-msg), "
         "report dropped commits (post-rewrite), or run pre-push "
-        "gitleaks/push-intents. `pr rebase` chains the workbench hooks "
+        "gitleaks/push-intents. `pr update` chains the workbench hooks "
         "for this run."
     )
 

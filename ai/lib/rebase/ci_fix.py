@@ -90,7 +90,7 @@ def rebase_if_behind(trail, report: pr.ci_report.CIReport, ctx) -> bool:
         return False
 
     # Read from the outcome the rebase just saved, not inferred from the gate:
-    # `pr rebase` holds its own push when it resolved a region to one side,
+    # `pr update` holds its own push when it resolved a region to one side,
     # even in a run that may publish.
     if not rebase.types.load_or_init(ctx).rebase.force_pushed:
         held = core.publishing.held()
@@ -332,8 +332,8 @@ def run_fix(trail, report: pr.ci_report.CIReport, ctx, *,
     if rebase.inspect.rebase_in_progress(str(ctx.require_worktree())):
         trail.error("rebase_paused", "a rebase is in progress — not fixing")
         core.log.error("A rebase is paused in this worktree — not applying CI fixes.")
-        core.log.dim("Finish it with `pr rebase --fix`, or discard it with "
-                "`pr rebase --abort`, then re-run.")
+        core.log.dim("Finish it with `pr update --fix`, or discard it with "
+                "`pr update --abort`, then re-run.")
         return 1
 
     if all(fix.ci.is_blind_failure(f) for f in adapter.fixable):

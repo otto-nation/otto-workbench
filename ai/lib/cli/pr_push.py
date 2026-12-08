@@ -2,9 +2,9 @@
 
 `--expect` is that tip. A fast-forward from any ancestor of it pushes under a
 lease on what origin holds now. A moved origin is refused with no force advice.
-Both `pr push` and `pr rebase --push-only` are lease-guarded pushes of HEAD — a
+Both `pr push` and `pr update --push-only` are lease-guarded pushes of HEAD — a
 rewrite satisfies the lease the same way a fast-forward does, so `pr push` is
-not "not a force push". Use `pr rebase --push-only` after a rebase; use
+not "not a force push". Use `pr update --push-only` after an update; use
 `pr push` for anything else. It records where the branch stands (`PushDomain`)
 and records no rebase, so `pr status` does not describe a push as a rewrite.
 
@@ -57,7 +57,7 @@ CONTRACT = core.command_contract.CommandContract(
                                          "progress", (
             core.command_contract.NextStep("", (
                 "git -C {worktree} ls-remote origin refs/heads/{branch}",
-                "if HEAD belongs on top of what origin holds, run pr rebase first; "
+                "if HEAD belongs on top of what origin holds, run pr update first; "
                 "otherwise re-run pr push --expect <that SHA>",
             )),
         )),
@@ -113,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
                         context={"repo": ctx.repo, "pr": ctx.pr_number, "branch": ctx.branch},
                         debug=args.debug)
     try:
-        # Pushing is the command, so it opens the gate, as `pr rebase` does.
+        # Pushing is the command, so it opens the gate, as `pr update` does.
         with core.publishing.run(post=True):
             rc = rebase.commands.cmd_push_head(cwd, ctx, expect=args.expect,
                                                verify=not args.no_verify, trail=trail)

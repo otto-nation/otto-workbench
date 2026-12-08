@@ -51,7 +51,7 @@ def rebase_success(
     # one side may have dropped the other side's change, so nothing reaches
     # the remote until somebody has looked — in a batch, in `pr ci --fix`, and
     # by hand alike. Under RunMode.PUSH the push is cmd_push's, after this
-    # returns, and `pr rebase` skips it while the gate is held. The hold lasts
+    # returns, and `pr update` skips it while the gate is held. The hold lasts
     # for the rest of this process, by design.
     if one_sided and mode.reaches_remote:
         core.publishing.hold(f"the rebase resolved {len(one_sided)} file(s) to one side")
@@ -139,10 +139,10 @@ def rebase_success(
 
     if one_sided:
         core.log.warn(f"Resolved to one side: {', '.join(one_sided)} — push held. "
-                      "Review the regions above, then publish with `pr rebase --push-only`.")
+                      "Review the regions above, then publish with `pr update --push-only`.")
     if stale:
         core.log.warn(f"Not regenerated: {', '.join(stale)} — push held. "
-                      "Regenerate at the rebased tip, commit, then publish with `pr rebase --push-only`.")
+                      "Regenerate at the rebased tip, commit, then publish with `pr update --push-only`.")
 
     # The label holds in every mode that reaches here — the rebase finished.
     # Under FIX_ONLY the AI's work is the whole point of the run and the user is

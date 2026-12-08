@@ -41,8 +41,8 @@ import rebase.ci_fix
 _FIX_POST_HOW = (
     "unless --no-rebase, and only when the branch is behind origin/main: "
     "rebase.commands.cmd_start(..., RunMode.FIX) — the same force-push as "
-    "pr rebase --fix, git push --force-with-lease=refs/heads/<branch>:<expect> "
-    "(docs/ai-automation.md#pr-rebase-contract). Then git.land.land -> "
+    "pr update --fix, git push --force-with-lease=refs/heads/<branch>:<expect> "
+    "(docs/ai-automation.md#pr-update-contract). Then git.land.land -> "
     "git.push.push of the fix commit (plain, never forced), gated by --post "
     "via core.publishing.enabled()."
 )
@@ -70,7 +70,7 @@ CONTRACT = core.command_contract.CommandContract(
     remote_effects=(
         core.command_contract.RemoteEffect(
             "--fix --post",
-            "a rebase force-push of refs/heads/<branch> (as pr rebase --fix) "
+            "a rebase force-push of refs/heads/<branch> (as pr update --fix) "
             "when behind and not --no-rebase, then the fix commit pushed to "
             "refs/heads/<branch>",
             "origin", _FIX_POST_HOW, _FIX_POST_REFUSED),

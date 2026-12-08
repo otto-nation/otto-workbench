@@ -83,7 +83,7 @@ class TestCompareAgainstFloors:
         assert result.breaches == ()
 
     def test_the_incident_drop_fails_and_names_the_fields(self):
-        """pr-rebase-push-refused walked 1.0 → 0.556 across two un-gated saves."""
+        """pr-update-push-refused walked 1.0 → 0.556 across two un-gated saves."""
         result = compare_against_floors(
             _floors(INCIDENT_ENTRY, 1.0),
             _baseline(INCIDENT_ENTRY, 0.556),

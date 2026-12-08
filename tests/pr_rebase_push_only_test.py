@@ -13,7 +13,7 @@ LIB_DIR = REPO_ROOT / "ai" / "lib"
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
-import cli.pr_rebase  # noqa: E402
+import cli.pr_update  # noqa: E402
 import core.publishing  # noqa: E402
 import core.run_lock  # noqa: E402
 import gh.owner_hooks  # noqa: E402
@@ -67,20 +67,18 @@ def test_without_expect_a_missing_record_is_still_refused():
 def test_expect_reaches_cmd_push_from_the_command_line(monkeypatch):
     seen = {}
     monkeypatch.setattr(rebase.commands, "cmd_push", lambda cwd, ctx, **k: seen.update(k) or 0)
-    monkeypatch.setattr(rebase.commands, "_resolve",
-                        lambda args: rebase.commands.RebaseTarget(make_ctx(), "/wt", "origin/main"))
     fake_ctx = mock.MagicMock()
     fake_ctx.require_worktree.return_value = Path("/fake")
     monkeypatch.setattr(pr.context, "resolve", lambda **k: fake_ctx)
-    monkeypatch.setattr(core.run_lock, "claim_for_process", lambda *a, **k: None)
-    monkeypatch.setattr(cli.pr_rebase.Trail, "start", lambda **k: mock.MagicMock())
-    assert cli.pr_rebase.main(["--push-only", "--expect", "deadbee"]) == 0
+    monkeypatch.setattr(rebase.types, "recorded_target_base", lambda ctx: "origin/main")
+    monkeypatch.setattr(cli.pr_update.Trail, "start", lambda **k: mock.MagicMock())
+    assert cli.pr_update.main(["--push-only", "--expect", "deadbee"]) == 0
     assert seen["expect"] == "deadbee"
 
 
 def test_expect_without_push_only_is_a_usage_error(capsys):
     with pytest.raises(SystemExit) as exc:
-        cli.pr_rebase.main(["--expect", "deadbee"])
+        cli.pr_update.main(["--expect", "deadbee"])
     assert exc.value.code == 2
     assert "--expect only applies with --push-only" in capsys.readouterr().err
 

@@ -306,7 +306,7 @@ messages on stderr.
 | `pr comments --triage` | in-process (`cli.review_threads`) | handler (inside `pr`'s ticket) |
 | `pr comments --fix` | in-process (`cli.review_threads`) | handler (inside `pr`'s ticket) |
 | `pr comments --finish` | in-process (`cli.review_threads`) | handler (inside `pr`'s ticket) |
-| `pr rebase` | in-process (`cli.pr_rebase`) | handler (inside `pr`'s ticket) |
+| `pr update` | in-process (`cli.pr_update`) | handler (inside `pr`'s ticket) |
 | `pr describe` | in-process (`cli.pr_describe`) | handler (inside `pr`'s ticket) |
 | `pr gc` | none (local via `review.gc`, `batch.gc`) | none |
 | `pr fix` | `review` (--fix), `ci-check` (--fix) | none |

@@ -1,11 +1,12 @@
-"""The commands behind `pr rebase` and `pr push`: start, abort, push, and the run that picks one.
+"""The commands behind `pr update` and `pr push`: start, abort, push, and the run that picks one.
 
-Each command resolves the branch's target, takes the lease the rebase needs,
-and records the outcome in the PR's state file. `cli.pr_rebase` is the command
+Each command resolves the branch's target, takes the lease the update needs,
+and records the outcome in the PR's state file. `cli.pr_update` is the command
 over these — the parser, the run lock, the trail. The rebase mechanics are the
 rest of this package (`rebase.lifecycle`, `rebase.land`, `rebase.lease`, …).
-`push_head` is the one leased push. `cmd_push` (the rebase's force-push) records
-the rebase after it; `cmd_push_head` (`pr push`) records `PushDomain` and no rebase.
+`push_head` is the one leased push. `cmd_push` (the rebase's force-push, or the
+merge's fast-forward) records the update after it; `cmd_push_head` (`pr push`)
+records `PushDomain` and no rebase.
 """
 
 # doc-group: platform
@@ -30,6 +31,7 @@ import rebase.inspect
 import rebase.land
 import rebase.lease
 import rebase.lifecycle
+import rebase.merge
 import rebase.pr_snapshot
 import rebase.stash
 import rebase.target
@@ -62,23 +64,41 @@ def _resolve(args) -> RebaseTarget:
 def cmd_abort(
     cwd: str, ctx: pr.context.ResolvedContext, *, target_ref: str,
 ) -> int:
-    """Abort an in-progress rebase and reset state."""
-    r = rebase.conflict_stop.abort_in_progress(cwd)
-    if r.ok:
-        rebase.types.RebaseOutcome(status=RebaseStatus.ABORTED, target_base=target_ref).save(ctx)
-    return r.returncode
+    """Abort an in-progress rebase or merge and reset state."""
+    if rebase.inspect.rebase_in_progress(cwd):
+        r = rebase.conflict_stop.abort_in_progress(cwd)
+        if r.ok:
+            rebase.types.RebaseOutcome(
+                status=RebaseStatus.ABORTED, strategy="rebase",
+                target_base=target_ref,
+            ).save(ctx)
+        return r.returncode
+    if rebase.inspect.merge_in_progress(cwd):
+        r = rebase.merge.abort_merge(cwd)
+        if r.ok:
+            rebase.types.RebaseOutcome(
+                status=RebaseStatus.ABORTED, strategy="merge",
+                target_base=target_ref,
+            ).save(ctx)
+        return r.returncode
+    core.log.error("No rebase or merge in progress.")
+    return 1
 
 
-def _mid_rebase(cwd: str, trail: Trail | None) -> bool:
-    """Whether a rebase is still replaying in *cwd*, said out loud when it is.
+def _mid_update(cwd: str, trail: Trail | None) -> bool:
+    """Whether a rebase or merge is still in progress in *cwd*.
 
-    HEAD is a half-replayed commit then, and pushing it would publish a branch
+    HEAD is a half-finished update then, and pushing it would publish a branch
     nobody has seen whole.
     """
-    if not rebase.inspect.rebase_in_progress(cwd):
+    if rebase.inspect.rebase_in_progress(cwd):
+        kind = "rebase"
+    elif rebase.inspect.merge_in_progress(cwd):
+        kind = "merge"
+    else:
         return False
-    core.trail.terr(trail, "push", "rebase still in progress")
-    core.log.error("Cannot push — rebase still in progress.")
+    core.trail.terr(trail, "push", f"{kind} still in progress")
+    core.log.error(f"Cannot push — {kind} still in progress.")
     return True
 
 
@@ -103,7 +123,7 @@ def push_head(cwd: str, branch: str, *, expect: str, verify: bool = True,
               regen: str = rebase.land.REGEN_MESSAGE, base_ref: str = "") -> bool:
     """Push HEAD to origin's *branch* with a lease on *expect*; True when it landed.
 
-    The push `pr rebase`'s force-push (`cmd_push`) makes. `pr push`
+    The push `pr update`'s force-push (`cmd_push`) makes. `pr push`
     (`cmd_push_head`) plans its own lease first. A fast-forward satisfies the
     lease as well as a rewrite does. Whether it reaches the remote is the
     publishing gate's answer: the entry point opens it.
@@ -126,20 +146,21 @@ def cmd_push(
     instead of the one a `--no-push` run recorded, and a missing record is then
     no error. `pr batch` passes it, which also covers a branch rebased by hand.
     """
-    if _mid_rebase(cwd, trail):
+    if _mid_update(cwd, trail):
         return 1
 
     state = rebase.types.load_or_init(ctx)
     if not expect and not state.rebase.updated_at:
         core.trail.terr(trail, "push", "no recorded rebase to push")
         core.log.error("Cannot push — no rebase recorded for this branch.")
-        core.log.dim("Run `pr rebase` first, pass --expect <sha>, or push by hand.")
+        core.log.dim("Run `pr update` first, pass --expect <sha>, or push by hand.")
         return 1
 
-    # The lease the caller named, or the one the rebase recorded — never one
-    # rebuilt here. By now HEAD is the rewritten tip and origin/<branch> is
-    # whatever the rebase's own fetch brought down, so neither reading can say
-    # what the remote was at before the replay.
+    strategy = "merge" if state.rebase.strategy == "merge" else "rebase"
+    # The lease the caller named, or the one the update recorded — never one
+    # rebuilt here. By now HEAD is the rewritten or merged tip and origin/<branch>
+    # is whatever the run's own fetch brought down, so neither reading can say
+    # what the remote was at before the update.
     lease = rebase.lease.PushLease(
         branch=ctx.branch, expect=expect or state.rebase.lease_expect,
     )
@@ -158,11 +179,34 @@ def cmd_push(
         )
         core.log.error("Cannot push — the recorded rebase has no lease, but origin "
                   "already has this branch.")
-        core.log.dim("Run `pr rebase` again (without --no-push) to record a fresh "
+        core.log.dim("Run `pr update` again (without --no-push) to record a fresh "
                 "lease, or push by hand after checking what origin holds.")
         return 1
 
     rebase.pr_snapshot.name_the_open_pr(snapshot, trail=trail)
+    if strategy == "merge":
+        rc = cmd_push_head(
+            cwd, ctx, expect=lease.expect, verify=False, trail=trail,
+        )
+        if rc != 0:
+            return rc
+        rebase.types.RebaseOutcome(
+            commits_replayed=state.rebase.commits_replayed,
+            conflicts_resolved=state.rebase.conflicts_resolved,
+            files_resolved=state.rebase.files_resolved,
+            files_stale=state.rebase.files_stale,
+            files_one_sided=state.rebase.files_one_sided,
+            one_sided_regions=state.rebase.one_sided_regions,
+            pre_rebase_head=state.rebase.pre_rebase_head,
+            force_pushed=True,
+            lease_expect=lease.expect,
+            fork_point=state.rebase.fork_point,
+            squashed_commits=state.rebase.squashed_commits or None,
+            strategy="merge",
+            target_base=target_ref,
+        ).save(ctx)
+        return 0
+
     core.log.info("Force-pushing...")
     if not push_head(cwd, ctx.branch, expect=lease.expect, verify=verify, trail=trail,
                      base_ref=target_ref):
@@ -174,11 +218,15 @@ def cmd_push(
         conflicts_resolved=state.rebase.conflicts_resolved,
         files_resolved=state.rebase.files_resolved,
         files_stale=state.rebase.files_stale,
+        files_one_sided=state.rebase.files_one_sided,
+        one_sided_regions=state.rebase.one_sided_regions,
+        pre_rebase_head=state.rebase.pre_rebase_head,
         force_pushed=True,
         lease_expect=lease.expect,
         fork_point=state.rebase.fork_point,
         # Summary stores "no squash" as 0; the outcome reports that as null.
         squashed_commits=state.rebase.squashed_commits or None,
+        strategy=strategy,
         target_base=target_ref,
     ).save(ctx)
     core.log.ok("Force-pushed successfully.")
@@ -192,10 +240,10 @@ def cmd_push_head(
     """`pr push`: HEAD to origin with a lease on *expect*, then where the branch stands.
 
     Records `PushDomain` once the push lands and records no rebase: a plain
-    push that `pr status` described as a rebase would be the lie `pr rebase
+    push that `pr status` described as a rebase would be the lie `pr update
     --push-only` told for a fast-forward.
     """
-    if _mid_rebase(cwd, trail):
+    if _mid_update(cwd, trail):
         return 1
     plan = rebase.lease.for_push(cwd, ctx.branch, expect)
     if not plan.ok:
@@ -212,7 +260,7 @@ def cmd_push_head(
             f"{git.client.abbrev(expect)} or an ancestor of it (stale --expect)"
         )
         core.log.dim(f"git -C '{cwd}' ls-remote origin refs/heads/{ctx.branch}")
-        core.log.dim("if HEAD belongs on top of it, run `pr rebase` first")
+        core.log.dim("if HEAD belongs on top of it, run `pr update` first")
         return 1
     if plan.kind is rebase.lease.PushPlanKind.FAST_FORWARD:
         origin_at = git.client.abbrev(plan.remote_sha)
@@ -383,7 +431,7 @@ def _run(args, ctx: pr.context.ResolvedContext, cwd: str, trail: Trail) -> int:
     # leaves it shut, and every push below then drafts its command instead
     # of running it — which is where the resume line comes from.
     #
-    # Push is the default, so a bare `pr rebase` opens the gate. `run` scopes
+    # Push is the default, so a bare `pr update` opens the gate. `run` scopes
     # that to this invocation: an in-process describe that was not given
     # `--post` must not inherit it.
     with core.publishing.run(post=mode.reaches_remote):

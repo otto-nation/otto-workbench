@@ -21,6 +21,7 @@ from . import inspect as rebase_inspect
 from . import repo_regen
 from . import types as rebase_types
 
+ConflictOrientation = rebase_types.ConflictOrientation
 ConflictStrategy = rebase_types.ConflictStrategy
 GeneratedSignal = rebase_types.GeneratedSignal
 Regenerator = git.regenerate.Regenerator
@@ -34,14 +35,18 @@ def dispatch_regenerate(
     filepath: str, full_path: Path, cwd: str,
     regenerator: Regenerator, queue: RegenQueue,
     *, trail: Trail | None = None,
+    orientation: ConflictOrientation = ConflictOrientation.REBASE,
 ) -> bool:
     """Handle the REGENERATE strategy. Returns False on failure."""
+    side = "ours" if orientation is ConflictOrientation.MERGE else "theirs"
     if trail:
         trail.decision(
-            "regenerate", f"accepting theirs for {filepath}",
+            "regenerate", f"accepting {side} for {filepath}",
             reason=f"lockfile with known regenerator: {' '.join(regenerator.cmd)}",
         )
-    if not conflicts.accept_theirs_and_stage(filepath, cwd):
+    if not conflicts.accept_feature_and_stage(
+        filepath, cwd, orientation=orientation,
+    ):
         return False
     queue.add(full_path.parent, filepath, regenerator.cmd, regenerator.stage_dir)
     return True
@@ -51,21 +56,25 @@ def dispatch_accept_theirs(
     filepath: str, full_path: Path, cwd: str,
     signal: GeneratedSignal, queue: RegenQueue,
     *, trail: Trail | None = None, conventional: bool = True,
+    orientation: ConflictOrientation = ConflictOrientation.REBASE,
 ) -> bool:
     """Handle the ACCEPT_THEIRS strategy. Returns False on failure.
 
-    Taking theirs is a placeholder, not the resolution: the incoming side was
-    generated from the branch's sources before the base moved, so it is stale
-    the moment it is staged. The queued regeneration is what actually resolves
-    the file, and a repo that declares no way to rebuild leaves it stale — the
-    honest report, and what the caller surfaces as ``files_stale``.
+    Staging the feature side is a placeholder, not the resolution: that copy
+    was generated from the branch's sources before the base moved, so it is
+    stale the moment it is staged. The queued regeneration is what actually
+    resolves the file, and a repo that declares no way to rebuild leaves it
+    stale — the honest report, and what the caller surfaces as ``files_stale``.
     """
+    side = "ours" if orientation is ConflictOrientation.MERGE else "theirs"
     if trail:
         trail.decision(
-            "generated_file", f"accepting theirs for {filepath}",
+            "generated_file", f"accepting {side} for {filepath}",
             reason=f"generated file detected via {signal}",
         )
-    if not conflicts.accept_theirs_and_stage(filepath, cwd):
+    if not conflicts.accept_feature_and_stage(
+        filepath, cwd, orientation=orientation,
+    ):
         return False
     if not repo_regen.queue_repo_regeneration(
         filepath, cwd, queue, conventional=conventional,

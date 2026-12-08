@@ -415,25 +415,25 @@ def test_main_reports_contention_and_exits_75(mock_resolve, worktree, capsys):
 # test_review_declares_a_need_per_invocation above.
 _RESOLVES_LOCALLY = {
     "create": False, "status": True, "ci": False, "review": False,
-    "comments": False, "fix": False, "rebase": False, "update": False, "push": True, "describe": False,
+    "comments": False, "fix": False, "update": False, "push": True, "describe": False,
     "stack": True, "board": False, "models": False, "focus": True, "batch": False, "target": True, "gc": False,
 }
 
 # Which commands fetch and fast-forward the worktree first. The old
-# _NO_UPDATE_COMMANDS, inverted: rebase does its own fetch, and the other three
+# _NO_UPDATE_COMMANDS, inverted: update does its own fetch, and the other three
 # touch no remote state.
 _FETCHES = {
     "create": False, "status": False, "ci": True, "review": True,
-    "comments": True, "fix": True, "rebase": False, "update": False, "push": False, "describe": True,
+    "comments": True, "fix": True, "update": False, "push": False, "describe": True,
     "stack": False, "board": False, "models": False, "focus": False, "batch": False, "target": False, "gc": False,
 }
 
 # Which bare invocations may create a worktree. Flag variants that flip this
-# (ci --fix, rebase --abort) are covered below; a table keyed on the command
+# (ci --fix, update --abort) are covered below; a table keyed on the command
 # alone cannot name them. Locks are pinned per invocation in _DECLARED_LOCKS.
 _CREATES_WORKTREE = {
     "create": False, "status": False, "ci": False, "review": False,
-    "comments": False, "fix": True, "rebase": True, "update": True, "push": False, "describe": False,
+    "comments": False, "fix": True, "update": True, "push": False, "describe": False,
     "stack": False, "board": False, "models": False, "focus": False, "batch": False, "target": False, "gc": False,
 }
 
@@ -502,11 +502,10 @@ _DECLARED_LOCKS = {
     ("comments", ("--reply", "123")): _T,
     ("comments", ("--settle", "PRRT_x", "--as", "fixed")): _T,
     ("fix", ()): _TC,
-    ("rebase", ()): _TC,
-    ("rebase", ("--abort",)): _TC,
-    ("rebase", ("--push-only",)): _TC,
     ("update", ()): _TC,
     ("update", ("--plan",)): _NO,
+    ("update", ("--abort",)): _TC,
+    ("update", ("--push-only",)): _TC,
     ("push", ("--expect", "abc")): _TC,
     ("describe", ()): _TC,
     ("stack", ()): _NO,
@@ -631,11 +630,10 @@ def test_command_creates_a_worktree_only_if_declared(command, tmp_path):
     (["comments", "--finish"], FIND),
     (["comments", "--triage"], FIND),
     (["comments", "--reply", "t1"], FIND),
-    (["rebase"], CREATE),
-    (["rebase", "--abort"], FIND),
-    (["rebase", "--push-only"], FIND),
     (["update"], CREATE),
     (["update", "--plan"], FIND),
+    (["update", "--abort"], FIND),
+    (["update", "--push-only"], FIND),
     (["create"], FIND),
     (["create", "--dry-run"], FIND),
     (["fix"], CREATE),
@@ -683,7 +681,7 @@ def test_every_command_reconciles_recorded_pushes_first(mock_resolve, mock_call)
     mock_call.return_value = 0
     with patch("pr.push_intent.reconcile") as reconcile:
         reconcile.side_effect = lambda: mock_resolve.assert_not_called()
-        _run_main("rebase")
+        _run_main("update")
     reconcile.assert_called_once_with()
     mock_resolve.assert_called_once()
 
@@ -698,7 +696,7 @@ def test_a_reconciliation_that_raises_leaves_the_command_running(
     mock_resolve.return_value = make_ctx()
     mock_call.return_value = 0
     with patch("pr.push_intent.reconcile", side_effect=RuntimeError("the record broke")):
-        _run_main("rebase")
+        _run_main("update")
     mock_resolve.assert_called_once()
     assert "the record broke" in capsys.readouterr().err
 

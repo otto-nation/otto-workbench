@@ -49,6 +49,12 @@ class DeleteSide(StrEnum):
     THEIRS_DELETED = "theirs_deleted"
 
 
+class ConflictOrientation(StrEnum):
+    """Whether conflict stages and markers follow a rebase or a merge."""
+    REBASE = "rebase"
+    MERGE = "merge"
+
+
 class GeneratedSignal(StrEnum):
     """Which signal identified a file as generated."""
     GITATTRIBUTES = "gitattributes"
@@ -587,6 +593,7 @@ class RebaseOutcome:
     # are state-only. force_pushed is omitted when it is None.
     EMITTED: ClassVar[tuple[str, ...]] = (
         "status",
+        "strategy",
         "commits_replayed",
         "conflicts_resolved",
         "files_resolved",
@@ -606,7 +613,7 @@ class RebaseOutcome:
     files_stale: list[str] = field(default_factory=list)
     force_pushed: bool | None = None
     # The remote tip the replay was based on, remembered from before the fetch.
-    # Saved because `pr rebase --no-push` finishes the rebase in one run and
+    # Saved because `pr update --no-push` finishes the rebase in one run and
     # pushes in the next, and by then the only readings still available are the
     # rewritten local tip and a tracking ref the fetch has moved — the two
     # values a lease must not be built from.
@@ -624,6 +631,9 @@ class RebaseOutcome:
     # Original commits folded before replay. None (not 0) when the run did
     # not squash, so JSON cannot be read as "squashed zero commits".
     squashed_commits: int | None = None
+    # How the branch was updated. Defaulted so older constructors and state
+    # files load as a rebase.
+    strategy: str = "rebase"
     # Keyword-only and required: the recorded base is what a caller reading
     # state.json uses to tell which branch a run actually replayed onto, so a
     # default here would let an outcome report a base the rebase never used.
@@ -647,6 +657,7 @@ class RebaseOutcome:
             classes=self.classes,
             fork_point=self.fork_point,
             squashed_commits=self.squashed_commits or 0,
+            strategy=self.strategy,
             updated_at=pr.state.now_iso(),
         ))
         pr.state.save_state(ctx.target_dir, state)

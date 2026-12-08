@@ -502,7 +502,7 @@
         }
       ]
     },
-    "pr-rebase-clean": {
+    "pr-update-clean": {
       "recall_mean": 1.0,
       "recall_std": 0.0,
       "precision_mean": 1.0,
@@ -561,7 +561,7 @@
         }
       ]
     },
-    "pr-rebase-conflicts-need-approval": {
+    "pr-update-conflicts-need-approval": {
       "recall_mean": 1.0,
       "recall_std": 0.0,
       "precision_mean": 1.0,
@@ -620,7 +620,7 @@
         }
       ]
     },
-    "pr-rebase-push-refused": {
+    "pr-update-push-refused": {
       "recall_mean": 0.7777777777777778,
       "recall_std": 0.3849001794597505,
       "precision_mean": 1.0,

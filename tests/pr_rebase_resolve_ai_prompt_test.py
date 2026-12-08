@@ -246,6 +246,33 @@ def test_build_chunked_prompt_names_the_resolved_ref():
     assert "origin/main" not in prompt
 
 
+def test_build_resolve_prompt_merge_explains_head_as_feature():
+    prompt = rebase.resolve_ai.build_resolve_prompt(
+        "src/auth.py", "conflict content",
+        "abc123", "fix: auth refresh", target_ref=_TARGET,
+        orientation=rebase.types.ConflictOrientation.MERGE,
+    )
+    assert "git merge of origin/main" in prompt
+    assert "<<<<<<< HEAD = the feature branch's changes" in prompt
+    assert f">>>>>>> {_TARGET} = the base side ({_TARGET})" in prompt
+    assert "git rebase onto" not in prompt
+    assert "the branch's changes being replayed" not in prompt
+
+
+def test_build_chunked_prompt_merge_explains_head_as_feature():
+    prompt = rebase.resolve_ai.build_chunked_prompt(
+        "main.go",
+        [_block(conflict="<<<<<<< HEAD\na\n=======\nb\n>>>>>>> origin/main\n")],
+        "abc123", "feat: change", target_ref=_TARGET,
+        orientation=rebase.types.ConflictOrientation.MERGE,
+    )
+    assert "git merge of origin/main" in prompt
+    assert "<<<<<<< HEAD = the feature branch's changes" in prompt
+    assert f">>>>>>> {_TARGET} = the base side ({_TARGET})" in prompt
+    assert "The HEAD side of each conflict" not in prompt
+    assert "git rebase onto" not in prompt
+
+
 def test_resolve_single_file_uses_chunked_for_large_file(tmp_path):
     content = _make_large_file(500, [(100, "old", "new")])
     f = tmp_path / "big.go"

@@ -113,6 +113,12 @@ class TestAutoStashRef:
         with self._listing("stash@{0}\x1fOn feat: unrelated"):
             assert rebase.stash.auto_stash_ref("/fake") == ""
 
+    def test_it_finds_a_legacy_pr_rebase_stash(self):
+        with self._listing(
+            "stash@{0}\x1fOn feat: pr-rebase: auto-stash",
+        ):
+            assert rebase.stash.auto_stash_ref("/fake") == "stash@{0}"
+
 
 class TestRestoreHoldsTheStashDuringARebase:
     """Popping into a conflicted index cannot work, and the advice destroyed work.

@@ -27,6 +27,7 @@ from . import survival
 from . import types as rebase_types
 
 ConflictBlock = rebase_types.ConflictBlock
+ConflictOrientation = rebase_types.ConflictOrientation
 ConflictPlan = rebase_types.ConflictPlan
 ConflictStrategy = rebase_types.ConflictStrategy
 ParseFailure = rebase_types.ParseFailure
@@ -53,14 +54,22 @@ _DUPLICATE_CAVEAT = (
 )
 
 
-def build_resolve_prompt(
-    filepath: str, content: str, sha: str, subject: str,
-    *, target_ref: str,
-    ours_content: str | None = None, commit_diff: str | None = None,
-) -> str:
-    """Build a prompt to resolve a merge conflict."""
-    parts = [
-        f"You are resolving a merge conflict during a git rebase onto {target_ref}.\n",
+def _conflict_legend(
+    filepath: str, sha: str, subject: str, target_ref: str,
+    orientation: ConflictOrientation, *, plural: bool = False,
+) -> list[str]:
+    what = "merge conflicts" if plural else "a merge conflict"
+    if orientation is ConflictOrientation.MERGE:
+        return [
+            f"You are resolving {what} during a git merge of {target_ref}.\n",
+            f"\nFile: {filepath}\n",
+            "\nIn a merge, conflict markers mean:\n",
+            "- <<<<<<< HEAD = the feature branch's changes\n",
+            "- ======= separates the two sides\n",
+            f"- >>>>>>> {target_ref} = the base side ({target_ref})\n",
+        ]
+    return [
+        f"You are resolving {what} during a git rebase onto {target_ref}.\n",
         f"\nFile: {filepath}\n",
         f"Commit being applied: {sha} — {subject}\n",
         "\nIn a rebase, conflict markers mean:\n",
@@ -68,6 +77,16 @@ def build_resolve_prompt(
         "- ======= separates the two sides\n",
         f"- >>>>>>> {sha} = the branch's changes being replayed\n",
     ]
+
+
+def build_resolve_prompt(
+    filepath: str, content: str, sha: str, subject: str,
+    *, target_ref: str,
+    ours_content: str | None = None, commit_diff: str | None = None,
+    orientation: ConflictOrientation = ConflictOrientation.REBASE,
+) -> str:
+    """Build a prompt to resolve a merge conflict."""
+    parts = _conflict_legend(filepath, sha, subject, target_ref, orientation)
 
     if ours_content is not None:
         normalized = ours_content if ours_content.endswith("\n") else ours_content + "\n"
@@ -84,10 +103,16 @@ def build_resolve_prompt(
             "--- END COMMIT DIFF ---\n"
         )
 
-    merge_instructions = (
-        "\nMerge both sides, preserving the intent of the commit being applied "
-        "onto the current base-side structure."
-    )
+    if orientation is ConflictOrientation.MERGE:
+        merge_instructions = (
+            "\nMerge both sides, preserving the intent of the feature branch "
+            "onto the incoming base-side structure."
+        )
+    else:
+        merge_instructions = (
+            "\nMerge both sides, preserving the intent of the commit being applied "
+            "onto the current base-side structure."
+        )
     if ours_content is not None:
         merge_instructions += (
             " The base version above shows the current state of identifiers, "
@@ -122,17 +147,12 @@ def build_chunked_prompt(
     commit_diff: str | None = None,
     *,
     target_ref: str,
+    orientation: ConflictOrientation = ConflictOrientation.REBASE,
 ) -> str:
     """Build a prompt containing only conflict blocks with context."""
-    parts = [
-        f"You are resolving merge conflicts during a git rebase onto {target_ref}.\n",
-        f"\nFile: {filepath}\n",
-        f"Commit being applied: {sha} — {subject}\n",
-        "\nIn a rebase, conflict markers mean:\n",
-        f"- <<<<<<< HEAD = the base side ({target_ref} or previously rebased commits)\n",
-        "- ======= separates the two sides\n",
-        f"- >>>>>>> {sha} = the branch's changes being replayed\n",
-    ]
+    parts = _conflict_legend(
+        filepath, sha, subject, target_ref, orientation, plural=True,
+    )
 
     if commit_diff is not None:
         parts.append(
@@ -141,12 +161,24 @@ def build_chunked_prompt(
             "--- END COMMIT DIFF ---\n"
         )
 
+    if orientation is ConflictOrientation.MERGE:
+        intent = (
+            "preserving the intent of the feature branch "
+            "onto the incoming base-side structure. "
+            f"The {target_ref} side of each conflict shows the current state of "
+            "identifiers, types, and structure — if anything was renamed or "
+            "restructured on the base side, use the base-side names. "
+        )
+    else:
+        intent = (
+            "preserving the intent of the commit being applied "
+            "onto the current base-side structure. "
+            "The HEAD side of each conflict shows the current state of identifiers, "
+            "types, and structure — if anything was renamed or restructured on the "
+            "base side, use the base-side names. "
+        )
     parts.append(
-        "\nMerge both sides, preserving the intent of the commit being applied "
-        "onto the current base-side structure. "
-        "The HEAD side of each conflict shows the current state of identifiers, "
-        "types, and structure — if anything was renamed or restructured on the "
-        "base side, use the base-side names. "
+        f"\nMerge both sides, {intent}"
         f"If both sides add non-overlapping content, keep both.{_DUPLICATE_CAVEAT}"
         " If they modify the same lines, combine them sensibly.\n"
     )
@@ -297,6 +329,7 @@ def resolve_full_file(
     filepath: str, full_path: Path, content: str,
     sha: str, subject: str, cwd: str, *, target_ref: str,
     trail: Trail | None = None,
+    orientation: ConflictOrientation = ConflictOrientation.REBASE,
 ) -> str | None:
     """Resolve via full-file prompt (heavily conflicted files, or chunked fallback).
 
@@ -308,7 +341,7 @@ def resolve_full_file(
     chunked path needs no such check: it splices answers into the conflict
     blocks alone, and the merged lines around them are never in its hands.
     """
-    stages = conflicts.stage_texts(filepath, cwd)
+    stages = conflicts.stage_texts(filepath, cwd, orientation=orientation)
 
     # One answer is judged by `usable`, by `retry_hint`, and once more after
     # the prompt returns; `survival.audit` is diff-based, so each distinct
@@ -327,10 +360,13 @@ def resolve_full_file(
         return hint_for_reason(verdict.reason)
 
     ours_content = stages.target
-    commit_diff = conflicts.get_commit_diff(filepath, cwd)
+    commit_diff = conflicts.get_commit_diff(
+        filepath, cwd, orientation=orientation,
+    )
     prompt = build_resolve_prompt(
         filepath, content, sha, subject, target_ref=target_ref,
         ours_content=ours_content, commit_diff=commit_diff,
+        orientation=orientation,
     )
     answer = agent.invoke.run_prompt(
         Phase.REBASE, prompt, cwd=cwd,
@@ -386,6 +422,7 @@ def resolve_chunked(
     blocks: list[ConflictBlock], sha: str, subject: str, cwd: str,
     *, target_ref: str,
     trail: Trail | None = None,
+    orientation: ConflictOrientation = ConflictOrientation.REBASE,
 ) -> str | None:
     """Resolve via chunked prompt (conflict blocks that are not most of the file).
 
@@ -393,14 +430,19 @@ def resolve_chunked(
     ``resolve_single_file`` fall back to the whole-file prompt on a None:
     the file on disk is exactly as this found it.
     """
-    commit_diff = conflicts.get_commit_diff(filepath, cwd)
+    commit_diff = conflicts.get_commit_diff(
+        filepath, cwd, orientation=orientation,
+    )
     prompt = build_chunked_prompt(
         filepath, blocks, sha, subject, commit_diff, target_ref=target_ref,
+        orientation=orientation,
     )
     tinfo(trail, "chunked_resolve", f"using chunked resolution for {filepath}",
            data={"blocks": len(blocks), "total_lines": content.count("\n") + 1})
 
-    sides = cache(lambda: conflicts.stage_texts(filepath, cwd))
+    sides = cache(lambda: conflicts.stage_texts(
+        filepath, cwd, orientation=orientation,
+    ))
     # The stages do not change between retries, so whether they parse is
     # settled once rather than once per distinct spliced answer.
     sides_parse = cache(lambda: _sides_parse(filepath, sides))
@@ -491,6 +533,7 @@ def resolve_single_file(
     filepath: str, full_path: Path, sha: str, subject: str, cwd: str,
     *, target_ref: str,
     trail: Trail | None = None,
+    orientation: ConflictOrientation = ConflictOrientation.REBASE,
 ) -> str | None:
     """Resolve a single conflicted text file via AI. Returns filepath or None."""
     try:
@@ -503,7 +546,7 @@ def resolve_single_file(
     if blocks and conflicts.should_chunk(content, blocks):
         resolved = resolve_chunked(
             filepath, full_path, content, blocks, sha, subject, cwd,
-            target_ref=target_ref, trail=trail,
+            target_ref=target_ref, trail=trail, orientation=orientation,
         )
         if resolved is not None:
             return resolved
@@ -522,7 +565,7 @@ def resolve_single_file(
                  "retrying as a whole file.")
     return resolve_full_file(
         filepath, full_path, content, sha, subject, cwd,
-        target_ref=target_ref, trail=trail,
+        target_ref=target_ref, trail=trail, orientation=orientation,
     )
 
 
@@ -533,19 +576,23 @@ def dispatch_conflict(
     plan: ConflictPlan, sha: str, subject: str, queue: RegenQueue,
     *, target_ref: str,
     trail: Trail | None = None,
+    orientation: ConflictOrientation = ConflictOrientation.REBASE,
 ) -> bool:
     """Dispatch a single conflict by strategy. Returns False on fatal failure."""
     if plan.strategy is ConflictStrategy.REGENERATE:
         return dispatch_regenerate(
             filepath, full_path, cwd, plan.regenerator, queue, trail=trail,
+            orientation=orientation,
         )
     if plan.strategy is ConflictStrategy.ACCEPT_THEIRS:
         return dispatch_accept_theirs(
             filepath, full_path, cwd, plan.signal, queue, trail=trail,
+            orientation=orientation,
         )
     if plan.strategy is ConflictStrategy.DELETE:
         return conflicts.resolve_delete_conflict(
-            filepath, sha, cwd, plan.delete_side, trail=trail,
+            filepath, sha, cwd, plan.delete_side, orientation=orientation,
+            trail=trail,
         )
     if plan.strategy is ConflictStrategy.BINARY_ERROR:
         terr(trail, "resolve_conflicts", f"binary file: {filepath}",
@@ -556,7 +603,7 @@ def dispatch_conflict(
         raise ValueError(f"unhandled conflict strategy: {plan.strategy}")
     resolved = resolve_single_file(
         filepath, full_path, sha, subject, cwd,
-        target_ref=target_ref, trail=trail,
+        target_ref=target_ref, trail=trail, orientation=orientation,
     )
     if resolved is None:
         return False
@@ -568,6 +615,7 @@ def dispatch_conflict(
 def resolve_file_conflicts(
     conflicts_list: list[str], cwd: str, sha: str, subject: str,
     *, target_ref: str, trail: Trail | None = None,
+    orientation: ConflictOrientation = ConflictOrientation.REBASE,
 ) -> Resolution:
     """Resolve conflicted files via classify → dispatch → deferred regen.
 
@@ -581,7 +629,7 @@ def resolve_file_conflicts(
     Carrying on is not a lower standard; it is the same standard applied per
     file. The files that resolve are staged, the ones that do not are reported,
     and the caller stops the rebase *in place* so a human or a later
-    ``pr rebase --fix`` picks up from there with the finished work intact.
+    ``pr update --fix`` picks up from there with the finished work intact.
     """
     resolved = []
     unresolved = []
@@ -594,10 +642,12 @@ def resolve_file_conflicts(
         # "is this progressing or wedged" while a run is still going, which
         # is what the skill's trail section tells an operator to read.
         with tspan(trail, f"resolve_file:{filepath}"):
-            plan = conflicts.classify_conflict(filepath, full_path, cwd)
+            plan = conflicts.classify_conflict(
+                filepath, full_path, cwd, orientation=orientation,
+            )
             ok = dispatch_conflict(
                 filepath, full_path, cwd, plan, sha, subject, queue,
-                target_ref=target_ref, trail=trail,
+                target_ref=target_ref, trail=trail, orientation=orientation,
             )
         (resolved if ok else unresolved).append(filepath)
 

@@ -10,7 +10,7 @@ findings:
 - conflict_handwritten
   - files: a.go
 
-- `pr rebase --fix --no-push --repo-dir /no/such/wt/o-r-1` — resolve hand-written conflicts
+- `pr update --fix --no-push --repo-dir /no/such/wt/o-r-1` — resolve hand-written conflicts
 
 ## o/r#3
 

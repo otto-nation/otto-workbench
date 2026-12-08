@@ -459,5 +459,5 @@ def test_remaining_stale_files_hold_the_push_even_when_posting(capsys):
     assert held
     assert "force_pushed" not in emit.call_args[0][0]
     err = capsys.readouterr().err
-    assert "pr rebase --push-only" in err
+    assert "pr update --push-only" in err
     assert "without --no-push" not in err

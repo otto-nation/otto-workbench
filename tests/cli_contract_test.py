@@ -21,7 +21,7 @@ from core.tool_parser import ToolParser  # noqa: E402
 # (command, trigger) pairs known to write outside the machine. A pinned list on
 # purpose: which flags touch the remote cannot be read off a parser.
 KNOWN_REMOTE = {
-    "rebase": {"", "--fix", "--push-only", "--push-only --expect", "--no-verify"},
+    "update": {"", "--fix", "--push-only", "--push-only --expect", "--no-verify"},
     "push": {"", "--no-verify"},
     "create": {"", "--no-verify"},
     "describe": {"--post"},
@@ -106,4 +106,4 @@ def test_every_pushing_command_says_how_to_tell_hung_from_slow(name):
 def test_the_pushing_set_is_not_empty():
     """Guards the predicate: if no contract matched, the check above would hold nothing."""
     pushing = {n for n, s in COMMANDS.items() if _pushes_a_branch(contract_for(s))}
-    assert {"push", "rebase", "create", "fix"} <= pushing
+    assert {"push", "update", "create", "fix"} <= pushing

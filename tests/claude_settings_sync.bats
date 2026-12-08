@@ -179,6 +179,36 @@ _run_sync() {
   [ "$tracked" = '["guard-v2"]' ]
 }
 
+@test "enabledPlugins: a plugin the template adds reaches a live file that already has the key" {
+  local result
+  result=$(_run_sync \
+    '{"permissions":{"allow":[],"deny":[]},"hooks":{},"enabledPlugins":{"a@m":true,"b@m":true}}' \
+    '{"enabledPlugins":{"a@m":true,"mine@x":true}}')
+  local plugins
+  plugins=$(jq -cS '.settings.enabledPlugins' <<< "$result")
+  [ "$plugins" = '{"a@m":true,"b@m":true,"mine@x":true}' ]
+}
+
+@test "enabledPlugins: a plugin the operator disabled stays disabled" {
+  local result
+  result=$(_run_sync \
+    '{"permissions":{"allow":[],"deny":[]},"hooks":{},"enabledPlugins":{"a@m":true}}' \
+    '{"enabledPlugins":{"a@m":false}}')
+  local plugins
+  plugins=$(jq -c '.settings.enabledPlugins' <<< "$result")
+  [ "$plugins" = '{"a@m":false}' ]
+}
+
+@test "enabledPlugins: a template without the key leaves the live file's untouched" {
+  local result
+  result=$(_run_sync \
+    '{"permissions":{"allow":[],"deny":[]},"hooks":{}}' \
+    '{"enabledPlugins":{"mine@x":true}}')
+  local plugins
+  plugins=$(jq -c '.settings.enabledPlugins' <<< "$result")
+  [ "$plugins" = '{"mine@x":true}' ]
+}
+
 # ── the shell half: splitting the envelope across two files ──────────────────
 # The tests above drive sync-settings.jq directly. These drive
 # step_claude_settings, which is what reads the sidecar off disk, splits the

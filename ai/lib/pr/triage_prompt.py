@@ -122,6 +122,25 @@ def _guidance_lines(enum_cls, guidance: dict) -> str:
     )
 
 
+_COMMENT_NODE_KEYS = frozenset({"id", "databaseId"})
+
+
+def _thread_payload(thread: ReportThread) -> dict:
+    """Serialize a thread for the prompt without nested GraphQL node ids."""
+    payload = dataclasses.asdict(thread)
+    comments = []
+    for comment in payload.get("comments") or []:
+        if isinstance(comment, dict):
+            comments.append({
+                key: value for key, value in comment.items()
+                if key not in _COMMENT_NODE_KEYS
+            })
+        else:
+            comments.append(comment)
+    payload["comments"] = comments
+    return payload
+
+
 def build_triage_prompt(
     non_resolved: list[ReportThread],
     code_context: str,
@@ -129,7 +148,8 @@ def build_triage_prompt(
     commit_log: str = "",
 ) -> str:
     """Build the AI classification prompt for thread triage."""
-    thread_json = json.dumps([dataclasses.asdict(t) for t in non_resolved], indent=2)
+    thread_json = json.dumps(
+        [_thread_payload(thread) for thread in non_resolved], indent=2)
     context_block = ""
     if code_context:
         context_block = f"\nCode context for referenced files:\n{code_context}\n"

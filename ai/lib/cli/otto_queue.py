@@ -49,7 +49,7 @@ CONTRACT = core.command_contract.CommandContract(
         core.command_contract.FlagGroup(
             "run", ("--ticket", "--class", "--label", "--key", "--force", "--no-reuse", "--wait", "argv")),
         core.command_contract.FlagGroup(
-            "submit", ("--run-here", "--queue-only", "--env")),
+            "submit", ("--run-here", "--queue-only", "--follow", "--env")),
         core.command_contract.FlagGroup("worker", ("--idle",)),
         core.command_contract.FlagGroup("status", ("--json", "--slots")),
         core.command_contract.FlagGroup("cancel", ("id",)),
@@ -59,7 +59,8 @@ CONTRACT = core.command_contract.CommandContract(
             ExitCode.OK,
             "status listed the ledger; cancel stopped a waiting or running entry; "
             "run's command succeeded; submit queued or joined the job (its id on stdout), "
-            "or with --run-here ran it here and it succeeded; wait's entry ended 0"),
+            "or with --run-here ran it here and it succeeded, or with --follow the job ended 0; "
+            "wait's entry ended 0"),
         core.command_contract.ExitOutcome(
             ExitCode.FAILURE,
             "cancel named no live entry (unknown id, or already finished); wait named "
@@ -78,8 +79,9 @@ CONTRACT = core.command_contract.CommandContract(
                 "", ("run the command yourself", "or retry once a worker is up")),)),
         core.command_contract.ExitOutcome(
             ExitCode.TEMPFAIL,
-            "no slot before --wait, or another process holds the ledger; retry; wait: the "
-            "entry did not end before --wait and stays queued, so run `otto-queue wait ID` again",
+            "no slot before --wait, or another process holds the ledger; retry; wait, and submit "
+            "--follow: the entry did not end before --wait and stays queued, so run "
+            "`otto-queue wait ID` again",
             (core.command_contract.NextStep(
                 "", ("otto-queue status", "retry once a slot or the ledger is free")),)),
         core.command_contract.ExitOutcome(
@@ -104,6 +106,9 @@ CONTRACT = core.command_contract.CommandContract(
             "otto-queue submit --run-here --key nightly -- pr gc",
             "the same, but run it here when no worker can start"),
         core.command_contract.Example(
+            "otto-queue submit --follow -- make build",
+            "queue make build, print its id, wait for it and exit with its status"),
+        core.command_contract.Example(
             "otto-queue wait 12",
             "wait for entry 12 and exit with its status; runs it here when no worker is alive"),
         core.command_contract.Example(
@@ -117,7 +122,9 @@ CONTRACT = core.command_contract.CommandContract(
             "otto-queue cancel 12", "stop waiting entry 12, or SIGTERM a running one"),
     ),
     notes=(
-        "run, submit --run-here when it ran the job here, and wait also exit with COMMAND's own status.",
+        "run, submit --run-here when it ran the job here, submit --follow, and wait also exit with COMMAND's own status.",
+        "submit --env NAME limits the job's environment to the named variables (plus the queue's own); "
+        "without it the job inherits the worker's.",
         "--key is idempotent: a live match is joined, a done match returns its "
         "status, --force runs regardless.",
         "Admission is machine-wide `otto_queue.admission.QueuePolicy` (`batch.*` in "
@@ -177,6 +184,11 @@ def build_parser() -> argparse.ArgumentParser:
     modes.add_argument("--queue-only", dest="mode", action="store_const", const=otto_queue.submit.SubmitMode.QUEUE_ONLY.value,
                        help="When no worker can start, withdraw the job and exit 69 instead of running it here")
     submit.set_defaults(mode=otto_queue.submit.SubmitMode.ADD.value)
+    submit.add_argument("--follow", action="store_true",
+                        help="After queueing, wait for the job and exit with its status (as `otto-queue wait ID`)")
+    submit.add_argument("--wait", type=_seconds, default=otto_queue.ticket.DEFAULT_WAIT_S,
+                        help="With --follow, seconds to wait before exiting 75 and leaving the job queued "
+                             "(default: %(default)g)")
     submit.add_argument("--env", dest="env_allow", action="append", default=[], metavar="NAME",
                         help="Pass only this environment variable to the job (repeatable); "
                              "without it the job inherits the worker's environment")
@@ -245,7 +257,9 @@ def _submit(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
     result = otto_queue.submit.submit(request, machine_policy())
     if result.entry_id is not None and result.outcome in (
             otto_queue.submit.SubmitOutcome.QUEUED, otto_queue.submit.SubmitOutcome.JOINED):
-        print(result.entry_id)
+        print(result.entry_id, flush=True)
+        if args.follow:
+            return otto_queue.waiter.wait_entry(result.entry_id, machine_policy(), wait_s=args.wait).exit_status
     return result.exit_status
 
 

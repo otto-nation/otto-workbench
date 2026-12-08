@@ -632,7 +632,7 @@ def test_every_refusal_status_renders_as_a_refusal():
     """A refusal status the table forgets renders as a completed rebase.
 
     `render_status` falls through to the success branch for any status it does
-    not name, so a new refusal added to `pr rebase` without a row here would
+    not name, so a new refusal added to `pr update` without a row here would
     report a clean rebase that never ran.
     """
     non_refusals = {

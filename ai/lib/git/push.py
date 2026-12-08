@@ -68,7 +68,7 @@ commit nobody is pushing right now: whether the remote already has it.
 
 `gated` is required and has no default. Every caller in `ai/` but one passes
 `True` and differs only in what opens the gate: `pr comments`, `pr ci --fix` and
-the review fix pass open it under `--post`, and `pr rebase` opens it unless
+the review fix pass open it under `--post`, and `pr update` opens it unless
 `--no-push`, because there force-pushing is the command itself rather than a
 side effect. The gate is where that difference belongs — expressed as an entry
 point's decision rather than as an argument one caller passes differently,
@@ -842,7 +842,7 @@ def resume_command(result: PushResult, wt_path: str | Path) -> str:
     replaces. Empty only for `PUSHED`, which needs nothing.
 
     The arguments the caller pushed with are replayed, because a resume that
-    drops them is a second refusal waiting to happen: `pr rebase` pushes with
+    drops them is a second refusal waiting to happen: `pr update` pushes with
     `--force-with-lease`, and after its pre-push hook is fixed a plain `git push`
     is still non-fast-forward. A force is never suggested for a push that was
     not already forced: an un-forced divergence is `pull --rebase`, and a stale

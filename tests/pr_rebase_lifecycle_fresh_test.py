@@ -38,6 +38,32 @@ from pr_rebase_support import (
 # ── _fresh ──────────────────────────────────────────────────────────────────
 
 
+def test_fresh_skips_fetch_when_remembered_tip_is_passed():
+    ctx = mock.MagicMock()
+    ctx.branch = "feat/my-branch"
+    fetch_cmds = []
+
+    def fake_run(cmd, **kwargs):
+        if len(cmd) >= 3 and cmd[1] == "fetch":
+            fetch_cmds.append(list(cmd))
+        return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+    with mock.patch("subprocess.run", side_effect=fake_run), \
+         mock.patch.object(rebase.lifecycle.rebase_lease, "remembered_tip") as tip, \
+         mock.patch.object(rebase.lifecycle.rebase_target, "checkout_target_branch",
+                           return_value=0), \
+         mock.patch.object(rebase.inspect, "rebase_in_progress", return_value=False), \
+         mock.patch.object(rebase.lifecycle, "rebase_success", return_value=0):
+        result = rebase.lifecycle.fresh(
+            "/fake", ctx, rebase.types.RunMode.PUSH, target_ref=_TARGET,
+            remembered_tip="oldsha",
+        )
+
+    assert result == 0
+    tip.assert_not_called()
+    assert fetch_cmds == []
+
+
 def test_fresh_no_dirty_check():
     """_fresh no longer checks for uncommitted changes (handled by cmd_start auto-stash)."""
     ctx = mock.MagicMock()

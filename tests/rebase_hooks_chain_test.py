@@ -1,4 +1,4 @@
-"""`pr rebase` chains workbench hooks when a repo sets its own hooksPath."""
+"""`pr update` chains workbench hooks when a repo sets its own hooksPath."""
 
 import os
 import sys

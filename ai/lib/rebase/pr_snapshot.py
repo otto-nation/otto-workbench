@@ -11,7 +11,7 @@ field list, so asking for these costs exactly what asking for one did.
 The same read also settles whether to warn before a force-push reaches a
 shared branch: ``name_the_open_pr`` gates on ``state`` and ``isDraft`` and is
 called from both places that force-push — ``rebase_success`` for the modes
-that land there, and ``cmd_push`` for the bare ``pr rebase`` that does not.
+that land there, and ``cmd_push`` for the bare ``pr update`` that does not.
 
 Best effort, like every tracker read in this codebase: ``gh`` may be absent,
 unauthenticated, rate-limited, or the branch may have no PR at all. All of those
@@ -24,7 +24,7 @@ budget breaker declined to make the call, the silence is one this machine
 imposed on itself a moment ago rather than a property of the environment: the
 PR is knowable, we simply did not ask. Everything else — no gh, no auth, no
 network, no PR — is a machine that cannot answer this question at all, and a
-rebase that refused on it would never run there. `pr rebase` is the one caller
+rebase that refused on it would never run there. `pr update` is the one caller
 that acts on the difference, because its "proceed" branch force-pushes.
 """
 
@@ -149,7 +149,7 @@ def name_the_open_pr(
     Lives beside the snapshot rather than in ``lifecycle`` because both places
     that force-push have to call it: ``rebase_success`` for the modes that land
     there, and ``cmd_push`` for ``RunMode.PUSH``, which is what a bare
-    ``pr rebase`` selects and which lands nowhere near the other.
+    ``pr update`` selects and which lands nowhere near the other.
 
     Says nothing for a draft, a closed PR, or when GitHub could not be asked.
     """

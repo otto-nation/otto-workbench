@@ -50,11 +50,13 @@
 # (`core.run_lock`, asked through `lib/run_lock_cli.py held-tree`) is held —
 # is skipped, merged or not, and so is one the probe could not answer for.
 #
-# The worktree list comes from `wt list --format json`, whose payload carries a
-# `schema` number. The script reads schema 2 and refuses any other with an error
-# rather than reading fields that may have moved — a mismatch means worktrunk
-# changed the format and `wt-cleanup` needs updating for it. A schema mismatch
-# is reported, not a silent no-op.
+# The worktree list comes from `wt list --format json --config-set list.timeout-ms=30000`,
+# whose payload carries a `schema` number. The per-invocation timeout keeps a hung
+# collect from stalling unattended cleanup without clipping interactive `wt list --full`.
+# The script reads schema 2 and refuses any other with an error rather than reading
+# fields that may have moved — a mismatch means worktrunk changed the format and
+# `wt-cleanup` needs updating for it. A schema mismatch is reported, not a silent no-op.
+# `wt list` stderr is printed when the collect fails.
 
 _SELF="$(readlink "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")"
 WORKBENCH_DIR="${WORKBENCH_DIR:-$(git -C "$(dirname "$_SELF")" rev-parse --show-toplevel)}"
@@ -419,6 +421,16 @@ main() {
   command -v wt >/dev/null 2>&1 || return 0
   command -v jq >/dev/null 2>&1 || { echo "jq required" >&2; return 1; }
 
+  if [[ -z "${WORKTRUNK_MAX_CONCURRENT_COMMANDS:-}" ]]; then
+    local n c
+    n=$(cpu_count) || n=4
+    c=$((n * 2))
+    if (( c > 32 )); then
+      c=32
+    fi
+    export WORKTRUNK_MAX_CONCURRENT_COMMANDS="$c"
+  fi
+
   dry_run=false
   quiet=false
   count_report=false
@@ -448,10 +460,17 @@ main() {
   # A failure here is reported rather than swallowed. `|| return 0` used to
   # turn a broken read into a clean exit, so a schema change no-opped silently
   # under the --quiet hook for as long as nobody ran the script by hand.
-  if ! worktrees=$(wt list --format json 2>/dev/null); then
+  local wt_list_err
+  wt_list_err=$(mktemp) || return 1
+  if ! worktrees=$(wt list --format json --config-set list.timeout-ms=30000 2>"$wt_list_err"); then
     err "wt list --format json failed"
+    if [[ -s "$wt_list_err" ]]; then
+      cat "$wt_list_err" >&2
+    fi
+    rm -f "$wt_list_err"
     return 1
   fi
+  rm -f "$wt_list_err"
 
   # `.schema` on a schema-1 payload is an error, not a null: jq refuses to
   # index an array with a string. Both spellings of "not the schema we know"

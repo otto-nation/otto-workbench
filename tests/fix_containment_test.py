@@ -22,6 +22,7 @@ import fix.engine
 import fix.verify
 import git.land
 import review.fix
+from core.proc import CmdResult
 from config.workbench_config import FixConfig, WorkbenchConfig
 from git.land import CommitStatus
 
@@ -110,6 +111,21 @@ class TestSnapshot:
         (wt / "a.py").write_text("x\n")
         snap = fix.containment.take(wt)
         assert snap.ok
+        assert snap.head == ""
+
+    def test_a_head_that_cannot_be_read_is_not_an_unborn_repo(self, tmp_path):
+        wt = _repo(tmp_path, {"a.py": "one\n"})
+        real = fix.containment.git.client.run
+
+        def run(*args, **kwargs):
+            if args[:1] == ("rev-parse",):
+                return CmdResult(returncode=128, stderr="fatal: transient")
+            return real(*args, **kwargs)
+
+        with patch.object(fix.containment.git.client, "run", run):
+            snap = fix.containment.take(wt)
+
+        assert snap.ok is False
         assert snap.head == ""
 
 
@@ -284,6 +300,72 @@ class TestHeadMoved:
         assert result.paths == ()
         assert (wt / "a.py").read_text() == CLOBBER
         assert "leaving it as-is" in capsys.readouterr().err
+        assert trail.warn.call_args.args[0] == "fix_containment_unread"
+
+    def test_a_reset_to_an_older_head_leaves_the_new_checkout_alone(self, tmp_path):
+        wt = _repo(tmp_path, {"a.py": "v1\n", "keep.py": "k\n"})
+        _advance(wt, {"a.py": "v2\n", "new.py": "new\n"})
+        before = fix.containment.take(wt)
+        git_out(wt, "reset", "-q", "--hard", "HEAD~1")
+
+        result, art = self._restore(wt, before, tmp_path)
+
+        assert result.paths == ()
+        assert (wt / "a.py").read_text() == "v1\n"
+        assert not (wt / "new.py").exists()
+        assert git_out(wt, "status", "--porcelain") == ""
+        assert not (art / "containment").exists()
+
+    def test_a_reset_keeps_a_file_that_was_already_dirty(self, tmp_path):
+        wt = _repo(tmp_path, {"a.py": "v1\n", "keep.py": "k\n"})
+        _advance(wt, {"a.py": "v2\n"})
+        (wt / "keep.py").write_text("dirty\n")
+        before = fix.containment.take(wt)
+        git_out(wt, "reset", "-q", "--keep", "HEAD~1")
+
+        result, _art = self._restore(wt, before, tmp_path)
+
+        assert result.paths == ()
+        assert (wt / "a.py").read_text() == "v1\n"
+        assert (wt / "keep.py").read_text() == "dirty\n"
+
+    def test_the_trail_records_both_heads_of_a_revert_after_a_move(self, tmp_path):
+        wt = _repo(tmp_path, {"a.py": "v1\n"})
+        before = fix.containment.take(wt)
+        _advance(wt, {"a.py": "v2\n"})
+        (wt / "a.py").write_text(CLOBBER)
+        trail = Mock()
+
+        self._restore(wt, before, tmp_path, trail=trail)
+
+        old = git_out(wt, "rev-parse", "HEAD~1").strip()
+        new = git_out(wt, "rev-parse", "HEAD").strip()
+        assert trail.warn.call_args.args[0] == "fix_containment_reverted"
+        data = trail.warn.call_args.kwargs["data"]
+        assert data["head_before"] == old
+        assert data["head_after"] == new
+
+    def test_an_unreadable_head_after_the_pass_reverts_nothing(self, tmp_path, capsys):
+        wt = _repo(tmp_path, {"a.py": "v1\n"})
+        before = fix.containment.take(wt)
+        (wt / "a.py").write_text(CLOBBER)
+        real = fix.containment.git.client.run
+
+        def run(*args, **kwargs):
+            if args[:1] == ("rev-parse",):
+                return CmdResult(returncode=128, stderr="fatal: transient")
+            return real(*args, **kwargs)
+
+        trail = Mock()
+        with patch.object(fix.containment.git.client, "run", run):
+            after = fix.containment.take(wt)
+        result = fix.containment.restore(
+            wt, before, after, artifacts=tmp_path / "art", phase="extra-worktree",
+            trail=trail,
+        )
+
+        assert result.paths == ()
+        assert (wt / "a.py").read_text() == CLOBBER
         assert trail.warn.call_args.args[0] == "fix_containment_unread"
 
     # passes-at-base: the unmoved path is the existing one this must not slow

@@ -79,6 +79,21 @@ class TestSettleAdoptsOffSnapshot:
         assert state.fix.replies_pending
         assert state.fix.summary_deferred
 
+    def test_no_snapshot_settle_cites_the_commit_it_was_given(self, tmp_path):
+        ctx = self._ctx(tmp_path)
+        resolved = pr.settlement.SettledCommit(sha="abc1234")
+        with patch.object(
+            pr.settlement, "resolve_settled_commit", return_value=resolved,
+        ) as resolve:
+            assert pr.settlement.run_settle(
+                ctx, ["t1"], "fixed", "", "abc1234",
+                fetch_threads=lambda: {"t1": self._thread("t1")},
+            ) == 0
+        assert resolve.call_args.args[2] == "abc1234"
+        item = pr.state.load_state(ctx.target_dir).fix.fix.items[0]
+        assert item.outcome is FixOutcome.FIXED
+        assert item.commit_sha == "abc1234"
+
     def test_unknown_both_sides_is_never_recorded(self, tmp_path, capsys):
         ctx = self._ctx(tmp_path)
         self._save(ctx, self._needs_human("t-other"))

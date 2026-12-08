@@ -11,6 +11,7 @@ if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
 import cli.pr_update  # noqa: E402
+import core.command_contract  # noqa: E402
 from core.exit_codes import ExitCode  # noqa: E402
 from core.proc import CmdResult  # noqa: E402
 import git.client  # noqa: E402
@@ -19,6 +20,11 @@ import rebase.commands  # noqa: E402
 import rebase.update  # noqa: E402
 from rebase.pr_snapshot import LookupStatus  # noqa: E402
 from rebase.update import Action, UpdatePlan  # noqa: E402
+
+
+def test_conflicts_markdown_does_not_split_on_files():
+    md = core.command_contract.render_markdown("pr update", cli.pr_update.CONTRACT)
+    assert "`resolve each file in files hunk by hunk (never take a side whole)`" in md
 
 
 def test_parser_accepts_plan_and_strategy():
@@ -95,6 +101,84 @@ def test_merge_conflicts_exit_conflicts(capsys):
     payload = json.loads(capsys.readouterr().out.strip().splitlines()[0])
     assert payload["files"] == ["a.py"]
     assert payload["remote_sha"] == "abc" * 8
+
+
+def test_conflicts_next_step_covers_merge_commit_then_push():
+    """After compaction the Next: block is what names --no-verify, not memory."""
+    expect = "d" * 40
+    lines = cli.pr_update.CONTRACT.next_steps(
+        int(ExitCode.CONFLICTS),
+        when="merge",
+        worktree="/wt",
+        branch="feat",
+        remote_sha=expect,
+    )
+    joined = "\n".join(lines)
+    assert "git -C /wt add" in joined
+    assert "git -C /wt commit --no-verify" in joined
+    assert f"pr push --expect {expect} --no-verify --branch feat" in joined
+    extra = next(ln for ln in lines if "extra non-merge" in ln)
+    assert f"pr push --expect {expect} --branch feat" in extra
+    assert "--no-verify" not in extra
+    assert "pr rebase prints" not in joined
+
+
+def test_conflicts_next_step_without_when_is_not_merge_only():
+    lines = cli.pr_update.CONTRACT.next_steps(int(ExitCode.CONFLICTS))
+    joined = "\n".join(lines)
+    assert "commit --no-verify" not in joined
+    assert "pr push --expect" not in joined
+    assert "pr rebase prints" not in joined
+
+
+def test_conflicts_next_step_rebase_defers_to_pr_rebase():
+    lines = cli.pr_update.CONTRACT.next_steps(
+        int(ExitCode.CONFLICTS), when="rebase", branch="feat",
+    )
+    assert lines == ["pr rebase prints the rebase Next: block; follow that"]
+
+
+def test_conflicts_next_step_merge_local_does_not_push():
+    lines = cli.pr_update.CONTRACT.next_steps(
+        int(ExitCode.CONFLICTS),
+        when="merge_local",
+        worktree="/wt",
+        branch="feat",
+    )
+    joined = "\n".join(lines)
+    assert "git -C /wt commit --no-verify" in joined
+    assert "pr push --expect" not in joined
+    assert "pr create --draft --branch feat" in joined
+
+
+def test_merge_conflicts_on_unpushed_branch_do_not_print_push(capsys):
+    plan = UpdatePlan(action=Action.MERGE, base="main", lookup=LookupStatus.NO_PR)
+    failed = mock.Mock(ok=False)
+    with mock.patch.object(git.client, "run", return_value=failed), \
+         mock.patch.object(git.client, "lines", return_value=["a.py"]), \
+         mock.patch("core.publishing.run"):
+        rc = _run([], plan)
+    assert rc == int(ExitCode.CONFLICTS)
+    err = capsys.readouterr().err
+    assert "pr push --expect" not in err
+    assert "<remote_sha>" not in err
+    assert "pr create --draft --branch feat" in err
+    assert "commit --no-verify" in err
+
+
+def test_merge_conflicts_print_the_no_verify_push(capsys):
+    expect = "abc" * 8
+    plan = UpdatePlan(action=Action.MERGE, base="main", lookup=LookupStatus.FOUND,
+                      pr_number=7, remote_sha=expect)
+    failed = mock.Mock(ok=False)
+    with mock.patch.object(git.client, "run", return_value=failed), \
+         mock.patch.object(git.client, "lines", return_value=["a.py"]), \
+         mock.patch("core.publishing.run"):
+        rc = _run([], plan)
+    assert rc == int(ExitCode.CONFLICTS)
+    err = capsys.readouterr().err
+    assert f"pr push --expect {expect} --no-verify --branch feat" in err
+    assert "commit --no-verify" in err
 
 
 def test_merge_runs_unattended_with_no_edit(capsys):

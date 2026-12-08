@@ -59,7 +59,27 @@ CONTRACT = core.command_contract.CommandContract(
         core.command_contract.ExitOutcome(
             ExitCode.USAGE, "unknown flag or invalid --strategy"),
         core.command_contract.ExitOutcome(
-            ExitCode.CONFLICTS, "merge or rebase conflicts; JSON names files"),
+            ExitCode.CONFLICTS, "merge or rebase conflicts; JSON names files", (
+            core.command_contract.NextStep("merge", (
+                "resolve each file in files hunk by hunk (never take a side whole)",
+                "git -C {worktree} add <file> for each resolved file",
+                "git -C {worktree} commit --no-verify (only while MERGE_HEAD exists)",
+                "pure merge commit: pr push --expect {remote_sha} --no-verify "
+                "--branch {branch}",
+                "if extra non-merge commits were added: pr push --expect "
+                "{remote_sha} --branch {branch}",
+            )),
+            core.command_contract.NextStep("merge_local", (
+                "resolve each file in files hunk by hunk (never take a side whole)",
+                "git -C {worktree} add <file> for each resolved file",
+                "git -C {worktree} commit --no-verify (only while MERGE_HEAD exists)",
+                "no origin/<branch> yet: pr create --draft --branch {branch} "
+                "(pr push never creates a branch)",
+            )),
+            core.command_contract.NextStep("rebase", (
+                "pr rebase prints the rebase Next: block; follow that",
+            )),
+        )),
         core.command_contract.ExitOutcome(
             ExitCode.REFUSED, "hold: unknown PR, merged/closed, or ambiguous base", (
             core.command_contract.NextStep("", (
@@ -152,7 +172,11 @@ def _execute(args, ctx: pr.context.ResolvedContext, cwd: str, trail: Trail) -> i
                        stop_on_conflict=args.stop_on_conflict)
     with core.publishing.run(post=True):
         rc = _merge(cwd, ctx, plan, no_push=args.no_push, trail=trail)
-    core.command_contract.print_next(CONTRACT, rc, branch=ctx.branch, worktree=cwd)
+    when = "merge" if plan.remote_sha else "merge_local"
+    core.command_contract.print_next(
+        CONTRACT, rc, when=when, branch=ctx.branch, worktree=cwd,
+        remote_sha=plan.remote_sha,
+    )
     return rc
 
 

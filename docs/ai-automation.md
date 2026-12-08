@@ -1352,7 +1352,7 @@ Catch the branch up with its base: rebase or merge-main, chosen mechanically. Ne
 | `0` | updated and pushed, or --plan printed |  |
 | `1` | git error, or merge/rebase failed without conflicts |  |
 | `2` | unknown flag or invalid --strategy |  |
-| `3` | merge or rebase conflicts; JSON names files |  |
+| `3` | merge or rebase conflicts; JSON names files | *merge:* `resolve each file in files hunk by hunk (never take a side whole)` → `git -C {worktree} add <file> for each resolved file` → `git -C {worktree} commit --no-verify (only while MERGE_HEAD exists)` → `pure merge commit: pr push --expect {remote_sha} --no-verify --branch {branch}` → `if extra non-merge commits were added: pr push --expect {remote_sha} --branch {branch}`<br>*merge_local:* `resolve each file in files hunk by hunk (never take a side whole)` → `git -C {worktree} add <file> for each resolved file` → `git -C {worktree} commit --no-verify (only while MERGE_HEAD exists)` → `no origin/<branch> yet: pr create --draft --branch {branch} (pr push never creates a branch)`<br>*rebase:* `pr rebase prints the rebase Next: block; follow that` |
 | `4` | hold: unknown PR, merged/closed, or ambiguous base | `read reason in the JSON` → `unknown_pr: fix gh/auth/network and retry` → `ambiguous_base: pr update --strategy rebase --branch {branch} or pr update --strategy merge --branch {branch}` |
 | `75` | another pr run holds this branch or checkout |  |
 | `130` | waiting for an otto-queue slot was cancelled |  |

@@ -29,6 +29,7 @@ _TIMEOUT_BOOL = frozenset({
 })
 _COMMIT_VALUE_SHORT = frozenset("mFCct")
 _SHELLS = frozenset({"bash", "sh"})
+_CD_NOOP = frozenset({"-", "-P", "-L", "-e", "-@", "--"})
 _GIT_GLOBAL_VALUE = frozenset({"-C", "-c", "--git-dir", "--work-tree"})
 
 
@@ -51,6 +52,7 @@ class _Stmt:
 class _Hit:
     raw: str
     git_kind: str | None
+    workdir: str
 
 
 @dataclass(frozen=True)
@@ -71,24 +73,28 @@ def decide(
 ) -> GuardVerdict:
     """Whether *command* run from *cwd* must go through otto-queue.
 
+    The listed-repo test is made against the directory each heavy statement
+    runs in: a preceding `cd X`, or `git -C X`, moves it off *cwd*; with
+    neither, it is *cwd*. The first heavy statement whose directory is in a
+    listed repo decides.
+
     *env* supplies nested `OTTO_QUEUE_ENTRY` / `OTTO_QUEUE_CLASS`. *repos*
     overrides `queue.heavy_repos`; omit it to read config.
     """
     if nested_bypasses(EntryClass.HEAVY, env):
         return _ALLOW
-    hit = _scan(command)
-    if hit is None:
-        return _ALLOW
-    name = repo_name(cwd)
-    if name is None or not is_listed(cwd, repos):
-        return _ALLOW
-    use_ticket = (
-        hit.git_kind is not None
-        or env.get(ENTRY_CLASS_ENV) == EntryClass.AGENT.value
-    )
-    return GuardVerdict(
-        refuse=True, reason=_reason(name, hit.raw, use_ticket), use_ticket=use_ticket,
-    )
+    for hit in _scan(command, cwd):
+        name = repo_name(hit.workdir)
+        if name is None or not is_listed(hit.workdir, repos):
+            continue
+        use_ticket = (
+            hit.git_kind is not None
+            or env.get(ENTRY_CLASS_ENV) == EntryClass.AGENT.value
+        )
+        return GuardVerdict(
+            refuse=True, reason=_reason(name, hit.raw, use_ticket), use_ticket=use_ticket,
+        )
+    return _ALLOW
 
 
 def cli_main(argv: Sequence[str]) -> int:
@@ -409,47 +415,79 @@ def _git_hook_kind(argv: Sequence[str]) -> str | None:
     return None
 
 
-def _scan(command: str) -> _Hit | None:
-    for stmt in _statements(command):
-        hit = _scan_tokens(stmt.raw, list(stmt.tokens))
-        if hit is not None:
-            return hit
-    return None
+def _chdir(base: str, target: str) -> str:
+    """*target* resolved against *base*, or *base* when it names no directory.
+
+    `-`, an expansion or a missing directory cannot be followed statically, so
+    the directory the statement started in stays the answer.
+    """
+    if not target or target == "-" or "$" in target:
+        return base
+    resolved = os.path.normpath(os.path.join(base, os.path.expanduser(target)))
+    return resolved if os.path.isdir(resolved) else base
 
 
-def _hit_from_script(raw: str, script: str) -> _Hit | None:
-    inner = _scan(script)
-    if inner is None:
+def _cd_target(tokens: Sequence[str]) -> str | None:
+    """The directory argument of a `cd` statement, "" for a bare `cd`, else None."""
+    if not tokens or tokens[0] != "cd":
         return None
-    return _Hit(raw, inner.git_kind)
+    args = [t for t in tokens[1:] if t not in _CD_NOOP or t == "-"]
+    return args[0] if args else ""
 
 
-def _scan_tokens(raw: str, tokens: list[str]) -> _Hit | None:
+def _git_workdir(argv: Sequence[str], base: str) -> str:
+    """*base* moved by every `-C <dir>` among a git command's global flags."""
+    i = 1
+    while i < len(argv):
+        taken = _take_git_global(argv, i)
+        if taken is None:
+            break
+        if argv[i] == "-C" and i + 1 < len(argv):
+            base = _chdir(base, argv[i + 1])
+        i = taken.nxt
+    return base
+
+
+# ceiling: `cd` is tracked across the whole command, so a subshell's
+# `(cd X; ...)` leaks X to later statements. Upgrade trigger: once a false
+# refusal or miss traced to subshell scoping is reported.
+def _scan(command: str, workdir: str) -> list[_Hit]:
+    hits: list[_Hit] = []
+    for stmt in _statements(command):
+        tokens = _strip_assign(stmt.tokens)
+        target = _cd_target(tokens)
+        if target is not None:
+            workdir = _chdir(workdir, target) if target else workdir
+            continue
+        hits.extend(_scan_tokens(stmt.raw, list(stmt.tokens), workdir))
+    return hits
+
+
+def _scan_tokens(raw: str, tokens: list[str], workdir: str) -> list[_Hit]:
     while True:
         tokens = _strip_assign(tokens)
         if not tokens:
-            return None
+            return []
         if _basename(tokens[0]) == "otto-queue":
-            return None
+            return []
         nxt = _after_env(tokens)
-        if nxt is not None:
-            tokens = nxt
-            continue
-        nxt = _after_timeout(tokens)
-        if nxt is not None:
-            tokens = nxt
-            continue
-        nxt = _after_mise_exec(tokens)
+        if nxt is None:
+            nxt = _after_timeout(tokens)
+        if nxt is None:
+            nxt = _after_mise_exec(tokens)
         if nxt is not None:
             tokens = nxt
             continue
         script = _shell_c(tokens)
         if script is not None:
-            return _hit_from_script(raw, script)
+            return [
+                _Hit(raw, inner.git_kind, inner.workdir)
+                for inner in _scan(script, workdir)
+            ]
         break
     if heavy_name(tokens) is not None:
-        return _Hit(raw, None)
+        return [_Hit(raw, None, workdir)]
     kind = _git_hook_kind(tokens)
     if kind is not None:
-        return _Hit(raw, kind)
-    return None
+        return [_Hit(raw, kind, _git_workdir(tokens, workdir))]
+    return []

@@ -508,3 +508,77 @@ SCRIPT
   run "$VALIDATE_NESTING" "$bash_f" "$python_f" "$go_f"
   [ "$status" -eq 0 ]
 }
+
+# ── CLI: diff --worktree (uncommitted edits) ──────────────────────────────
+
+_deep_func() {
+  cat <<'SCRIPT'
+bad_func() {
+  if true; then
+    if true; then
+      if true; then
+        echo "too deep"
+      fi
+    fi
+  fi
+}
+SCRIPT
+}
+
+_commit_clean_base() {
+  printf '#!/usr/bin/env bash\nclean_func() {\n  echo "ok"\n}\n' > "$TMPDIR/script.sh"
+  git -C "$TMPDIR" add script.sh
+  git -C "$TMPDIR" commit -m "init" --quiet
+  git -C "$TMPDIR" tag base
+}
+
+@test "validate-nesting --diff --worktree: catches an uncommitted added violation" {
+  _init_diff_repo "$TMPDIR"
+  _commit_clean_base
+  _deep_func >> "$TMPDIR/script.sh"
+
+  cd "$TMPDIR"
+  run "$VALIDATE_NESTING" --diff base --worktree
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"bad_func"* ]]
+}
+
+@test "validate-nesting --diff without --worktree does not see uncommitted edits" {
+  _init_diff_repo "$TMPDIR"
+  _commit_clean_base
+  _deep_func >> "$TMPDIR/script.sh"
+
+  cd "$TMPDIR"
+  run "$VALIDATE_NESTING" --diff base
+  [ "$status" -eq 0 ]
+}
+
+@test "validate-nesting --diff --worktree: checks an untracked new file" {
+  _init_diff_repo "$TMPDIR"
+  _commit_clean_base
+  { printf '#!/usr/bin/env bash\n'; _deep_func; } > "$TMPDIR/new.sh"
+
+  cd "$TMPDIR"
+  run "$VALIDATE_NESTING" --diff base --worktree
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"new.sh"* ]]
+}
+
+@test "validate-nesting --diff --worktree: ignores a pre-existing violation" {
+  _init_diff_repo "$TMPDIR"
+  { printf '#!/usr/bin/env bash\n'; _deep_func; } > "$TMPDIR/script.sh"
+  git -C "$TMPDIR" add script.sh
+  git -C "$TMPDIR" commit -m "init" --quiet
+  git -C "$TMPDIR" tag base
+  printf 'clean_func() {\n  echo "ok"\n}\n' >> "$TMPDIR/script.sh"
+
+  cd "$TMPDIR"
+  run "$VALIDATE_NESTING" --diff base --worktree
+  [ "$status" -eq 0 ]
+}
+
+@test "validate-nesting --worktree without --diff is a usage error" {
+  run "$VALIDATE_NESTING" --worktree
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"--worktree requires --diff"* ]]
+}

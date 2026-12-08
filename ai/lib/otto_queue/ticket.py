@@ -94,6 +94,7 @@ import core.log
 import core.proc
 import core.signal_relay
 import otto_queue.hogs
+import otto_queue.holders
 import otto_queue.job
 import otto_queue.lease
 import otto_queue.ledger
@@ -493,6 +494,8 @@ def wait_for_slot(ledger: otto_queue.ledger.Ledger, entry_id: int,
     busy_said = False
     reporter = otto_queue.wait_report.WaitReporter(
         entry_id, request.entry_class.value, notify)
+    watch = otto_queue.holders.HolderWatch(
+        ledger, request.entry_class, otto_queue.holders.stuck_threshold_s(policy), notify)
     while True:
         now = time.monotonic()
         reap = now - last_reap >= REAP_EVERY_S
@@ -518,9 +521,12 @@ def wait_for_slot(ledger: otto_queue.ledger.Ledger, entry_id: int,
         if reason != said:
             hog = getattr(policy, "last_hog", lambda: None)()
             detail = otto_queue.hogs.format_hog_detail(hog) if hog is not None else None
-            reporter.waiting(reason, detail=detail)
+            holders = watch.phrase() if kind in otto_queue.holders.HOLDER_KINDS else None
+            reporter.waiting(reason, detail=detail, holders=holders)
             said = reason
             origin = time.monotonic()
+        if reap and kind in otto_queue.holders.HOLDER_KINDS:
+            watch.check()
         if kind in (otto_queue.wait_report.WaitKind.MEMORY,
                     otto_queue.wait_report.WaitKind.CPU):
             return _Wait(_WaitEnd.TIMED_OUT)

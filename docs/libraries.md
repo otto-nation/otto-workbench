@@ -235,6 +235,7 @@ Every key any of them accepts:
 | `queue.heavy_repos` | list of string | `[]` |
 | `queue.heavy_max` | integer | — |
 | `queue.agent_max` | integer | — |
+| `queue.stuck_holder_minutes` | integer | `30` |
 
 `<phase>` is one of: `single`, `holistic`, `scout`, `group`, `synthesis`, `disprove`, `fix`, `fix_verify`, `comments_fix`, `comments_verify`, `comments_triage`, `comments_plan`, `comments_implement`, `comments_escalate`, `ci_fix`, `ci_verify`, `rebase`, `prepush_fix`, `describe`, `create`, `focus`
 
@@ -256,7 +257,7 @@ Every key any of them accepts:
 
 `maintenance.auto_tasks.dream.enabled`, `maintenance.auto_tasks.promote.enabled`, `maintenance.auto_tasks.retro.enabled`, `maintenance.auto_tasks.wiki_capture.enabled`, `maintenance.disk_pct`, `maintenance.prune.docker`, `maintenance.prune.go_cache`, `maintenance.prune.go_cache_gb` and `maintenance.prune.mise` may only be written at global scope: maintenance runs once per machine on its timer, from no repo in particular, so a repo's value would never be the one it read.
 
-`queue.agent_max` and `queue.heavy_max` may only be written at global scope: queue concurrency caps match this machine's CPU and memory budget, so a repo cannot raise or lower them.
+`queue.agent_max`, `queue.heavy_max` and `queue.stuck_holder_minutes` may only be written at global scope: queue concurrency caps match this machine's CPU and memory budget, so a repo cannot raise or lower them.
 
 `queue.heavy_repos` may only be written at global scope: the queue guard decides per machine which repos are admitted, so a repo cannot opt itself in or out.
 

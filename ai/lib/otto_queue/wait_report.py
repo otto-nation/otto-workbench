@@ -81,10 +81,16 @@ class WaitReporter:
         self._kind: WaitKind | None = None
         self._printed_kind: WaitKind | None = None
 
-    def waiting(self, reason: str, *, detail: str | None = None) -> bool:
-        """Record a wait. Returns True when the kind changed (or this is the first)."""
+    def waiting(self, reason: str, *, detail: str | None = None, holders: str | None = None) -> bool:
+        """Record a wait. Returns True when the kind changed (or this is the first).
+
+        *holders* says who holds the slots (`otto_queue.holders.phrase`); it is
+        shown beside a slots or behind-an-older-entry wait and ignored otherwise.
+        """
         kind = reason_kind(reason)
         shown = (detail or reason) if kind is WaitKind.HOG else kind.value
+        if holders and kind in (WaitKind.SLOTS, WaitKind.BEHIND):
+            shown = f"{shown} ({holders})"
         now = self._clock()
         if self._started is None:
             self._started = now

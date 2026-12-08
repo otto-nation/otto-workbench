@@ -49,7 +49,7 @@ to one conventional commit, then `pr update --strategy rebase`. Never
 `pr update --help` and, on the rebase path, `pr rebase --help` own the next
 step. In short:
 
-- **0** — done. Report the JSON.
+- **0** — done. Report the JSON. A completed rebase can still hold the push on `files_one_sided` / `files_stale` (see below).
 - **3** — conflicts. JSON names `files`. Resolve hunk by hunk with Bash
   (`git-workflow/SKILL.md` § Rebase, Cherry-Pick, Merge Conflicts); never take
   a side whole in a hand-written file. Merge: `--ours` is the feature branch,
@@ -69,7 +69,14 @@ step. In short:
 - **75** — lock or queue. Retry once it finishes.
 
 An AI-resolved rebase reports `files_one_sided` / `one_sided_regions` when it
-kept one side; check each listed region against both sides. `files_stale`
+kept one side; check each listed region against both sides. When the base
+restructured the file, also check where the kept text landed: the resolver
+placed a replayed paragraph under an unrelated heading and duplicated a rule
+the base had already condensed (observed 2026-12 on two PRs through
+`pr update` on a repo's `AGENTS.md`; re-check when the resolver changes). The
+held push is the gate, so fix any defect with a new commit, then
+`pr rebase --push-only --branch <branch>` even if inspection finds none
+(unless `--no-push` was requested). `files_stale`
 remaining after a completed rebase is a regenerate-by-hand report, not a
 re-run.
 

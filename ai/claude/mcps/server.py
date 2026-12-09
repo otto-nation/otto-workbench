@@ -17,7 +17,10 @@ into ``config.yml``. Adding a tool means registering it in a component's
 ``registry.yml``; the schema comes from ``_tool_schema()``, which builds a
 union from the entry's ``parser:`` shape when that shape carries a
 ``CommandContract``. ``pr`` is the one CLI whose contracts are per
-subcommand, and still uses ``cli.schema.tool_schema`` for that union.
+subcommand, and it is offered as one tool per subcommand instead
+(``_subcommand_tools``: ``pr_status``, ``pr_comments``, ...), each carrying
+its own parser's flags and a required ``repo_dir``. The registry's
+``commands:`` entries marked ``mcp: false`` are the subcommands left out.
 
 A registered script is offered when it is ``full`` or ``brief`` *and* its
 parser shape has a contract with at least one subcommand the flag-only
@@ -45,11 +48,12 @@ down or freeze the tool list for the session.
 A call still spawns the script through ``_run_script``. Stdin is closed rather
 than inherited: the server's own stdin *is* the stdio JSON-RPC stream. The child
 also gets a session of its own, so an expired bound ``SIGKILL``s the whole
-process group — a tool spawns agents (``pr review``), and signalling only the
-direct child leaves them running. There is no grace window before the kill.
+process group — a tool can spawn agents, and signalling only the direct
+child leaves them running. There is no grace window before the kill.
 
 Every couple of seconds the server fingerprints what discovery reads: every
-``registry.yml``, plus ``ai/lib/cli/schema.py`` and ``ai/lib/cli/registry.py``.
+``registry.yml``, plus ``ai/lib/cli/schema.py``, ``ai/lib/cli/registry.py`` and
+``ai/lib/cli/mcp_tools.py``.
 Nothing is executed and no other source is read. The baseline every poll
 compares against is stamped *before* the startup scan, not after it. When the
 fingerprint moves, discovery runs again. Only a change to the offered set is
@@ -62,10 +66,9 @@ Stdout that parses as JSON comes back as the text content of the result. A tool
 whose schema declares ``output_schema`` returns that JSON as structured content
 as well; such a tool that prints no JSON object is a contract breach (error
 naming the tool and quoting the head of what it printed). Tools with no
-``output_schema`` return text and nothing more. ``pr`` declares none: its one
-schema covers every subcommand, and the only shape that could be declared for
-all of them is ``PRState``, which only ``pr status`` prints — every other
-subcommand would come back ``isError``.
+``output_schema`` return text and nothing more. The ``pr_*`` tools declare
+none: most subcommands print prose unless asked for ``--schema-version``, and
+a declared schema would make every such call come back ``isError``.
 
 The launcher is ``ai/bin/otto-mcp-server``, which runs ``uv run --no-project
 --with mcp``. A client spawns the server with its own project as the working
@@ -205,19 +208,45 @@ def _tool_schema(script: Path, entry: RegistryEntry | None = None) -> dict | Non
 def _schema_from_shape(
     entry: RegistryEntry, shape: core.cli_reference.CLIShape,
 ) -> dict | None:
-    """The MCP document for *entry*, or None when it should not be offered."""
-    if shape.contract is not None:
-        commands = [command.name for command in shape.commands]
-        contracts = {name: shape.contract for name in commands}
-        doc = core.command_contract.union_schema(
-            entry.name, entry.description, commands, contracts)
-        if not doc["input_schema"]["properties"]["command"]["enum"]:
-            return None
-        return doc
-    if any(command.contract is not None for command in shape.commands):
-        from cli.schema import tool_schema
-        return dict(tool_schema())
-    return None
+    """The union MCP document for *entry*, or None when it is not one.
+
+    A shape whose commands each carry their own contract is not a union: it is
+    offered as one tool per subcommand by `_subcommand_tools`.
+    """
+    if shape.contract is None:
+        return None
+    commands = [command.name for command in shape.commands]
+    contracts = {name: shape.contract for name in commands}
+    doc = core.command_contract.union_schema(
+        entry.name, entry.description, commands, contracts)
+    if not doc["input_schema"]["properties"]["command"]["enum"]:
+        return None
+    return doc
+
+
+def _subcommand_tools(script: Path, entry: RegistryEntry) -> dict[str, dict]:
+    """One tool per subcommand of *entry*, or {} when it is not that shape.
+
+    The shape is a dispatcher whose commands each carry their own contract and
+    that has no CLI-wide one. Each tool's schema is its subcommand's parser, so
+    nothing here names a flag. Errors skip the entry rather than raise, for the
+    reason `_tool_schema` does.
+    """
+    if not entry.parser:
+        return {}
+    try:
+        shape = core.cli_reference.load(entry.parser, entry.name, WORKBENCH_DIR)
+        if shape.contract is not None or not any(c.contract for c in shape.commands):
+            return {}
+        import cli.mcp_tools
+        tools = cli.mcp_tools.subcommand_tools(entry.name, shape, entry.bash_only)
+    except Exception as exc:  # noqa: BLE001 - one bad parser must not drop every tool
+        logger.error("Skipping %s: its subcommand tools could not be built: %s",
+                     entry.name, exc)
+        return {}
+    for schema in tools.values():
+        schema["_script"] = str(script)
+    return tools
 
 
 def _described(schema: dict, entry: RegistryEntry) -> dict:
@@ -253,6 +282,33 @@ def _rendered_usage(entry: RegistryEntry) -> str:
         core.cli_reference.load(entry.parser, entry.name, WORKBENCH_DIR))
 
 
+def candidate_tools(
+    registry: dict[Path, RegistryEntry] | None = None,
+) -> list[tuple[str, dict]]:
+    """Every (name, schema) discovery produces, in registry order, duplicates kept.
+
+    `discover_tools` keeps the first of a name; `bin/local/validate-registries`
+    asks for the whole list so it can fail on a name two entries produce.
+    A per-subcommand tool is described by its own parser and contract; a union
+    tool is described in the registry's words.
+    """
+    if registry is None:
+        registry = load_registry_entries(WORKBENCH_DIR)
+
+    found: list[tuple[str, dict]] = []
+    for script, entry in sorted(registry.items()):
+        if not entry.offered:
+            continue
+        generated = _subcommand_tools(script, entry)
+        if generated:
+            found.extend(generated.items())
+            continue
+        schema = _tool_schema(script, entry)
+        if schema is not None:
+            found.append((schema["name"], _described(schema, entry)))
+    return found
+
+
 def discover_tools(registry: dict[Path, RegistryEntry] | None = None) -> dict[str, dict]:
     """Every offered tool, as {tool_name: schema_dict}.
 
@@ -271,25 +327,16 @@ def discover_tools(registry: dict[Path, RegistryEntry] | None = None) -> dict[st
     startup, so one ambiguity would either take the server down or stop
     re-discovery for the session.
     """
-    if registry is None:
-        registry = load_registry_entries(WORKBENCH_DIR)
-
     tools: dict[str, dict] = {}
-    for script, entry in sorted(registry.items()):
-        if not entry.offered:
-            continue
-        schema = _tool_schema(script, entry)
-        if schema is None:
-            continue
-        name = schema["name"]
+    for name, schema in candidate_tools(registry):
         if name in tools:
             logger.error(
                 "Duplicate tool name %s: keeping %s, ignoring %s — which one a "
                 "client reaches is decided by registry order, so rename one",
                 name, tools[name]["_script"], schema["_script"])
             continue
-        tools[name] = _described(schema, entry)
-        logger.info("Discovered tool: %s (%s)", name, script)
+        tools[name] = schema
+        logger.info("Discovered tool: %s (%s)", name, schema["_script"])
 
     return tools
 
@@ -320,7 +367,8 @@ def discovery_fingerprint(root: Path | None = None) -> tuple:
     """
     base = WORKBENCH_DIR if root is None else Path(root)
     lib = base / "ai" / "lib" / "cli"
-    watched = [*registry_files(base), lib / "schema.py", lib / "registry.py"]
+    watched = [*registry_files(base), lib / "schema.py", lib / "registry.py",
+               lib / "mcp_tools.py"]
     # Parser modules decide which tools and subcommands are served (mcp_exclude).
     for entry in load_registry_entries(base).values():
         module = entry.parser.partition(":")[0] if entry.parser else ""
@@ -480,6 +528,17 @@ def _args_to_cli(arguments: dict, input_schema: dict) -> list[str]:
             cli_args.extend([flag, str(value)])
 
     return cli_args
+
+
+def _tool_argv(schema: dict, arguments: dict) -> list[str]:
+    """The command line a call to the tool described by *schema* runs.
+
+    A per-subcommand tool carries the subcommand it stands for as
+    ``_argv_prefix``, ahead of its flags; a union tool carries it as the
+    ``command`` argument, which `_args_to_cli` emits as a positional.
+    """
+    return [schema["_script"], *schema.get("_argv_prefix", []),
+            *_args_to_cli(arguments, schema.get("input_schema", {}))]
 
 
 # ── JSON Extraction ───────────────────────────────────────────────────────
@@ -668,11 +727,9 @@ def create_server() -> RunningServer:
             )
 
         schema = tools[name]
-        script = schema["_script"]
-        cli_args = _args_to_cli(arguments, schema.get("input_schema", {}))
 
         result = await asyncio.to_thread(
-            _run_script, [script] + cli_args, TOOL_CALL_BUDGET,
+            _run_script, _tool_argv(schema, arguments), TOOL_CALL_BUDGET,
         )
         answer = _answer_tool_call(name, schema, arguments, result)
         extra = {}

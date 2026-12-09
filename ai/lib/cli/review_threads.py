@@ -42,6 +42,7 @@ import core.command_contract
 import core.log
 import core.publishing
 from core.exit_codes import ExitCode
+from core.tool_parser import ToolParser
 from core.trail import Trail, add_trail_args
 import gh.pr_data
 import fix.resume
@@ -185,13 +186,13 @@ CONTRACT = core.command_contract.CommandContract(
 )
 
 
-def build_parser() -> argparse.ArgumentParser:
+def build_parser() -> ToolParser:
     # Two axes, and the help text has to keep them apart: --triage/--fix/--finish
     # /--reply/--settle choose the work, --post decides whether it leaves the
     # machine. Read as peers, `--finish --post` looks like it says publish twice,
     # and the pair gets typed as one unit — which is how a bare --finish stops
     # being the way to preview a closeout.
-    parser = argparse.ArgumentParser(
+    parser = ToolParser(
         prog="pr comments",
         description="PR review threads. Phase flags (--triage/--fix/--finish/"
                     "--reply/--settle) pick the work; --post publishes it.")

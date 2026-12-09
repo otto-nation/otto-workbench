@@ -329,15 +329,24 @@ def test_a_command_pr_runs_itself_reports_no_subcommand_schema(command):
     assert cli.schema.subcommand_schema(command) is None
 
 
-@pytest.mark.parametrize("command", ["review", "comments"])
-def test_a_delegate_without_a_declared_contract_reports_nothing(command):
+def test_a_delegate_without_a_declared_contract_reports_nothing():
     """Honest silence beats an advertised contract the command does not keep.
 
-    Both have a delegate parser, but a plain `ArgumentParser`: they print
-    prose, not a document. Reporting a schema for them would be the same
+    `review` has a delegate parser, but a plain `ArgumentParser`: it prints
+    prose, not a document. Reporting a schema for it would be the same
     overclaim the union schema avoids by declaring none.
     """
-    assert cli.schema.subcommand_schema(command) is None
+    assert cli.schema.subcommand_schema("review") is None
+
+
+def test_comments_reports_its_flags_and_promises_no_document():
+    """A ToolParser with no output schema, like `create`: flags yes, document no."""
+    schema = cli.schema.subcommand_schema("comments")
+
+    assert schema is not None
+    assert schema["name"] == "pr comments"
+    assert "triage" in schema["input_schema"]["properties"]
+    assert "output_schema" not in schema
 
 
 # ── declared dispatch needs ───────────────────────────────────────────────

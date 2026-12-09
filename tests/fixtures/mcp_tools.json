@@ -202,9 +202,29 @@
     },
     "name": "otto-queue"
   },
-  "pr": {
+  "pr_board": {
+    "_argv_prefix": [
+      "board"
+    ],
     "_script": "ai/bin/pr",
-    "description": "Unified PR lifecycle CLI \u2014 creation, CI failures, code review, and review comments\n\nWhen to use: Managing PR lifecycle: opening a PR, checking CI status, running reviews, addressing comments, or viewing unified PR status. Locked subcommands wait for an otto-queue slot (`--no-queue` to skip). Across many open PRs at once (rebase, fix CI, comments, self-review): `pr batch run --checkout DIR`; `pr batch report` prints per-PR session commands; see `pr batch run --help`\n\nUsage: pr create [--draft] [--no-verify] [--dry-run] [--base <branch>] [--title <text>] [--body <text> | --body-file <path>] [--issue <id>] [--closes <id>] [--skip-review <reason>]  |  pr status  |  pr ci [--run <id>] [--fix] [--post] [--wait] [--wait-timeout <sec>] [--wait-interval <sec>] [--head-sha <head-sha>] [--no-rebase] [--no-verify]  |  pr review [--no-post] [--self] [--fix] [--track <finding-id>] [--push] [--skip-user-verification] [--force] [--force-superseded] [--no-holistic] [--no-scout] [--no-group] [--no-synthesis] [--no-disprove] [--disprove] [--json-summary] [--issue <url>] [--focus <text>] [--focus-file <path>] [--expand-focus] [--base|--onto <base>] [--max-parallel <n>] [--max-cost <usd>] [--model <name>] [--effort <low|medium|high>] [--max-groups <n>] [--generated] [-V|--version] [--post] [--publish <event>] [--repair] [--summary] [--dismiss] [--recover] [--list] [--if-changed <stamp>] [<pr|branch> ...]  |  pr comments [--triage] [--fix] [--resume | --no-resume] [--no-verify] [--no-push-verify] [--finish] [--track <thread-id>] [--track-all] [--post] [--reply <thread-comment-or-review-id>] [--body-file <path>] [--settle <thread-id>] [--as <fixed|dismissed|addressed|already_addressed>] [--reason <text>] [--commit <sha>]  |  pr fix [--post] [--force-superseded] [<review-or-ci-flag> ...]  |  pr update [--plan] [--strategy <auto|rebase|merge>] [--onto|--base <ref>] [--fork-point <ref>] [--fix] [--stop-on-conflict] [--no-push] [--push-only] [--expect <sha>] [--no-verify] [--force-landed] [--abort]  |  pr push --expect <sha> [--no-verify]  |  pr describe [--force] [--dry-run] [--post] [--title <text>] [--body <text> | --body-file <path>] [--closes <id>]  |  pr stack  |  pr board --checkout <dir> --phase <phase> [--prs <n,n>] [--if-changed <stamp>] [--offline]  |  pr models [--json]  |  pr focus [--focus <text>] [--focus-file <path>] [--json]  |  pr batch plan --checkout <dir> [--needs <steps>]  |  pr batch run --checkout <dir> | --plan <file> | --continue <id> [--steps <steps>] [--with-ai <steps>] [--auto-publish <ff>] [--rebase <conflicts|behind>] [--prs <prs>] [--select <key=steps>] [--no-verify] [--focus <text>] [--focus-file <path>] [--verbose]  |  pr batch cancel [--kill] [<run-id>]  |  pr batch status [--full] [--list] [--offline] [<run-id>]  |  pr batch report [--format <json|md>] [--offline] [<run-id>]  |  pr batch watch --once | --install | --uninstall [--checkout <dir>]  |  pr target report  |  pr target session [--json] [--attach <file>]  |  pr target note --finding <reason:step> --verdict <fixed|dismissed|deferred|handed_off> --reason <reason> [--command <cmd>] <pr>  |  pr gc",
+    "description": "pr board: PR board document: facts, lanes, badges (JSON)\n\nThe PR board document (JSON). Requires the global --schema-version (the versions in board.model.SCHEMA_VERSIONS: 1); without it exits 2.",
+    "exit_codes": [
+      {
+        "code": 0,
+        "meaning": "a document printed; per-repo failures live in repos[].error",
+        "name": "ok"
+      },
+      {
+        "code": 1,
+        "meaning": "a checkout could not be read",
+        "name": "failure"
+      },
+      {
+        "code": 2,
+        "meaning": "no --schema-version; --prs without --phase status; --offline without --phase listing",
+        "name": "usage"
+      }
+    ],
     "input_schema": {
       "properties": {
         "branch": {
@@ -212,28 +232,371 @@
           "type": "string",
           "x-context": true
         },
-        "command": {
-          "description": "Subcommand to run",
+        "checkout": {
+          "description": "A checkout whose open PRs to include; repeatable",
+          "type": "string"
+        },
+        "if_changed": {
+          "description": "Return the unchanged envelope when this stamp still matches",
+          "type": "string"
+        },
+        "offline": {
+          "default": false,
+          "description": "Listing from cache only; only with --phase listing",
+          "type": "boolean"
+        },
+        "phase": {
+          "description": "listing, status, or owed",
           "enum": [
-            "create",
+            "listing",
             "status",
-            "ci",
-            "review",
-            "comments",
-            "fix",
-            "update",
-            "push",
-            "describe",
-            "stack",
-            "board",
-            "models",
-            "focus",
-            "batch",
-            "target",
-            "gc"
+            "owed"
           ],
+          "type": "string"
+        },
+        "pr": {
+          "description": "PR number or URL",
           "type": "string",
-          "x-positional": true
+          "x-context": true
+        },
+        "prs": {
+          "description": "Comma-separated PR numbers; only with --phase status",
+          "type": "string"
+        },
+        "repo_dir": {
+          "description": "Git worktree directory",
+          "type": "string",
+          "x-context": true
+        }
+      },
+      "required": [
+        "repo_dir",
+        "checkout",
+        "phase"
+      ],
+      "type": "object"
+    },
+    "name": "pr_board",
+    "ok_exit_codes": [
+      0
+    ],
+    "remote_effects": []
+  },
+  "pr_comments": {
+    "_argv_prefix": [
+      "comments"
+    ],
+    "_script": "ai/bin/pr",
+    "description": "pr comments: Fetch and manage PR review threads\n\nFetch and manage PR review threads. Phase flags pick the work; --post publishes it. Without --post, GitHub writes and the held-commit push are drafted.",
+    "exit_codes": [
+      {
+        "code": 0,
+        "meaning": "dashboard printed; the chosen phase completed (draft or published); --settle recorded locally",
+        "name": "ok"
+      },
+      {
+        "code": 1,
+        "meaning": "no PR; --settle/--reply flag conflicts; missing --reply body; no worktree; unpublished held commit; --finish on an incomplete fetch; finish_deferred_work refused (bad --track, summary refused); fix commit failed; owner boundary",
+        "name": "failure"
+      },
+      {
+        "code": 2,
+        "meaning": "bad flags",
+        "name": "usage"
+      },
+      {
+        "code": 75,
+        "meaning": "another pr run holds this branch or checkout, or no otto-queue slot came in time; retry once it finishes",
+        "name": "tempfail"
+      },
+      {
+        "code": 130,
+        "meaning": "waiting for an otto-queue slot was cancelled",
+        "name": "cancelled"
+      }
+    ],
+    "input_schema": {
+      "properties": {
+        "as": {
+          "default": "fixed",
+          "description": "What --settle records (default: fixed). addressed is the name; already_addressed is the same outcome",
+          "enum": [
+            "fixed",
+            "dismissed",
+            "addressed",
+            "already_addressed"
+          ],
+          "type": "string"
+        },
+        "body_file": {
+          "description": "File holding the --reply body ('-' for stdin)",
+          "type": "string"
+        },
+        "branch": {
+          "description": "Branch name",
+          "type": "string",
+          "x-context": true
+        },
+        "commit": {
+          "description": "The commit carrying a --settle --as fixed or --as addressed change. Without it nothing is inferred from line history. An addressed row with no SHA still cites HEAD at closeout. Applies to every --settle in the run, so a batch where only some threads need it takes two runs",
+          "type": "string"
+        },
+        "finish": {
+          "default": false,
+          "description": "Phase: close out deferred work \u2014 replies, tracking issue, summary. Drafts them unless --post is given",
+          "type": "boolean"
+        },
+        "fix": {
+          "default": false,
+          "description": "Phase: triage threads and apply mechanical fixes via Claude agent",
+          "type": "boolean"
+        },
+        "no_push_verify": {
+          "default": false,
+          "description": "Skip the pre-push hook when --finish --post pushes a held commit. Distinct from --no-verify, which skips the verify gate after --fix, not git hooks",
+          "type": "boolean"
+        },
+        "no_resume": {
+          "default": false,
+          "description": "Discard an interrupted --fix pass and start over. Only with --fix",
+          "type": "boolean"
+        },
+        "no_verify": {
+          "default": false,
+          "description": "Skip the verify gate after --fix. The gate runs the project's own checks against each claimed fix and demotes the ones that do not hold up; without it every fix publishes as unverified",
+          "type": "boolean"
+        },
+        "post": {
+          "default": false,
+          "description": "Gate, not a phase: publish whatever the chosen phase produced \u2014 replies, summaries, resolutions (default: print drafts to stderr and post nothing)",
+          "type": "boolean"
+        },
+        "pr": {
+          "description": "PR number or URL",
+          "type": "string",
+          "x-context": true
+        },
+        "reason": {
+          "description": "Why, for --settle --as dismissed \u2014 it becomes the reply the reviewer reads",
+          "type": "string"
+        },
+        "reply": {
+          "description": "Reply to one thread, editing our standing reply if it is still the last comment. Accepts a thread node ID, a comment ID, or a #discussion_r... URL. Also answers a review body \u2014 a review ID, rb-REVIEW_ID or rb-REVIEW_ID-N \u2014 in the summary comment, since GitHub cannot reply to one. A write like any other: needs --post to leave the machine",
+          "type": "string"
+        },
+        "repo_dir": {
+          "description": "Git worktree directory",
+          "type": "string",
+          "x-context": true
+        },
+        "resume": {
+          "default": false,
+          "description": "Require an interrupted --fix pass to resume (exit 1 if none). Only with --fix",
+          "type": "boolean"
+        },
+        "settle": {
+          "default": [],
+          "description": "Phase: record that you settled this thread by hand (repeatable). An id on the PR but not in the fix snapshot is recorded from the PR rather than refused. Writes local state and nothing else; --finish then replies, resolves and reports it like any other settled thread",
+          "type": "string"
+        },
+        "track": {
+          "default": [],
+          "description": "File this deferred thread on the tracking issue (repeatable). Deferral is a per-thread decision, so --finish files nothing unless told which threads",
+          "type": "string"
+        },
+        "track_all": {
+          "default": false,
+          "description": "File every deferred thread. Only for a set the user has actually reviewed",
+          "type": "boolean"
+        },
+        "triage": {
+          "default": false,
+          "description": "Phase: classify threads via AI; each verified thread needs --post to resolve on GitHub (without it the resolutions are drafted)",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "repo_dir"
+      ],
+      "type": "object"
+    },
+    "name": "pr_comments",
+    "ok_exit_codes": [
+      0
+    ],
+    "remote_effects": [
+      {
+        "how": "REST via pr.comments._gh_post -> gh.client.api (thread replies, issue-comment summary, PR body PATCH); GraphQL via pr.comments.resolve_thread -> gh.client.graphql (resolutions). A --track/--track-all tracking issue at --finish is review.issue.create_issue (GitHub through gh.client; Linear through the linear CLI). Gated by core.publishing.enabled().",
+        "on_refusal": "a failed write is reported per thread (resolve_verified_threads and reply drains continue); nothing already posted is rolled back",
+        "trigger": "--post",
+        "where": "GitHub",
+        "writes": "thread replies, thread resolutions, the round summary comment, and (with --track/--track-all at --finish) the tracking issue"
+      },
+      {
+        "how": "review.closeout.push_held_commit -> git.push.push(gated=True), plain, never forced; args=('--no-verify',) when --no-push-verify. unpublished_commit runs that before any GitHub write; then the --post GitHub writes.",
+        "on_refusal": "the summary is not posted (run_threads returns 1). git.push.report prints Resume on REFUSED/LOST; a HELD push prints none. PushBlock.message names pr push --expect then pr comments --finish --post",
+        "trigger": "--finish --post",
+        "where": "origin",
+        "writes": "a held fix commit pushed to refs/heads/<branch>"
+      },
+      {
+        "how": "fix.engine._land -> git.land.land(gated=True) -> git.push.push, plain, never forced. A publishing hold (pr.triage_round.hold_after_verify / TriagedRound) drafts the push; --finish --post is what lands a held commit.",
+        "on_refusal": "a refused or held push leaves the commit local (not exit 1 unless the commit itself failed); --finish --post lands a held one",
+        "trigger": "--fix --post",
+        "where": "origin",
+        "writes": "the fix commit pushed to refs/heads/<branch> when publishing is still enabled; a hold (discussion still open) leaves it local for --finish --post"
+      }
+    ]
+  },
+  "pr_describe": {
+    "_argv_prefix": [
+      "describe"
+    ],
+    "_script": "ai/bin/pr",
+    "description": "pr describe: Revise the PR description\n\nRevise a PR description against the repo's PR template. Without --post the edit is drafted; --post applies it on GitHub.",
+    "exit_codes": [
+      {
+        "code": 0,
+        "meaning": "description current, revised, or no PR and nothing asked of one",
+        "name": "ok"
+      },
+      {
+        "code": 1,
+        "meaning": "no PR for --title/--body/--closes, no worktree, gh failure, could not read the PR body or fetch the PR base, unusable AI output, refused --closes or --body, no publishing token under --post",
+        "name": "failure"
+      },
+      {
+        "code": 2,
+        "meaning": "bad flags, unreadable --body-file",
+        "name": "usage"
+      },
+      {
+        "code": 75,
+        "meaning": "another pr run holds this branch or checkout, or no otto-queue slot came in time; retry once it finishes",
+        "name": "tempfail"
+      },
+      {
+        "code": 130,
+        "meaning": "waiting for an otto-queue slot was cancelled",
+        "name": "cancelled"
+      }
+    ],
+    "input_schema": {
+      "properties": {
+        "body": {
+          "default": "",
+          "description": "Replace the PR body instead of revising it",
+          "type": "string"
+        },
+        "body_file": {
+          "default": "",
+          "description": "Read the replacement body from this file",
+          "type": "string"
+        },
+        "branch": {
+          "description": "Branch name",
+          "type": "string",
+          "x-context": true
+        },
+        "closes": {
+          "default": [],
+          "description": "Issue to close on merge (repeatable)",
+          "type": "string"
+        },
+        "dry_run": {
+          "default": false,
+          "description": "Print the revision instead of applying it",
+          "type": "boolean"
+        },
+        "force": {
+          "default": false,
+          "description": "Revise even when HEAD has not moved since the last pass",
+          "type": "boolean"
+        },
+        "post": {
+          "default": false,
+          "description": "Apply the revision to the PR; without it the edit is drafted",
+          "type": "boolean"
+        },
+        "pr": {
+          "description": "PR number or URL",
+          "type": "string",
+          "x-context": true
+        },
+        "repo_dir": {
+          "description": "Git worktree directory",
+          "type": "string",
+          "x-context": true
+        },
+        "title": {
+          "default": "",
+          "description": "Replace the PR title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repo_dir"
+      ],
+      "type": "object"
+    },
+    "name": "pr_describe",
+    "ok_exit_codes": [
+      0
+    ],
+    "remote_effects": [
+      {
+        "how": "gh pr edit <n> --repo <repo> --body-file - via pr.describe._apply_body (the revision, and a follow-up projection ahead of the HEAD gate when follow-ups are filed). With --title, a second call: gh pr edit <n> --repo <repo> --title <title> via _apply_title. Gated by core.publishing.enabled(); --dry-run never writes.",
+        "on_refusal": "gh failure: exit 1. A write that already landed (a follow-up projection, or a body edit before a failed title edit) is not rolled back.",
+        "trigger": "--post",
+        "where": "GitHub",
+        "writes": "the PR body (and title with --title)"
+      }
+    ]
+  },
+  "pr_focus": {
+    "_argv_prefix": [
+      "focus"
+    ],
+    "_script": "ai/bin/pr",
+    "description": "pr focus: Expand a terse review focus into a thorough prompt (JSON)\n\nExpand a terse review focus into a thorough prompt (JSON). Requires --json and one --focus / --focus-file. --repo-dir and --pr are global flags.",
+    "exit_codes": [
+      {
+        "code": 0,
+        "meaning": "the expanded focus printed",
+        "name": "ok"
+      },
+      {
+        "code": 1,
+        "meaning": "GitHub or git metadata could not be read, or expansion failed",
+        "name": "failure"
+      },
+      {
+        "code": 2,
+        "meaning": "no --json, not exactly one --focus / --focus-file, or the focus text is empty, oversized or unreadable",
+        "name": "usage"
+      }
+    ],
+    "input_schema": {
+      "properties": {
+        "branch": {
+          "description": "Branch name",
+          "type": "string",
+          "x-context": true
+        },
+        "focus": {
+          "default": [],
+          "description": "An area the review must cover (repeatable; each text at most 4096 bytes; at most 5 texts)",
+          "type": "string"
+        },
+        "focus_file": {
+          "default": [],
+          "description": "A file whose contents are a focus area (repeatable; each file at most 4096 bytes; at most 5 texts)",
+          "type": "string"
+        },
+        "json": {
+          "default": false,
+          "description": "Print the expanded focus as JSON",
+          "type": "boolean"
         },
         "pr": {
           "description": "PR number or URL",
@@ -247,683 +610,554 @@
         }
       },
       "required": [
-        "command"
+        "repo_dir"
       ],
-      "type": "object",
-      "x-contracts": {
-        "batch": {
-          "exit_codes": [
-            {
-              "code": 0,
-              "meaning": "the run is done or cancelled",
-              "name": "ok"
-            },
-            {
-              "code": 1,
-              "meaning": "it stopped without settling",
-              "name": "failure"
-            },
-            {
-              "code": 2,
-              "meaning": "bad flags, missing --checkout/--plan, or an unknown subcommand",
-              "name": "usage"
-            }
-          ],
-          "ok_exit_codes": [
-            0
-          ],
-          "remote_effects": [
-            {
-              "how": "every step runs drafted \u2014 nothing is pushed or posted",
-              "on_refusal": "n/a",
-              "trigger": "",
-              "where": "nowhere",
-              "writes": "nothing"
-            },
-            {
-              "how": "pr push --expect <remote_sha> (docs/ai-automation.md#pr-push-contract). Never a force push, never a closeout.",
-              "on_refusal": "a refused push leaves the item unpushed; the run continues",
-              "trigger": "run --auto-publish",
-              "where": "origin",
-              "writes": "a clean fast-forward of refs/heads/<branch> when an item closes with no findings"
-            },
-            {
-              "how": "pr push --expect <remote_sha> (docs/ai-automation.md#pr-push-contract). Never a force push, never a closeout.",
-              "on_refusal": "a refused push leaves the item unpushed; the run continues",
-              "trigger": "watch --once",
-              "where": "origin",
-              "writes": "a clean fast-forward of refs/heads/<branch> when an item closes with no findings"
-            },
-            {
-              "how": "skips the pre-push hook on every publish push; persisted so --continue honours it",
-              "on_refusal": "as for the push",
-              "trigger": "run --no-verify",
-              "where": "origin",
-              "writes": "nothing extra: changes how those publish pushes run"
-            }
-          ]
+      "type": "object"
+    },
+    "name": "pr_focus",
+    "ok_exit_codes": [
+      0
+    ],
+    "remote_effects": []
+  },
+  "pr_gc": {
+    "_argv_prefix": [
+      "gc"
+    ],
+    "_script": "ai/bin/pr",
+    "description": "pr gc: Clean up stale PR artifacts\n\nDeletes stale review and PR-state artifacts on this machine. Reads GitHub (gh pr list/view) whether each PR ended; never writes to GitHub. Deletes local artifacts only.",
+    "exit_codes": [
+      {
+        "code": 0,
+        "meaning": "sweep finished; cleaned N items, or nothing to clean",
+        "name": "ok"
+      },
+      {
+        "code": 1,
+        "meaning": "a local sweep error other than budget",
+        "name": "failure"
+      },
+      {
+        "code": 2,
+        "meaning": "bad pr-level flags",
+        "name": "usage"
+      },
+      {
+        "code": 75,
+        "meaning": "the GitHub API budget ran out mid-sweep; what was not asked about is left in place \u2014 retry after the reset the warning names",
+        "name": "tempfail"
+      }
+    ],
+    "input_schema": {
+      "properties": {
+        "branch": {
+          "description": "Branch name",
+          "type": "string",
+          "x-context": true
         },
-        "board": {
-          "exit_codes": [
-            {
-              "code": 0,
-              "meaning": "a document printed; per-repo failures live in repos[].error",
-              "name": "ok"
-            },
-            {
-              "code": 1,
-              "meaning": "a checkout could not be read",
-              "name": "failure"
-            },
-            {
-              "code": 2,
-              "meaning": "no --schema-version; --prs without --phase status; --offline without --phase listing",
-              "name": "usage"
-            }
-          ],
-          "ok_exit_codes": [
-            0
-          ],
-          "remote_effects": []
+        "pr": {
+          "description": "PR number or URL",
+          "type": "string",
+          "x-context": true
         },
-        "ci": {
-          "exit_codes": [
-            {
-              "code": 0,
-              "meaning": "report printed; with --fix the fixes landed or there was nothing to fix. Without --fix, 0 even when CI failed \u2014 read the JSON. A held or refused push of the fix commit is still 0",
-              "name": "ok"
-            },
-            {
-              "code": 1,
-              "meaning": "no run to report on, --fix without a worktree, a paused rebase in the worktree, a refused commit, or the fix pass failed",
-              "name": "failure"
-            },
-            {
-              "code": 2,
-              "meaning": "bad flags",
-              "name": "usage"
-            },
-            {
-              "code": 75,
-              "meaning": "another pr run holds this branch or checkout, or no otto-queue slot came in time; retry once it finishes",
-              "name": "tempfail"
-            },
-            {
-              "code": 130,
-              "meaning": "waiting for an otto-queue slot was cancelled",
-              "name": "cancelled"
-            }
-          ],
-          "ok_exit_codes": [
-            0
-          ],
-          "remote_effects": [
-            {
-              "how": "unless --no-rebase, and only when the branch is behind origin/main: rebase.commands.cmd_start(..., RunMode.FIX) \u2014 the same force-push as pr update --fix, git push --force-with-lease=refs/heads/<branch>:<expect> (docs/ai-automation.md#pr-update-contract). Then git.land.land -> git.push.push of the fix commit (plain, never forced), gated by --post via core.publishing.enabled().",
-              "on_refusal": "A paused conflicted rebase skips the fix pass (exit 1). A refused, failed, or aborted rebase continues the fix pass on the current base. A refused or held push leaves the fix commit local (not exit 1 unless the commit itself failed).",
-              "trigger": "--fix --post",
-              "where": "origin",
-              "writes": "a rebase force-push of refs/heads/<branch> (as pr update --fix) when behind and not --no-rebase, then the fix commit pushed to refs/heads/<branch>"
-            },
-            {
-              "how": "skips the verify gate (an agent exercising each claimed fix against the tree); every fix lands unverified; not git's pre-push hook",
-              "on_refusal": "n/a \u2014 the flag does not write remotely",
-              "trigger": "--no-verify",
-              "where": "this machine",
-              "writes": "nothing extra: changes how --fix lands locally"
-            }
-          ]
+        "repo_dir": {
+          "description": "Git worktree directory",
+          "type": "string",
+          "x-context": true
+        }
+      },
+      "required": [
+        "repo_dir"
+      ],
+      "type": "object"
+    },
+    "name": "pr_gc",
+    "ok_exit_codes": [
+      0
+    ],
+    "remote_effects": []
+  },
+  "pr_models": {
+    "_argv_prefix": [
+      "models"
+    ],
+    "_script": "ai/bin/pr",
+    "description": "pr models: Models a phase can be set to (JSON)\n\nThe models a phase can be set to (JSON). Requires --json; without it exits 2. --repo-dir is the global flag.",
+    "exit_codes": [
+      {
+        "code": 0,
+        "meaning": "a document printed; an unreadable catalogue is ok:false, not a failure",
+        "name": "ok"
+      },
+      {
+        "code": 1,
+        "meaning": "a config file could not be read",
+        "name": "failure"
+      },
+      {
+        "code": 2,
+        "meaning": "no --json",
+        "name": "usage"
+      }
+    ],
+    "input_schema": {
+      "properties": {
+        "branch": {
+          "description": "Branch name",
+          "type": "string",
+          "x-context": true
         },
-        "comments": {
-          "exit_codes": [
-            {
-              "code": 0,
-              "meaning": "dashboard printed; the chosen phase completed (draft or published); --settle recorded locally",
-              "name": "ok"
-            },
-            {
-              "code": 1,
-              "meaning": "no PR; --settle/--reply flag conflicts; missing --reply body; no worktree; unpublished held commit; --finish on an incomplete fetch; finish_deferred_work refused (bad --track, summary refused); fix commit failed; owner boundary",
-              "name": "failure"
-            },
-            {
-              "code": 2,
-              "meaning": "bad flags",
-              "name": "usage"
-            },
-            {
-              "code": 75,
-              "meaning": "another pr run holds this branch or checkout, or no otto-queue slot came in time; retry once it finishes",
-              "name": "tempfail"
-            },
-            {
-              "code": 130,
-              "meaning": "waiting for an otto-queue slot was cancelled",
-              "name": "cancelled"
-            }
-          ],
-          "ok_exit_codes": [
-            0
-          ],
-          "remote_effects": [
-            {
-              "how": "REST via pr.comments._gh_post -> gh.client.api (thread replies, issue-comment summary, PR body PATCH); GraphQL via pr.comments.resolve_thread -> gh.client.graphql (resolutions). A --track/--track-all tracking issue at --finish is review.issue.create_issue (GitHub through gh.client; Linear through the linear CLI). Gated by core.publishing.enabled().",
-              "on_refusal": "a failed write is reported per thread (resolve_verified_threads and reply drains continue); nothing already posted is rolled back",
-              "trigger": "--post",
-              "where": "GitHub",
-              "writes": "thread replies, thread resolutions, the round summary comment, and (with --track/--track-all at --finish) the tracking issue"
-            },
-            {
-              "how": "review.closeout.push_held_commit -> git.push.push(gated=True), plain, never forced; args=('--no-verify',) when --no-push-verify. unpublished_commit runs that before any GitHub write; then the --post GitHub writes.",
-              "on_refusal": "the summary is not posted (run_threads returns 1). git.push.report prints Resume on REFUSED/LOST; a HELD push prints none. PushBlock.message names pr push --expect then pr comments --finish --post",
-              "trigger": "--finish --post",
-              "where": "origin",
-              "writes": "a held fix commit pushed to refs/heads/<branch>"
-            },
-            {
-              "how": "fix.engine._land -> git.land.land(gated=True) -> git.push.push, plain, never forced. A publishing hold (pr.triage_round.hold_after_verify / TriagedRound) drafts the push; --finish --post is what lands a held commit.",
-              "on_refusal": "a refused or held push leaves the commit local (not exit 1 unless the commit itself failed); --finish --post lands a held one",
-              "trigger": "--fix --post",
-              "where": "origin",
-              "writes": "the fix commit pushed to refs/heads/<branch> when publishing is still enabled; a hold (discussion still open) leaves it local for --finish --post"
-            }
-          ]
+        "json": {
+          "default": false,
+          "description": "Print the choices document",
+          "type": "boolean"
         },
-        "create": {
-          "exit_codes": [
-            {
-              "code": 0,
-              "meaning": "PR created (its URL on stdout), or the --dry-run preview printed",
-              "name": "ok"
-            },
-            {
-              "code": 1,
-              "meaning": "refused in preflight (a PR already exists for the branch \u2014 use pr describe; run from the default branch; origin/<base> missing or unfetched; no commits ahead of the base; a --closes the tracker refuses), no checkout, the self-review gate (no self-review covers HEAD, or --skip-review of a stale review for an owner in review.once_except), the publishing token, the nesting gate, the push (including behind/diverged), content generation on --dry-run, a non-generation content error (template refusal or git failure), or gh pr create. After a successful push, an AI generation failure warns and opens the PR with commit-derived content (exit 0)",
-              "name": "failure"
-            },
-            {
-              "code": 2,
-              "meaning": "bad flags, unreadable --body-file, empty --skip-review reason",
-              "name": "usage"
-            },
-            {
-              "code": 75,
-              "meaning": "another pr run holds this branch or checkout, or no otto-queue slot came in time; retry once it finishes",
-              "name": "tempfail"
-            },
-            {
-              "code": 130,
-              "meaning": "waiting for an otto-queue slot was cancelled",
-              "name": "cancelled"
-            }
-          ],
-          "ok_exit_codes": [
-            0
-          ],
-          "remote_effects": [
-            {
-              "how": "plain git push (never forced) via pr.branch_sync.sync_branch / git.push.push: git push --set-upstream origin <branch> [--no-verify] when origin has no refs/heads/<branch>; otherwise git push [--no-verify] origin <branch>. Then gh pr create --title \u2026 --body-file - --assignee @me --base <base> [--draft].",
-              "on_refusal": "a refused push stops before any AI call or PR; git.push.report prints the Resume line. A refused gh pr create leaves the branch already on origin.",
-              "trigger": "",
-              "where": "origin and GitHub",
-              "writes": "refs/heads/<branch> on origin, then a new pull request"
-            },
-            {
-              "how": "adds --no-verify to git push, skipping the git pre-push hook; the self-review gate and the workbench owner check still run",
-              "on_refusal": "as for the push",
-              "trigger": "--no-verify",
-              "where": "origin",
-              "writes": "nothing extra: changes how the push runs"
-            }
-          ]
+        "pr": {
+          "description": "PR number or URL",
+          "type": "string",
+          "x-context": true
         },
-        "describe": {
-          "exit_codes": [
-            {
-              "code": 0,
-              "meaning": "description current, revised, or no PR and nothing asked of one",
-              "name": "ok"
-            },
-            {
-              "code": 1,
-              "meaning": "no PR for --title/--body/--closes, no worktree, gh failure, could not read the PR body or fetch the PR base, unusable AI output, refused --closes or --body, no publishing token under --post",
-              "name": "failure"
-            },
-            {
-              "code": 2,
-              "meaning": "bad flags, unreadable --body-file",
-              "name": "usage"
-            },
-            {
-              "code": 75,
-              "meaning": "another pr run holds this branch or checkout, or no otto-queue slot came in time; retry once it finishes",
-              "name": "tempfail"
-            },
-            {
-              "code": 130,
-              "meaning": "waiting for an otto-queue slot was cancelled",
-              "name": "cancelled"
-            }
-          ],
-          "ok_exit_codes": [
-            0
-          ],
-          "remote_effects": [
-            {
-              "how": "gh pr edit <n> --repo <repo> --body-file - via pr.describe._apply_body (the revision, and a follow-up projection ahead of the HEAD gate when follow-ups are filed). With --title, a second call: gh pr edit <n> --repo <repo> --title <title> via _apply_title. Gated by core.publishing.enabled(); --dry-run never writes.",
-              "on_refusal": "gh failure: exit 1. A write that already landed (a follow-up projection, or a body edit before a failed title edit) is not rolled back.",
-              "trigger": "--post",
-              "where": "GitHub",
-              "writes": "the PR body (and title with --title)"
-            }
-          ]
+        "repo_dir": {
+          "description": "Git worktree directory",
+          "type": "string",
+          "x-context": true
+        }
+      },
+      "required": [
+        "repo_dir"
+      ],
+      "type": "object"
+    },
+    "name": "pr_models",
+    "ok_exit_codes": [
+      0
+    ],
+    "remote_effects": []
+  },
+  "pr_push": {
+    "_argv_prefix": [
+      "push"
+    ],
+    "_script": "ai/bin/pr",
+    "description": "pr push: Push HEAD with a lease on the remote head you expect\n\nPush HEAD to origin under a lease on the remote tip you planned from. Never rebases, never creates a branch, never edits the PR.",
+    "exit_codes": [
+      {
+        "code": 0,
+        "meaning": "pushed, and origin holds HEAD",
+        "name": "ok"
+      },
+      {
+        "code": 1,
+        "meaning": "refused, lost, unverified, or a rebase is in progress",
+        "name": "failure"
+      },
+      {
+        "code": 2,
+        "meaning": "--expect missing or empty",
+        "name": "usage"
+      },
+      {
+        "code": 75,
+        "meaning": "another pr run holds this branch or checkout; retry once it finishes",
+        "name": "tempfail"
+      }
+    ],
+    "input_schema": {
+      "properties": {
+        "branch": {
+          "description": "Branch name",
+          "type": "string",
+          "x-context": true
+        },
+        "expect": {
+          "description": "The remote tip you planned from. A fast-forward from any ancestor of it pushes under a lease on what origin holds. A moved origin is refused with no force advice.",
+          "type": "string"
+        },
+        "no_verify": {
+          "default": false,
+          "description": "Skip the pre-push hook. For a hook failure already understood \u2014 a flake, or one the branch did not cause \u2014 or when pushing a merge commit",
+          "type": "boolean"
+        },
+        "pr": {
+          "description": "PR number or URL",
+          "type": "string",
+          "x-context": true
+        },
+        "repo_dir": {
+          "description": "Git worktree directory",
+          "type": "string",
+          "x-context": true
+        }
+      },
+      "required": [
+        "repo_dir",
+        "expect"
+      ],
+      "type": "object"
+    },
+    "name": "pr_push",
+    "ok_exit_codes": [
+      0
+    ],
+    "remote_effects": [
+      {
+        "how": "git push [--no-verify] --force-with-lease=refs/heads/<branch>:<lease>, where <lease> is the tip origin holds now (read with ls-remote) when it is --expect or an ancestor of --expect (a fast-forward); when origin cannot be asked, --expect itself. Records PushDomain in state.json, no rebase.",
+        "on_refusal": "origin at neither --expect nor an ancestor of it: refused before pushing (stale --expect), exit 1. origin has no such branch: exit 1 \u2014 pr push never creates a branch. origin moves between the read and the push: stale info, nothing written, exit 1.",
+        "trigger": "",
+        "where": "origin",
+        "writes": "refs/heads/<branch> := HEAD"
+      },
+      {
+        "how": "adds --no-verify to git push, skipping the git pre-push hook; the workbench owner check still runs",
+        "on_refusal": "as for the push",
+        "trigger": "--no-verify",
+        "where": "origin",
+        "writes": "nothing extra: changes how the push runs"
+      }
+    ]
+  },
+  "pr_stack": {
+    "_argv_prefix": [
+      "stack"
+    ],
+    "_script": "ai/bin/pr",
+    "description": "pr stack: Show the repo's PR stack graph (JSON)\n\nThe repo's PR stack graph (JSON)",
+    "exit_codes": [
+      {
+        "code": 0,
+        "meaning": "the graph (or one PR's ladder) printed",
+        "name": "ok"
+      },
+      {
+        "code": 1,
+        "meaning": "no checkout, or the graph could not be loaded",
+        "name": "failure"
+      },
+      {
+        "code": 2,
+        "meaning": "bad pr-level flags",
+        "name": "usage"
+      }
+    ],
+    "input_schema": {
+      "properties": {
+        "branch": {
+          "description": "Branch name",
+          "type": "string",
+          "x-context": true
+        },
+        "pr": {
+          "description": "PR number or URL",
+          "type": "string",
+          "x-context": true
+        },
+        "repo_dir": {
+          "description": "Git worktree directory",
+          "type": "string",
+          "x-context": true
+        }
+      },
+      "required": [
+        "repo_dir"
+      ],
+      "type": "object"
+    },
+    "name": "pr_stack",
+    "ok_exit_codes": [
+      0
+    ],
+    "remote_effects": []
+  },
+  "pr_status": {
+    "_argv_prefix": [
+      "status"
+    ],
+    "_script": "ai/bin/pr",
+    "description": "pr status: Show CI, review, and comment status dashboard\n\nPrints the cached dashboard (CI, review, comments, rebase, push), refreshing push from local git; with --schema-version a PRState document instead.",
+    "exit_codes": [
+      {
+        "code": 0,
+        "meaning": "dashboard printed; JSON on stdout when there is state",
+        "name": "ok"
+      },
+      {
+        "code": 1,
+        "meaning": "the checkout or state could not be read",
+        "name": "failure"
+      },
+      {
+        "code": 2,
+        "meaning": "bad pr-level flags",
+        "name": "usage"
+      }
+    ],
+    "input_schema": {
+      "properties": {
+        "branch": {
+          "description": "Branch name",
+          "type": "string",
+          "x-context": true
+        },
+        "pr": {
+          "description": "PR number or URL",
+          "type": "string",
+          "x-context": true
+        },
+        "repo_dir": {
+          "description": "Git worktree directory",
+          "type": "string",
+          "x-context": true
+        }
+      },
+      "required": [
+        "repo_dir"
+      ],
+      "type": "object"
+    },
+    "name": "pr_status",
+    "ok_exit_codes": [
+      0
+    ],
+    "remote_effects": []
+  },
+  "pr_target": {
+    "_argv_prefix": [
+      "target"
+    ],
+    "_script": "ai/bin/pr",
+    "description": "pr target: One PR target's session: report, session, note\n\nOne PR target's session: report prints what it waits on (JSON); session opens its pi session. Reads saved state only; --repo-dir/--branch are the global flags.",
+    "exit_codes": [
+      {
+        "code": 0,
+        "meaning": "a document printed",
+        "name": "ok"
+      },
+      {
+        "code": 1,
+        "meaning": "no origin to key the target on; session: no worktree holds the branch, or pi could not start; note: the history could not be written",
+        "name": "failure"
+      },
+      {
+        "code": 2,
+        "meaning": "bad flags, an --attach file that is not a file, or a note naming a PR or finding this target does not have, or an empty reason",
+        "name": "usage"
+      }
+    ],
+    "input_schema": {
+      "properties": {
+        "branch": {
+          "description": "Branch name",
+          "type": "string",
+          "x-context": true
+        },
+        "pr": {
+          "description": "PR number or URL",
+          "type": "string",
+          "x-context": true
+        },
+        "repo_dir": {
+          "description": "Git worktree directory",
+          "type": "string",
+          "x-context": true
+        }
+      },
+      "required": [
+        "repo_dir"
+      ],
+      "type": "object"
+    },
+    "name": "pr_target",
+    "ok_exit_codes": [
+      0
+    ],
+    "remote_effects": []
+  },
+  "pr_update": {
+    "_argv_prefix": [
+      "update"
+    ],
+    "_script": "ai/bin/pr",
+    "description": "pr update: Catch the branch up with its base (rebase or merge-main)\n\nCatch the branch up with its base: rebase or merge-main, chosen mechanically. Never treats a failed GitHub read as no PR. Never edits the PR on GitHub.",
+    "exit_codes": [
+      {
+        "code": 0,
+        "meaning": "updated (and pushed unless --no-push or a one-sided resolution held the push), or --plan printed",
+        "name": "ok"
+      },
+      {
+        "code": 1,
+        "meaning": "pre-flight failure, git error, refused or lost push, missing or stale recorded lease",
+        "name": "failure"
+      },
+      {
+        "code": 2,
+        "meaning": "unknown flag, invalid combination, or a rebase-only flag on a merge action",
+        "name": "usage"
+      },
+      {
+        "code": 3,
+        "meaning": "conflicts need a person; ConflictReport on stdout, its tree says paused or clean",
+        "name": "conflicts"
+      },
+      {
+        "code": 4,
+        "meaning": "hold (unknown PR, merged/closed, ambiguous base, rebase_with_merges) or rebase refusal (already landed, unrelated history, conflict budget); JSON on stdout",
+        "name": "refused"
+      },
+      {
+        "code": 75,
+        "meaning": "another pr run holds this branch or checkout, or no otto-queue slot came in time; retry once it finishes",
+        "name": "tempfail"
+      },
+      {
+        "code": 130,
+        "meaning": "waiting for an otto-queue slot was cancelled",
+        "name": "cancelled"
+      }
+    ],
+    "input_schema": {
+      "properties": {
+        "abort": {
+          "default": false,
+          "description": "Abort in-progress rebase or merge",
+          "type": "boolean"
+        },
+        "branch": {
+          "description": "Branch name",
+          "type": "string",
+          "x-context": true
+        },
+        "expect": {
+          "default": "",
+          "description": "With --push-only: lease against SHA instead of the lease a recorded update saved; no recorded update is needed",
+          "type": "string"
         },
         "fix": {
-          "exit_codes": [
-            {
-              "code": 0,
-              "meaning": "passes ran or were skipped from cache; the description pass ran",
-              "name": "ok"
-            },
-            {
-              "code": 1,
-              "meaning": "any pass failed, or there is no state yet",
-              "name": "failure"
-            },
-            {
-              "code": 2,
-              "meaning": "bad pr-level flags; a bad forwarded flag fails its pass (exit 1)",
-              "name": "usage"
-            },
-            {
-              "code": 4,
-              "meaning": "the review pass refused the branch as superseded; the remaining passes did not run",
-              "name": "refused"
-            },
-            {
-              "code": 75,
-              "meaning": "another pr run holds this branch or checkout, or no otto-queue slot came in time; retry once it finishes",
-              "name": "tempfail"
-            },
-            {
-              "code": 130,
-              "meaning": "waiting for an otto-queue slot was cancelled",
-              "name": "cancelled"
-            }
-          ],
-          "ok_exit_codes": [
-            0,
-            4
-          ],
-          "remote_effects": [
-            {
-              "how": "forwards --post to the review binary as --self --fix --post (not the pr review --post mode; same land as --self --fix --push in docs/ai-automation.md#pr-review-contract): git.land.land(gated=True) -> git.push.push, plain. Then pr ci --fix --post (docs/ai-automation.md#pr-ci-contract). Then pr describe --post (docs/ai-automation.md#pr-describe-contract). The comments pass is never run; a hint says to run pr comments --fix.",
-              "on_refusal": "a refused or held push leaves that pass's commit local; a failed describe leaves earlier writes in place. Review exit 4 (superseded) stops before CI and describe.",
-              "trigger": "--post",
-              "where": "origin and GitHub",
-              "writes": "the review and CI fix commits pushed to refs/heads/<branch>, then the PR description"
-            }
-          ]
+          "default": false,
+          "description": "Resolve conflicts with AI (pushes unless --no-push)",
+          "type": "boolean"
         },
-        "focus": {
-          "exit_codes": [
-            {
-              "code": 0,
-              "meaning": "the expanded focus printed",
-              "name": "ok"
-            },
-            {
-              "code": 1,
-              "meaning": "GitHub or git metadata could not be read, or expansion failed",
-              "name": "failure"
-            },
-            {
-              "code": 2,
-              "meaning": "no --json, not exactly one --focus / --focus-file, or the focus text is empty, oversized or unreadable",
-              "name": "usage"
-            }
-          ],
-          "ok_exit_codes": [
-            0
-          ],
-          "remote_effects": []
+        "force_landed": {
+          "default": false,
+          "description": "Rebase even when the branch's work already landed on the target ref, and replay its landed prefix too. Rebase only. Not a force push: every push is leased",
+          "type": "boolean"
         },
-        "gc": {
-          "exit_codes": [
-            {
-              "code": 0,
-              "meaning": "sweep finished; cleaned N items, or nothing to clean",
-              "name": "ok"
-            },
-            {
-              "code": 1,
-              "meaning": "a local sweep error other than budget",
-              "name": "failure"
-            },
-            {
-              "code": 2,
-              "meaning": "bad pr-level flags",
-              "name": "usage"
-            },
-            {
-              "code": 75,
-              "meaning": "the GitHub API budget ran out mid-sweep; what was not asked about is left in place \u2014 retry after the reset the warning names",
-              "name": "tempfail"
-            }
-          ],
-          "ok_exit_codes": [
-            0
-          ],
-          "remote_effects": []
+        "fork_point": {
+          "description": "Replay only the commits after REF, overriding the landed prefix pr update detects on its own (rebase only)",
+          "type": "string"
         },
-        "models": {
-          "exit_codes": [
-            {
-              "code": 0,
-              "meaning": "a document printed; an unreadable catalogue is ok:false, not a failure",
-              "name": "ok"
-            },
-            {
-              "code": 1,
-              "meaning": "a config file could not be read",
-              "name": "failure"
-            },
-            {
-              "code": 2,
-              "meaning": "no --json",
-              "name": "usage"
-            }
-          ],
-          "ok_exit_codes": [
-            0
-          ],
-          "remote_effects": []
+        "no_push": {
+          "default": false,
+          "description": "Update locally and do not push",
+          "type": "boolean"
         },
-        "push": {
-          "exit_codes": [
-            {
-              "code": 0,
-              "meaning": "pushed, and origin holds HEAD",
-              "name": "ok"
-            },
-            {
-              "code": 1,
-              "meaning": "refused, lost, unverified, or a rebase is in progress",
-              "name": "failure"
-            },
-            {
-              "code": 2,
-              "meaning": "--expect missing or empty",
-              "name": "usage"
-            },
-            {
-              "code": 75,
-              "meaning": "another pr run holds this branch or checkout; retry once it finishes",
-              "name": "tempfail"
-            }
-          ],
-          "ok_exit_codes": [
-            0
-          ],
-          "remote_effects": [
-            {
-              "how": "git push [--no-verify] --force-with-lease=refs/heads/<branch>:<lease>, where <lease> is the tip origin holds now (read with ls-remote) when it is --expect or an ancestor of --expect (a fast-forward); when origin cannot be asked, --expect itself. Records PushDomain in state.json, no rebase.",
-              "on_refusal": "origin at neither --expect nor an ancestor of it: refused before pushing (stale --expect), exit 1. origin has no such branch: exit 1 \u2014 pr push never creates a branch. origin moves between the read and the push: stale info, nothing written, exit 1.",
-              "trigger": "",
-              "where": "origin",
-              "writes": "refs/heads/<branch> := HEAD"
-            },
-            {
-              "how": "adds --no-verify to git push, skipping the git pre-push hook; the workbench owner check still runs",
-              "on_refusal": "as for the push",
-              "trigger": "--no-verify",
-              "where": "origin",
-              "writes": "nothing extra: changes how the push runs"
-            }
-          ]
+        "no_verify": {
+          "default": false,
+          "description": "Skip the pre-push hook on the push. For a hook failure already understood \u2014 a flake, or one the branch did not cause",
+          "type": "boolean"
         },
-        "review": {
-          "exit_codes": [
-            {
-              "code": 0,
-              "meaning": "review completed (a partial run included), --version printed, a mode succeeded, or --track drafted/filed",
-              "name": "ok"
-            },
-            {
-              "code": 1,
-              "meaning": "flag conflicts (--fix without --self, --push without --fix, --recover with --force, --no-post with --post, --track with a mode or without --self); no target; a removed subcommand; bad --focus; --expand-focus without --focus; unresolvable --base; every agent failed; no PR/review file for a mode; --publish with no pending draft or a moved head; --post of a too-large draft; a mode with --fix; --fix on a drifted recover; owner boundary",
-              "name": "failure"
-            },
-            {
-              "code": 2,
-              "meaning": "bad flags; --if-changed without --schema-version",
-              "name": "usage"
-            },
-            {
-              "code": 4,
-              "meaning": "the branch looks superseded; refused before reviewing; JSON names override --force-superseded",
-              "name": "refused"
-            },
-            {
-              "code": 75,
-              "meaning": "another pr run holds this branch or checkout, or no otto-queue slot came in time; retry once it finishes",
-              "name": "tempfail"
-            },
-            {
-              "code": 130,
-              "meaning": "waiting for an otto-queue slot was cancelled",
-              "name": "cancelled"
-            }
-          ],
-          "ok_exit_codes": [
-            0,
-            4
-          ],
-          "remote_effects": [
-            {
-              "how": "review.publish.resolve prompts unless --no-post (or the review binary's --post, which pr review does not reach); then review.publish.post -> cli.review_post -> review.posting._post_and_track; the second prompt -> review.publish.publish_draft(COMMENT). A self-review files no GitHub review (review.run.run_self_review).",
-              "on_refusal": "declining a prompt leaves the review on disk, unposted; a failed post is not rolled back",
-              "trigger": "",
-              "where": "GitHub",
-              "writes": "a draft review (PENDING, only you can see it) with inline comments; a second prompt publishes it as a comment"
-            },
-            {
-              "how": "review.invoke.run forwards --post to orchestrate when may_publish (--push or the binary's --post). fix.engine._land -> git.land.land(gated=True) -> git.push.push, plain, never forced.",
-              "on_refusal": "a refused or held push leaves the commit local; git.push.report prints Resume on REFUSED/LOST, nothing on HELD",
-              "trigger": "--self --fix --push",
-              "where": "origin",
-              "writes": "the fix commit pushed to refs/heads/<branch>"
-            },
-            {
-              "how": "cli.review_modes.post -> core.publishing.call_entry_point(cli.review_post:main). --publish EVENT posts it published; without --publish it is a draft.",
-              "on_refusal": "no PR number or review file, a review too large for one draft, or an approve/request_changes on a drifted review: exit 1, GitHub unchanged; a failed chunked post is not rolled back",
-              "trigger": "--post",
-              "where": "GitHub",
-              "writes": "posts an existing review as a draft; with --publish EVENT, posted published (comment/approve/request_changes)"
-            },
-            {
-              "how": "cli.review_modes.publish -> review.publish.publish_draft -> POST pulls/{n}/reviews/{id}/events",
-              "on_refusal": "no draft recorded, the draft no longer pending on GitHub, or the PR head moved since it was posted: exit 1, GitHub unchanged",
-              "trigger": "--publish",
-              "where": "GitHub",
-              "writes": "publishes the draft recorded for the latest review as EVENT"
-            },
-            {
-              "how": "review.file_tracked.run -> review.finding_issue.file_and_link -> review.issue.create_issue (GitHub through gh.client; Linear through the linear CLI), gated by core.publishing.enabled(). Under pr review, --post is a mode and cannot combine with --track; the publishing spelling is review --self --track ID --post.",
-              "on_refusal": "without the publishing gate the filing is drafted; a failed create leaves the findings unfiled",
-              "trigger": "--track",
-              "where": "GitHub or Linear",
-              "writes": "files the finding on the tracker (GitHub or Linear issue)"
-            }
-          ]
+        "onto": {
+          "description": "Ref to rebase onto or merge \u2014 overrides the PR's base branch and the repo's default branch",
+          "type": "string"
         },
-        "stack": {
-          "exit_codes": [
-            {
-              "code": 0,
-              "meaning": "the graph (or one PR's ladder) printed",
-              "name": "ok"
-            },
-            {
-              "code": 1,
-              "meaning": "no checkout, or the graph could not be loaded",
-              "name": "failure"
-            },
-            {
-              "code": 2,
-              "meaning": "bad pr-level flags",
-              "name": "usage"
-            }
-          ],
-          "ok_exit_codes": [
-            0
-          ],
-          "remote_effects": []
+        "plan": {
+          "default": false,
+          "description": "Print the decision as JSON and change nothing",
+          "type": "boolean"
         },
-        "status": {
-          "exit_codes": [
-            {
-              "code": 0,
-              "meaning": "dashboard printed; JSON on stdout when there is state",
-              "name": "ok"
-            },
-            {
-              "code": 1,
-              "meaning": "the checkout or state could not be read",
-              "name": "failure"
-            },
-            {
-              "code": 2,
-              "meaning": "bad pr-level flags",
-              "name": "usage"
-            }
-          ],
-          "ok_exit_codes": [
-            0
-          ],
-          "remote_effects": []
+        "pr": {
+          "description": "PR number or URL",
+          "type": "string",
+          "x-context": true
         },
-        "target": {
-          "exit_codes": [
-            {
-              "code": 0,
-              "meaning": "a document printed",
-              "name": "ok"
-            },
-            {
-              "code": 1,
-              "meaning": "no origin to key the target on; session: no worktree holds the branch, or pi could not start; note: the history could not be written",
-              "name": "failure"
-            },
-            {
-              "code": 2,
-              "meaning": "bad flags, an --attach file that is not a file, or a note naming a PR or finding this target does not have, or an empty reason",
-              "name": "usage"
-            }
-          ],
-          "ok_exit_codes": [
-            0
-          ],
-          "remote_effects": []
+        "push_only": {
+          "default": false,
+          "description": "Push HEAD with the lease an earlier --no-push run recorded; do not rebase or merge",
+          "type": "boolean"
         },
-        "update": {
-          "exit_codes": [
-            {
-              "code": 0,
-              "meaning": "updated (and pushed unless --no-push or a one-sided resolution held the push), or --plan printed",
-              "name": "ok"
-            },
-            {
-              "code": 1,
-              "meaning": "pre-flight failure, git error, refused or lost push, missing or stale recorded lease",
-              "name": "failure"
-            },
-            {
-              "code": 2,
-              "meaning": "unknown flag, invalid combination, or a rebase-only flag on a merge action",
-              "name": "usage"
-            },
-            {
-              "code": 3,
-              "meaning": "conflicts need a person; ConflictReport on stdout, its tree says paused or clean",
-              "name": "conflicts"
-            },
-            {
-              "code": 4,
-              "meaning": "hold (unknown PR, merged/closed, ambiguous base, rebase_with_merges) or rebase refusal (already landed, unrelated history, conflict budget); JSON on stdout",
-              "name": "refused"
-            },
-            {
-              "code": 75,
-              "meaning": "another pr run holds this branch or checkout, or no otto-queue slot came in time; retry once it finishes",
-              "name": "tempfail"
-            },
-            {
-              "code": 130,
-              "meaning": "waiting for an otto-queue slot was cancelled",
-              "name": "cancelled"
-            }
+        "repo_dir": {
+          "description": "Git worktree directory",
+          "type": "string",
+          "x-context": true
+        },
+        "stop_on_conflict": {
+          "default": false,
+          "description": "Pause on conflicts (stash held) instead of aborting or calling AI; incompatible with --fix",
+          "type": "boolean"
+        },
+        "strategy": {
+          "default": "auto",
+          "description": "Override the chooser (default: auto)",
+          "enum": [
+            "auto",
+            "rebase",
+            "merge"
           ],
-          "ok_exit_codes": [
-            0,
-            3,
-            4
-          ],
-          "remote_effects": [
-            {
-              "how": "rebase: git push [--no-verify] --force-with-lease=refs/heads/<branch>:<expect>, where <expect> is origin/<branch> as this checkout saw it before the run's own fetch (empty when origin has no such branch, which creates it). merge: cmd_push_head fast-forward of that same pre-fetch tip (verify=False). The git pre-push hook runs unless --no-verify; the workbench owner check (gh.owner_hooks.refuse_outgoing) runs either way.",
-              "on_refusal": "origin moved since the lease was taken: git reports stale info, nothing is written, exit 1. Resume line: git ls-remote origin refs/heads/<branch>. A refused pre-push hook leaves the update complete and unpushed (JSON force_pushed false). UNKNOWN / MERGED / CLOSED / ambiguous base: nothing written, exit 4",
-              "trigger": "",
-              "where": "origin",
-              "writes": "refs/heads/<branch> := rebased or merged HEAD"
-            },
-            {
-              "how": "rebase: git push [--no-verify] --force-with-lease=refs/heads/<branch>:<expect> (same lease as the bare invocation). merge: cmd_push_head fast-forward after AI resolve",
-              "on_refusal": "origin moved since the lease was taken: git reports stale info, nothing is written, exit 1. Resume line: git ls-remote origin refs/heads/<branch>.",
-              "trigger": "--fix",
-              "where": "origin",
-              "writes": "the same push, after AI conflict resolution"
-            },
-            {
-              "how": "rebase: git push [--no-verify] --force-with-lease=refs/heads/<branch>:<expect>, where <expect> is RebaseSummary.lease_expect that the last update saved in the target's state.json. merge: cmd_push_head fast-forward under that recorded lease",
-              "on_refusal": "No recorded update: exit 1. A recorded empty lease while origin has the branch: exit 1 ('recorded lease is stale'). origin moved since the lease was taken: git reports stale info, nothing is written, exit 1. Resume line: git ls-remote origin refs/heads/<branch>.",
-              "trigger": "--push-only",
-              "where": "origin",
-              "writes": "refs/heads/<branch> := current HEAD; no update runs"
-            },
-            {
-              "how": "git push [--no-verify] --force-with-lease=refs/heads/<branch>:<expect>, where <expect> is exactly the SHA given (use the full SHA); no recorded update is needed",
-              "on_refusal": "origin moved since the lease was taken: git reports stale info, nothing is written, exit 1. Resume line: git ls-remote origin refs/heads/<branch>.",
-              "trigger": "--push-only --expect",
-              "where": "origin",
-              "writes": "refs/heads/<branch> := current HEAD; no update runs"
-            },
-            {
-              "how": "adds --no-verify to git push, skipping the git pre-push hook; the owner check still runs. For a hook failure already understood \u2014 a flake, or a check the branch did not cause",
-              "on_refusal": "as for the push it modifies",
-              "trigger": "--no-verify",
-              "where": "origin",
-              "writes": "nothing extra: changes how the push above runs"
-            },
-            {
-              "how": "prints the frozen plan as JSON; git fetch is skipped; gh pr view still runs",
-              "on_refusal": "none",
-              "trigger": "--plan",
-              "where": "none",
-              "writes": "nothing"
-            },
-            {
-              "how": "skips the push after a clean replay or merge; saves the lease in state.json",
-              "on_refusal": "none",
-              "trigger": "--no-push",
-              "where": "none",
-              "writes": "local rebase or merge only"
-            }
-          ]
+          "type": "string"
         }
-      }
+      },
+      "required": [
+        "repo_dir"
+      ],
+      "type": "object"
     },
-    "name": "pr"
+    "name": "pr_update",
+    "ok_exit_codes": [
+      0,
+      3,
+      4
+    ],
+    "remote_effects": [
+      {
+        "how": "rebase: git push [--no-verify] --force-with-lease=refs/heads/<branch>:<expect>, where <expect> is origin/<branch> as this checkout saw it before the run's own fetch (empty when origin has no such branch, which creates it). merge: cmd_push_head fast-forward of that same pre-fetch tip (verify=False). The git pre-push hook runs unless --no-verify; the workbench owner check (gh.owner_hooks.refuse_outgoing) runs either way.",
+        "on_refusal": "origin moved since the lease was taken: git reports stale info, nothing is written, exit 1. Resume line: git ls-remote origin refs/heads/<branch>. A refused pre-push hook leaves the update complete and unpushed (JSON force_pushed false). UNKNOWN / MERGED / CLOSED / ambiguous base: nothing written, exit 4",
+        "trigger": "",
+        "where": "origin",
+        "writes": "refs/heads/<branch> := rebased or merged HEAD"
+      },
+      {
+        "how": "rebase: git push [--no-verify] --force-with-lease=refs/heads/<branch>:<expect> (same lease as the bare invocation). merge: cmd_push_head fast-forward after AI resolve",
+        "on_refusal": "origin moved since the lease was taken: git reports stale info, nothing is written, exit 1. Resume line: git ls-remote origin refs/heads/<branch>.",
+        "trigger": "--fix",
+        "where": "origin",
+        "writes": "the same push, after AI conflict resolution"
+      },
+      {
+        "how": "rebase: git push [--no-verify] --force-with-lease=refs/heads/<branch>:<expect>, where <expect> is RebaseSummary.lease_expect that the last update saved in the target's state.json. merge: cmd_push_head fast-forward under that recorded lease",
+        "on_refusal": "No recorded update: exit 1. A recorded empty lease while origin has the branch: exit 1 ('recorded lease is stale'). origin moved since the lease was taken: git reports stale info, nothing is written, exit 1. Resume line: git ls-remote origin refs/heads/<branch>.",
+        "trigger": "--push-only",
+        "where": "origin",
+        "writes": "refs/heads/<branch> := current HEAD; no update runs"
+      },
+      {
+        "how": "git push [--no-verify] --force-with-lease=refs/heads/<branch>:<expect>, where <expect> is exactly the SHA given (use the full SHA); no recorded update is needed",
+        "on_refusal": "origin moved since the lease was taken: git reports stale info, nothing is written, exit 1. Resume line: git ls-remote origin refs/heads/<branch>.",
+        "trigger": "--push-only --expect",
+        "where": "origin",
+        "writes": "refs/heads/<branch> := current HEAD; no update runs"
+      },
+      {
+        "how": "adds --no-verify to git push, skipping the git pre-push hook; the owner check still runs. For a hook failure already understood \u2014 a flake, or a check the branch did not cause",
+        "on_refusal": "as for the push it modifies",
+        "trigger": "--no-verify",
+        "where": "origin",
+        "writes": "nothing extra: changes how the push above runs"
+      },
+      {
+        "how": "prints the frozen plan as JSON; git fetch is skipped; gh pr view still runs",
+        "on_refusal": "none",
+        "trigger": "--plan",
+        "where": "none",
+        "writes": "nothing"
+      },
+      {
+        "how": "skips the push after a clean replay or merge; saves the lease in state.json",
+        "on_refusal": "none",
+        "trigger": "--no-push",
+        "where": "none",
+        "writes": "local rebase or merge only"
+      }
+    ]
   },
   "wiki": {
     "_script": "ai/bin/wiki",

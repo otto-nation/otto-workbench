@@ -56,7 +56,7 @@ from __future__ import annotations
 import dataclasses
 import json
 import sys
-from argparse import SUPPRESS, ArgumentParser, ArgumentTypeError, _SubParsersAction
+from argparse import SUPPRESS, Action, ArgumentParser, ArgumentTypeError, _SubParsersAction
 from collections.abc import Callable
 from enum import StrEnum
 from pathlib import Path
@@ -100,6 +100,24 @@ class ToolParser(ArgumentParser):
         self._ok_exit_codes = ok_exit_codes or []
         self.add_argument("--tool-schema", action="store_true", help=SUPPRESS)
 
+    def add_argument(self, *args, tool: bool = True, **kwargs):
+        """`ArgumentParser.add_argument`, plus the ``tool`` opt-out.
+
+        ``tool=False`` keeps the option out of the input schema (``--tool-schema``
+        and every MCP tool built from it) and leaves it in ``--help`` and in
+        parsing. It is the opt-out, not an opt-in, so a flag added to a parser
+        reaches the tool surface with no second edit; the flags to hide are the
+        operator's knobs (``--max-cost``, ``--model``), which an agent calling a
+        tool should not set for itself.
+
+        Only a parser-level call can carry it: an argparse group's own
+        ``add_argument`` is argparse's and rejects the keyword.
+        """
+        action = super().add_argument(*args, **kwargs)
+        if not tool:
+            action.tool_hidden = True
+        return action
+
     def parse_args(self, args=None, namespace=None):
         if args is None:
             args = sys.argv[1:]
@@ -131,34 +149,7 @@ class ToolParser(ArgumentParser):
         return schema
 
     def _build_input_schema(self) -> dict:
-        properties = {}
-        required = []
-
-        for action in self._actions:
-            if action.dest in _FRAMEWORK_ARGS:
-                continue
-            if action.help is SUPPRESS:
-                continue
-
-            prop = _action_to_property(action)
-            if prop is None:
-                continue
-
-            name = action.dest
-            is_context = name in _CONTEXT_ARGS
-            prop_entry = prop.copy()
-            if is_context:
-                prop_entry["x-context"] = True
-
-            properties[name] = prop_entry
-
-            if action.required and not is_context:
-                required.append(name)
-
-        schema: dict = {"type": "object", "properties": properties}
-        if required:
-            schema["required"] = required
-        return schema
+        return input_schema(self)
 
     def _resolve_output_schema(self) -> dict:
         if isinstance(self._output_schema, dict):
@@ -171,6 +162,61 @@ class ToolParser(ArgumentParser):
         raise TypeError(
             f"output_schema must be a dict or dataclass, got {type(self._output_schema)}"
         )
+
+
+def _schema_actions(parser: ArgumentParser) -> list[Action]:
+    """The actions of *parser* a tool schema describes, in declaration order."""
+    return [
+        action for action in parser._actions
+        if action.dest not in _FRAMEWORK_ARGS
+        and action.help is not SUPPRESS
+        and not getattr(action, "tool_hidden", False)
+        and not isinstance(action, _SubParsersAction)
+    ]
+
+
+def flag_key(action: Action) -> str:
+    """The key an MCP argument carries for *action*: the flag as spelled, with ``_``.
+
+    The server turns a key back into ``--key`` by swapping ``_`` for ``-``, so
+    the key has to come from the option string. ``dest`` cannot be that:
+    ``--force-landed`` stores into ``force`` and ``--as`` into ``settle_as``,
+    and a tool argument named for the dest would run a flag that does not
+    exist. A positional has no flag, so its dest is its key.
+    """
+    if not action.option_strings:
+        return action.dest
+    longs = [s for s in action.option_strings if s.startswith("--")]
+    return (longs[0] if longs else action.option_strings[0]).lstrip("-").replace("-", "_")
+
+
+def input_schema(parser: ArgumentParser, *, by_flag: bool = False) -> dict:
+    """The JSON-schema ``input_schema`` of *parser*'s tool-visible options.
+
+    Keyed by ``dest`` by default, which is what ``--tool-schema`` has always
+    printed. ``by_flag`` keys by `flag_key` instead and marks positionals
+    ``x-positional``, which is the form the MCP server can turn back into argv.
+    """
+    properties = {}
+    required = []
+    for action in _schema_actions(parser):
+        prop = _action_to_property(action)
+        if prop is None:
+            continue
+        name = flag_key(action) if by_flag else action.dest
+        is_context = action.dest in _CONTEXT_ARGS
+        prop_entry = prop.copy()
+        if is_context:
+            prop_entry["x-context"] = True
+        if by_flag and not action.option_strings:
+            prop_entry["x-positional"] = True
+        properties[name] = prop_entry
+        if action.required and not is_context:
+            required.append(name)
+    schema: dict = {"type": "object", "properties": properties}
+    if required:
+        schema["required"] = required
+    return schema
 
 
 def enum_arg(enum_cls: type[_EnumT]) -> Callable[[str], _EnumT]:

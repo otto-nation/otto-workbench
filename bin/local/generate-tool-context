@@ -175,14 +175,23 @@ _iter_tools_by_visibility() {
 
 # ── tools.generated.md ────────────────────────────────────────────────────────
 
+# _command_documented FILE INDEX CMD_INDEX — succeeds unless the entry is marked
+# `mcp: false`. Such an entry records why a subcommand is not an MCP tool, which
+# says nothing about what the subcommand does, so it is never rendered as one.
+_command_documented() {
+  [[ "$(reg_get "$1" tools "$2" commands "$3" mcp)" != "false" ]]
+}
+
 # _render_subcommands FILE INDEX — a tool's commands[] as a markdown sublist.
 _render_subcommands() {
   local file="$1" i="$2"
-  local cmd_count cmd_i cmd_name cmd_desc
+  local cmd_count cmd_i cmd_name cmd_desc header=false
   cmd_count=$(reg_len "$file" tools "$i" commands)
   [[ "$cmd_count" -gt 0 ]] || return 0
-  printf -- '- **Subcommands**:\n'
   for (( cmd_i=0; cmd_i<cmd_count; cmd_i++ )); do
+    _command_documented "$file" "$i" "$cmd_i" || continue
+    $header || printf -- '- **Subcommands**:\n'
+    header=true
     cmd_name=$(reg_get "$file" tools "$i" commands "$cmd_i" name)
     cmd_desc=$(reg_get "$file" tools "$i" commands "$cmd_i" description)
     # shellcheck disable=SC2016  # backticks are markdown literals
@@ -199,11 +208,13 @@ _render_subcommand_names() {
   cmd_count=$(reg_len "$file" tools "$i" commands)
   [[ "$cmd_count" -gt 0 ]] || return 0
   for (( cmd_i=0; cmd_i<cmd_count; cmd_i++ )); do
+    _command_documented "$file" "$i" "$cmd_i" || continue
     cmd_name=$(reg_get "$file" tools "$i" commands "$cmd_i" name)
     word="${cmd_name%% *}"
     [[ " ${names[*]:-} " == *" \`$word\` "* ]] && continue
     names+=("\`$word\`")
   done
+  [[ "${#names[@]}" -gt 0 ]] || return 0
   printf -- '- **Subcommands**: %s\n' "$(_join ', ' "${names[@]}")"
 }
 

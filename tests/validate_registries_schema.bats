@@ -398,3 +398,70 @@ EOF
   run main
   [ "$status" -eq 0 ]
 }
+
+@test "fails when a generated per-subcommand tool name clashes with a registered entry" {
+  # `pr` is offered as pr_status, pr_comments and so on, names no registry file
+  # lists; an entry that is itself called pr_status is the second claimant.
+  touch "$TMPDIR/bin/pr" "$TMPDIR/bin/pr_status"
+  chmod +x "$TMPDIR/bin/pr" "$TMPDIR/bin/pr_status"
+  cat > "$TMPDIR/bin/registry.yml" << 'EOF'
+meta:
+  section: "Workbench Scripts"
+  validation: bindir
+  source: bin
+
+tools:
+  - name: mytool
+    permission: false
+    visibility: brief
+    description: "A script"
+  - name: othertool
+    permission: false
+    visibility: brief
+    description: "Another script"
+  - name: pr
+    permission: false
+    visibility: full
+    parser: cli.pr:reference_shape
+    description: "The dispatcher"
+    when_to_use: "When dispatching"
+  - name: pr_status
+    permission: false
+    visibility: brief
+    description: "Claims the name pr generates for pr status"
+EOF
+
+  run main
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"tool 'pr_status' registered in multiple registries"* ]]
+}
+
+@test "passes when the generated per-subcommand tool names are unclaimed" {
+  touch "$TMPDIR/bin/pr"
+  chmod +x "$TMPDIR/bin/pr"
+  cat > "$TMPDIR/bin/registry.yml" << 'EOF'
+meta:
+  section: "Workbench Scripts"
+  validation: bindir
+  source: bin
+
+tools:
+  - name: mytool
+    permission: false
+    visibility: brief
+    description: "A script"
+  - name: othertool
+    permission: false
+    visibility: brief
+    description: "Another script"
+  - name: pr
+    permission: false
+    visibility: full
+    parser: cli.pr:reference_shape
+    description: "The dispatcher"
+    when_to_use: "When dispatching"
+EOF
+
+  run main
+  [ "$status" -eq 0 ]
+}

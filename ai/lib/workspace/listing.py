@@ -146,10 +146,10 @@ def list_container(container: Path, include_archived: bool = False) -> Listing:
         return Listing((), ())
     raws, errors = _read_all(workspace)
     parsed = {(r.kind, r.archived, r.name): core.workspace_docs.parse(r.kind, r.text) for r in raws}
-    plans_by_spec: dict[str, list[str]] = {}
+    plans_by_spec: dict[str, set[str]] = {}
     for (kind, _archived, name), result in parsed.items():
         if kind is core.workspace_docs.Kind.PLAN and result.meta and result.meta.spec:
-            plans_by_spec.setdefault(result.meta.spec, []).append(name)
+            plans_by_spec.setdefault(result.meta.spec, set()).add(name)
     has_branch = any(r.meta and r.meta.has_branch for r in parsed.values())
     links = _Links(
         spec_names=frozenset(r.name for r in raws if r.kind is core.workspace_docs.Kind.SPEC),

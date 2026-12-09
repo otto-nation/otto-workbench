@@ -250,3 +250,43 @@ def test_the_command_says_which_documents_quote_a_moved_one(container):
 def test_the_command_wants_files_or_finished_and_nothing_else(container, args):
     done = subprocess.run([str(ARCHIVE_BIN), *args], capture_output=True, text=True, env=GIT_ENV)
     assert done.returncode == 2
+
+
+def test_the_same_path_twice_is_moved_once_and_then_already_archived(container):
+    path = put(container, "plans", "a.md", block("shipped", "pr: 3", branch="isaac/a"))
+    first, second = workspace.archive.archive_paths([path, path], apply=True)
+    assert (first.outcome, second.outcome) == (Outcome.MOVED, Outcome.ALREADY)
+
+
+def test_a_symlinked_input_moves_the_real_document(container, tmp_path):
+    path = put(container, "plans", "a.md", block("shipped", "pr: 3", branch="isaac/a"))
+    link = tmp_path / "link.md"
+    link.symlink_to(path)
+    (result,) = workspace.archive.archive_paths([link], apply=True)
+    assert result.outcome is Outcome.MOVED
+    assert (container / "workspace" / "plans" / "archive" / "a.md").exists()
+
+
+def test_only_a_whole_path_counts_as_quoting_a_document(container):
+    spec = put(container, "specs", "x.md", block("shipped", "pr: 3"))
+    put(container, "plans", "p.md", block("active") + "see myspecs/x.md and specs/x.md.bak\n")
+    (result,) = workspace.archive.archive_paths([spec], apply=False)
+    assert result.stale_refs == ()
+    put(container, "plans", "q.md", block("active") + "see specs/x.md.\n")
+    (result,) = workspace.archive.archive_paths([spec], apply=False)
+    assert result.stale_refs == ("plans/q.md",)
+
+
+def test_a_destination_that_appears_before_the_move_is_not_replaced(container, monkeypatch):
+    path = put(container, "plans", "a.md", block("shipped", "pr: 3", branch="isaac/a"))
+    dest = container / "workspace" / "plans" / "archive" / "a.md"
+    real = workspace.archive._quoting
+
+    def racing(*args):
+        dest.write_text("other")
+        return real(*args)
+
+    monkeypatch.setattr(workspace.archive, "_quoting", racing)
+    (result,) = workspace.archive.archive_paths([path], apply=True)
+    assert result.outcome is Outcome.REFUSED
+    assert dest.read_text() == "other" and path.exists()

@@ -24,6 +24,7 @@ Public: `Outcome`, `Result`, `archive_paths`, `finished`.
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, replace
 from enum import Enum
 from pathlib import Path
@@ -61,10 +62,17 @@ def finished(container: Path) -> list[Path]:
 
 def archive_paths(paths: list[Path], apply: bool) -> list[Result]:
     """One `Result` per path of *paths*, a plan or spec file, in order; each is moved only when *apply*."""
-    results = [_one(Path(os.path.realpath(given)), apply) for given in paths]
-    leaving = {_ref(Path(os.path.realpath(given))) for given, r in zip(paths, results, strict=True)
+    resolved = [Path(os.path.realpath(given)) for given in paths]
+    results: list[Result] = []
+    seen: set[Path] = set()
+    for path in resolved:
+        # A path named twice was handled by its first mention.
+        results.append(Result(str(path), Outcome.ALREADY) if path in seen else _one(path, apply))
+        seen.add(path)
+    leaving = {(_workspace_of(path), _ref(path)) for path, r in zip(resolved, results, strict=True)
                if r.outcome in (Outcome.MOVED, Outcome.WOULD_MOVE)}
-    return [replace(r, stale_refs=tuple(ref for ref in r.stale_refs if ref not in leaving)) for r in results]
+    return [replace(r, stale_refs=tuple(ref for ref in r.stale_refs if (_workspace_of(path), ref) not in leaving))
+            for path, r in zip(resolved, results, strict=True)]
 
 
 def _ref(path: Path) -> str:
@@ -106,7 +114,11 @@ def _one(path: Path, apply: bool) -> Result:
         return Result(str(path), Outcome.WOULD_MOVE, "", status.value, stale)
     try:
         dest.parent.mkdir(exist_ok=True)
-        os.rename(path, dest)
+        # link fails if dest appeared since the check above; rename would silently replace it.
+        os.link(path, dest)
+        path.unlink()
+    except FileExistsError:
+        return refused(f"{dest} already exists", status.value)
     except OSError as exc:
         return refused(f"cannot move: {exc}", status.value)
     return Result(str(dest), Outcome.MOVED, "", status.value, stale)
@@ -122,6 +134,8 @@ def _text(path: Path) -> str | None:
 def _quoting(workspace_dir: Path, kind: Kind, moved: Path) -> tuple[str, ...]:
     """The live documents of the workspace, other than *moved*, that quote `<kind>/<name>`."""
     needle = f"{kind.value}/{moved.name}"
+    # Whole path only: not `myspecs/x.md`, not `specs/x.md.bak`.
+    pattern = re.compile(rf"(?<![\w.-]){re.escape(needle)}(?![\w-]|\.\w)")
     live = [doc for each in Kind for doc in sorted((workspace_dir / each.value).glob("*.md")) if doc != moved]
     texts = {doc: _text(doc) for doc in live}
-    return tuple(_ref(doc) for doc, text in texts.items() if text and needle in text)
+    return tuple(_ref(doc) for doc, text in texts.items() if text and pattern.search(text))

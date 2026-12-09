@@ -63,7 +63,7 @@ def init_container(container: Path, backup_dir: Path | None) -> list[Result]:
     unreadable = [_unreadable(container, err) for err in listing.errors]
     docs = list(listing.docs)
     held: list[Result] = []
-    if any(_in_specs(err.path) for err in listing.errors):
+    if any(_in_specs(container, err.path) for err in listing.errors):
         # Without the specs listing a plan's `spec:` cannot be told, so no plan is written.
         held = [Result(d.repo, d.kind, d.path, Outcome.REFUSED, None, "specs/ unreadable; plan left as it was", True)
                 for d in docs if d.kind is Kind.PLAN]
@@ -72,13 +72,14 @@ def init_container(container: Path, backup_dir: Path | None) -> list[Result]:
     return unreadable + held + [r for r in results if r is not None]
 
 
-def _in_specs(path: str) -> bool:
+def _in_specs(container: Path, path: str) -> bool:
     p = Path(path)
-    return Kind.SPEC.value in (p.name, p.parent.name, p.parent.parent.name)
+    specs_dir = container / core.workspace_docs.WORKSPACE_DIRNAME / Kind.SPEC.value
+    return p == specs_dir or specs_dir in p.parents
 
 
 def _unreadable(container: Path, err: workspace.listing.ReadError) -> Result:
-    kind = Kind.SPEC if _in_specs(err.path) else Kind.PLAN
+    kind = Kind.SPEC if _in_specs(container, err.path) else Kind.PLAN
     return Result(container.name, kind, err.path, Outcome.REFUSED, None, f"cannot read: {err.message}", True)
 
 

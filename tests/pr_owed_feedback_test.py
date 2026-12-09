@@ -2,6 +2,7 @@
 
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LIB_DIR = REPO_ROOT / "ai" / "lib"
@@ -301,6 +302,39 @@ def test_comments_need_unwraps_a_search_node():
         _node(threads=[{"id": "T1", "isResolved": False}]), "me", None)
     assert owed == OwedFeedback(threads=1)
     assert owed.describe() == "1 unresolved thread"
+
+
+def test_answered_review_body_ids_excludes_configured_bot_logins():
+    data = _data(reviews=[
+        _review(1, login="renovate", typename="User",
+                edited="2026-01-01T00:00:00Z"),
+        _review(2, login="alice", typename="User",
+                edited="2026-01-01T00:00:00Z"),
+    ])
+    with patch("gh.pr_data.configured_bot_logins", return_value=frozenset({"renovate"})):
+        assert pr.owed_feedback.answered_review_body_ids(data) == set()
+    loads = []
+
+    def _load():
+        loads.append(1)
+        return frozenset({"renovate"})
+
+    with patch("pr.owed_feedback.configured_bot_logins", side_effect=_load):
+        with patch("gh.pr_data.configured_bot_logins", side_effect=_load):
+            owed_feedback(data, set(), None, bot_logins=frozenset({"renovate"}))
+    assert loads == []
+
+
+def test_empty_viewer_does_not_skip_null_author_in_bot_only_check():
+    data = _data(threads=[_thread("T1", [
+        {"author": {"login": "codecov", "__typename": "Bot"},
+         "createdAt": "2026-01-01T00:00:00Z", "body": "x"},
+        {"author": None, "createdAt": "2026-01-01T00:00:00Z", "body": "x"},
+    ])])
+    data.viewer_login = ""
+    assert owed_feedback(
+        data, set(), None, include_bot_threads=False, bot_logins=(),
+    ) == OwedFeedback(threads=1)
 
 
 def test_comments_need_reads_seen_from_state():

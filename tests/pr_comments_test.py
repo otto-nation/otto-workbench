@@ -99,6 +99,52 @@ def test_fetch_issue_comments_passes_the_exclusion_on_to_pr_data(
     assert got == [{"user": expected}]
 
 
+def test_fetch_issue_comments_drops_configured_bot_logins_rest():
+    listing = [
+        {"id": 1, "user": {"login": "alice", "type": "User"}, "body": "hi"},
+        {"id": 2, "user": {"login": "renovate", "type": "User"}, "body": "bump"},
+    ]
+    with patch.object(gh.client, "api_json", return_value=listing), \
+            patch.object(pr.comments, "configured_bot_logins",
+                         return_value=frozenset({"renovate"})):
+        got = pr.comments.fetch_issue_comments(REPO, 42, "me")
+    assert [c["user"] for c in got] == ["alice"]
+
+
+def test_fetch_issue_comments_drops_configured_bot_logins_pr_data():
+    from gh.pr_data import PRData
+    pr_data = PRData(
+        viewer_login="me", head_sha="h", head_ref="b", base_ref="main",
+        issue_comments=[
+            {"databaseId": 1, "author": {"login": "alice", "__typename": "User"},
+             "body": "hi", "createdAt": "2026-01-01T00:00:00Z"},
+            {"databaseId": 2, "author": {"login": "renovate", "__typename": "User"},
+             "body": "bump", "createdAt": "2026-01-01T00:00:00Z"},
+        ],
+    )
+    with patch("gh.pr_data.configured_bot_logins", return_value=frozenset({"renovate"})):
+        got = pr.comments.fetch_issue_comments(REPO, 42, "me", pr_data)
+    assert [c["user"] for c in got] == ["alice"]
+
+
+def test_fetch_review_body_comments_drops_configured_bot_logins():
+    from gh.pr_data import PRData
+    pr_data = PRData(
+        viewer_login="me", head_sha="h", head_ref="b", base_ref="main",
+        reviews=[
+            {"databaseId": 1, "state": "COMMENTED", "body": "please",
+             "author": {"login": "alice", "__typename": "User"},
+             "submittedAt": "2026-01-01T00:00:00Z"},
+            {"databaseId": 2, "state": "COMMENTED", "body": "bump",
+             "author": {"login": "renovate", "__typename": "User"},
+             "submittedAt": "2026-01-01T00:00:00Z"},
+        ],
+    )
+    with patch("gh.pr_data.configured_bot_logins", return_value=frozenset({"renovate"})):
+        got = pr.comments.fetch_review_body_comments(REPO, 42, "me", pr_data)
+    assert [c["user"] for c in got] == ["alice"]
+
+
 def _make_comments(*entries):
     """Helper: create comment list from (login, body) tuples."""
     comments = []

@@ -87,7 +87,7 @@ import core.log
 import core.publishing
 from pr.comments_state import ThreadRecord, ThreadState
 from core.proc import CmdResult
-from gh.pr_data import PRData, is_bot_author
+from gh.pr_data import PRData, configured_bot_logins, is_bot_author
 from gh.pr_pages import ThreadSet, fetch_review_threads
 from core.text import relative_time
 
@@ -675,6 +675,7 @@ def fetch_issue_comments(
         # the sentinel has one home and one contract.
         return pr_data.non_self_issue_comments("" if include_self else my_login)
 
+    extra_logins = configured_bot_logins()
     comments = gh.client.api_json(f"repos/{repo}/issues/{pr_number}/comments?per_page=100", default=[])
     result = []
     my_login_lower = my_login.lower()
@@ -683,7 +684,7 @@ def fetch_issue_comments(
         user = user_obj.get("login", "")
         if not include_self and user.lower() == my_login_lower:
             continue
-        if is_bot_author(user_obj):
+        if is_bot_author(user_obj, extra_logins=extra_logins):
             continue
         result.append({
             "id": c.get("id"),

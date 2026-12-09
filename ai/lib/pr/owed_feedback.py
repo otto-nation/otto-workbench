@@ -40,11 +40,14 @@ if TYPE_CHECKING:
     from pr.domains import CommentsSummary
     from pr.state import PRState
 
-# Newest comments on each thread — all `settlement.settled_ids` reads. Nested
-# under reviewThreads, so GitHub prices it per thread.
+# Newest comments on each thread — `settlement.settled_ids` and
+# `_thread_is_bot_only`. Nested under reviewThreads, so GitHub prices it per
+# thread.
 # ceiling: a reply older than a thread's newest five comments, posted after
-# the thread was settled, leaves the PR with no comments owed; raise this
-# once a thread is seen to carry that much traffic between two plans.
+# the thread was settled, leaves the PR with no comments owed; a human-started
+# thread with five or more subsequent bot/viewer comments also falls off this
+# window and looks bot-only in standup. Raise this once a thread is seen to
+# carry that much traffic between two plans.
 THREAD_COMMENTS = 5
 
 # GitHub 502s a request that runs past about ten seconds; each PR's nested
@@ -156,7 +159,9 @@ def _approval_stamps(pr_data: PRData) -> dict[str, str]:
     return approved
 
 
-def answered_review_body_ids(pr_data: PRData) -> set[int]:
+def answered_review_body_ids(
+    pr_data: PRData, extra_logins: Collection[str] | None = None,
+) -> set[int]:
     """The review bodies GitHub already shows answered, whatever this machine recorded.
 
     Two things answer a review body, both read off *pr_data* alone so that
@@ -177,7 +182,8 @@ def answered_review_body_ids(pr_data: PRData) -> set[int]:
     replied = _reply_stamps(pr_data)
     approved = _approval_stamps(pr_data)
     answered: set[int] = set()
-    for review in pr_data.review_body_comments(pr_data.viewer_login):
+    for review in pr_data.review_body_comments(
+            pr_data.viewer_login, extra_logins=extra_logins):
         if review.get("id") is None:
             continue
         written = _written_at(review["last_edited_at"], review["submitted_at"])
@@ -233,7 +239,7 @@ def _thread_is_bot_only(
     for comment in (thread.get("comments") or {}).get("nodes") or []:
         author = comment.get("author") or {}
         login = author.get("login", "") if isinstance(author, dict) else ""
-        if isinstance(login, str) and login.lower() == me:
+        if me and isinstance(login, str) and login.lower() == me:
             continue
         others.append(author)
     return bool(others) and all(
@@ -282,7 +288,7 @@ def owed_feedback(
         configured_bot_logins() if bot_logins is None
         else frozenset(login.lower() for login in bot_logins)
     )
-    answered = answered_review_body_ids(pr_data)
+    answered = answered_review_body_ids(pr_data, extra_logins=extras)
     return OwedFeedback(
         threads=sum(1 for t in pr_data.review_threads if _thread_owed(
             t, settled, me, include_bot_threads=include_bot_threads,

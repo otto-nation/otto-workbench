@@ -568,3 +568,28 @@ def test_is_bot_author_reads_typename_suffix_and_configured_logins():
                          extra_logins=("Renovate",))
     assert not is_bot_author({"login": "alice", "__typename": "User"})
     assert not is_bot_author({"login": "renovate", "__typename": "User"})
+
+
+def test_pr_data_comment_helpers_default_to_configured_bot_logins():
+    pd = _make_pr_data(
+        reviews=[
+            _make_review(database_id=1, login="renovate", state="COMMENTED",
+                         body="please bump", typename="User"),
+            _make_review(database_id=2, login="alice", state="COMMENTED",
+                         body="looks good", typename="User"),
+        ],
+        issue_comments=[
+            _make_issue_comment(database_id=10, login="renovate", body="bump"),
+            _make_issue_comment(database_id=11, login="alice", body="hi"),
+        ],
+    )
+    with patch("gh.pr_data.configured_bot_logins", return_value=frozenset({"renovate"})):
+        bodies = pd.review_body_comments("me")
+        issues = pd.non_self_issue_comments("me")
+    assert [c["user"] for c in bodies] == ["alice"]
+    assert [c["user"] for c in issues] == ["alice"]
+    with patch("gh.pr_data.configured_bot_logins", return_value=frozenset({"renovate"})):
+        bodies = pd.review_body_comments("me", extra_logins=())
+        issues = pd.non_self_issue_comments("me", extra_logins=())
+    assert [c["user"] for c in bodies] == ["renovate", "alice"]
+    assert [c["user"] for c in issues] == ["renovate", "alice"]

@@ -57,7 +57,7 @@ def is_bot_author(author: object, *, extra_logins: Collection[str] = ()) -> bool
 
 
 def configured_bot_logins() -> frozenset[str]:
-    """Lower-cased ``github.bot_logins`` from the merged config."""
+    """Lower-cased ``github.bot_logins`` from the global config."""
     import config.workbench_config
     cfg = config.workbench_config.load_config_or_default()
     return frozenset(
@@ -211,7 +211,7 @@ class PRData:
         return list(by_user.values())
 
     def review_body_comments(
-        self, my_login: str, *, extra_logins: Collection[str] = (),
+        self, my_login: str, *, extra_logins: Collection[str] | None = None,
     ) -> list[dict]:
         """Non-self, non-bot reviews with substantive body text.
 
@@ -223,6 +223,7 @@ class PRData:
         does not move the review, so id alone cannot: see
         `cli.review_threads`, which keys seen-ness on both.
         """
+        extras = configured_bot_logins() if extra_logins is None else extra_logins
         my_lower = my_login.lower()
         results = []
         for r in self.reviews:
@@ -230,7 +231,7 @@ class PRData:
             login = author.get("login", "")
             if login.lower() == my_lower:
                 continue
-            if is_bot_author(author, extra_logins=extra_logins):
+            if is_bot_author(author, extra_logins=extras):
                 continue
             state = r.get("state", "")
             if state in ("PENDING", "DISMISSED"):
@@ -253,13 +254,14 @@ class PRData:
         return results
 
     def non_self_issue_comments(
-        self, my_login: str, *, extra_logins: Collection[str] = (),
+        self, my_login: str, *, extra_logins: Collection[str] | None = None,
     ) -> list[dict]:
         """Issue-level comments excluding my_login and bots.
 
         ``[{id, user, body, created_at, last_edited_at}]``. See
         `review_body_comments` for why the edit stamp travels with the id.
         """
+        extras = configured_bot_logins() if extra_logins is None else extra_logins
         my_lower = my_login.lower()
         results = []
         for c in self.issue_comments:
@@ -267,7 +269,7 @@ class PRData:
             login = author.get("login", "")
             if login.lower() == my_lower:
                 continue
-            if is_bot_author(author, extra_logins=extra_logins):
+            if is_bot_author(author, extra_logins=extras):
                 continue
             results.append({
                 "id": c.get("databaseId"),

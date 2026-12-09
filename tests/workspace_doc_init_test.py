@@ -227,6 +227,40 @@ def test_apply_writes_and_saves_the_originals_under_the_state_root(container, tm
     assert "originals saved under" in out.stdout
 
 
+def test_an_archived_legacy_document_is_given_a_block_and_a_live_one_of_its_name_is_not_overwritten(container, tmp_path):
+    (container / "workspace" / "plans" / "archive").mkdir()
+    live = write(container, "plans", "same.md", LEGACY)
+    old = container / "workspace" / "plans" / "archive" / "same.md"
+    old.write_text("# Old\n\n**Status:** approved\n")
+
+    out = run_cli(container, tmp_path, "--apply")
+
+    assert out.returncode == 0
+    assert "plans/archive/same.md" in out.stdout
+    assert core.workspace_docs.parse(Kind.PLAN, old.read_text()).meta.status is Status.PARKED
+    assert core.workspace_docs.parse(Kind.PLAN, live.read_text()).ok
+    saved = sorted(p.relative_to(tmp_path / "state" / "workspace-backup").parts[2:]
+                   for p in (tmp_path / "state" / "workspace-backup").glob("proj-*/*/plans/**/same.md"))
+    assert saved == [("plans", "archive", "same.md"), ("plans", "same.md")]
+
+
+@pytest.mark.parametrize("said, status", [
+    ("approved", Status.PARKED),
+    ("draft", Status.PARKED),
+    ("superseded", Status.SUPERSEDED),
+    ("parked", Status.PARKED),
+])
+def test_in_archive_a_status_the_document_gives_itself_must_not_be_live(said, status):
+    text = f"# T\n\n**Status:** {said}\n"
+    assert propose(Kind.PLAN, text, set(), archived=True).status is status
+    assert propose(Kind.PLAN, text, set(), archived=True).basis in (Basis.ARCHIVED, Basis.STATUS_LINE)
+
+
+def test_an_archived_document_that_says_approved_is_not_believed_and_says_why():
+    found = propose(Kind.PLAN, "# T\n\n**Status:** approved\n", set(), archived=True)
+    assert (found.status, found.basis, found.quote) == (Status.PARKED, Basis.ARCHIVED, "approved")
+
+
 def test_quiet_prints_one_summary_line_and_nothing_when_there_is_nothing_to_do(container, tmp_path):
     write(container, "plans", "a.md", LEGACY)
     write(container, "plans", "b.md", LEGACY)
@@ -294,8 +328,8 @@ def test_an_unreadable_specs_dir_is_refused_and_holds_plans_back(container, tmp_
     plan = write(container, "plans", "p.md", LEGACY)
     real = workspace.listing.list_container
 
-    def specs_failed(path):
-        found = real(path)
+    def specs_failed(path, **kwargs):
+        found = real(path, **kwargs)
         denied = workspace.listing.ReadError(str(path / "workspace" / "specs"), "permission denied")
         return workspace.listing.Listing(found.docs, (*found.errors, denied))
     monkeypatch.setattr(workspace.listing, "list_container", specs_failed)

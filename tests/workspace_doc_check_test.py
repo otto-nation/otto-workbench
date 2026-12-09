@@ -51,6 +51,13 @@ def test_a_file_that_is_not_a_plan_or_spec_is_none_of_its_business():
         assert run(path, "no frontmatter at all").returncode == 0, path
 
 
+def test_a_write_into_archive_is_judged_as_the_kind_it_archives():
+    done = run(f"{WS}/specs/archive/2026-01-01-x-design.md", "# no block\n")
+    assert done.returncode == 4
+    assert "is a spec" in done.stderr
+    assert run(f"{WS}/plans/archive/2026-01-01-x.md", VALID).returncode == 0
+
+
 def test_usage_error_is_not_the_refusal_code():
     done = subprocess.run([str(BIN)], capture_output=True, text=True, check=False)
     assert done.returncode == 2

@@ -8,8 +8,9 @@ Finds every plan and spec in the workspace of the repository `DIR` belongs to (d
 directory) or, with `--all`, of every repository registered on this machine, that does not open with
 a frontmatter block, and prepends one: a `status` read from the document's own `Status:` line when it
 says `draft`, `approved`, `accepted`, `superseded` or `parked` (anything else, or no line, is `parked`),
-`branch: n/a`, and for a plan the `spec` its `Spec:` line names when that spec exists.
-`workspace.legacy` decides the values and `workspace.init` writes them.
+`branch: n/a`, and for a plan the `spec` its `Spec:` line names when that spec exists. A document in
+`plans/archive/` or `specs/archive/` is included, and there a `draft` or `approved` it claims for itself is
+`parked` instead: an archived document is not live work. `workspace.legacy` decides the values and `workspace.init` writes them.
 
 Without `--apply` it is a dry run: one line per document says what it would add and why, and nothing
 is written. With `--apply` each original is first copied under
@@ -35,6 +36,7 @@ from pathlib import Path
 import config.workbench_projects
 import core.version
 import core.workbench_paths
+import core.workspace_docs
 import workspace.init
 import workspace.listing
 from core.exit_codes import ExitCode
@@ -71,16 +73,24 @@ def _backup_key(container: Path) -> str:
     return f"{container.name}-{digest}"
 
 
+def _name(result: workspace.init.Result) -> str:
+    home = f"{result.repo}/{result.kind.value}"
+    path = Path(result.path)
+    if path.parent.name == core.workspace_docs.ARCHIVE_DIRNAME:
+        home = f"{home}/{core.workspace_docs.ARCHIVE_DIRNAME}"
+    return f"{home}/{path.name}"
+
+
 def _line(result: workspace.init.Result) -> str:
     proposal = result.proposal
     if proposal is None:
-        return f"{result.outcome.value:<9}  {'-':<10}  {result.repo}/{result.kind.value}/{Path(result.path).name}"
+        return f"{result.outcome.value:<9}  {'-':<10}  {_name(result)}"
     why = proposal.basis.value
     if proposal.quote:
         quote = proposal.quote if len(proposal.quote) <= _QUOTE_WIDTH else proposal.quote[:_QUOTE_WIDTH - 1] + "…"
         why = f"{why}: {quote}"
     spec = f"  spec {proposal.spec}" if proposal.spec else ""
-    name = f"{result.repo}/{result.kind.value}/{Path(result.path).name}"
+    name = _name(result)
     return f"{result.outcome.value:<9}  {proposal.status.value:<10}  {name}{spec}  [{why}]"
 
 

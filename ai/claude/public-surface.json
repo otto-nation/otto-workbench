@@ -51,6 +51,7 @@
     "command:workbench-reference",
     "command:workbench-rules",
     "command:workbench-statusline",
+    "command:workspace-doc-archive",
     "command:workspace-doc-check",
     "command:workspace-doc-init",
     "command:workspace-doc-set",

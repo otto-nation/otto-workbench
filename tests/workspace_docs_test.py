@@ -6,7 +6,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ai" / "lib"))
 import pytest  # noqa: E402
 
 from core.workspace_docs import (  # noqa: E402
-    WORKSPACE_DIRNAME, DocMeta, Kind, Status, Tasks, derive, kind_of, parse,
+    ARCHIVABLE, WORKSPACE_DIRNAME, DocMeta, Kind, Status, Tasks, derive, is_archived, kind_of, parse,
 )
 
 WS = "/repo/workspace"
@@ -94,6 +94,11 @@ def test_quoted_values_are_unquoted():
     (f"{WS}/plans/sub/x.md", None),
     (f"{WS}/plans-old/x.md", None),
     (f"{WS}/archive/x.md", None),
+    (f"{WS}/plans/archive/2026-01-01-x.md", Kind.PLAN),
+    (f"{WS}/specs/archive/2026-01-01-x-design.md", Kind.SPEC),
+    (f"{WS}/plans/archive/deeper/x.md", None),
+    (f"{WS}/plans/archives/x.md", None),
+    (f"{WS}/specs/archive/x.txt", None),
     (f"{WS}-other/plans/x.md", None),
     ("/elsewhere/plans/x.md", None),
 ])
@@ -140,3 +145,18 @@ def test_inline_code_on_a_backtick_line_does_not_open_a_fence():
     text = "```code``` is inline\n# Real\n- [ ] work\n"
     got = derive("x.md", text)
     assert (got.title, got.tasks) == ("Real", Tasks(0, 1))
+
+
+@pytest.mark.parametrize("path, expected", [
+    (f"{WS}/plans/x.md", False),
+    (f"{WS}/plans/archive/x.md", True),
+    (f"{WS}/specs/archive/x.md", True),
+    (f"{WS}/archive/x.md", False),
+    (f"{WS}/plans/archive/sub/x.md", False),
+])
+def test_is_archived_is_only_true_for_a_document_in_an_archive_directory(path, expected):
+    assert is_archived(path, WS) is expected
+
+
+def test_only_work_that_is_no_longer_live_may_be_archived():
+    assert ARCHIVABLE == {Status.SHIPPED, Status.SUPERSEDED, Status.PARKED}

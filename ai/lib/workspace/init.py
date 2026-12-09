@@ -1,7 +1,7 @@
 """Give the plans and specs written before the frontmatter contract the block they lack.
 
 `init_container(container, backup_dir)` finds every plan and spec in the container's workspace that
-does not open with a frontmatter block, asks `workspace.legacy` what it can honestly say about it,
+does not open with a frontmatter block, archived ones included, asks `workspace.legacy` what it can honestly say about it,
 and either reports that (`backup_dir` None: a dry run, nothing read for writing) or prepends the
 block. The block is `status`, `branch: n/a` and, for a plan that names an existing spec, `spec`.
 
@@ -56,9 +56,9 @@ def init_container(container: Path, backup_dir: Path | None) -> list[Result]:
     """One `Result` per document of *container*'s workspace that has no frontmatter, in path order.
 
     With *backup_dir* None nothing is written and each result is `WOULD_ADD`. Otherwise each
-    original is copied to `<backup_dir>/<kind>/<name>` and then replaced.
+    original is copied to `<backup_dir>/<kind>/<name>` (`<kind>/archive/<name>` for an archived one) and then replaced.
     """
-    listing = workspace.listing.list_container(container)
+    listing = workspace.listing.list_container(container, include_archived=True)
     specs = frozenset(d.name for d in listing.docs if d.kind is Kind.SPEC)
     unreadable = [_unreadable(container, err) for err in listing.errors]
     docs = list(listing.docs)
@@ -74,7 +74,7 @@ def init_container(container: Path, backup_dir: Path | None) -> list[Result]:
 
 def _in_specs(path: str) -> bool:
     p = Path(path)
-    return p.name == Kind.SPEC.value or p.parent.name == Kind.SPEC.value
+    return Kind.SPEC.value in (p.name, p.parent.name, p.parent.parent.name)
 
 
 def _unreadable(container: Path, err: workspace.listing.ReadError) -> Result:
@@ -97,7 +97,7 @@ def _one(doc: workspace.listing.Doc, specs: frozenset[str], backup_dir: Path | N
     text = raw.decode("utf-8", errors="replace")
     if not core.workspace_docs.lacks_frontmatter(text):
         return None
-    proposal = workspace.legacy.propose(doc.kind, text, specs)
+    proposal = workspace.legacy.propose(doc.kind, text, specs, doc.archived)
     try:
         original = raw.decode("utf-8")
     except UnicodeDecodeError:
@@ -108,7 +108,8 @@ def _one(doc: workspace.listing.Doc, specs: frozenset[str], backup_dir: Path | N
         return result(Outcome.REFUSED, proposal, "; ".join(p.message for p in problems))
     if backup_dir is None:
         return result(Outcome.WOULD_ADD, proposal)
-    saved = backup_dir / doc.kind.value / path.name
+    home = backup_dir / doc.kind.value
+    saved = (home / core.workspace_docs.ARCHIVE_DIRNAME if doc.archived else home) / path.name
     try:
         _backup(path, saved)
     except OSError as exc:

@@ -1,6 +1,6 @@
 """What a plan or spec written before the frontmatter contract says about itself.
 
-`propose(kind, text, spec_names)` reads the top of such a document and answers the frontmatter it
+`propose(kind, text, spec_names, archived)` reads the top of such a document and answers the frontmatter it
 would be given: a `status`, and for a plan the `spec` it names. Pure — text in, `Proposal` out.
 
 Only evidence counts. A `Status:` line whose first word is `draft`, `approved`, `accepted`,
@@ -9,6 +9,9 @@ Only evidence counts. A `Status:` line whose first word is `draft`, `approved`, 
 else — no status line, or one that opens with other words — is `parked`: the one status that claims
 neither open work nor finished work. `shipped` and `in-progress` are never proposed, since the
 contract wants a branch (and a PR) for them and a legacy document gives none that can be relied on.
+
+A document in `archive/` is not live work, so a `draft` or `approved` it says of itself is not believed there:
+it is `parked`, the status an archived document with nothing better to say gets.
 
 A plan's `spec` is taken from its `Spec:` line only when exactly one filename on that line is a
 spec that exists; a line naming none, or several, or a path outside the workspace, sets nothing.
@@ -25,7 +28,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from enum import Enum
 
-from core.workspace_docs import Kind, Status
+from core.workspace_docs import ARCHIVABLE, Kind, Status
 
 # A status or spec line sits in the opening block; deeper than this it is prose about something else.
 _HEAD_LINES = 30
@@ -57,6 +60,7 @@ class Basis(Enum):
     CONFLICT = "status line says the work is done"
     UNCLEAR = "status line not recognised"
     NO_STATUS = "no status line"
+    ARCHIVED = "archived, so not live"
 
 
 @dataclass(frozen=True)
@@ -69,8 +73,18 @@ class Proposal:
     spec: str | None = None
 
 
-def propose(kind: Kind, text: str, spec_names: Collection[str]) -> Proposal:
-    """The frontmatter for the legacy document *text* of *kind*; *spec_names* are the specs that exist."""
+def propose(kind: Kind, text: str, spec_names: Collection[str], archived: bool = False) -> Proposal:
+    """The frontmatter for the legacy document *text* of *kind*; *spec_names* are the specs that exist.
+
+    *archived* is whether the document sits in `archive/`, where only a status that is not live is kept.
+    """
+    found = _proposal(kind, text, spec_names)
+    if archived and found.status not in ARCHIVABLE:
+        return Proposal(Status.PARKED, Basis.ARCHIVED, found.quote, found.spec)
+    return found
+
+
+def _proposal(kind: Kind, text: str, spec_names: Collection[str]) -> Proposal:
     head = text.removeprefix("\ufeff").splitlines()[:_HEAD_LINES]
     spec = _spec(head, spec_names) if kind is Kind.PLAN else None
     quote = _status_text(head)

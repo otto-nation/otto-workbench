@@ -151,6 +151,12 @@ tools:
     visibility: hidden
     description: "Adds frontmatter to the plans and specs written before the contract — a dry run unless --apply, which backs each original up first; run once by a migration"
 
+  - name: workspace-doc-archive
+    parser: cli.workspace_doc_archive:build_parser
+    permission: false
+    visibility: hidden
+    description: "Moves finished plans and specs into their archive/ directory — a dry run unless --apply; the lister hides archived documents unless asked, and --finished picks every shipped or superseded one"
+
   - name: workspace-doc-check
     parser: cli.workspace_doc_check:build_parser
     permission: false

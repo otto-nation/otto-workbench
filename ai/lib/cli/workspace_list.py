@@ -1,16 +1,17 @@
 """``workspace-list`` — the plans and specs in repository workspaces, with their metadata.
 
 ```
-workspace-list [--repo-dir DIR | --all] [--json]
+workspace-list [--repo-dir DIR | --all] [--archived] [--json]
 ```
 
 Lists every plan and spec directly in `<container>/workspace/{plans,specs}` for the repository
 `DIR` belongs to (default: the current directory) or, with `--all`, for every repository
-registered on this machine (`otto-workbench projects`). `workspace.listing` reads the files;
+registered on this machine (`otto-workbench projects`). Finished documents moved into `archive/` are left out
+unless `--archived` is given; a plan still finds a spec that has been archived. `workspace.listing` reads the files;
 `core.workspace_docs` owns the frontmatter contract and what is derived from the body.
 
 `--json` prints `{"schema": 1, "docs": [...], "errors": [...]}`. A doc is `repo`, `kind`
-(`plan` | `spec`), `name`, `path`, `mtime`, `date`, `title`, `tasks` (`done`, `total`),
+(`plan` | `spec`), `name`, `path`, `mtime`, `archived`, `date`, `title`, `tasks` (`done`, `total`),
 `status`, `branch`, `spec`, `pr`, `worktree` (the checkout on `branch`, or null), `spec_exists`
 (plans), `linked_plans` (specs) and `problems`. A doc whose frontmatter is invalid lists with
 its `problems` and null `status`/`branch`/`spec`/`pr`. Without `--json` it prints one line per doc.
@@ -45,13 +46,15 @@ def build_parser() -> argparse.ArgumentParser:
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--repo-dir", help="a checkout of the repository to list (default: the current directory)")
     scope.add_argument("--all", action="store_true", help="every repository registered on this machine")
+    parser.add_argument("--archived", action="store_true", help="include documents in archive/")
     parser.add_argument("--json", action="store_true", help="print the listing as JSON")
     return parser
 
 
 def _line(doc: workspace.listing.Doc) -> str:
     status = doc.meta.status.value if doc.meta else "INVALID"
-    return f"{doc.repo}  {doc.kind.name.lower():<4}  {status:<11}  {doc.name}"
+    name = f"archive/{doc.name}" if doc.archived else doc.name
+    return f"{doc.repo}  {doc.kind.name.lower():<4}  {status:<11}  {name}"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -63,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.repo_dir and not Path(args.repo_dir).is_dir():
         parser.error(f"--repo-dir {args.repo_dir}: not a directory")
     repo_dirs = config.workbench_projects.registered() if args.all else [Path(args.repo_dir or ".")]
-    listing = workspace.listing.list_repos(repo_dirs)
+    listing = workspace.listing.list_repos(repo_dirs, args.archived)
     for error in listing.errors:
         print(f"{SCRIPT}: cannot read {error.path}: {error.message}", file=sys.stderr)
     if args.json:

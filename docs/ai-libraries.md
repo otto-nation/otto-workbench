@@ -7909,13 +7909,20 @@ rule.
 to be interpreted. Kind, date, title and progress are derived from the path and the
 body, never stored.
 
+Finished documents are moved into `archive/` under their kind (`plans/archive/`,
+`specs/archive/`). An archived document keeps its frontmatter and its status, so a `shipped` one still
+names the PR that shipped it, and it meets the same contract as a live one. What archiving does to a
+document is only where it lives: the lister hides it unless asked, and a plan still finds a spec that
+has been archived. `ARCHIVABLE` is the statuses that may be archived — work that is no longer live.
+
 `parse`, `kind_of` and `derive` are pure: text and path arithmetic only, no filesystem.
 `derive` reads what a document says about itself outside its frontmatter — the date in its
 filename, its first heading, its checkbox counts — so a lister shows them without storing
 a second copy that could disagree.
 
 Public: `Kind`, `Status`, `DocMeta`, `Problem`, `Parsed`, `Tasks`, `Derived`, `WORKSPACE_DIRNAME`,
-`FRONTMATTER_DELIMITER`, `NOT_APPLICABLE`, `parse`, `kind_of`, `derive`, `lacks_frontmatter`.
+`ARCHIVE_DIRNAME`, `ARCHIVABLE`, `FRONTMATTER_DELIMITER`, `NOT_APPLICABLE`, `parse`, `kind_of`,
+`is_archived`, `derive`, `lacks_frontmatter`.
 
 ### fix/baseline.py
 
@@ -9684,12 +9691,34 @@ Where a knowledge base lives on disk, and what marks one as such.
 
 What a knowledge base reports about itself: status, findings, index.
 
+### workspace/archive.py
+
+Move finished plans and specs into `archive/`, where the Plans panel and `workspace-list` stop showing them.
+
+`archive_paths(paths, apply)` moves each document into the `archive/` directory under its kind
+(`plans/x.md` to `plans/archive/x.md`); `finished(container)` names the live documents worth moving —
+the `shipped` and `superseded` ones. Only a document whose frontmatter meets the contract and whose
+status is in `core.workspace_docs.ARCHIVABLE` moves, so what is hidden is work that is no longer
+live and a document that needs attention is never filed away. The frontmatter is not touched: an
+archived document is the same document in another directory, and a `shipped` one still names its PR.
+
+The move is a rename within one directory tree, so it is atomic and keeps the file's bytes, mode and
+modification time (the panel orders by it). It never replaces a file already in `archive/`. Without
+`apply` nothing moves and each result says what would.
+
+A plan or spec that quotes another document's path (`specs/x.md`) is left pointing at the old place;
+`Result.stale_refs` names those documents so the caller can say so, leaving out any that the same call
+archives too, since nobody follows a path out of the archive. A plan's own `spec:` field is a
+bare filename the lister resolves into `archive/`, so it needs no repair.
+
+Public: `Outcome`, `Result`, `archive_paths`, `finished`.
+
 ### workspace/init.py
 
 Give the plans and specs written before the frontmatter contract the block they lack.
 
 `init_container(container, backup_dir)` finds every plan and spec in the container's workspace that
-does not open with a frontmatter block, asks `workspace.legacy` what it can honestly say about it,
+does not open with a frontmatter block, archived ones included, asks `workspace.legacy` what it can honestly say about it,
 and either reports that (`backup_dir` None: a dry run, nothing read for writing) or prepends the
 block. The block is `status`, `branch: n/a` and, for a plan that names an existing spec, `spec`.
 
@@ -9706,7 +9735,7 @@ Public: `Outcome`, `Result`, `init_container`.
 
 What a plan or spec written before the frontmatter contract says about itself.
 
-`propose(kind, text, spec_names)` reads the top of such a document and answers the frontmatter it
+`propose(kind, text, spec_names, archived)` reads the top of such a document and answers the frontmatter it
 would be given: a `status`, and for a plan the `spec` it names. Pure — text in, `Proposal` out.
 
 Only evidence counts. A `Status:` line whose first word is `draft`, `approved`, `accepted`,
@@ -9715,6 +9744,9 @@ Only evidence counts. A `Status:` line whose first word is `draft`, `approved`, 
 else — no status line, or one that opens with other words — is `parked`: the one status that claims
 neither open work nor finished work. `shipped` and `in-progress` are never proposed, since the
 contract wants a branch (and a PR) for them and a legacy document gives none that can be relied on.
+
+A document in `archive/` is not live work, so a `draft` or `approved` it says of itself is not believed there:
+it is `parked`, the status an archived document with nothing better to say gets.
 
 A plan's `spec` is taken from its `Spec:` line only when exactly one filename on that line is a
 spec that exists; a line naming none, or several, or a path outside the workspace, sets nothing.
@@ -9726,8 +9758,8 @@ Public: `Basis`, `Proposal`, `propose`.
 The plans and specs in each repository's workspace, with their metadata.
 
 `list_repos(repo_dirs)` finds each repository's `<container>/workspace` and reads every
-plan and spec directly in its `plans/` and `specs/`. The frontmatter and the derived
-fields come from `core.workspace_docs`, so this module owns only what needs the
+plan and spec directly in its `plans/` and `specs/`, and in their `archive/`. The frontmatter
+and the derived fields come from `core.workspace_docs`, so this module owns only what needs the
 filesystem and git: reading the files, their modification time, whether a plan's spec
 exists, which plans link to a spec, and which worktree holds a document's branch.
 
@@ -9737,8 +9769,11 @@ since the write guards can only judge a whole `Write`. A repository with no work
 (an ordinary clone) has nothing to list and is skipped without comment; a file that
 cannot be read is reported in `errors` and the rest still list.
 
-`archive/` is not read. It holds work that is done, and it is not covered by the
-guards, so its files carry no contract to check.
+An archived document (`core.workspace_docs.ARCHIVE_DIRNAME`) is read like any other, and carries
+`archived`, but is left out of the listing unless the caller asks for it (`include_archived`), so
+finished work does not crowd out live work. It still counts when documents are linked: a plan whose
+spec has been archived has a spec that exists, and an archived plan still names its spec's
+`linked_plans`.
 
 ### workspace/update.py
 
@@ -10738,6 +10773,29 @@ default, then the PR segment. A broken `pr` package blanks the PR segment
 and leaves the reuse segment. The help text is the shim's docstring, printed
 before `ai/lib` is loaded.
 
+### cli/workspace_doc_archive.py
+
+``workspace-doc-archive`` — move finished plans and specs into `archive/`.
+
+```
+workspace-doc-archive [--apply] FILE...
+workspace-doc-archive [--apply] --finished [--repo-dir DIR | --all]
+```
+
+Moves each plan or spec FILE into the `archive/` directory under its kind (`plans/x.md` to
+`plans/archive/x.md`). With `--finished` it takes every live `shipped` or `superseded` document in the
+workspace of the repository `DIR` belongs to (default: the current directory) or, with `--all`, of every
+repository registered on this machine. `workspace.archive` decides what may move: only a document whose
+frontmatter meets the contract and whose status is `shipped`, `superseded` or `parked`. Anything else is
+refused by name, and the rest still move.
+
+Without `--apply` it is a dry run: one line per document says what would move, and nothing does. The move
+is a rename, so frontmatter, bytes and modification time are unchanged; `workspace-list --archived`
+shows the result. A live document that quotes a moved document's `<kind>/<name>` path is named on stderr,
+since it now points at the old place.
+
+Exit codes: 0 done (including nothing to do); 1 a document was refused; 2 usage error.
+
 ### cli/workspace_doc_check.py
 
 ``workspace-doc-check`` — judge a plan or spec's frontmatter before it is written.
@@ -10747,7 +10805,7 @@ workspace-doc-check --workspace DIR --path FILE < content
 ```
 
 Reads the content a Write is about to put at FILE from stdin. FILE is judged only when it
-is a `.md` directly inside `DIR/plans` or `DIR/specs` (`core.workspace_docs.kind_of`);
+is a `.md` directly inside `DIR/plans`, `DIR/specs` or their `archive/` (`core.workspace_docs.kind_of`);
 anything else is none of this command's business and passes. Both write guards call it
 with the workspace `resolve-workspace` printed, so neither restates the contract.
 
@@ -10768,8 +10826,9 @@ Finds every plan and spec in the workspace of the repository `DIR` belongs to (d
 directory) or, with `--all`, of every repository registered on this machine, that does not open with
 a frontmatter block, and prepends one: a `status` read from the document's own `Status:` line when it
 says `draft`, `approved`, `accepted`, `superseded` or `parked` (anything else, or no line, is `parked`),
-`branch: n/a`, and for a plan the `spec` its `Spec:` line names when that spec exists.
-`workspace.legacy` decides the values and `workspace.init` writes them.
+`branch: n/a`, and for a plan the `spec` its `Spec:` line names when that spec exists. A document in
+`plans/archive/` or `specs/archive/` is included, and there a `draft` or `approved` it claims for itself is
+`parked` instead: an archived document is not live work. `workspace.legacy` decides the values and `workspace.init` writes them.
 
 Without `--apply` it is a dry run: one line per document says what it would add and why, and nothing
 is written. With `--apply` each original is first copied under
@@ -10806,16 +10865,17 @@ error, including a sentinel `--branch` (`not-created`, `n/a`) and no `--status` 
 ``workspace-list`` — the plans and specs in repository workspaces, with their metadata.
 
 ```
-workspace-list [--repo-dir DIR | --all] [--json]
+workspace-list [--repo-dir DIR | --all] [--archived] [--json]
 ```
 
 Lists every plan and spec directly in `<container>/workspace/{plans,specs}` for the repository
 `DIR` belongs to (default: the current directory) or, with `--all`, for every repository
-registered on this machine (`otto-workbench projects`). `workspace.listing` reads the files;
+registered on this machine (`otto-workbench projects`). Finished documents moved into `archive/` are left out
+unless `--archived` is given; a plan still finds a spec that has been archived. `workspace.listing` reads the files;
 `core.workspace_docs` owns the frontmatter contract and what is derived from the body.
 
 `--json` prints `{"schema": 1, "docs": [...], "errors": [...]}`. A doc is `repo`, `kind`
-(`plan` | `spec`), `name`, `path`, `mtime`, `date`, `title`, `tasks` (`done`, `total`),
+(`plan` | `spec`), `name`, `path`, `mtime`, `archived`, `date`, `title`, `tasks` (`done`, `total`),
 `status`, `branch`, `spec`, `pr`, `worktree` (the checkout on `branch`, or null), `spec_exists`
 (plans), `linked_plans` (specs) and `problems`. A doc whose frontmatter is invalid lists with
 its `problems` and null `status`/`branch`/`spec`/`pr`. Without `--json` it prints one line per doc.

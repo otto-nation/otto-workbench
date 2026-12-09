@@ -123,6 +123,13 @@ and is always present so its absence never has to be interpreted. A plan may add
 workspace without a valid block, and the refusal shows one. An Edit cannot be judged, so
 re-check the block after editing it. `ai/lib/core/workspace_docs.py` owns the contract.
 
+Finished documents move to `plans/archive/` and `specs/archive/`, never deleted: the file keeps its
+block, so a `shipped` one still names its PR. Only `shipped`, `superseded` and `parked` work is
+archived, with `workspace-doc-archive` (a dry run unless `--apply`; `--finished` takes every `shipped`
+and `superseded` document). The Plans panel and `workspace-list` leave archived documents out unless
+`--archived` is given, and a plan still finds a spec that has been archived. Archive on request or when
+a batch of work closes, not on each merge, so the plan an open follow-up reads stays where it is.
+
 A plan's out-of-scope section names the issue tracking each entry — see
 `issue-tracker/SKILL.md` § Writing an issue (any tracker). An entry with no issue behind
 it is not deferred, it is dropped.

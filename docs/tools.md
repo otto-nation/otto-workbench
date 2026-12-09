@@ -32,6 +32,7 @@ Complete catalog of workbench scripts, installed tools, and shell aliases. Gener
 | `workspace-list` | Lists the plans and specs in a repository's workspace with their frontmatter status, branch and PR, derived title and task progress, and any frontmatter problems — read by the Plans herdr panel |
 | `workspace-doc-set` | Sets the status and PR on the plans and specs whose frontmatter names a branch — run when a PR opens and when it merges, so a document's state follows its work; refuses what the frontmatter contract refuses |
 | `workspace-doc-init` | Adds frontmatter to the plans and specs written before the contract — a dry run unless --apply, which backs each original up first; run once by a migration |
+| `workspace-doc-archive` | Moves finished plans and specs into their archive/ directory — a dry run unless --apply; the lister hides archived documents unless asked, and --finished picks every shipped or superseded one |
 | `workspace-doc-check` | Judges the frontmatter of a plan or spec read from stdin before it is written — called by both harnesses' edit guards |
 | `standup` | JSON inventory of the current user's PRs in one GitHub org, including unaddressed review comments |
 | `workbench-reference` | Reference card — lists all workbench skills, agents, and reuse modes |
@@ -1746,6 +1747,7 @@ Plans panel reads.
 | `-V`, `--version` | print version and exit. |
 | `--repo-dir` `<repo-dir>` | a checkout of the repository to list (default: the current directory). Not with `--all`. |
 | `--all` | every repository registered on this machine. Not with `--repo-dir`. |
+| `--archived` | include documents in archive/. |
 | `--json` | print the listing as JSON. |
 
 ## Installed Tools

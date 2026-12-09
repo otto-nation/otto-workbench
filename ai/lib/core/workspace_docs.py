@@ -10,13 +10,20 @@ rule.
 to be interpreted. Kind, date, title and progress are derived from the path and the
 body, never stored.
 
+Finished documents are moved into `archive/` under their kind (`plans/archive/`,
+`specs/archive/`). An archived document keeps its frontmatter and its status, so a `shipped` one still
+names the PR that shipped it, and it meets the same contract as a live one. What archiving does to a
+document is only where it lives: the lister hides it unless asked, and a plan still finds a spec that
+has been archived. `ARCHIVABLE` is the statuses that may be archived — work that is no longer live.
+
 `parse`, `kind_of` and `derive` are pure: text and path arithmetic only, no filesystem.
 `derive` reads what a document says about itself outside its frontmatter — the date in its
 filename, its first heading, its checkbox counts — so a lister shows them without storing
 a second copy that could disagree.
 
 Public: `Kind`, `Status`, `DocMeta`, `Problem`, `Parsed`, `Tasks`, `Derived`, `WORKSPACE_DIRNAME`,
-`FRONTMATTER_DELIMITER`, `NOT_APPLICABLE`, `parse`, `kind_of`, `derive`, `lacks_frontmatter`.
+`ARCHIVE_DIRNAME`, `ARCHIVABLE`, `FRONTMATTER_DELIMITER`, `NOT_APPLICABLE`, `parse`, `kind_of`,
+`is_archived`, `derive`, `lacks_frontmatter`.
 """
 
 # doc-group: platform
@@ -31,6 +38,8 @@ from pathlib import PurePosixPath
 # The directory under a container that holds plans/ and specs/. bin/resolve-workspace
 # spells the same name in bash; tests/workspace_docs_test.py fails when they differ.
 WORKSPACE_DIRNAME = "workspace"
+# The directory under plans/ and specs/ that holds finished documents.
+ARCHIVE_DIRNAME = "archive"
 FRONTMATTER_DELIMITER = "---"
 NOT_CREATED = "not-created"
 NOT_APPLICABLE = "n/a"
@@ -58,6 +67,10 @@ class Status(Enum):
     PARKED = "parked"
     SUPERSEDED = "superseded"
 
+
+# What may be archived: work that is no longer live. A draft, an approved or an in-progress
+# document is still going to be read, so moving it away from the others would hide it.
+ARCHIVABLE = frozenset({Status.SHIPPED, Status.SUPERSEDED, Status.PARKED})
 
 # A branch exists by the time work has started, so `not-created` there is a stale value.
 _BRANCH_EXISTS = frozenset({Status.IN_PROGRESS, Status.SHIPPED})
@@ -98,16 +111,23 @@ def kind_of(path: str, workspace: str) -> Kind | None:
     """The kind of document *path* is, or None when it is not a plan or spec.
 
     Matched on whole path segments: the file must be a `.md` directly inside
-    `<workspace>/plans` or `<workspace>/specs`, so `<workspace>/plans-old/x.md` and
-    `<workspace>/plans/sub/x.md` are not documents.
+    `<workspace>/plans` or `<workspace>/specs`, or inside their `archive/`, so
+    `<workspace>/plans-old/x.md` and `<workspace>/plans/sub/x.md` are not documents.
     """
     target = PurePosixPath(path)
     if target.suffix != ".md":
         return None
     for kind in Kind:
-        if target.parent == PurePosixPath(workspace) / kind.value:
+        home = PurePosixPath(workspace) / kind.value
+        if target.parent in (home, home / ARCHIVE_DIRNAME):
             return kind
     return None
+
+
+def is_archived(path: str, workspace: str) -> bool:
+    """Whether *path* is a plan or spec inside an `archive/` directory."""
+    target = PurePosixPath(path)
+    return kind_of(path, workspace) is not None and target.parent.name == ARCHIVE_DIRNAME
 
 
 @dataclass(frozen=True)

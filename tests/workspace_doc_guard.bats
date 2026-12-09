@@ -148,6 +148,8 @@ _pi_guard() {
     "specs/2026-01-01-c-design.md|---"$'\n'"status: shipped"$'\n'"branch: not-created"$'\n'"---"$'\n'
     "plans/2026-01-01-d.md|---"$'\n'"status: nope"$'\n'"---"$'\n'
     "archive/e.md|$NO_FRONTMATTER"
+    "plans/archive/f.md|$NO_FRONTMATTER"
+    "specs/archive/g.md|$NO_FRONTMATTER"
   )
   local entry rel content claude_rc pi_rc claude_msg pi_msg
   for entry in "${docs[@]}"; do

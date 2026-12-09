@@ -433,7 +433,7 @@
         "writes": "thread replies, thread resolutions, the round summary comment, and (with --track/--track-all at --finish) the tracking issue"
       },
       {
-        "how": "review.closeout.push_held_commit -> git.push.push(gated=True), plain, never forced; args=('--no-verify',) when --no-push-verify. unpublished_commit runs that before any GitHub write; then the --post GitHub writes.",
+        "how": "review.closeout.finish_deferred_work checks unanswered handbacks first, then runs push_held_commit -> git.push.push(gated=True), plain, never forced; args=('--no-verify',) when --no-push-verify, and gates on the remote holding the commit before any --post GitHub write.",
         "on_refusal": "the summary is not posted (run_threads returns 1). git.push.report prints Resume on REFUSED/LOST; a HELD push prints none. PushBlock.message names pr push --expect then pr comments --finish --post",
         "trigger": "--finish --post",
         "where": "origin",

@@ -75,10 +75,11 @@ _POST_REFUSED = (
     "and reply drains continue); nothing already posted is rolled back"
 )
 _FINISH_POST_HOW = (
-    "review.closeout.push_held_commit -> git.push.push(gated=True), "
-    "plain, never forced; args=('--no-verify',) when --no-push-verify. "
-    "unpublished_commit runs that before any GitHub write; then the "
-    "--post GitHub writes."
+    "review.closeout.finish_deferred_work checks unanswered handbacks "
+    "first, then runs push_held_commit -> git.push.push(gated=True), "
+    "plain, never forced; args=('--no-verify',) when --no-push-verify, "
+    "and gates on the remote holding the commit before any --post "
+    "GitHub write."
 )
 _FINISH_POST_REFUSED = (
     "the summary is not posted (run_threads returns 1). git.push.report "

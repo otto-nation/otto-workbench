@@ -3455,13 +3455,15 @@ between. Combining `--fix --finish` works and closes out that run's deferred
 set only once each handed-back thread has an answer on GitHub; `--finish`
 refuses the summary until then.
 
-Order is the whole design here, and it is not incidental. The push goes first,
-because every surface below cites a commit and a reviewer cannot follow a SHA
-that is not on the remote. The replies go before the summary, because the
-summary reports what the replies say. The tracking issue goes before the
-summary too, for a subtler reason named on `deferred_issue.finalize_deferred`:
-the summary renders the issue link out of state that call writes. Reordering
-any of those drops a link or publishes a claim about a commit nobody can see.
+Order is the whole design here, and it is not incidental. Unanswered handbacks
+refuse before anything is pushed or written to GitHub. The push then goes
+first among the writes, because every surface below cites a commit and a
+reviewer cannot follow a SHA that is not on the remote. The replies go before
+the summary, because the summary reports what the replies say. The tracking
+issue goes before the summary too, for a subtler reason named on
+`deferred_issue.finalize_deferred`: the summary renders the issue link out of
+state that call writes. Reordering any of those drops a link or publishes a
+claim about a commit nobody can see.
 
 Layer 6, not 4, and the reason is worth stating because it was got wrong once:
 `finish_deferred_work` calls into `review.deferred_issue`, which reaches

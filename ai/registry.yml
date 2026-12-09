@@ -35,6 +35,26 @@ tools:
     usage_mode: help
     description: "Unified PR lifecycle CLI — creation, CI failures, code review, and review comments"
     when_to_use: "Managing PR lifecycle: opening a PR, checking CI status, running reviews, addressing comments, or viewing unified PR status. Locked subcommands wait for an otto-queue slot (`--no-queue` to skip). Across many open PRs at once (rebase, fix CI, comments, self-review): `pr batch run --checkout DIR`; `pr batch report` prints per-PR session commands; see `pr batch run --help`"
+    # Every other `pr` subcommand is an MCP tool (`pr_status`, `pr_comments`, ...)
+    # built from its own parser. These are not: each spawns agents and runs for
+    # minutes, and an MCP call has no streaming, no partial output and no
+    # cancellation. Run them through Bash.
+    commands:
+      - name: review
+        mcp: false
+        description: "Spawns review agents and runs for minutes; an MCP call has no streaming, partial output or cancellation"
+      - name: fix
+        mcp: false
+        description: "Chains review, CI and comment fix passes that spawn agents for minutes; an MCP call has no streaming, partial output or cancellation"
+      - name: ci
+        mcp: false
+        description: "Diagnoses and fixes CI failures with agents for minutes; an MCP call has no streaming, partial output or cancellation"
+      - name: create
+        mcp: false
+        description: "Pushes, then asks an agent for the title and body; an MCP call has no streaming, partial output or cancellation"
+      - name: batch
+        mcp: false
+        description: "Drives many PRs through agent passes for as long as the run takes; an MCP call has no streaming, partial output or cancellation"
 
   - name: review
     parser: cli.review_entry:build_parser

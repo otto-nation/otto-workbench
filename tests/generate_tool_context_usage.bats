@@ -85,3 +85,58 @@ EOF
   run grep -F -e '--help` for flags' "$TOOL_CONTEXT_OUTPUT"
   [ "$status" -ne 0 ]
 }
+
+@test "a command marked mcp: false is not rendered as a subcommand" {
+  cat > "$PACKAGES_REGISTRY" << 'EOF'
+meta:
+  section: "Tools"
+  install_check: false
+  validation: none
+
+tools:
+  - name: slowtool
+    permission: false
+    visibility: full
+    usage_mode: help
+    description: "A dispatcher"
+    when_to_use: "When dispatching"
+    usage: "slowtool"
+    commands:
+      - name: quick
+        description: "Answers at once"
+      - name: marathon
+        mcp: false
+        description: "Spawns agents and runs for minutes"
+EOF
+
+  main
+  grep -qxF -e '- **Subcommands**: `quick`' "$TOOL_CONTEXT_OUTPUT"
+  run grep -F -e 'marathon' -e 'runs for minutes' "$TOOL_CONTEXT_OUTPUT"
+  [ "$status" -ne 0 ]
+}
+
+@test "the plain subcommand list also leaves out mcp: false and prints no header when none remain" {
+  cat > "$PACKAGES_REGISTRY" << 'EOF'
+meta:
+  section: "Tools"
+  install_check: false
+  validation: none
+
+tools:
+  - name: slowtool
+    permission: false
+    visibility: full
+    description: "A dispatcher"
+    when_to_use: "When dispatching"
+    usage: "slowtool"
+    commands:
+      - name: marathon
+        mcp: false
+        description: "Spawns agents and runs for minutes"
+EOF
+
+  main
+  grep -qF '### slowtool' "$TOOL_CONTEXT_OUTPUT"
+  run grep -F -e 'Subcommands' -e 'marathon' "$TOOL_CONTEXT_OUTPUT"
+  [ "$status" -ne 0 ]
+}

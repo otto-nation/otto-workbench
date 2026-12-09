@@ -9902,6 +9902,33 @@ The table is pinned against the registry by `tests/pr_cli_dispatch_test.py`,
 and `bin/local/validate-run-locks` refuses a lock taken anywhere this module
 and its short allowlist do not account for.
 
+### cli/mcp_tools.py
+
+One MCP tool per dispatcher subcommand, built from each subcommand's own parser.
+
+A dispatcher offered as a single tool whose only input is a ``command`` enum
+tells a client nothing about the flags behind it: `pr comments --triage` had no
+schema saying `--triage` exists. Here each subcommand becomes a tool named
+``<prog>_<command>`` (`pr_status`, `pr_comments`), carrying the flags its own
+parser declares. Nothing is written down twice: a flag added to a delegate
+reaches its tool with no edit to the dispatcher or to a registry file, and
+`add_argument(..., tool=False)` is how a flag stays out of the schema while it
+stays in ``--help``.
+
+A subcommand is a tool unless the registry says it is Bash-only
+(``commands: [{name, mcp: false, description}]``, the description being why).
+That is opt-out on purpose, so a new subcommand needs no registry edit. The
+ones left out run agents for minutes, and an MCP call has no streaming, no
+partial output and no cancellation.
+
+``repo_dir`` is required on every generated tool. The server's working
+directory is fixed when the client spawns it, so a user who switches worktrees
+mid-session would otherwise get a tool that silently acts on the previous one.
+
+No ``output_schema`` is declared. A declared one makes the server treat a call
+that prints no JSON object as a contract breach, and most subcommands print
+prose unless asked for ``--schema-version``.
+
 ### cli/needs.py
 
 What a `pr` subcommand needs of dispatch before its handler runs.

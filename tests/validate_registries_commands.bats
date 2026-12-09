@@ -447,3 +447,52 @@ EOF
   [[ "$output" == *"field 'usage' is not allowed beside 'parser'"* ]]
   [[ "$output" != *"field 'usage' is not allowed when visibility"* ]]
 }
+
+@test "passes when a commands entry is marked mcp: false" {
+  cat > "$TMPDIR/bin/registry.yml" << 'EOF'
+meta:
+  section: "Test"
+  install_check: false
+  validation: none
+
+tools:
+  - name: mytool
+    permission: true
+    visibility: full
+    description: "A script"
+    when_to_use: "When needed"
+    usage: "mytool sub1"
+    commands:
+      - name: sub1
+        mcp: false
+        description: "Runs for minutes"
+EOF
+
+  run main
+  [ "$status" -eq 0 ]
+}
+
+@test "fails when a commands entry sets mcp to anything but false" {
+  cat > "$TMPDIR/bin/registry.yml" << 'EOF'
+meta:
+  section: "Test"
+  install_check: false
+  validation: none
+
+tools:
+  - name: mytool
+    permission: true
+    visibility: full
+    description: "A script"
+    when_to_use: "When needed"
+    usage: "mytool sub1"
+    commands:
+      - name: sub1
+        mcp: true
+        description: "Already the default"
+EOF
+
+  run main
+  [ "$status" -ne 0 ]
+  [[ "$output" == *"command 'sub1': mcp must be false"* ]]
+}

@@ -50,6 +50,15 @@ SCRIPT = "pr"
 # tell "we cannot answer that" from "the command ran and failed".
 EXIT_USAGE = core.exit_codes.ExitCode.USAGE
 
+# The worktree context every `pr` invocation resolves, as input properties. One
+# owner for the union schema `pr --tool-schema` prints and for the per-subcommand
+# MCP tools, so the two describe `repo_dir` in the same words.
+CONTEXT_PROPERTIES = {
+    "repo_dir": {"type": "string", "description": "Git worktree directory", "x-context": True},
+    "branch": {"type": "string", "description": "Branch name", "x-context": True},
+    "pr": {"type": "string", "description": "PR number or URL", "x-context": True},
+}
+
 
 def tool_schema() -> dict:
     """The MCP input schema for `pr` as a whole.
@@ -79,11 +88,7 @@ def tool_schema() -> dict:
         "Unified PR lifecycle CLI — CI, review, comments, update",
         list(COMMANDS),
         contracts,
-        context_properties={
-            "repo_dir": {"type": "string", "description": "Git worktree directory", "x-context": True},
-            "branch": {"type": "string", "description": "Branch name", "x-context": True},
-            "pr": {"type": "string", "description": "PR number or URL", "x-context": True},
-        },
+        context_properties=CONTEXT_PROPERTIES,
     )
 
 
@@ -97,15 +102,13 @@ def subcommand_schema(command: str) -> dict | None:
     command at once.
 
     None has two causes, and they are the same answer to a consumer. Three
-    commands `pr` runs itself have no delegate parser at all. Three more —
-    `review`, `comments`, and `batch` — have one, but it is a plain
-    `ArgumentParser`, not a ToolParser document, so there is no output schema
-    to report: `review` and `comments` print prose, `batch` emits JSON / NDJSON
-    without a versioned output document. A `ToolParser` would advertise a
-    contract they do not keep. Converting them to say nothing more loudly is
-    not worth a wire format.
-    `create` is the third shape: a `ToolParser` with no output schema, so it
-    reports the flags it accepts and promises no document.
+    commands `pr` runs itself have no delegate parser at all. Two more —
+    `review` and `batch` — have one, but it is a plain `ArgumentParser`, not a
+    ToolParser document, so there is no output schema to report: `review`
+    prints prose, `batch` emits JSON / NDJSON without a versioned output
+    document. A `ToolParser` would advertise a contract they do not keep.
+    `create` and `comments` are the third shape: a `ToolParser` with no output
+    schema, so each reports the flags it accepts and promises no document.
 
     Renamed from the document's own `name` so it reads as the invocation a
     user types. A consumer reading `"pr ci"` can run that string; reading

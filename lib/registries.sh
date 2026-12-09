@@ -36,7 +36,7 @@ fi
 KNOWN_TOOL_FIELDS="name description when_to_use permission visibility usage docs brew_name commands auth reference parser usage_mode"
 # Known command entry fields (within a tool's commands[] array)
 # shellcheck disable=SC2034
-KNOWN_COMMAND_FIELDS="name description scope when detail"
+KNOWN_COMMAND_FIELDS="name description scope when detail mcp"
 # Known env entry fields (within a registry's env[] array), same purpose
 # shellcheck disable=SC2034
 KNOWN_ENV_FIELDS="var target comment default setup_url prefix claude_env"

@@ -135,7 +135,8 @@ class TestDiscoverWithBaseline:
 
         discovered = discover_with_baseline()
 
-        assert set(discovered.tools) == {"pr"}
+        assert {"pr_status", "pr_update"} <= set(discovered.tools)
+        assert "pr" not in discovered.tools
         assert discovered.fingerprint == discovery_fingerprint(tmp_path)
 
     def test_a_change_during_the_scan_still_looks_new_afterwards(

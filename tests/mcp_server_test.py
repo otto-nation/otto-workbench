@@ -381,17 +381,13 @@ def _schema_for(script: Path, name: str = "", description: str = "from the schem
 class TestToolSchema:
     """The import that replaced the probe. None is how a non-tool is declined."""
 
-    def test_pr_is_served_from_its_per_command_contracts(self):
+    def test_pr_is_not_a_union_tool(self):
+        """Its contracts are per subcommand, so it is offered as `pr_<command>` tools."""
         script = WORKBENCH_DIR / "ai" / "bin" / "pr"
         if not script.exists():
             pytest.skip("scripts not found")
-        schema = _tool_schema(script, load_registry_entries(WORKBENCH_DIR)[script])
 
-        assert schema is not None
-        assert schema["name"] == "pr"
-        assert schema["_script"].endswith("/pr")
-        assert "input_schema" in schema
-        assert "repo_dir" in schema["input_schema"]["properties"]
+        assert _tool_schema(script, load_registry_entries(WORKBENCH_DIR)[script]) is None
 
     def test_a_script_with_no_contract_returns_none_rather_than_raising(self):
         """ceiling-scan has a parser; it is not an MCP tool without a contract."""
@@ -533,14 +529,15 @@ class TestDiscovery:
 class TestWorkbenchDiscovery:
     """The running checkout, with no registry argument."""
 
-    def test_the_workbench_offers_pr(self):
+    def test_the_workbench_offers_pr_as_one_tool_per_subcommand(self):
         if not (WORKBENCH_DIR / "ai" / "bin" / "pr").exists():
             pytest.skip("scripts not found")
 
         tools = discover_tools()
 
-        assert "pr" in tools
-        assert "input_schema" in tools["pr"]
+        assert {"pr_status", "pr_comments", "pr_update", "pr_describe"} <= set(tools)
+        assert "pr" not in tools
+        assert "input_schema" in tools["pr_status"]
 
     def test_the_workbench_offers_every_contracted_tool(self):
         if not (WORKBENCH_DIR / "ai" / "bin" / "pr").exists():
@@ -548,7 +545,7 @@ class TestWorkbenchDiscovery:
 
         tools = discover_tools()
 
-        assert {"pr", "otto-log", "otto-queue", "wiki", "workbench-rules"} <= set(tools)
+        assert {"pr_status", "otto-log", "otto-queue", "wiki", "workbench-rules"} <= set(tools)
         assert "ceiling-scan" not in tools
 
     def test_otto_queue_tells_an_agent_to_submit_then_wait(self):
@@ -561,18 +558,20 @@ class TestWorkbenchDiscovery:
         assert "otto-queue submit --class heavy -- CMD" in description
         assert "otto-queue wait" in description
 
-    def test_pr_declares_no_output_schema(self):
-        """Declaring one made eight of nine subcommands come back `isError`.
+    def test_the_pr_tools_declare_no_output_schema(self):
+        """Declaring one makes a call that prints prose come back `isError`.
 
         A tool that advertises an output schema has to answer with a JSON
-        object every time, and only `pr status` prints one — not even that one
-        before a state file exists. The honest contract is none until the
-        schema is per-subcommand.
+        object every time, and most subcommands print one only under
+        `--schema-version`, which the tools do not take.
         """
         if not (WORKBENCH_DIR / "ai" / "bin" / "pr").exists():
             pytest.skip("scripts not found")
 
-        assert discover_tools()["pr"].get("output_schema") is None
+        pr_tools = {n: t for n, t in discover_tools().items() if n.startswith("pr_")}
+
+        assert pr_tools
+        assert [n for n, t in pr_tools.items() if t.get("output_schema") is not None] == []
 
     def test_the_pr_subcommands_are_not_offered_beside_pr(self):
         """The case that motivated visibility: hidden in the registry, hidden here."""
@@ -581,7 +580,7 @@ class TestWorkbenchDiscovery:
 
         tools = discover_tools()
 
-        assert "pr" in tools
+        assert "pr_update" in tools
         assert {"pr-rebase", "ci-check", "pr-describe"}.isdisjoint(tools)
 
 

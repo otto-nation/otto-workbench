@@ -6,7 +6,9 @@
 #     (when_to_use + usage required when visibility: full; forbidden otherwise)
 #   - No unknown fields in tools[] or env[] entries (see KNOWN_TOOL_FIELDS and
 #     KNOWN_ENV_FIELDS in lib/registries.sh)
-#   - No duplicate tool names
+#   - No duplicate tool names — across registries too, and counting the per-subcommand
+#     MCP tools a dispatcher generates (`pr_status`), not only the entries' own names
+#   - A `commands[].mcp` field is `false`: a subcommand is an MCP tool unless it says so
 #   - Cross-file check based on meta.validation:
 #       brewfile      — every tool name (or brew_name override) exists in meta.source Brewfile
 #       bindir        — every tool name exists as a file in meta.source directory
@@ -290,6 +292,12 @@ _check_single_command() {
   while IFS= read -r key; do
     _check_known_command_field "$key" "$file" "$name" "$cmd_name"
   done < <(reg_keys "$file" tools "$i" commands "$j")
+
+  # Only the departure from the default is written down, so `mcp: true` states
+  # nothing and a typo would silently leave the subcommand offered.
+  if reg_has "$file" tools "$i" commands "$j" mcp && [[ "$(reg_get "$file" tools "$i" commands "$j" mcp)" != "false" ]]; then
+    _fail "$(basename "$file") entry '$name' command '$cmd_name': mcp must be false — a subcommand is an MCP tool unless it says otherwise"
+  fi
 }
 
 # _check_commands_field FILE INDEX
@@ -684,6 +692,26 @@ _check_cross_registry_tool_dupes() {
   _check_claimed_once tool registered "${ALL_TOOL_NAMES[@]}"
 }
 
+# _collect_generated_tool_names — adds the per-subcommand MCP tools to
+# ALL_TOOL_NAMES, so `_check_cross_registry_tool_dupes` sees them beside the
+# entries' own names.
+#
+# A dispatcher is offered as one tool per subcommand (`pr_status`), and those
+# names exist in no registry file: only the server's discovery knows them, so it
+# is asked, with the duplicates it would silently drop left in. A failure to
+# build them is a failure here, not an empty list that passes.
+_collect_generated_tool_names() {
+  local listing name script
+  if ! listing=$("$(dirname "$_SELF")/generate-mcp-tools-fixture" --names --root "$REPO_ROOT"); then
+    _fail "could not list the per-subcommand MCP tools — run generate-mcp-tools-fixture --names"
+    return 0
+  fi
+  while IFS=$'\t' read -r name script; do
+    [[ -n "$name" ]] && ALL_TOOL_NAMES+=("$name:$script")
+  done <<< "$listing"
+  return 0
+}
+
 # ── Main ──────────────────────────────────────────────────────────────────────
 
 main() {
@@ -758,6 +786,7 @@ main() {
   if [[ "${#ALL_ENV_VARS[@]}" -gt 0 ]]; then
     _check_cross_registry_dupes
   fi
+  _collect_generated_tool_names
   if [[ "${#ALL_TOOL_NAMES[@]}" -gt 0 ]]; then
     _check_cross_registry_tool_dupes
   fi

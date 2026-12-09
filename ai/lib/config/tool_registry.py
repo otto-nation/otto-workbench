@@ -28,7 +28,7 @@ the paths built below cannot drift from the files on disk.
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from pathlib import Path
 
@@ -72,6 +72,10 @@ class RegistryEntry:
     # `path:attr`. Set instead of `usage`, which is then rendered from it by
     # `core.cli_reference` — see `docs/registries.md`.
     parser: str = ""
+    # Subcommands the registry says are not MCP tools, each with why. Read from
+    # the `commands:` entries carrying `mcp: false`; every other subcommand is
+    # a tool by default, so only a departure from that is written down.
+    bash_only: dict[str, str] = field(default_factory=dict)
 
     @property
     def offered(self) -> bool:
@@ -158,7 +162,23 @@ def _entry(tool: dict) -> RegistryEntry:
         when_to_use=tool.get("when_to_use") or "",
         usage=tool.get("usage") or "",
         parser=tool.get("parser") or "",
+        bash_only=_bash_only(tool.get("commands")),
     )
+
+
+def _bash_only(commands) -> dict[str, str]:
+    """Subcommand name -> reason, for each `commands:` entry marked `mcp: false`.
+
+    An entry's `name` may carry its arguments (`install [--all]`); the
+    subcommand is its first word.
+    """
+    if not isinstance(commands, list):
+        return {}
+    return {
+        str(command["name"]).split()[0]: command.get("description") or ""
+        for command in commands
+        if isinstance(command, dict) and command.get("mcp") is False and command.get("name")
+    }
 
 
 def _visibility(value) -> Visibility:

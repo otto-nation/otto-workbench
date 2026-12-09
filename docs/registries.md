@@ -63,6 +63,7 @@ tools:
         scope: "All components"
         when: "After pulling updates"
         detail: "Re-applies config"
+        mcp: false                    # optional — keep this subcommand out of MCP
 ```
 
 `permission` is the Bash permission the tool earns in Claude Code's `settings.json`:
@@ -85,6 +86,8 @@ tools:
 `when_to_use` and `usage` are required when `visibility: full` and forbidden otherwise — except that `usage` is not required when `parser` is set, and is rejected beside one.
 
 `usage_mode: help` (only with `visibility: full`) keeps the flag list out of the always-loaded `tools.generated.md`: the entry renders its description and `when_to_use`, then `Usage:` as the bare command plus "run `<tool> --help` for flags", and its `commands` as one line of first words instead of one line each. Use it for a CLI whose flag list is large; the entry still needs `usage` or `parser`, which the other renderings read.
+
+A `commands` entry marked `mcp: false` records that a subcommand of a dispatcher is not an MCP tool, and its `description` says why. Such an entry is never rendered into `tools.generated.md`. A dispatcher whose subcommands each carry a contract (`pr`) is offered by the MCP server as one tool per subcommand, named `<tool>_<subcommand>` (`pr_status`, `pr_comments`, `pr_update`), each with its own parser's flags (keyed by the flag's spelling, so `--force-landed` is `force_landed`) and a required `repo_dir`: the server's working directory is fixed when the client starts it, so a call without one would act on whichever worktree that was. A subcommand absent from `commands` is still a tool, so a new one needs no registry edit; list one only to leave it out (`pr review`, `fix`, `ci`, `create` and `batch` spawn agents and run for minutes, and an MCP call has no streaming or cancellation). A flag stays out of a tool's input schema and in `--help` with `parser.add_argument(..., tool=False)` on a `core.tool_parser.ToolParser`. `bin/local/validate-registries` fails when two entries, or an entry and a generated tool, produce one tool name.
 
 `parser` names where a Python CLI's argparse parser is built — `<module>:<attr>` for a module importable from `ai/lib`, or `<path>:<attr>` for a script whose parser lives in the script itself (`ai/bin/otto-log:build_parser`). The attribute may return an `ArgumentParser` or a `core.cli_reference.CLIShape`; `pr` returns the latter, assembled from its global flags and each command's own parser. Everything that would otherwise restate the CLI's flags is then rendered from it by [`bin/local/generate-cli-reference`](../bin/local/generate-cli-reference): the `usage` line in `tools.generated.md` and the MCP tool description, and the flag tables under the script's section in the [script reference](tools.md#script-reference). A `usage` beside a `parser` is rejected, because it would be a second copy free to drift from the first — the drift that once left `pr create` out of the usage agents read and `--base` off three of the rebase command's four descriptions.
 

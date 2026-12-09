@@ -5,8 +5,8 @@
 #
 # What the tool decides is covered by tests/workspace_doc_init_test.py. These
 # cover what only the migration owns: which targets it skips without work
-# (an ordinary clone, a workspace with nothing to do), that a run is recorded
-# once and a second finds nothing, that a tool failure is retried while a
+# (an ordinary clone, a workspace with nothing to do), that a second run
+# finds nothing, that a tool failure is retried while a
 # refusal is not, and that the originals land under the state root the test
 # pinned rather than the operator's.
 bats_require_minimum_version 1.5.0
@@ -62,7 +62,7 @@ _run_migration() {
   [ "$status" -eq 0 ]
   [[ "$output" == "INFO workspace-doc-init: 1 without frontmatter given a block" ]]
   [ "$(head -4 "$CONTAINER/workspace/plans/2026-01-01-old.md")" = $'---\nstatus: draft\nbranch: n/a\n---' ]
-  saved=("$STATE"/workspace-backup/container/*/plans/2026-01-01-old.md)
+  saved=("$STATE"/workspace-backup/container-*/*/plans/2026-01-01-old.md)
   [ "$(cat "${saved[0]}")" = $'# Old\n\nStatus: draft for review' ]
 }
 
@@ -106,13 +106,13 @@ _run_migration() {
   [ ! -d "$STATE" ]
 }
 
-@test "a refused document is warned about by name and still counts as done" {
+@test "a refused document is warned about by name and is a no-op, not a change" {
   _make_container
   printf '# T\n\xe9\n' > "$CONTAINER/workspace/plans/latin.md"
 
   _run_migration "$CONTAINER/main"
 
-  [ "$status" -eq 0 ]
+  [ "$status" -eq 3 ]
   [[ "$stderr" == *"latin.md"*"UTF-8"* ]]
   [ "$(printf '# T\n\xe9\n' | od -An -c)" = "$(od -An -c < "$CONTAINER/workspace/plans/latin.md")" ]
 }

@@ -18,14 +18,15 @@
 # `branch: n/a`, and the `spec` a plan's `Spec:` line names when that spec
 # exists. This only calls it. The workspace is outside every checkout, so git
 # cannot give a file back; the tool copies each original under
-# `<state>/workspace-backup/<repo>/<timestamp>/` before it writes.
+# `<state>/workspace-backup/<repo>-<hash>/<timestamp>/` before it writes.
 #
 # Run `workspace-doc-init --all` first for the dry run: it prints what each
 # document would get and why, and writes nothing.
 #
-# A refusal (a file that is not UTF-8, one that cannot be written) is warned
-# about once and still counts as done. Retrying would refuse the same file on
-# every sync; the document stays as it was, and the lister keeps naming it.
+# A content refusal (a file that is not UTF-8, exit 1) is warned about once and
+# still counts as done. Retrying would refuse the same file on every sync; the
+# document stays as it was, and the lister keeps naming it. An I/O failure
+# (cannot read, back up or write; exit 3) is retried on the next sync.
 
 migration_20261208_workspace_docs_frontmatter() {
   local work_tree="$1"
@@ -39,8 +40,8 @@ migration_20261208_workspace_docs_frontmatter() {
   summary="$("$AI_SRC_DIR/bin/workspace-doc-init" --repo-dir "$work_tree" --apply --quiet)" \
     || status=$?
 
-  # 0 is done and 1 is "something was refused"; anything else is the tool
-  # failing, which a later sync may get past.
+  # 0 is done and 1 is "something was refused for its content"; anything else
+  # is the tool or the filesystem failing, which a later sync may get past.
   if (( status > 1 )); then
     warn "workspace-doc-init failed for $work_tree (exit $status) — will retry on next run"
     return 1

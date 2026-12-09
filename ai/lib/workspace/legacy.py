@@ -45,7 +45,7 @@ _BY_WORD = {
 
 # Work said to be finished, unless the word is negated ("not implemented", "nothing implemented").
 _DONE = re.compile(
-    r"(?<!not )(?<!nothing )(?<!never )(?<!yet )(?<!un)\b(implemented|shipped|merged|completed?|done)\b",
+    r"(?<!not )(?<!nothing )(?<!never )(?<!yet )(?<!no code )(?<!not been )\b(implemented|shipped|merged|completed?|done)\b",
     re.IGNORECASE,
 )
 
@@ -103,6 +103,7 @@ def _spec(head: list[str], spec_names: Collection[str]) -> str | None:
         if not found:
             continue
         named = {name for name in _SPEC_FILE.findall(found.group(1)) if name in spec_names}
-        return next(iter(named)) if len(named) == 1 else None
+        if len(named) == 1:
+            return next(iter(named))
     return None
 

@@ -220,7 +220,7 @@ def test_apply_writes_and_saves_the_originals_under_the_state_root(container, tm
 
     assert out.returncode == 0, out.stderr
     assert plan.read_text().startswith("---\nstatus: draft\nbranch: n/a\n---\n")
-    (saved,) = (tmp_path / "state" / "workspace-backup" / "proj").glob("*/plans/2026-01-01-p.md")
+    (saved,) = (tmp_path / "state" / "workspace-backup").glob("proj-*/*/plans/2026-01-01-p.md")
     assert saved.read_text() == LEGACY
     assert "originals saved under" in out.stdout
 
@@ -262,3 +262,56 @@ def test_usage_errors_exit_two_and_version_prints(tmp_path):
 
     assert (missing.returncode, both.returncode, version.returncode) == (2, 2, 0)
     assert version.stdout.startswith("workspace-doc-init")
+
+
+def test_a_failed_backup_is_reported_as_one_and_is_retryable(container, tmp_path):
+    write(container, "plans", "p.md", LEGACY)
+    taken = tmp_path / "bk" / "plans" / "p.md"
+    taken.parent.mkdir(parents=True)
+    taken.write_text("an earlier copy")
+
+    (result,) = workspace.init.init_container(container, tmp_path / "bk")
+
+    assert result.retryable and "cannot back up" in result.reason
+
+
+def test_a_failed_write_removes_the_unused_backup(container, tmp_path, monkeypatch):
+    write(container, "plans", "p.md", LEGACY)
+
+    def boom(*_a):
+        raise OSError("disk")
+    monkeypatch.setattr(workspace.update, "replace_text", boom)
+
+    (result,) = workspace.init.init_container(container, tmp_path / "bk")
+
+    assert "cannot write" in result.reason
+    assert not (tmp_path / "bk" / "plans" / "p.md").exists()
+
+
+def test_an_unreadable_specs_dir_is_refused_and_holds_plans_back(container, tmp_path):
+    plan = write(container, "plans", "p.md", LEGACY)
+    specs = container / "workspace" / "specs"
+    specs.mkdir(parents=True, exist_ok=True)
+    specs.chmod(0)
+    try:
+        results = workspace.init.init_container(container, tmp_path / "bk")
+    finally:
+        specs.chmod(0o755)
+
+    assert results and all(r.outcome is Outcome.REFUSED and r.retryable for r in results)
+    assert plan.read_text() == LEGACY
+
+
+def test_backup_dirs_of_same_named_containers_differ(tmp_path):
+    import cli.workspace_doc_init as cli
+    a, b = tmp_path / "x" / "proj", tmp_path / "y" / "proj"
+    a.mkdir(parents=True)
+    b.mkdir(parents=True)
+    assert cli._backup_key(a) != cli._backup_key(b)
+
+
+def test_negated_done_words_and_a_later_spec_line():
+    assert propose(Kind.PLAN, "Status: draft - no code implemented\n", frozenset()).status is Status.DRAFT
+    assert propose(Kind.PLAN, "Status: draft, not been implemented\n", frozenset()).status is Status.DRAFT
+    text = "Spec: gone.md\nSpec: real.md\n"
+    assert propose(Kind.PLAN, text, frozenset({"real.md"})).spec == "real.md"

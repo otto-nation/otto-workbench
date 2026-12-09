@@ -48,6 +48,8 @@ class Result:
     # None when the file could not be read, so nothing was proposed.
     proposal: workspace.legacy.Proposal | None
     reason: str = ""
+    # True when the refusal is an I/O failure a later run may get past, not a fact about the content.
+    retryable: bool = False
 
 
 def init_container(container: Path, backup_dir: Path | None) -> list[Result]:
@@ -58,8 +60,26 @@ def init_container(container: Path, backup_dir: Path | None) -> list[Result]:
     """
     listing = workspace.listing.list_container(container)
     specs = frozenset(d.name for d in listing.docs if d.kind is Kind.SPEC)
-    results = [_one(doc, specs, backup_dir) for doc in listing.docs]
-    return [r for r in results if r is not None]
+    unreadable = [_unreadable(container, err) for err in listing.errors]
+    docs = list(listing.docs)
+    held: list[Result] = []
+    if any(_in_specs(err.path) for err in listing.errors):
+        # Without the specs listing a plan's `spec:` cannot be told, so no plan is written.
+        held = [Result(d.repo, d.kind, d.path, Outcome.REFUSED, None, "specs/ unreadable; plan left as it was", True)
+                for d in docs if d.kind is Kind.PLAN]
+        docs = [d for d in docs if d.kind is not Kind.PLAN]
+    results = [_one(doc, specs, backup_dir) for doc in docs]
+    return unreadable + held + [r for r in results if r is not None]
+
+
+def _in_specs(path: str) -> bool:
+    p = Path(path)
+    return p.name == Kind.SPEC.value or p.parent.name == Kind.SPEC.value
+
+
+def _unreadable(container: Path, err: workspace.listing.ReadError) -> Result:
+    kind = Kind.SPEC if _in_specs(err.path) else Kind.PLAN
+    return Result(container.name, kind, err.path, Outcome.REFUSED, None, f"cannot read: {err.message}", True)
 
 
 def _one(doc: workspace.listing.Doc, specs: frozenset[str], backup_dir: Path | None) -> Result | None:
@@ -71,7 +91,7 @@ def _one(doc: workspace.listing.Doc, specs: frozenset[str], backup_dir: Path | N
     try:
         raw = path.read_bytes()
     except OSError as exc:
-        return result(Outcome.REFUSED, None, f"cannot read: {exc}")
+        return Result(doc.repo, doc.kind, doc.path, Outcome.REFUSED, None, f"cannot read: {exc}", True)
     # Judged on the same lenient decode the lister uses, so a file it shows as lacking a block is
     # one this sees as lacking it; only writing needs the bytes to be valid UTF-8.
     text = raw.decode("utf-8", errors="replace")
@@ -88,11 +108,16 @@ def _one(doc: workspace.listing.Doc, specs: frozenset[str], backup_dir: Path | N
         return result(Outcome.REFUSED, proposal, "; ".join(p.message for p in problems))
     if backup_dir is None:
         return result(Outcome.WOULD_ADD, proposal)
+    saved = backup_dir / doc.kind.value / path.name
     try:
-        _backup(path, backup_dir / doc.kind.value / path.name)
+        _backup(path, saved)
+    except OSError as exc:
+        return Result(doc.repo, doc.kind, doc.path, Outcome.REFUSED, proposal, f"cannot back up: {exc}", True)
+    try:
         workspace.update.replace_text(path, new)
     except OSError as exc:
-        return result(Outcome.REFUSED, proposal, f"cannot write: {exc}")
+        saved.unlink(missing_ok=True)
+        return Result(doc.repo, doc.kind, doc.path, Outcome.REFUSED, proposal, f"cannot write: {exc}", True)
     return result(Outcome.ADDED, proposal)
 
 

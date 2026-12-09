@@ -13,11 +13,12 @@ says `draft`, `approved`, `accepted`, `superseded` or `parked` (anything else, o
 
 Without `--apply` it is a dry run: one line per document says what it would add and why, and nothing
 is written. With `--apply` each original is first copied under
-`<state>/workspace-backup/<repo>/<UTC timestamp>/`, then replaced; a document that already has a
+`<state>/workspace-backup/<repo>-<hash>/<UTC timestamp>/`, then replaced; a document that already has a
 block, valid or not, is never touched. `--quiet` prints only refusals and one summary line, and
 nothing at all when there is nothing to do.
 
-Exit codes: 0 done (including nothing to do); 1 a document was refused; 2 usage error.
+Exit codes: 0 done (including nothing to do); 1 a document was refused for its content; 2 usage error;
+3 a document could not be read or written (worth retrying).
 """
 
 # doc-group: cli
@@ -25,6 +26,7 @@ Exit codes: 0 done (including nothing to do); 1 a document was refused; 2 usage 
 from __future__ import annotations
 
 import argparse
+import hashlib
 import sys
 from collections import Counter
 from datetime import datetime, timezone
@@ -61,6 +63,12 @@ def build_parser() -> argparse.ArgumentParser:
 
 def _stamp() -> str:
     return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def _backup_key(container: Path) -> str:
+    """A directory name for *container* that two same-named containers do not share."""
+    digest = hashlib.sha256(str(container.resolve()).encode()).hexdigest()[:8]
+    return f"{container.name}-{digest}"
 
 
 def _line(result: workspace.init.Result) -> str:
@@ -108,7 +116,7 @@ def main(argv: list[str] | None = None) -> int:
     results: list[workspace.init.Result] = []
     backups: list[Path] = []
     for container in _containers(args):
-        backup = (core.workbench_paths.state_dir() / BACKUP_DIRNAME / container.name / stamp) if args.apply else None
+        backup = (core.workbench_paths.state_dir() / BACKUP_DIRNAME / _backup_key(container) / stamp) if args.apply else None
         found = workspace.init.init_container(container, backup)
         results.extend(found)
         if backup is not None and any(r.outcome is workspace.init.Outcome.ADDED for r in found):
@@ -119,9 +127,12 @@ def main(argv: list[str] | None = None) -> int:
         print(_line(result), file=sys.stderr if result.outcome is workspace.init.Outcome.REFUSED else sys.stdout)
         if result.reason:
             print(f"{SCRIPT}: {result.path}: {result.reason}", file=sys.stderr)
-    if results:
+    done = [r for r in results if r.outcome is not workspace.init.Outcome.REFUSED]
+    if results and not (args.quiet and not done):
         lines = _summary(results, args.apply, backups)
         print("\n".join(lines[:1] if args.quiet else lines))
     elif not args.quiet:
         print(f"{SCRIPT}: no plan or spec lacks frontmatter")
+    if any(r.retryable for r in refused):
+        return ExitCode.CONFLICTS
     return ExitCode.FAILURE if refused else ExitCode.OK

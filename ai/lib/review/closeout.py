@@ -10,13 +10,15 @@ between. Combining `--fix --finish` works and closes out that run's deferred
 set only once each handed-back thread has an answer on GitHub; `--finish`
 refuses the summary until then.
 
-Order is the whole design here, and it is not incidental. The push goes first,
-because every surface below cites a commit and a reviewer cannot follow a SHA
-that is not on the remote. The replies go before the summary, because the
-summary reports what the replies say. The tracking issue goes before the
-summary too, for a subtler reason named on `deferred_issue.finalize_deferred`:
-the summary renders the issue link out of state that call writes. Reordering
-any of those drops a link or publishes a claim about a commit nobody can see.
+Order is the whole design here, and it is not incidental. Unanswered handbacks
+refuse before anything is pushed or written to GitHub. The push then goes
+first among the writes, because every surface below cites a commit and a
+reviewer cannot follow a SHA that is not on the remote. The replies go before
+the summary, because the summary reports what the replies say. The tracking
+issue goes before the summary too, for a subtler reason named on
+`deferred_issue.finalize_deferred`: the summary renders the issue link out of
+state that call writes. Reordering any of those drops a link or publishes a
+claim about a commit nobody can see.
 
 Layer 6, not 4, and the reason is worth stating because it was got wrong once:
 `finish_deferred_work` calls into `review.deferred_issue`, which reaches
@@ -29,6 +31,7 @@ was written.
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -48,6 +51,7 @@ import fix.tracking
 import pr.attribution
 import pr.comments
 import pr.comments_fix
+import pr.comments_state
 import pr.context
 import pr.fix_checkpoint
 import pr.history_rewrite
@@ -56,7 +60,7 @@ import pr.state
 import pr.summary_publish
 import pr.thread_replies
 from pr.comments_state import ThreadState
-from pr.fix import FixOutcome, ItemOutcome
+from pr.fix import FixOutcome, FixRecord, ItemOutcome
 from pr.thread_models import CommentItem, CommentSourceKind, PRReport, ReportThread
 import review.deferred_issue
 
@@ -114,10 +118,12 @@ def finish_deferred_work(
 ) -> bool:
     """Close out what the fix pass held back: replies, tracking issue, summary.
 
-    False once a `--track` id naming no deferred thread has been reported, or
-    a handed-back thread still has no answer on GitHub. The unanswered check
-    runs before the held-commit push and the queued replies, so a refusal
-    mutates nothing on GitHub; the caller turns that into the exit status.
+    False once a `--track` id naming no deferred thread has been reported, a
+    handed-back thread still has no answer on GitHub, or the fix commit is not
+    on the remote under `--post`. The unanswered check runs before the
+    held-commit push, verified-thread resolutions, and queued replies, so a
+    refusal mutates nothing on GitHub or origin; the caller turns that into the
+    exit status.
 
     A phase of its own rather than a tail of `--fix`, because the summary is
     withheld until the needs_human threads have been discussed — which by
@@ -141,7 +147,9 @@ def finish_deferred_work(
         core.log.error(str(exc))
         return False
     fix.resume.clear_if_adopted(ctx.target_dir)
+    boundary_repo = gh.owners.boundary_repo(ctx.repo, ctx.host)
     if state is None:
+        _resolve_verified_report_threads(report.threads, ctx.target_dir, repo=boundary_repo)
         return True
     threads_by_id = {t.id: t for t in report.threads}
     # `--track` files these later in this run; they are an answer, not a block.
@@ -160,6 +168,20 @@ def finish_deferred_work(
         return False
     pr.history_rewrite.follow_history_rewrite(state, wt_path)
     push_held_commit(state, wt_path, trail, no_push_verify=no_push_verify)
+    if core.publishing.enabled() and state.fix.fix.items:
+        block = _push_block(state.fix.fix, ctx.branch, wt_path)
+        if block:
+            pr.state.save_state(ctx.target_dir, state)
+            core.log.error(block.message)
+            return False
+    resolved_verified = _resolve_verified_report_threads(
+        report.threads, ctx.target_dir, repo=boundary_repo,
+    )
+    if resolved_verified:
+        state.comments.move_to_resolved(
+            [ThreadState.VERIFIED] * resolved_verified,
+            updated_at=pr.state.now_iso(),
+        )
     if state.fix.pr_body_pending:
         state.fix.pr_body_pending = pr.comments.deliver_pr_body(
             pr.comments.artifacts_dir(ctx.target_dir), ctx.repo, ctx.pr_number,
@@ -279,34 +301,49 @@ class PushBlock:
         )
 
 
-def unpublished_commit(
-    ctx: pr.context.ResolvedContext,
-    trail: Trail | None = None,
-    *,
-    no_push_verify: bool = False,
-) -> PushBlock | None:
-    """The commit `--finish --post` still owes the remote, if any.
+def _resolve_verified_report_threads(
+    report_threads: list[ReportThread], target_dir: Path, *, repo: str = "",
+) -> int:
+    """Resolve VERIFIED threads on GitHub during `--finish` and sync the ledger."""
+    resolved_ids: list[str] = []
+    for thread in report_threads:
+        if thread.state != ThreadState.VERIFIED or thread.is_resolved:
+            continue
+        if not pr.comments.resolve_thread(thread.id, repo=repo):
+            continue
+        thread.state = ThreadState.RESOLVED
+        thread.is_resolved = True
+        resolved_ids.append(thread.id)
+    if not resolved_ids:
+        return 0
+    core.log.info(f"Resolved {len(resolved_ids)} verified threads")
+    ledger_path = pr.comments.threads_state_path(target_dir)
+    ledger = pr.comments_state.load_state(ledger_path)
+    if ledger is not None:
+        updated = dict(ledger.threads)
+        for tid in resolved_ids:
+            if tid in updated:
+                updated[tid] = dataclasses.replace(
+                    updated[tid], state=ThreadState.RESOLVED,
+                )
+        pr.comments_state.save_state(
+            ledger_path, dataclasses.replace(ledger, threads=updated),
+        )
+    return len(resolved_ids)
 
-    Attempts the held-fix push first. Operator commits that moved HEAD past the
-    snapshot are not pushed from here — they are the operator's, and the block
-    names `pr push` instead.
-    """
-    wt = ctx.require_worktree()
-    state = pr.state.load_state(ctx.target_dir)
-    if state is None or not state.fix.fix.items:
-        return None
-    pr.history_rewrite.follow_history_rewrite(state, wt)
-    push_held_commit(state, wt, trail, no_push_verify=no_push_verify)
-    pr.state.save_state(ctx.target_dir, state)
-    record = state.fix.fix
+
+def _push_block(
+    record: FixRecord, branch: str, wt: Path,
+) -> PushBlock | None:
+    """Why `--finish --post` cannot publish this fix record yet, if at all."""
     landing = pr.attribution.landing_of(record, wt)
     if landing is pr.attribution.FixLanding.UNPUSHED:
         sha = record.commit_sha or git.client.head_sha(cwd=wt)
-        remote = git.push.remote_head(wt, ctx.branch) or ""
+        remote = git.push.remote_head(wt, branch) or ""
         return PushBlock(sha=sha, remote_sha=remote)
     if landing is pr.attribution.FixLanding.ORPHANED:
         sha = record.commit_sha or git.client.head_sha(cwd=wt)
-        remote = git.push.remote_head(wt, ctx.branch) or ""
+        remote = git.push.remote_head(wt, branch) or ""
         return PushBlock(sha=sha, remote_sha=remote, orphaned=True)
     return None
 

@@ -14,13 +14,16 @@ from conftest import commit_all, git_out, make_ctx
 from review_threads_support import _fix, _no_published_summary  # noqa: F401
 from gh.pr_data import PRData
 import cli.review_threads
-import git.client
+import git.push
 import pr.comments
 import pr.state
+import pr.summary_publish
 from pr.fix import FixOutcome, ItemOutcome, SettledBy
 from pr.state import PRIdentity, PRState
+from pr.thread_models import PRReport
 import review.closeout
 import review.comment_threads
+import review.deferred_issue
 
 
 def _item():
@@ -74,13 +77,16 @@ def test_head_moved_unpushed_is_a_push_block(tmp_path, publishing_on):
                    worktree_root=pair.work, head_sha=git_out(pair.work, "rev-parse", "HEAD").strip(),
                    target_dir=target)
     _save(pair.work, target, head_sha=snap)
-    with patch.object(review.closeout, "post_pending_fix_replies") as replies:
-        block = review.closeout.unpublished_commit(ctx)
-    assert block is not None
-    assert not block.orphaned
-    assert git.client.same_commit(block.sha, git_out(pair.work, "rev-parse", "HEAD").strip(),
-                                  cwd=pair.work)
+    with patch.object(review.closeout, "post_pending_fix_replies") as replies, \
+            patch.object(pr.comments, "resolve_thread") as resolve, \
+            patch.object(review.deferred_issue, "finalize_deferred") as issue, \
+            patch.object(pr.summary_publish, "render_deferred_summary") as summary:
+        ok = review.closeout.finish_deferred_work(ctx, PRReport())
+    assert ok is False
     replies.assert_not_called()
+    resolve.assert_not_called()
+    issue.assert_not_called()
+    summary.assert_not_called()
 
 
 def test_finish_post_refuses_before_resolving(tmp_path, publishing_on, capsys):
@@ -96,8 +102,7 @@ def test_finish_post_refuses_before_resolving(tmp_path, publishing_on, capsys):
     args = cli.review_threads.build_parser().parse_args(["--finish", "--post"])
     with patch.object(review.comment_threads, "fetch_pr_data",
                       return_value=_pr_data([_verified_thread()])), \
-            patch.object(pr.comments, "resolve_thread") as resolve, \
-            patch.object(review.closeout, "finish_deferred_work") as fin:
+            patch.object(pr.comments, "resolve_thread") as resolve:
         code = review.comment_threads.run_threads(MagicMock(), args, ctx)
     captured = capsys.readouterr()
     last = captured.err.strip().splitlines()[-1]
@@ -105,17 +110,20 @@ def test_finish_post_refuses_before_resolving(tmp_path, publishing_on, capsys):
     assert "nothing was published: push" in last
     assert captured.out.strip() == ""
     resolve.assert_not_called()
-    fin.assert_not_called()
 
 
-def test_a_pushed_commit_is_not_a_block(tmp_path, publishing_on):
+def test_a_pushed_commit_is_not_a_push_block(tmp_path, publishing_on):
     pair = remote_and_clone(tmp_path)
     tip = remote_tip(pair.origin, "feat")
     target = pair.work / "target"
     ctx = make_ctx(repo="owner/repo", branch="feat", pr_number=1,
                    worktree_root=pair.work, head_sha=tip, target_dir=target)
     _save(pair.work, target, head_sha=tip, commit_sha=tip, commit_status="pushed")
-    assert review.closeout.unpublished_commit(ctx) is None
+    with patch.object(review.closeout, "post_pending_fix_replies"), \
+            patch.object(review.deferred_issue, "finalize_deferred", return_value=True), \
+            patch.object(pr.summary_publish, "render_deferred_summary",
+                         return_value=pr.summary_publish.DeferredRender(None)):
+        assert review.closeout.finish_deferred_work(ctx, PRReport()) is True
 
 
 def _unpushed_ctx(tmp_path):
@@ -140,15 +148,13 @@ def test_already_addressed_only_at_unpushed_head_is_a_push_block(
     with patch.object(review.comment_threads, "fetch_pr_data",
                       return_value=_pr_data([])), \
             patch.object(pr.comments, "resolve_thread") as resolve, \
-            patch.object(pr.comments, "post_thread_reply") as reply, \
-            patch.object(review.closeout, "finish_deferred_work") as fin:
+            patch.object(pr.comments, "post_thread_reply") as reply:
         code = review.comment_threads.run_threads(MagicMock(), args, ctx)
     last = capsys.readouterr().err.strip().splitlines()[-1]
     assert code == 1
     assert "nothing was published: push" in last
     resolve.assert_not_called()
     reply.assert_not_called()
-    fin.assert_not_called()
 
 
 def test_a_settle_row_at_unpushed_head_is_a_push_block(
@@ -163,15 +169,13 @@ def test_a_settle_row_at_unpushed_head_is_a_push_block(
     with patch.object(review.comment_threads, "fetch_pr_data",
                       return_value=_pr_data([])), \
             patch.object(pr.comments, "resolve_thread") as resolve, \
-            patch.object(pr.comments, "post_thread_reply") as reply, \
-            patch.object(review.closeout, "finish_deferred_work") as fin:
+            patch.object(pr.comments, "post_thread_reply") as reply:
         code = review.comment_threads.run_threads(MagicMock(), args, ctx)
     last = capsys.readouterr().err.strip().splitlines()[-1]
     assert code == 1
     assert "nothing was published: push" in last
     resolve.assert_not_called()
     reply.assert_not_called()
-    fin.assert_not_called()
 
 
 def test_bare_finish_prints_no_json(tmp_path, capsys):
@@ -187,3 +191,100 @@ def test_bare_finish_prints_no_json(tmp_path, capsys):
         code = review.comment_threads.run_threads(MagicMock(), args, ctx)
     assert code == 0
     assert capsys.readouterr().out.strip() == ""
+
+
+def _handback_thread(tid="T_handback"):
+    return {
+        "id": tid, "isResolved": False, "path": "handler.go", "line": 7,
+        "comments": {"totalCount": 1, "nodes": [
+            {"id": f"c-{tid}-1", "databaseId": 2000,
+             "author": {"login": "alice"}, "body": "please discuss",
+             "createdAt": "2026-06-14T12:00:00Z"},
+        ]},
+    }
+
+
+def _held_unpushed(tmp_path, items):
+    pair, ctx, target, head = _unpushed_ctx(tmp_path)
+    _save(pair.work, target, head_sha=head, commit_sha=head,
+          commit_status="push_held", items=items)
+    return pair, ctx
+
+
+def test_unanswered_needs_human_does_not_push_or_resolve(
+    tmp_path, publishing_on,
+):
+    pair, ctx = _held_unpushed(tmp_path, [
+        ItemOutcome(
+            id="T_handback", outcome=FixOutcome.NEEDS_HUMAN,
+            summary="design call", decided_at="2026-06-14T13:00:00Z",
+        ),
+    ])
+    origin_tip = remote_tip(pair.origin, "feat")
+    args = cli.review_threads.build_parser().parse_args(["--finish", "--post"])
+    with patch.object(review.comment_threads, "fetch_pr_data",
+                      return_value=_pr_data([
+                          _handback_thread(), _verified_thread(),
+                      ])), \
+            patch.object(pr.comments, "resolve_thread") as resolve, \
+            patch.object(git.push, "push") as push:
+        code = review.comment_threads.run_threads(MagicMock(), args, ctx)
+    assert code == 1
+    push.assert_not_called()
+    resolve.assert_not_called()
+    assert remote_tip(pair.origin, "feat") == origin_tip
+
+
+def test_unanswered_declined_does_not_push_or_resolve(
+    tmp_path, publishing_on,
+):
+    pair, ctx = _held_unpushed(tmp_path, [
+        ItemOutcome(
+            id="T_handback", outcome=FixOutcome.DECLINED,
+            summary="premise is wrong", decided_at="2026-06-14T13:00:00Z",
+        ),
+    ])
+    origin_tip = remote_tip(pair.origin, "feat")
+    args = cli.review_threads.build_parser().parse_args(["--finish", "--post"])
+    with patch.object(review.comment_threads, "fetch_pr_data",
+                      return_value=_pr_data([
+                          _handback_thread(), _verified_thread(),
+                      ])), \
+            patch.object(pr.comments, "resolve_thread") as resolve, \
+            patch.object(git.push, "push") as push:
+        code = review.comment_threads.run_threads(MagicMock(), args, ctx)
+    assert code == 1
+    push.assert_not_called()
+    resolve.assert_not_called()
+    assert remote_tip(pair.origin, "feat") == origin_tip
+
+
+def test_track_covers_needs_human_and_resolves_verified(
+    tmp_path, publishing_on,
+):
+    pair = remote_and_clone(tmp_path)
+    tip = remote_tip(pair.origin, "feat")
+    target = pair.work / "target"
+    ctx = make_ctx(repo="owner/repo", branch="feat", pr_number=1,
+                   worktree_root=pair.work, head_sha=tip, target_dir=target)
+    _save(pair.work, target, head_sha=tip, commit_sha=tip, commit_status="pushed",
+          items=[ItemOutcome(
+              id="T_handback", outcome=FixOutcome.NEEDS_HUMAN,
+              summary="design call", decided_at="2026-06-14T13:00:00Z",
+          )])
+    args = cli.review_threads.build_parser().parse_args(
+        ["--finish", "--post", "--track", "T_handback"])
+    with patch.object(review.comment_threads, "fetch_pr_data",
+                      return_value=_pr_data([
+                          _handback_thread(), _verified_thread(),
+                      ])), \
+            patch.object(pr.comments, "resolve_thread", return_value=True) as resolve, \
+            patch.object(git.push, "push") as push, \
+            patch.object(review.deferred_issue, "finalize_deferred",
+                         return_value=True), \
+            patch.object(pr.summary_publish, "render_deferred_summary",
+                         return_value=pr.summary_publish.DeferredRender(None)):
+        code = review.comment_threads.run_threads(MagicMock(), args, ctx)
+    assert code == 0
+    push.assert_not_called()
+    assert [c.args[0] for c in resolve.call_args_list] == ["T_verified"]

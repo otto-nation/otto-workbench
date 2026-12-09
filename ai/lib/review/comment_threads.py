@@ -273,15 +273,6 @@ def run_threads(trail, args, ctx) -> int:
             "unreachable right now, so their last-known records are being kept "
             "rather than treated as resolved")
 
-    # Before resolve: a `--finish --post` that still owes a push must not write
-    # resolutions to GitHub and then claim nothing was published.
-    if args.finish and fetched.complete and core.publishing.enabled():
-        block = review.closeout.unpublished_commit(
-            ctx, trail, no_push_verify=args.no_push_verify)
-        if block:
-            core.log.error(block.message)
-            return 1
-
     # Sync
     threads = pr.comments.sync_threads(fetched, prior_threads, my_login)
     synced_resolved = sum(1 for t in threads.values() if t.state == ThreadState.RESOLVED)
@@ -289,11 +280,10 @@ def run_threads(trail, args, ctx) -> int:
     trail.info("sync_threads", f"{synced_resolved} resolved, {synced_open} open",
                data={"resolved": synced_resolved, "open": synced_open, "total": len(threads)})
 
-    # Resolve verified threads if requested (or as part of triage). A --finish
-    # that will refuse below because the fetch is short must refuse before
-    # this runs too — otherwise the "nothing was published" message it prints
-    # is false: GitHub already got the resolutions this loop sent.
-    if args.triage or (args.finish and fetched.complete):
+    # Resolve verified threads before triage so the agent skips them.
+    # Bare `--finish` resolves them inside `finish_deferred_work`, after the
+    # unanswered-handback check and the push gate have both passed.
+    if args.triage:
         resolved_count = resolve_verified_threads(
             threads_raw, threads, repo=gh.owners.boundary_repo(repo, ctx.host))
         if resolved_count:

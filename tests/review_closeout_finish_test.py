@@ -216,11 +216,56 @@ class TestFinishDeferredWork:
                        "createdAt": "2026-03-01T11:00:00Z"}],
         )])
         with patch.object(review.closeout, "push_held_commit") as push, \
+                patch.object(pr.comments, "resolve_thread") as resolve, \
                 patch.object(review.closeout, "post_pending_fix_replies") as replies:
             assert review.closeout.finish_deferred_work(
                 self._ctx(worktree), report) is False
         push.assert_not_called()
+        resolve.assert_not_called()
         replies.assert_not_called()
+
+    def test_unanswered_handback_does_not_resolve_a_verified_thread(self, worktree):
+        self._save(worktree, items=[ItemOutcome(
+            id="t1", outcome=FixOutcome.NEEDS_HUMAN, summary="design call",
+            decided_at="2026-03-01T12:00:00Z",
+        )], summary_deferred=True, commit_status="no_changes")
+        report = PRReport(threads=[
+            ReportThread(
+                id="t1", my_login="me",
+                comments=[{"author": {"login": "kgn"}, "body": "x",
+                           "createdAt": "2026-03-01T11:00:00Z"}],
+            ),
+            ReportThread(id="t2", my_login="me", state=ThreadState.VERIFIED),
+        ])
+        with patch.object(review.closeout, "push_held_commit") as push, \
+                patch.object(pr.comments, "resolve_thread") as resolve:
+            assert review.closeout.finish_deferred_work(
+                self._ctx(worktree), report) is False
+        push.assert_not_called()
+        resolve.assert_not_called()
+
+    def test_track_covers_needs_human_and_resolves_verified(self, worktree):
+        self._save(worktree, items=[ItemOutcome(
+            id="t1", outcome=FixOutcome.NEEDS_HUMAN, summary="design call",
+            reason="contested", decided_at="2026-03-01T12:00:00Z",
+        )], summary_deferred=True, commit_status="no_changes")
+        report = PRReport(threads=[
+            ReportThread(
+                id="t1", my_login="me",
+                comments=[{"author": {"login": "kgn"}, "body": "x",
+                           "createdAt": "2026-03-01T11:00:00Z"}],
+            ),
+            ReportThread(id="t2", my_login="me", state=ThreadState.VERIFIED),
+        ])
+        with patch.object(git.client, "head_sha", return_value="abc1234"), \
+                patch.object(pr.comments, "resolve_thread", return_value=True) as resolve, \
+                patch.object(review.deferred_issue, "finalize_deferred",
+                             return_value=True), \
+                patch.object(pr.summary_publish, "render_deferred_summary",
+                             return_value=_SUMMARY_NOT_REFUSED):
+            assert review.closeout.finish_deferred_work(
+                self._ctx(worktree), report, track=frozenset({"t1"})) is True
+        assert [c.args[0] for c in resolve.call_args_list] == ["t2"]
 
     def test_unanswered_declined_returns_false_and_posts_nothing(self, worktree):
         self._save(worktree, items=[ItemOutcome(

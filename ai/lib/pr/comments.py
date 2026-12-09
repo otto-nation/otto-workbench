@@ -87,7 +87,7 @@ import core.log
 import core.publishing
 from pr.comments_state import ThreadRecord, ThreadState
 from core.proc import CmdResult
-from gh.pr_data import PRData
+from gh.pr_data import PRData, is_bot_author
 from gh.pr_pages import ThreadSet, fetch_review_threads
 from core.text import relative_time
 
@@ -683,7 +683,7 @@ def fetch_issue_comments(
         user = user_obj.get("login", "")
         if not include_self and user.lower() == my_login_lower:
             continue
-        if user_obj.get("type") == "Bot":
+        if is_bot_author(user_obj):
             continue
         result.append({
             "id": c.get("id"),

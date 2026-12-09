@@ -13,7 +13,7 @@ if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
 from core.proc import CmdResult
-from gh.pr_data import PRData, fetch_pr_data
+from gh.pr_data import PRData, fetch_pr_data, is_bot_author
 from gh.pr_pages import GQL_COMMITS_LIMIT, GQL_REVIEWS_LIMIT, GQL_THREAD_COMMENTS_LIMIT
 from pr_pages_support import _GQL_FAILED, _make_thread, _review_threads_node
 
@@ -556,3 +556,15 @@ class TestFetchPrData:
         pd = fetch_pr_data("owner/repo", "1")
         assert [t["id"] for t in pd.review_threads] == ["PRT_1", "PRT_2"]
         assert mock_gql.call_args_list[1].kwargs["variables"]["endCursor"] == "cur1"
+
+
+def test_is_bot_author_reads_typename_suffix_and_configured_logins():
+    assert is_bot_author({"login": "codecov", "__typename": "Bot"})
+    assert is_bot_author({"login": "codecov", "is_bot": True})
+    assert is_bot_author({"login": "codecov", "type": "Bot"})
+    assert is_bot_author({"login": "dependabot[bot]"})
+    assert is_bot_author({"login": "linear", "__typename": "User"})
+    assert is_bot_author({"login": "renovate", "__typename": "User"},
+                         extra_logins=("Renovate",))
+    assert not is_bot_author({"login": "alice", "__typename": "User"})
+    assert not is_bot_author({"login": "renovate", "__typename": "User"})

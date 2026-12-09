@@ -23,12 +23,13 @@ nor plan a step for one it would drop.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import gh.pr_pages
 import pr.published_record
-from gh.pr_data import PRData
+from gh.pr_data import PRData, configured_bot_logins, is_bot_author
 from pr.comments import compute_thread_state
 from pr.comments_state import ThreadState
 
@@ -62,7 +63,7 @@ COMMENTS_NODE_FIELDS = f"""
   baseRefName
   reviewThreads(first: {gh.pr_pages.GQL_THREADS_LIMIT}) {{
     nodes {{ id isResolved comments(last: {THREAD_COMMENTS}) {{
-      nodes {{ createdAt lastEditedAt author {{ login }} }} }} }}
+      nodes {{ createdAt lastEditedAt author {{ login __typename }} }} }} }}
   }}
   reviews(last: {gh.pr_pages.GQL_REVIEWS_LIMIT}) {{
     nodes {{ databaseId state body minimizedReason submittedAt lastEditedAt author {{ login __typename }} }}
@@ -219,8 +220,52 @@ class OwedFeedback:
         return ", ".join(parts)
 
 
-def owed_feedback(pr_data: PRData, settled: set[str],
-                  seen: "CommentsSummary | None") -> OwedFeedback:
+def _thread_is_bot_only(
+    thread: dict, viewer: str, extra_logins: Collection[str],
+) -> bool:
+    """True when every non-viewer comment is from a bot, and at least one is.
+
+    A thread stub with no comments is not bot-only: fixtures and truncated
+    nodes would otherwise vanish from standup and from `pr batch` alike.
+    """
+    me = viewer.lower()
+    others = []
+    for comment in (thread.get("comments") or {}).get("nodes") or []:
+        author = comment.get("author") or {}
+        login = author.get("login", "") if isinstance(author, dict) else ""
+        if isinstance(login, str) and login.lower() == me:
+            continue
+        others.append(author)
+    return bool(others) and all(
+        is_bot_author(author, extra_logins=extra_logins) for author in others
+    )
+
+
+def _thread_owed(
+    thread: dict, settled: set[str], viewer: str, *,
+    include_bot_threads: bool, extra_logins: Collection[str],
+) -> bool:
+    if thread.get("id") in settled:
+        return False
+    state = compute_thread_state(
+        (thread.get("comments") or {}).get("nodes") or [],
+        bool(thread.get("isResolved")), viewer,
+    )
+    if state in (ThreadState.RESOLVED, ThreadState.ADDRESSED):
+        return False
+    if not include_bot_threads and _thread_is_bot_only(
+            thread, viewer, extra_logins):
+        return False
+    return True
+
+
+def owed_feedback(
+    pr_data: PRData, settled: set[str],
+    seen: "CommentsSummary | None",
+    *,
+    include_bot_threads: bool = True,
+    bot_logins: Collection[str] | None = None,
+) -> OwedFeedback:
     """What `pr comments` would find to answer on the PR *pr_data* describes.
 
     *settled* is the thread ids a recorded fix outcome already settled, and
@@ -228,27 +273,35 @@ def owed_feedback(pr_data: PRData, settled: set[str],
     run, which leaves every top-level comment unseen. Reads `pr_data`'s review
     threads (``id``, ``isResolved``, comment nodes), reviews and issue comments.
     A thread whose last word is ours (ADDRESSED) is not owed, matching triage.
+    Bot-only threads stay owed unless *include_bot_threads* is false (standup).
     """
     seen_bodies = seen.seen_review_body_comments if seen is not None else {}
     seen_comments = seen.seen_issue_comments if seen is not None else {}
     me = pr_data.viewer_login
+    extras = (
+        configured_bot_logins() if bot_logins is None
+        else frozenset(login.lower() for login in bot_logins)
+    )
     answered = answered_review_body_ids(pr_data)
     return OwedFeedback(
-        threads=sum(1 for t in pr_data.review_threads
-                    if t.get("id") not in settled
-                    and compute_thread_state(
-                        (t.get("comments") or {}).get("nodes") or [],
-                        bool(t.get("isResolved")), me,
-                    ) not in (ThreadState.RESOLVED, ThreadState.ADDRESSED)),
-        review_bodies=sum(1 for c in pr_data.review_body_comments(me)
-                          if not is_seen(c, seen_bodies) and c["id"] not in answered),
-        issue_comments=sum(1 for c in pr_data.non_self_issue_comments(me)
-                           if not is_seen(c, seen_comments)),
+        threads=sum(1 for t in pr_data.review_threads if _thread_owed(
+            t, settled, me, include_bot_threads=include_bot_threads,
+            extra_logins=extras,
+        )),
+        review_bodies=sum(
+            1 for c in pr_data.review_body_comments(me, extra_logins=extras)
+            if not is_seen(c, seen_bodies) and c["id"] not in answered),
+        issue_comments=sum(
+            1 for c in pr_data.non_self_issue_comments(me, extra_logins=extras)
+            if not is_seen(c, seen_comments)),
     )
 
 
 def comments_need(
     node: dict, viewer: str, state: "PRState | None",
+    *,
+    include_bot_threads: bool = True,
+    bot_logins: Collection[str] | None = None,
 ) -> OwedFeedback:
     """Whether `pr comments` would find feedback to answer on *node*'s PR.
 
@@ -265,7 +318,9 @@ def comments_need(
     )
     return owed_feedback(
         data, _settled_from(state, data.review_threads, viewer),
-        state.comments if state is not None else None)
+        state.comments if state is not None else None,
+        include_bot_threads=include_bot_threads, bot_logins=bot_logins,
+    )
 
 
 def _settled_from(

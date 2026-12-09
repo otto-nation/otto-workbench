@@ -21,6 +21,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any
 
 import gh.client
+import gh.pr_data
 import gh.run_reads
 import pr.ci_need
 import pr.owed_feedback
@@ -55,7 +56,6 @@ _OPEN_JSON = (
     "reviewDecision,url,additions,deletions,"
     "author,latestReviews,comments"
 )
-_BOT_LOGINS = frozenset({"linear", "gemini-code-assist", "github-actions"})
 _APPROVED_REVIEW = frozenset({"APPROVED"})
 _COMMENT_REVIEW = frozenset({"COMMENTED", "CHANGES_REQUESTED"})
 _DISMISSED_REVIEW = frozenset({"DISMISSED"})
@@ -392,7 +392,7 @@ def _logins(
         author = entry.get("author")
         login = _author_login(author)
         key = login.lower()
-        if not login or key in seen or _is_bot_author(author, login):
+        if not login or key in seen or gh.pr_data.is_bot_author(author):
             continue
         seen.add(key)
         out.append(login)
@@ -404,20 +404,6 @@ def _author_login(author: object) -> str:
         login = author.get("login") or ""
         return login if isinstance(login, str) else ""
     return author if isinstance(author, str) else ""
-
-
-def _is_bot_author(author: object, login: str) -> bool:
-    if isinstance(author, dict):
-        if author.get("__typename") == "Bot":
-            return True
-        if author.get("is_bot") is True:
-            return True
-    return _is_bot(login)
-
-
-def _is_bot(login: str) -> bool:
-    lower = login.lower()
-    return lower.endswith("[bot]") or lower in _BOT_LOGINS
 
 
 def _fail_name(check: dict[str, Any]) -> str | None:
@@ -547,14 +533,17 @@ def _feedback_by_pr(org: str) -> dict[tuple[str, int], _PrFeedback]:
             break
         after = cursor
     out: dict[tuple[str, int], _PrFeedback] = {}
+    configured = gh.pr_data.configured_bot_logins()
     for node in nodes:
         number = node.get("number")
         repo = ((node.get("repository") or {}).get("nameWithOwner") or "")
         if not isinstance(number, int) or not isinstance(repo, str) or not repo:
             continue
         owed = pr.owed_feedback.comments_need(
-            node, viewer, _local_state(repo, node.get("headRefName")))
-        bots = _node_bot_logins(node)
+            node, viewer, _local_state(repo, node.get("headRefName")),
+            include_bot_threads=False, bot_logins=configured,
+        )
+        bots = _node_bot_logins(node) | configured
         if owed.owed or bots:
             out[(repo, number)] = _PrFeedback(
                 owed=owed.describe() if owed.owed else "",

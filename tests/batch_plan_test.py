@@ -62,6 +62,19 @@ def test_comments_not_needed_when_every_open_thread_is_settled(monkeypatch):
     assert batch.plan.comments_need(node, "me", None).needed is False
 
 
+def test_comments_need_still_owes_a_bot_only_thread():
+    node = _threads_node({
+        "id": "T1", "isResolved": False,
+        "comments": {"nodes": [
+            {"author": {"login": "codecov", "__typename": "Bot"},
+             "createdAt": "2026-01-01T00:00:00Z"},
+        ]},
+    })
+    need = batch.plan.comments_need(node, "me", None)
+    assert need.needed is True
+    assert need.reason == "1 unresolved thread"
+
+
 def test_plan_search_fields_are_the_comments_need_fragment():
     """The planner must not grow a second copy of the node comments_need reads."""
     assert pr.owed_feedback.COMMENTS_NODE_FIELDS in batch.plan._PR_FIELDS

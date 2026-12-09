@@ -164,6 +164,7 @@ GITHUB_SSH_443_KEY = "github.ssh_over_443"
 # Which GitHub owners are ours, grouped. Read by gh.owners from the global file
 # alone — see GitHubConfig.owners for why the merged config is never asked.
 GITHUB_OWNERS_KEY = "github.owners"
+GITHUB_BOT_LOGINS_KEY = "github.bot_logins"
 REVIEW_ONCE_EXCEPT_KEY = "review.once_except"
 # Read from bash rather than written: prune-caches asks for these through
 # wb_config_get. lib/constants.sh spells the same strings, and tests/config.bats
@@ -499,6 +500,10 @@ class GitHubConfig:
     itself ours. ``gh.owners.OwnerMap.load`` therefore reads the global file
     directly; the value this field carries after ``load_config`` merges the
     scopes is for display and is never consulted for the decision.
+
+    ``bot_logins`` names User-account bots GraphQL still types as ``User``.
+    Global only: standup inventories an org from no repo in particular, and a
+    cloned ``.workbench.yml`` must not be able to silence human reviewers.
     """
 
     ssh_over_443: bool = field(
@@ -527,6 +532,16 @@ class GitHubConfig:
             "it decides which repositories an agent may post to, and a repo's"
             " .workbench.yml is read by everyone who clones it — an upstream"
             " clone could otherwise declare itself ours",
+        )},
+    )
+
+    bot_logins: list[str] = field(
+        default_factory=list,
+        metadata={"scope": ScopeRule(
+            frozenset({GLOBAL_SCOPE}),
+            "standup inventories PRs across an org from no repo in particular,"
+            " and a repo's .workbench.yml is read by everyone who clones it —"
+            " an upstream clone could otherwise silence human reviewers",
         )},
     )
 

@@ -200,6 +200,7 @@ Every key any of them accepts:
 | `github.ssh_over_443` | boolean | `false` |
 | `github.host` | string | — |
 | `github.owners` | map of string to list of string | `{}` |
+| `github.bot_logins` | list of string | `[]` |
 | `rebase.regenerate` | list of string | `[]` |
 | `rebase.squash` | `auto`, `always`, `never` | `auto` |
 | `fix.verify_command` | string | — |
@@ -249,6 +250,8 @@ Every key any of them accepts:
 `fix.verify_progress_interval` may only be written at container, project scope: it paces heartbeats for this repo's own checks, beside the timeout it reports against.
 
 `fix.verify_timeout` may only be written at container, project scope: it bounds this repo's own checks, and the budget that is generous for one repo's selected tests cuts another's off mid-run.
+
+`github.bot_logins` may only be written at global scope: standup inventories PRs across an org from no repo in particular, and a repo's .workbench.yml is read by everyone who clones it — an upstream clone could otherwise silence human reviewers.
 
 `github.host` may only be written at container, project scope: it describes which GitHub instance this repo is served by, which is a fact about the repo rather than the machine — a machine-wide value would key every other repo on this instance too.
 

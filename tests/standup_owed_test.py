@@ -64,6 +64,74 @@ def _thread_node(number=1, repo="acme/r", **overlay):
     return node
 
 
+def test_gather_bot_only_thread_is_not_comments_needing_address(monkeypatch):
+    monkeypatch.setattr(gh.client, "json_out", _open_green_json_out)
+    monkeypatch.setattr(
+        gh.client, "graphql",
+        lambda *a, **k: _gql_search([_thread_node(
+            reviewThreads={"nodes": [{
+                "id": "T1", "isResolved": False,
+                "comments": {"nodes": [
+                    {"author": {"login": "codecov", "__typename": "Bot"},
+                     "createdAt": "2026-01-01T00:00:00Z"},
+                ]},
+            }]},
+        )]),
+    )
+    payload = gather("acme", "ada", 7, now=_NOW)
+    assert payload["buckets"]["comments_needing_address"] == []
+    assert [r["number"] for r in payload["buckets"]["ready_for_review"]] == [1]
+    assert payload["buckets"]["ready_for_review"][0]["owed"] == ""
+
+
+def test_gather_configured_user_bot_thread_is_not_comments_needing_address(
+    monkeypatch,
+):
+    monkeypatch.setattr(
+        "gh.pr_data.configured_bot_logins", lambda: frozenset({"renovate"}),
+    )
+    monkeypatch.setattr(gh.client, "json_out", _open_green_json_out)
+    monkeypatch.setattr(
+        gh.client, "graphql",
+        lambda *a, **k: _gql_search([_thread_node(
+            reviewThreads={"nodes": [{
+                "id": "T1", "isResolved": False,
+                "comments": {"nodes": [
+                    {"author": {"login": "renovate", "__typename": "User"},
+                     "createdAt": "2026-01-01T00:00:00Z"},
+                ]},
+            }]},
+        )]),
+    )
+    payload = gather("acme", "ada", 7, now=_NOW)
+    assert payload["buckets"]["comments_needing_address"] == []
+    assert [r["number"] for r in payload["buckets"]["ready_for_review"]] == [1]
+
+
+def test_gather_mixed_human_and_bot_thread_is_comments_needing_address(
+    monkeypatch,
+):
+    monkeypatch.setattr(gh.client, "json_out", _open_green_json_out)
+    monkeypatch.setattr(
+        gh.client, "graphql",
+        lambda *a, **k: _gql_search([_thread_node(
+            reviewThreads={"nodes": [{
+                "id": "T1", "isResolved": False,
+                "comments": {"nodes": [
+                    {"author": {"login": "alice", "__typename": "User"},
+                     "createdAt": "2026-01-01T00:00:00Z"},
+                    {"author": {"login": "codecov", "__typename": "Bot"},
+                     "createdAt": "2026-01-02T00:00:00Z"},
+                ]},
+            }]},
+        )]),
+    )
+    payload = gather("acme", "ada", 7, now=_NOW)
+    rows = payload["buckets"]["comments_needing_address"]
+    assert [r["number"] for r in rows] == [1]
+    assert rows[0]["owed"] == "1 unresolved thread"
+
+
 def test_gather_unresolved_thread_is_comments_needing_address(monkeypatch):
     monkeypatch.setattr(gh.client, "json_out", _open_green_json_out)
     monkeypatch.setattr(

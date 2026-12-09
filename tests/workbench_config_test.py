@@ -99,6 +99,19 @@ def test_self_effort_is_on_the_key_surface():
     assert config.workbench_config.defines_key("review.self_effort")
 
 
+def test_github_bot_logins_is_on_the_key_surface():
+    assert config.workbench_config.defines_key(
+        config.workbench_config.GITHUB_BOT_LOGINS_KEY)
+
+
+def test_github_bot_logins_loads_as_a_list(roots):
+    config_root, project = roots
+    _write(config_root / "config.yml", "github:\n  bot_logins: [renovate]\n")
+    assert config.workbench_config.load_config(project).github.bot_logins == [
+        "renovate",
+    ]
+
+
 def test_once_except_is_on_the_key_surface():
     assert config.workbench_config.defines_key(
         config.workbench_config.REVIEW_ONCE_EXCEPT_KEY)

@@ -292,6 +292,12 @@
               "type": "string"
             }
           }
+        },
+        "bot_logins": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },

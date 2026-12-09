@@ -83,7 +83,7 @@ _THREAD_NODE_FIELDS = f"""
             nodes {{
               id
               databaseId
-              author {{ login }}
+              author {{ login __typename }}
               body
               createdAt
               lastEditedAt
@@ -128,7 +128,7 @@ query($threadId: ID!, $endCursor: String) {{
         nodes {{
           id
           databaseId
-          author {{ login }}
+          author {{ login __typename }}
           body
           createdAt
           lastEditedAt

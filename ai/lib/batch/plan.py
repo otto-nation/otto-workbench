@@ -25,7 +25,7 @@ from __future__ import annotations
 import json
 import os
 import secrets
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -496,13 +496,14 @@ def _drop_repo_refs(repo_dir: str, namespace: str) -> bool:
     return False
 
 
-def comments_need(node: dict, viewer: str, state: pr.state.PRState | None) -> StepNeed:
+def comments_need(node: dict, viewer: str, state: pr.state.PRState | None,
+                  *, bot_logins: Collection[str] | None = None) -> StepNeed:
     """Whether `pr comments` would find feedback to answer on *node*'s PR.
 
     The answer is `pr.owed_feedback.comments_need`'s, so the planner, standup
     and `pr comments` cannot disagree about what is owed.
     """
-    owed = pr.owed_feedback.comments_need(node, viewer, state)
+    owed = pr.owed_feedback.comments_need(node, viewer, state, bot_logins=bot_logins)
     if not owed.owed:
         return StepNeed(False, "no unresolved threads or unanswered comments")
     return StepNeed(True, owed.describe())
@@ -590,7 +591,8 @@ def _row(node: dict, repo_dir: str, repo: str, local_head: str = "",
          ref_namespace: str = "", viewer: str = "",
          remote_heads: dict[str, str] | None = None, repo_key: str = "",
          steps: frozenset[Step] | None = None,
-         once_except: Sequence[str] | None = None) -> PlanRow:
+         once_except: Sequence[str] | None = None,
+         *, bot_logins: Collection[str] | None = None) -> PlanRow:
     """One plan row; *steps* limits which needs are judged (None is every step).
 
     A rebase need left out is never computed, so a plan that does not ask for
@@ -627,7 +629,8 @@ def _row(node: dict, repo_dir: str, repo: str, local_head: str = "",
         needs={step: judge() for step, judge in (
             (Step.REBASE, lambda: rebase(RebaseWhen.CONFLICTS)),
             (Step.CI, lambda: FORK_NEED if fork else ci_step_need(ci_state)),
-            (Step.COMMENTS, lambda: comments_need(node, viewer, state)),
+            (Step.COMMENTS, lambda: comments_need(node, viewer, state,
+                                                  bot_logins=bot_logins)),
             (Step.REVIEW, lambda: review_need(_review_file(repo, branch), head,
                                               local_head=local_head, repo=repo,
                                               once_except=once_except)),
@@ -674,7 +677,9 @@ def rows_from_search(data: dict, repo_dirs: dict[str, str],
     viewer = (data.get("viewer") or {}).get("login", "")
     heads: dict[str, dict[str, str]] = {}
     keys: dict[str, str] = {}
-    once_except = config.workbench_config.load_config_or_default().review.once_except
+    cfg = config.workbench_config.load_config_or_default()
+    once_except = cfg.review.once_except
+    bot_logins = frozenset(login.lower() for login in cfg.github.bot_logins if login)
     rows = []
     for n in (data.get("search") or {}).get("nodes") or []:
         name = (n.get("repository") or {}).get("nameWithOwner") or ""
@@ -689,7 +694,7 @@ def rows_from_search(data: dict, repo_dirs: dict[str, str],
             n, repo_dir, slug, heads[repo_dir].get(n.get("headRefName", ""), ""),
             (namespaces or {}).get(repo_dir, ""), viewer,
             (remote_heads or {}).get(repo_dir), repo_key=keys[repo_dir], steps=steps,
-            once_except=once_except))
+            once_except=once_except, bot_logins=bot_logins))
     return sorted(rows, key=lambda r: (r.repo, r.pr))
 
 

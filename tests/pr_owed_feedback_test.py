@@ -2,6 +2,7 @@
 
 import sys
 from pathlib import Path
+from unittest.mock import patch
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LIB_DIR = REPO_ROOT / "ai" / "lib"
@@ -220,6 +221,53 @@ def test_an_edited_review_body_is_owed_again():
     assert owed_feedback(data, set(), seen).review_bodies == 1
 
 
+def test_a_bot_only_thread_is_owed_by_default():
+    data = _data(threads=[_thread("T1", [
+        _tcomment("codecov"),
+    ])])
+    data.review_threads[0]["comments"]["nodes"][0]["author"]["__typename"] = "Bot"
+    assert owed_feedback(data, set(), None, bot_logins=()) == OwedFeedback(threads=1)
+
+
+def test_standup_drops_a_bot_only_thread():
+    data = _data(threads=[_thread("T1", [
+        _tcomment("codecov"),
+    ])])
+    data.review_threads[0]["comments"]["nodes"][0]["author"]["__typename"] = "Bot"
+    assert owed_feedback(
+        data, set(), None, include_bot_threads=False, bot_logins=(),
+    ) == OwedFeedback()
+
+
+def test_a_configured_user_account_bot_thread_is_bot_only():
+    data = _data(threads=[_thread("T1", [_tcomment("renovate")])])
+    data.review_threads[0]["comments"]["nodes"][0]["author"]["__typename"] = "User"
+    assert owed_feedback(
+        data, set(), None, include_bot_threads=False, bot_logins=("renovate",),
+    ) == OwedFeedback()
+    assert owed_feedback(
+        data, set(), None, include_bot_threads=True, bot_logins=("renovate",),
+    ) == OwedFeedback(threads=1)
+
+
+def test_a_mixed_human_and_bot_thread_stays_human_owed():
+    data = _data(threads=[_thread("T1", [
+        _tcomment("alice"),
+        _tcomment("codecov"),
+    ])])
+    data.review_threads[0]["comments"]["nodes"][1]["author"]["__typename"] = "Bot"
+    assert owed_feedback(
+        data, set(), None, include_bot_threads=False, bot_logins=(),
+    ) == OwedFeedback(threads=1)
+
+
+def test_a_commentless_thread_stub_is_not_bot_only():
+    data = _data(threads=[{"id": "T1", "isResolved": False}])
+    assert owed_feedback(
+        data, set(), None, include_bot_threads=False, bot_logins=(),
+    ) == OwedFeedback(threads=1)
+
+
 def test_describe_names_each_kind_and_nothing_when_none_is_owed():
     assert OwedFeedback().describe() == "" and not OwedFeedback().owed
     assert OwedFeedback(threads=2, review_bodies=1, issue_comments=3).describe() == (
@@ -241,12 +289,52 @@ def _node(*, threads=(), reviews=(), comments=()):
     }
 
 
+def test_search_and_thread_fields_ask_for_comment_author_typename():
+    assert "author { login __typename }" in pr.owed_feedback.COMMENTS_NODE_FIELDS
+    import gh.pr_pages
+    assert "author { login __typename }" in gh.pr_pages._THREAD_NODE_FIELDS
+    assert "author { login __typename }" in gh.pr_pages._THREAD_COMMENTS_QUERY
+
+
 def test_comments_need_unwraps_a_search_node():
     """Nested reviewThreads.nodes, not a flat list — that is the search shape."""
     owed = pr.owed_feedback.comments_need(
         _node(threads=[{"id": "T1", "isResolved": False}]), "me", None)
     assert owed == OwedFeedback(threads=1)
     assert owed.describe() == "1 unresolved thread"
+
+
+def test_answered_review_body_ids_excludes_configured_bot_logins():
+    data = _data(reviews=[
+        _review(1, login="renovate", typename="User",
+                edited="2026-01-01T00:00:00Z"),
+        _review(2, login="alice", typename="User",
+                edited="2026-01-01T00:00:00Z"),
+    ])
+    with patch("gh.pr_data.configured_bot_logins", return_value=frozenset({"renovate"})):
+        assert pr.owed_feedback.answered_review_body_ids(data) == set()
+    loads = []
+
+    def _load():
+        loads.append(1)
+        return frozenset({"renovate"})
+
+    with patch("pr.owed_feedback.configured_bot_logins", side_effect=_load):
+        with patch("gh.pr_data.configured_bot_logins", side_effect=_load):
+            owed_feedback(data, set(), None, bot_logins=frozenset({"renovate"}))
+    assert loads == []
+
+
+def test_empty_viewer_does_not_skip_null_author_in_bot_only_check():
+    data = _data(threads=[_thread("T1", [
+        {"author": {"login": "codecov", "__typename": "Bot"},
+         "createdAt": "2026-01-01T00:00:00Z", "body": "x"},
+        {"author": None, "createdAt": "2026-01-01T00:00:00Z", "body": "x"},
+    ])])
+    data.viewer_login = ""
+    assert owed_feedback(
+        data, set(), None, include_bot_threads=False, bot_logins=(),
+    ) == OwedFeedback(threads=1)
 
 
 def test_comments_need_reads_seen_from_state():

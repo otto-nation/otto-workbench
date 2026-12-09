@@ -62,6 +62,19 @@ def test_comments_not_needed_when_every_open_thread_is_settled(monkeypatch):
     assert batch.plan.comments_need(node, "me", None).needed is False
 
 
+def test_comments_need_still_owes_a_bot_only_thread():
+    node = _threads_node({
+        "id": "T1", "isResolved": False,
+        "comments": {"nodes": [
+            {"author": {"login": "codecov", "__typename": "Bot"},
+             "createdAt": "2026-01-01T00:00:00Z"},
+        ]},
+    })
+    need = batch.plan.comments_need(node, "me", None)
+    assert need.needed is True
+    assert need.reason == "1 unresolved thread"
+
+
 def test_plan_search_fields_are_the_comments_need_fragment():
     """The planner must not grow a second copy of the node comments_need reads."""
     assert pr.owed_feedback.COMMENTS_NODE_FIELDS in batch.plan._PR_FIELDS
@@ -113,6 +126,40 @@ def test_review_not_needed_at_same_head_even_abbreviated(tmp_path):
 def test_search_query_scopes_to_me_open_and_each_repo():
     assert batch.plan.search_query(["o/a", "o/b"]) == \
         "is:pr is:open author:@me archived:false repo:o/a repo:o/b"
+
+
+def test_rows_from_search_loads_config_once_for_multiple_prs(monkeypatch):
+    from types import SimpleNamespace
+    loads = []
+
+    def _load():
+        loads.append(1)
+        return SimpleNamespace(
+            review=SimpleNamespace(once_except=[]),
+            github=SimpleNamespace(bot_logins=["renovate"]),
+        )
+
+    monkeypatch.setattr(batch.plan.config.workbench_config, "load_config_or_default", _load)
+    monkeypatch.setattr(batch.plan, "pr_state", lambda repo_dir, branch: None)
+    monkeypatch.setattr(batch.plan, "_review_file", lambda repo, branch: Path("/nonexistent"))
+    node = {
+        "number": 1, "title": "t", "isDraft": False, "headRefName": "b",
+        "headRefOid": "sha", "mergeStateStatus": "CLEAN",
+        "repository": {"nameWithOwner": "o/a"},
+        "reviewThreads": {"nodes": []},
+        "reviews": {"nodes": [
+            {"databaseId": 11, "state": "COMMENTED", "body": "bump",
+             "minimizedReason": None,
+             "author": {"login": "renovate", "__typename": "User"},
+             "submittedAt": "2026-01-01T00:00:00Z"},
+        ]},
+        "comments": {"nodes": []},
+    }
+    other = dict(node, number=2)
+    data = {"viewer": {"login": "me"}, "search": {"nodes": [node, other]}}
+    rows = batch.plan.rows_from_search(data, {"o/a": "/repos/a"}, steps=frozenset({Step.COMMENTS}))
+    assert len(loads) == 1
+    assert all(not r.needs[Step.COMMENTS].needed for r in rows)
 
 
 def test_rows_from_search_maps_nodes_and_drops_unknown_repos(monkeypatch):

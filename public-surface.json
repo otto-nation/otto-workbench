@@ -94,6 +94,7 @@
     "config:fix.verify_progress_interval",
     "config:fix.verify_timeout",
     "config:github",
+    "config:github.bot_logins",
     "config:github.host",
     "config:github.owners",
     "config:github.ssh_over_443",

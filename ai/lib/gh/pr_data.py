@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Collection
 from dataclasses import dataclass, field
 
 import gh.client
@@ -26,6 +27,42 @@ from gh.types import PRContext
 
 
 REVIEW_STATE_PENDING = "PENDING"
+
+# GitHub Apps set __typename to Bot. Some review bots still ship as User
+# accounts; these logins (and github.bot_logins) cover that gap.
+_BUILTIN_BOT_LOGINS = frozenset({"linear", "gemini-code-assist", "github-actions"})
+
+
+def is_bot_author(author: object, *, extra_logins: Collection[str] = ()) -> bool:
+    """Whether *author* is a bot, from GraphQL/REST shape or a known login."""
+    login = ""
+    if isinstance(author, dict):
+        if author.get("__typename") == "Bot":
+            return True
+        if author.get("is_bot") is True:
+            return True
+        if author.get("type") == "Bot":
+            return True
+        found = author.get("login") or ""
+        login = found if isinstance(found, str) else ""
+    elif isinstance(author, str):
+        login = author
+    if not login:
+        return False
+    lower = login.lower()
+    if lower.endswith("[bot]"):
+        return True
+    extras = {name.lower() for name in extra_logins}
+    return lower in _BUILTIN_BOT_LOGINS or lower in extras
+
+
+def configured_bot_logins() -> frozenset[str]:
+    """Lower-cased ``github.bot_logins`` from the global config."""
+    import config.workbench_config
+    cfg = config.workbench_config.load_config_or_default()
+    return frozenset(
+        login.lower() for login in cfg.github.bot_logins if login
+    )
 
 
 # ── Consolidated GraphQL PR data ───────────────────────────────────────────
@@ -173,7 +210,9 @@ class PRData:
                 by_user[user] = {"user": user, "state": state, "submitted_at": submitted}
         return list(by_user.values())
 
-    def review_body_comments(self, my_login: str) -> list[dict]:
+    def review_body_comments(
+        self, my_login: str, *, extra_logins: Collection[str] | None = None,
+    ) -> list[dict]:
         """Non-self, non-bot reviews with substantive body text.
 
         Pending and dismissed reviews are omitted. ``[{id, user, body, state,
@@ -184,6 +223,7 @@ class PRData:
         does not move the review, so id alone cannot: see
         `cli.review_threads`, which keys seen-ness on both.
         """
+        extras = configured_bot_logins() if extra_logins is None else extra_logins
         my_lower = my_login.lower()
         results = []
         for r in self.reviews:
@@ -191,7 +231,7 @@ class PRData:
             login = author.get("login", "")
             if login.lower() == my_lower:
                 continue
-            if author.get("__typename") == "Bot":
+            if is_bot_author(author, extra_logins=extras):
                 continue
             state = r.get("state", "")
             if state in ("PENDING", "DISMISSED"):
@@ -213,12 +253,15 @@ class PRData:
             })
         return results
 
-    def non_self_issue_comments(self, my_login: str) -> list[dict]:
+    def non_self_issue_comments(
+        self, my_login: str, *, extra_logins: Collection[str] | None = None,
+    ) -> list[dict]:
         """Issue-level comments excluding my_login and bots.
 
         ``[{id, user, body, created_at, last_edited_at}]``. See
         `review_body_comments` for why the edit stamp travels with the id.
         """
+        extras = configured_bot_logins() if extra_logins is None else extra_logins
         my_lower = my_login.lower()
         results = []
         for c in self.issue_comments:
@@ -226,7 +269,7 @@ class PRData:
             login = author.get("login", "")
             if login.lower() == my_lower:
                 continue
-            if author.get("__typename") == "Bot":
+            if is_bot_author(author, extra_logins=extras):
                 continue
             results.append({
                 "id": c.get("databaseId"),

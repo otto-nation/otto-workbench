@@ -10782,7 +10782,7 @@ workspace-doc-check --workspace DIR --path FILE < content
 ```
 
 Reads the content a Write is about to put at FILE from stdin. FILE is judged only when it
-is a `.md` directly inside `DIR/plans` or `DIR/specs` (`core.workspace_docs.kind_of`);
+is a `.md` directly inside `DIR/plans`, `DIR/specs` or their `archive/` (`core.workspace_docs.kind_of`);
 anything else is none of this command's business and passes. Both write guards call it
 with the workspace `resolve-workspace` printed, so neither restates the contract.
 

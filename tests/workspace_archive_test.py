@@ -93,6 +93,15 @@ def test_a_live_and_an_archived_document_of_one_name_are_two_documents(container
     assert [(d.archived, d.meta.status.value) for d in docs] == [(False, "draft"), (True, "parked")]
 
 
+def test_a_name_shared_by_a_live_and_an_archived_plan_links_its_spec_once(container):
+    put(container, "specs", "x-design.md", block("draft"))
+    put(container, "plans", "same.md", block("draft", "spec: x-design.md"))
+    put(container, "plans", "same.md", block("shipped", "spec: x-design.md", "pr: 7", branch="isaac/x"), archived=True)
+    docs = workspace.listing.list_container(container).docs
+    (spec,) = [d for d in docs if d.name == "x-design.md"]
+    assert spec.linked_plans == ("same.md",)
+
+
 def test_an_unreadable_archive_is_one_error_and_the_live_documents_still_list(container):
     if os.geteuid() == 0:
         pytest.skip("root reads any dir")
@@ -104,6 +113,20 @@ def test_an_unreadable_archive_is_one_error_and_the_live_documents_still_list(co
     finally:
         archive.chmod(0o755)
     assert ([d.name for d in found.docs], [Path(e.path).name for e in found.errors]) == (["live.md"], ["archive"])
+
+
+def test_a_move_that_cannot_remove_the_original_leaves_one_copy(container, monkeypatch):
+    path = put(container, "plans", "a.md", block("parked"))
+    real = Path.unlink
+
+    def refuse_original(self, missing_ok=False):
+        if self == path:
+            raise PermissionError("denied")
+        real(self, missing_ok=missing_ok)
+    monkeypatch.setattr(Path, "unlink", refuse_original)
+    (result,) = workspace.archive.archive_paths([path], apply=True)
+    assert result.outcome is Outcome.REFUSED
+    assert (path.exists(), (container / "workspace" / "plans" / "archive" / "a.md").exists()) == (True, False)
 
 
 def test_workspace_list_archived_flag_adds_them_to_the_json(container):
@@ -206,6 +229,18 @@ def test_a_document_archived_in_the_same_call_is_not_named_as_quoting(container)
     plan = put(container, "plans", "x.md", block("shipped", "pr: 3", branch="isaac/x") + "Spec: specs/x-design.md\n")
     (spec_result, plan_result) = workspace.archive.archive_paths([spec, plan], apply=False)
     assert (spec_result.stale_refs, plan_result.stale_refs) == ((), ())
+
+
+def test_a_document_leaving_one_workspace_does_not_hide_a_stale_quote_in_another(tmp_path):
+    for repo in ("a", "b"):
+        (tmp_path / repo / "workspace" / "plans").mkdir(parents=True)
+        (tmp_path / repo / "workspace" / "specs").mkdir()
+    moved = tmp_path / "a" / "workspace" / "plans" / "x.md"
+    moved.write_text(block("parked"))
+    (tmp_path / "a" / "workspace" / "plans" / "z.md").write_text(block("draft") + "see plans/x.md\n")
+    (tmp_path / "b" / "workspace" / "plans" / "z.md").write_text(block("parked"))
+    results = workspace.archive.archive_paths([moved, tmp_path / "b" / "workspace" / "plans" / "z.md"], apply=False)
+    assert results[0].stale_refs == ("plans/z.md",)
 
 
 def test_finished_is_every_live_shipped_or_superseded_document(container):

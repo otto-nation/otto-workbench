@@ -116,10 +116,15 @@ def _one(path: Path, apply: bool) -> Result:
         dest.parent.mkdir(exist_ok=True)
         # link fails if dest appeared since the check above; rename would silently replace it.
         os.link(path, dest)
-        path.unlink()
     except FileExistsError:
         return refused(f"{dest} already exists", status.value)
     except OSError as exc:
+        return refused(f"cannot move: {exc}", status.value)
+    try:
+        path.unlink()
+    except OSError as exc:
+        # Leave one copy, not two: the document stays where it was.
+        dest.unlink(missing_ok=True)
         return refused(f"cannot move: {exc}", status.value)
     return Result(str(dest), Outcome.MOVED, "", status.value, stale)
 

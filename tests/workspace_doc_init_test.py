@@ -261,6 +261,13 @@ def test_an_archived_document_that_says_approved_is_not_believed_and_says_why():
     assert (found.status, found.basis, found.quote) == (Status.PARKED, Basis.ARCHIVED, "approved")
 
 
+def test_a_container_named_specs_does_not_make_a_plans_error_a_specs_error(tmp_path):
+    container = tmp_path / "specs"
+    assert not workspace.init._in_specs(container, str(container / "workspace" / "plans"))
+    assert workspace.init._in_specs(container, str(container / "workspace" / "specs"))
+    assert workspace.init._in_specs(container, str(container / "workspace" / "specs" / "archive"))
+
+
 def test_quiet_prints_one_summary_line_and_nothing_when_there_is_nothing_to_do(container, tmp_path):
     write(container, "plans", "a.md", LEGACY)
     write(container, "plans", "b.md", LEGACY)

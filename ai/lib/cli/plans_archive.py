@@ -1,8 +1,8 @@
-"""``workspace-doc-archive`` — move finished plans and specs into `archive/`.
+"""``plans archive`` — move finished plans and specs into `archive/`.
 
 ```
-workspace-doc-archive [--apply] FILE...
-workspace-doc-archive [--apply] --finished [--repo-dir DIR | --all]
+plans archive [--apply] FILE...
+plans archive [--apply] --finished [--repo-dir DIR | --all]
 ```
 
 Moves each plan or spec FILE into the `archive/` directory under its kind (`plans/x.md` to
@@ -13,7 +13,7 @@ frontmatter meets the contract and whose status is `shipped`, `superseded` or `p
 refused by name, and the rest still move.
 
 Without `--apply` it is a dry run: one line per document says what would move, and nothing does. The move
-is a rename, so frontmatter, bytes and modification time are unchanged; `workspace-list --archived`
+is a rename, so frontmatter, bytes and modification time are unchanged; `plans list --archived`
 shows the result. A live document that quotes a moved document's `<kind>/<name>` path is named on stderr,
 since it now points at the old place.
 
@@ -34,11 +34,11 @@ import workspace.archive
 import workspace.listing
 from core.exit_codes import ExitCode
 
-SCRIPT = "workspace-doc-archive"
+SCRIPT = "plans archive"
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """The workspace-doc-archive parser, for `main` and prose-ref validation."""
+    """The plans archive parser, for `main` and prose-ref validation."""
     parser = argparse.ArgumentParser(
         prog=SCRIPT,
         description="Move finished plans and specs into archive/.",

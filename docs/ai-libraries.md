@@ -10155,13 +10155,39 @@ the id in either. Claude's root is ``$CLAUDE_CONFIG_DIR`` else ``~/.claude``.
 
 Exit codes: 0 done; 1 no such session, or not running here; 2 usage.
 
-### cli/plans_archive.py
+### cli/plans.py
 
-``workspace-doc-archive`` — move finished plans and specs into `archive/`.
+``plans`` — the plans and specs in a repository's workspace, behind one command.
 
 ```
-workspace-doc-archive [--apply] FILE...
-workspace-doc-archive [--apply] --finished [--repo-dir DIR | --all]
+plans list | set | init | archive | check [flags]
+```
+
+`plans <command> --help` prints that command's own flags. Each command is the module named
+`cli.plans_<command>`: it keeps its own parser, exit codes and output, and this module only
+picks the one the first argument names and hands it the rest. A command's module is imported
+when it is chosen, so `plans check` — which the edit guards run on every write into a plan or
+spec — does not pay for the other four.
+
+- `list` reads the plans and specs and their frontmatter (`workspace.listing`).
+- `set` moves the documents naming a branch to a status and PR (`workspace.update`).
+- `init` gives documents written before the contract a frontmatter block.
+- `archive` moves finished documents into `archive/` (`workspace.archive`).
+- `check` judges a document's frontmatter before it is written, for both write guards.
+
+`core.workspace_docs` owns the frontmatter contract all five read. `reference_shape` assembles
+the usage line and flag tables from each command's own parser, so a flag added to one reaches
+the registry's rendering and `docs/tools.md` with no edit here.
+
+Exit codes: 0 done; 2 no command or an unknown one; otherwise the chosen command's own.
+
+### cli/plans_archive.py
+
+``plans archive`` — move finished plans and specs into `archive/`.
+
+```
+plans archive [--apply] FILE...
+plans archive [--apply] --finished [--repo-dir DIR | --all]
 ```
 
 Moves each plan or spec FILE into the `archive/` directory under its kind (`plans/x.md` to
@@ -10172,7 +10198,7 @@ frontmatter meets the contract and whose status is `shipped`, `superseded` or `p
 refused by name, and the rest still move.
 
 Without `--apply` it is a dry run: one line per document says what would move, and nothing does. The move
-is a rename, so frontmatter, bytes and modification time are unchanged; `workspace-list --archived`
+is a rename, so frontmatter, bytes and modification time are unchanged; `plans list --archived`
 shows the result. A live document that quotes a moved document's `<kind>/<name>` path is named on stderr,
 since it now points at the old place.
 
@@ -10180,10 +10206,10 @@ Exit codes: 0 done (including nothing to do); 1 a document was refused; 2 usage 
 
 ### cli/plans_check.py
 
-``workspace-doc-check`` — judge a plan or spec's frontmatter before it is written.
+``plans check`` — judge a plan or spec's frontmatter before it is written.
 
 ```
-workspace-doc-check --workspace DIR --path FILE < content
+plans check --workspace DIR --path FILE < content
 ```
 
 Reads the content a Write is about to put at FILE from stdin. FILE is judged only when it
@@ -10198,10 +10224,10 @@ Exit codes:
 
 ### cli/plans_init.py
 
-``workspace-doc-init`` — give plans and specs written before the frontmatter contract their block.
+``plans init`` — give plans and specs written before the frontmatter contract their block.
 
 ```
-workspace-doc-init [--repo-dir DIR | --all] [--apply] [--quiet]
+plans init [--repo-dir DIR | --all] [--apply] [--quiet]
 ```
 
 Finds every plan and spec in the workspace of the repository `DIR` belongs to (default: the current
@@ -10223,10 +10249,10 @@ Exit codes: 0 done (including nothing to do); 1 a document was refused for its c
 
 ### cli/plans_list.py
 
-``workspace-list`` — the plans and specs in repository workspaces, with their metadata.
+``plans list`` — the plans and specs in repository workspaces, with their metadata.
 
 ```
-workspace-list [--repo-dir DIR | --all] [--archived] [--json]
+plans list [--repo-dir DIR | --all] [--archived] [--json]
 ```
 
 Lists every plan and spec directly in `<container>/workspace/{plans,specs}` for the repository
@@ -10245,10 +10271,10 @@ Exit codes: 0 listed (possibly nothing, and possibly with `errors`); 2 usage err
 
 ### cli/plans_set.py
 
-``workspace-doc-set`` — move the plans and specs that name a branch to a new status and PR.
+``plans set`` — move the plans and specs that name a branch to a new status and PR.
 
 ```
-workspace-doc-set --branch BRANCH [--status STATUS] [--pr N] [--repo-dir DIR]
+plans set --branch BRANCH [--status STATUS] [--pr N] [--repo-dir DIR]
 ```
 
 Finds every plan and spec in the workspace of the repository `DIR` belongs to (default: the

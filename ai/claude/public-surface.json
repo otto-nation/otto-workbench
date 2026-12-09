@@ -26,6 +26,7 @@
     "command:otto-queue",
     "command:owners-check",
     "command:pi-sessions",
+    "command:plans",
     "command:pr",
     "command:pr-describe",
     "command:promote-scan",

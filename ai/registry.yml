@@ -133,6 +133,14 @@ tools:
     visibility: brief
     description: "Locate a repo's architecture.md (committed .agents/architecture.md or private <container>/architecture.md), or print the target path for a chosen mode"
 
+  - name: plans
+    parser: cli.plans:reference_shape
+    permission: ["Bash(plans list:*)", "Bash(plans set:*)"]
+    visibility: full
+    usage_mode: help
+    description: "The plans and specs in a repository's workspace — list them with their frontmatter status, branch and PR, move the documents naming a branch to a status and PR, give older ones a frontmatter block, archive finished ones, and judge a document before it is written"
+    when_to_use: "Reading what plans and specs exist and where each stands (`plans list --all --json`, read by the Plans herdr panel); recording that a PR opened or merged (`plans set --branch B --status in-progress --pr N`, `plans set --branch B --status shipped`); moving finished documents into archive/ (`plans archive --finished`, a dry run until `--apply`). `plans init` and `plans check` are run by a migration and by the write guards"
+
   - name: workspace-list
     parser: cli.plans_list:build_parser
     permission: true

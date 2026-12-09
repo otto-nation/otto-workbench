@@ -1,4 +1,4 @@
-"""Tests for workspace-list (ai/lib/workspace/listing.py + ai/lib/cli/plans_list.py)."""
+"""Tests for plans list (ai/lib/workspace/listing.py + ai/lib/cli/plans_list.py)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LIB_DIR = REPO_ROOT / "ai" / "lib"
-BIN = REPO_ROOT / "ai" / "bin" / "workspace-list"
+BIN = REPO_ROOT / "ai" / "bin" / "plans"
 
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
@@ -189,7 +189,7 @@ def test_cli_prints_json_for_a_repo_dir(container):
     put(container, "plans/2026-01-02-a.md", block("draft", "n/a") + "\n# A\n")
 
     done = subprocess.run(
-        [str(BIN), "--repo-dir", str(container / "main"), "--json"],
+        [str(BIN), "list", "--repo-dir", str(container / "main"), "--json"],
         capture_output=True, text=True, check=False, env=GIT_ENV,
     )
 
@@ -204,7 +204,7 @@ def test_cli_prints_a_line_per_document_without_json(container):
     put(container, "specs/2026-01-02-b.md", "# bad\n")
 
     done = subprocess.run(
-        [str(BIN), "--repo-dir", str(container / "main")],
+        [str(BIN), "list", "--repo-dir", str(container / "main")],
         capture_output=True, text=True, check=False, env=GIT_ENV,
     )
 
@@ -216,7 +216,7 @@ def test_cli_prints_a_line_per_document_without_json(container):
 
 
 def test_cli_refuses_both_scopes_at_once():
-    done = subprocess.run([str(BIN), "--all", "--repo-dir", "."], capture_output=True, text=True, check=False)
+    done = subprocess.run([str(BIN), "list", "--all", "--repo-dir", "."], capture_output=True, text=True, check=False)
 
     assert done.returncode == 2
 
@@ -231,7 +231,7 @@ def test_bare_container_and_its_workspace_dir_resolve_with_a_cold_cache(containe
 
 
 def test_cli_rejects_a_missing_repo_dir(tmp_path):
-    proc = subprocess.run([sys.executable, str(BIN), "--repo-dir", str(tmp_path / "nope")],
+    proc = subprocess.run([sys.executable, str(BIN), "list", "--repo-dir", str(tmp_path / "nope")],
                           capture_output=True, text=True)
     assert proc.returncode != 0
 

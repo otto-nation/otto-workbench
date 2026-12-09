@@ -1,4 +1,4 @@
-"""Tests for workspace-doc-init (ai/lib/workspace/legacy.py, init.py, ai/lib/cli/plans_init.py)."""
+"""Tests for plans init (ai/lib/workspace/legacy.py, init.py, ai/lib/cli/plans_init.py)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ from workspace_support import GIT_ENV, make_container, reset_workspace
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LIB_DIR = REPO_ROOT / "ai" / "lib"
-BIN = REPO_ROOT / "ai" / "bin" / "workspace-doc-init"
+BIN = REPO_ROOT / "ai" / "bin" / "plans"
 
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
@@ -44,7 +44,7 @@ def write(container: Path, kind: str, name: str, text: str | bytes) -> Path:
 
 def run_cli(container: Path, tmp_path: Path, *args: str) -> subprocess.CompletedProcess:
     env = {**GIT_ENV, "WORKBENCH_STATE_DIR": str(tmp_path / "state")}
-    return subprocess.run([str(BIN), "--repo-dir", str(container / "main"), *args],
+    return subprocess.run([str(BIN), "init", "--repo-dir", str(container / "main"), *args],
                           capture_output=True, text=True, env=env)
 
 
@@ -275,7 +275,7 @@ def test_quiet_prints_one_summary_line_and_nothing_when_there_is_nothing_to_do(c
     first = run_cli(container, tmp_path, "--apply", "--quiet")
     second = run_cli(container, tmp_path, "--apply", "--quiet")
 
-    assert first.stdout.strip() == "workspace-doc-init: 2 without frontmatter given a block"
+    assert first.stdout.strip() == "plans init: 2 without frontmatter given a block"
     assert (second.returncode, second.stdout, second.stderr) == (0, "", "")
 
 
@@ -293,18 +293,18 @@ def test_an_ordinary_clone_has_no_workspace_and_is_not_an_error(tmp_path):
     clone.mkdir()
     subprocess.run(["git", "init", "-q", str(clone)], check=True, env=GIT_ENV)
 
-    out = subprocess.run([str(BIN), "--repo-dir", str(clone)], capture_output=True, text=True, env=GIT_ENV)
+    out = subprocess.run([str(BIN), "init", "--repo-dir", str(clone)], capture_output=True, text=True, env=GIT_ENV)
 
-    assert (out.returncode, out.stdout.strip()) == (0, "workspace-doc-init: no plan or spec lacks frontmatter")
+    assert (out.returncode, out.stdout.strip()) == (0, "plans init: no plan or spec lacks frontmatter")
 
 
 def test_usage_errors_exit_two_and_version_prints(tmp_path):
-    missing = subprocess.run([str(BIN), "--repo-dir", str(tmp_path / "nope")], capture_output=True, text=True)
-    both = subprocess.run([str(BIN), "--all", "--repo-dir", str(tmp_path)], capture_output=True, text=True)
-    version = subprocess.run([str(BIN), "-V"], capture_output=True, text=True)
+    missing = subprocess.run([str(BIN), "init", "--repo-dir", str(tmp_path / "nope")], capture_output=True, text=True)
+    both = subprocess.run([str(BIN), "init", "--all", "--repo-dir", str(tmp_path)], capture_output=True, text=True)
+    version = subprocess.run([str(BIN), "init", "-V"], capture_output=True, text=True)
 
     assert (missing.returncode, both.returncode, version.returncode) == (2, 2, 0)
-    assert version.stdout.startswith("workspace-doc-init")
+    assert version.stdout.startswith("plans init")
 
 
 def test_a_failed_backup_is_reported_as_one_and_is_retryable(container, tmp_path):

@@ -1,4 +1,4 @@
-"""Tests for workspace-doc-set (ai/lib/workspace/update.py + ai/lib/cli/plans_set.py)."""
+"""Tests for plans set (ai/lib/workspace/update.py + ai/lib/cli/plans_set.py)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import pytest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LIB_DIR = REPO_ROOT / "ai" / "lib"
-BIN = REPO_ROOT / "ai" / "bin" / "workspace-doc-set"
+BIN = REPO_ROOT / "ai" / "bin" / "plans"
 
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
@@ -67,7 +67,7 @@ def write(container: Path, kind: str, name: str, *lines: str, body: str = "\n# T
 
 
 def run_cli(container: Path, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run([str(BIN), "--repo-dir", str(container / "main"), *args],
+    return subprocess.run([str(BIN), "set", "--repo-dir", str(container / "main"), *args],
                           capture_output=True, text=True, env=GIT_ENV)
 
 
@@ -173,7 +173,7 @@ def test_cli_says_when_no_document_names_the_branch(container):
     result = run_cli(container, "--branch", "feat/none", "--pr", "7")
 
     assert result.returncode == 0
-    assert result.stdout == "workspace-doc-set: no plan or spec names branch feat/none\n"
+    assert result.stdout == "plans set: no plan or spec names branch feat/none\n"
 
 
 def test_cli_exits_1_and_names_the_refused_file(container):
@@ -200,7 +200,7 @@ def test_cli_in_an_ordinary_clone_says_so_and_exits_0(tmp_path):
     clone.mkdir()
     git("init", "-q", cwd=clone)
 
-    result = subprocess.run([str(BIN), "--repo-dir", str(clone), "--branch", "feat/x", "--pr", "7"],
+    result = subprocess.run([str(BIN), "set", "--repo-dir", str(clone), "--branch", "feat/x", "--pr", "7"],
                             capture_output=True, text=True, env=GIT_ENV)
 
     assert result.returncode == 0
@@ -217,7 +217,7 @@ def test_cli_usage_errors_exit_2_in_an_ordinary_clone(tmp_path):
     git("init", "-q", cwd=clone)
 
     for args in (["--branch", "not-created", "--pr", "7"], ["--branch", "feat/x"]):
-        result = subprocess.run([str(BIN), "--repo-dir", str(clone), *args],
+        result = subprocess.run([str(BIN), "set", "--repo-dir", str(clone), *args],
                                 capture_output=True, text=True, env=GIT_ENV)
         assert result.returncode == 2
 

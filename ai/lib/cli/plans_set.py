@@ -1,7 +1,7 @@
-"""``workspace-doc-set`` — move the plans and specs that name a branch to a new status and PR.
+"""``plans set`` — move the plans and specs that name a branch to a new status and PR.
 
 ```
-workspace-doc-set --branch BRANCH [--status STATUS] [--pr N] [--repo-dir DIR]
+plans set --branch BRANCH [--status STATUS] [--pr N] [--repo-dir DIR]
 ```
 
 Finds every plan and spec in the workspace of the repository `DIR` belongs to (default: the
@@ -32,7 +32,7 @@ import workspace.listing
 import workspace.update
 from core.exit_codes import ExitCode
 
-SCRIPT = "workspace-doc-set"
+SCRIPT = "plans set"
 
 
 def _pr_number(text: str) -> int:
@@ -42,7 +42,7 @@ def _pr_number(text: str) -> int:
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """The workspace-doc-set parser, for `main` and prose-ref validation."""
+    """The plans set parser, for `main` and prose-ref validation."""
     parser = argparse.ArgumentParser(
         prog=SCRIPT, description="Set the status and PR of the plans and specs naming a branch.",
     )

@@ -133,6 +133,9 @@ NO_DEPS_TESTS = {
     # A paused-rebase repo builder for the topology, context and state suites:
     # conftest and git only, and the suites importing it carry the deps.
     "tests/git_topology_support.py",
+    # A bare-repo container with a workspace for the workspace suites: git and
+    # stdlib only, and the suites importing it carry the deps.
+    "tests/workspace_support.py",
     # Spawn-race helper for the signal-relay suite; stdlib only, and the suite
     # importing it carries the deps.
     "tests/signal_relay_support.py",

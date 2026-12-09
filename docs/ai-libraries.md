@@ -7892,7 +7892,7 @@ filename, its first heading, its checkbox counts — so a lister shows them with
 a second copy that could disagree.
 
 Public: `Kind`, `Status`, `DocMeta`, `Problem`, `Parsed`, `Tasks`, `Derived`, `WORKSPACE_DIRNAME`,
-`parse`, `kind_of`, `derive`.
+`FRONTMATTER_DELIMITER`, `NOT_APPLICABLE`, `parse`, `kind_of`, `derive`, `lacks_frontmatter`.
 
 ### fix/baseline.py
 
@@ -9661,6 +9661,43 @@ Where a knowledge base lives on disk, and what marks one as such.
 
 What a knowledge base reports about itself: status, findings, index.
 
+### workspace/init.py
+
+Give the plans and specs written before the frontmatter contract the block they lack.
+
+`init_container(container, backup_dir)` finds every plan and spec in the container's workspace that
+does not open with a frontmatter block, asks `workspace.legacy` what it can honestly say about it,
+and either reports that (`backup_dir` None: a dry run, nothing read for writing) or prepends the
+block. The block is `status`, `branch: n/a` and, for a plan that names an existing spec, `spec`.
+
+A document that already opens with a block is never touched, valid or not: its block is something
+the author wrote, and only a missing one can be added without overwriting it. Before a file changes
+its original bytes are copied under `backup_dir`, because the workspace is outside every checkout and
+git cannot give them back; a file that cannot be backed up is left as it was. The new text is judged
+by `core.workspace_docs.parse` before it is written, the contract the write guards enforce, and
+replaced atomically through `workspace.update.replace_text`.
+
+Public: `Outcome`, `Result`, `init_container`.
+
+### workspace/legacy.py
+
+What a plan or spec written before the frontmatter contract says about itself.
+
+`propose(kind, text, spec_names)` reads the top of such a document and answers the frontmatter it
+would be given: a `status`, and for a plan the `spec` it names. Pure — text in, `Proposal` out.
+
+Only evidence counts. A `Status:` line whose first word is `draft`, `approved`, `accepted`,
+`superseded` or `parked` is believed, unless the rest of the line also says the work was done
+(`approved; implemented on branch x`), in which case the two disagree and neither is trusted. Anything
+else — no status line, or one that opens with other words — is `parked`: the one status that claims
+neither open work nor finished work. `shipped` and `in-progress` are never proposed, since the
+contract wants a branch (and a PR) for them and a legacy document gives none that can be relied on.
+
+A plan's `spec` is taken from its `Spec:` line only when exactly one filename on that line is a
+spec that exists; a line naming none, or several, or a path outside the workspace, sets nothing.
+
+Public: `Basis`, `Proposal`, `propose`.
+
 ### workspace/listing.py
 
 The plans and specs in each repository's workspace, with their metadata.
@@ -9695,7 +9732,7 @@ leaves that file untouched and says why. A
 file is replaced atomically, keeping its mode. A sentinel branch (`not-created`, `n/a`) names
 no branch and would match every draft, so it is refused rather than searched for.
 
-Public: `Edit`, `Outcome`, `Update`, `set_fields`, `validate`.
+Public: `Edit`, `Outcome`, `Update`, `set_fields`, `validate`, `replace_text`.
 
 ## Command entry points
 
@@ -10668,6 +10705,30 @@ Exit codes:
   0  FILE is not a plan or spec, or its frontmatter is valid
   4  refused: stderr names each problem and shows a valid block
   2  usage error (argparse's code); a guard must not read this as a refusal
+
+### cli/workspace_doc_init.py
+
+``workspace-doc-init`` — give plans and specs written before the frontmatter contract their block.
+
+```
+workspace-doc-init [--repo-dir DIR | --all] [--apply] [--quiet]
+```
+
+Finds every plan and spec in the workspace of the repository `DIR` belongs to (default: the current
+directory) or, with `--all`, of every repository registered on this machine, that does not open with
+a frontmatter block, and prepends one: a `status` read from the document's own `Status:` line when it
+says `draft`, `approved`, `accepted`, `superseded` or `parked` (anything else, or no line, is `parked`),
+`branch: n/a`, and for a plan the `spec` its `Spec:` line names when that spec exists.
+`workspace.legacy` decides the values and `workspace.init` writes them.
+
+Without `--apply` it is a dry run: one line per document says what it would add and why, and nothing
+is written. With `--apply` each original is first copied under
+`<state>/workspace-backup/<repo>-<hash>/<UTC timestamp>/`, then replaced; a document that already has a
+block, valid or not, is never touched. `--quiet` prints only refusals and one summary line, and
+nothing at all when there is nothing to do.
+
+Exit codes: 0 done (including nothing to do); 1 a document was refused for its content; 2 usage error;
+75 a document could not be read, backed up or written (a later run may get past it).
 
 ### cli/workspace_doc_set.py
 

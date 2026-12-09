@@ -72,9 +72,17 @@ export function sessionBlock(primary) {
   return primary.worktree ? null : `no worktree holds ${primary.branch}`;
 }
 
+// A plan that names a spec the workspace does not hold is valid but points nowhere; say so, since
+// the row would otherwise just lack an Open spec button with nothing explaining why.
+function missingSpecOf(item) {
+  const plan = item.plan;
+  return plan?.spec_exists === false ? [`${plan.name}: spec ${plan.spec} is not in the workspace`] : [];
+}
+
 function problemsOf(item) {
   return [item.plan, item.spec].filter(Boolean)
-    .flatMap((d) => (d.problems ?? []).map((p) => `${d.name}: ${p.message}`));
+    .flatMap((d) => (d.problems ?? []).map((p) => `${d.name}: ${p.message}`))
+    .concat(missingSpecOf(item));
 }
 
 function progressText(plan) {

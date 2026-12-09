@@ -118,6 +118,17 @@ _js() {
   [ "$output" = '[null,false,["a.md: no frontmatter"]]' ]
 }
 
+@test "rowModel: a plan naming a spec the workspace does not hold says so; one whose spec exists does not" {
+  _js '
+    const lost = p.rowModel({ plan: plan({ status: "approved", branch: "n/a", spec: "gone.md", spec_exists: false }), spec: null }, NOW);
+    const found = p.rowModel({ plan: plan({ status: "approved", branch: "n/a", spec: "s.md", spec_exists: true }), spec: spec({ name: "s.md" }) }, NOW);
+    const none = p.rowModel({ plan: plan({ status: "approved", branch: "n/a" }), spec: null }, NOW);
+    out([lost.problems, lost.specPath, found.problems, none.problems]);
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '[["a.md: spec gone.md is not in the workspace"],null,[],[]]' ]
+}
+
 @test "groupsOf: invalid first, then in-progress, approved, draft, parked; newest first within a status" {
   _js '
     const docs = [

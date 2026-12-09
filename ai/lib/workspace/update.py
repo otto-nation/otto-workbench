@@ -11,7 +11,7 @@ leaves that file untouched and says why. A
 file is replaced atomically, keeping its mode. A sentinel branch (`not-created`, `n/a`) names
 no branch and would match every draft, so it is refused rather than searched for.
 
-Public: `Edit`, `Outcome`, `Update`, `set_fields`, `validate`.
+Public: `Edit`, `Outcome`, `Update`, `set_fields`, `validate`, `replace_text`.
 """
 
 # doc-group: platform
@@ -86,7 +86,7 @@ def _apply(doc: workspace.listing.Doc, edit: Edit) -> Update:
     if new == text:
         return Update(doc.path, Outcome.UNCHANGED)
     try:
-        _replace(path, new)
+        replace_text(path, new)
     except OSError as exc:
         return Update(doc.path, Outcome.REFUSED, f"cannot write: {exc}")
     return Update(doc.path, Outcome.UPDATED)
@@ -113,7 +113,7 @@ def _rewritten(text: str, edit: Edit) -> str:
     return "".join(lines)
 
 
-def _replace(path: Path, text: str) -> None:
+def replace_text(path: Path, text: str) -> None:
     """Write *text* over *path* through a sibling temp file, keeping the file's mode."""
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f"{path.name}.", suffix=".tmp")
     try:

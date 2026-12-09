@@ -619,14 +619,14 @@ _scan_take_single() {
     _SCAN_LINE_UNPARSED=1
     _scan_st+="$scan_rest"
     _scan_sq+="$scan_rest"
-    _scan_ph+="$scan_rest"
+    _scan_ph+="$scan_rest"; _scan_ph_stmt+="$scan_rest"
     _scan_stmt+="$scan_rest"
     _SCAN_TAKEN=${#scan_rest}
     return 0
   fi
   content="${scan_rest:1}"
   content="${content%%\'*}"
-  _scan_ph+="QUOTEDARG"
+  _scan_ph+="QUOTEDARG"; _scan_ph_stmt+="QUOTEDARG"
   _scan_stmt+="'$content'"
   _SCAN_TAKEN=$((${#content} + 2))
 }
@@ -666,14 +666,14 @@ _scan_take_double() {
     _SCAN_LINE_UNPARSED=1
     _scan_st+="$scan_rest"
     _scan_sq+="$scan_rest"
-    _scan_ph+="$scan_rest"
+    _scan_ph+="$scan_rest"; _scan_ph_stmt+="$scan_rest"
     _scan_stmt+="$scan_rest"
     _SCAN_TAKEN=${#scan_rest}
     return 0
   fi
   content="${scan_rest:0:$((_SCAN_CLOSE + 1))}"
   _scan_sq+="$content"
-  _scan_ph+="QUOTEDARG"
+  _scan_ph+="QUOTEDARG"; _scan_ph_stmt+="QUOTEDARG"
   _scan_stmt+="$content"
   _SCAN_TAKEN=$((_SCAN_CLOSE + 1))
 }
@@ -685,7 +685,7 @@ _scan_take_escape() {
   if ((${#scan_rest} == 1)); then
     _scan_st+="$_SCAN_BACKSLASH"
     _scan_sq+="$_SCAN_BACKSLASH"
-    _scan_ph+="$_SCAN_BACKSLASH"
+    _scan_ph+="$_SCAN_BACKSLASH"; _scan_ph_stmt+="$_SCAN_BACKSLASH"
     _scan_stmt+="$_SCAN_BACKSLASH"
     _SCAN_TAKEN=1
     return 0
@@ -693,7 +693,7 @@ _scan_take_escape() {
   content="${scan_rest:1:1}"
   _scan_st+="$content"
   _scan_sq+="${scan_rest:0:2}"
-  _scan_ph+="$content"
+  _scan_ph+="$content"; _scan_ph_stmt+="$content"
   _scan_stmt+="${scan_rest:0:2}"
   _SCAN_TAKEN=2
 }
@@ -705,7 +705,7 @@ _scan_take_operator() {
   if _scan_is_separator "$op" && ! { [[ "$op" == '&' ]] && [[ "$prev_op" == *'>'* ]]; }; then
     # An `&` belonging to a redirect is not a separator: `2>&1` would otherwise
     # shatter the statement it sits inside into fragments.
-    SCAN_STATEMENTS+=("$_scan_stmt")
+    SCAN_STATEMENTS+=("$_scan_stmt"); SCAN_PH_STATEMENTS+=("$_scan_ph_stmt")
     # Whether this statement feeds the next one. `|` is a statement separator
     # like the others, so a pipeline arrives here as several statements; this is
     # what lets the test-pipe rule put one back together without splitting on a
@@ -715,9 +715,9 @@ _scan_take_operator() {
     else
       SCAN_PIPED+=(0)
     fi
-    _scan_stmt=""
+    _scan_stmt=""; _scan_ph_stmt=""
   else
-    _scan_stmt+="$op"
+    _scan_stmt+="$op"; _scan_ph_stmt+="$op"
   fi
   _scan_st+="$op"
   _scan_sq+="$op"
@@ -729,7 +729,7 @@ _scan_line() {
   local scan_rest="$1"
   local prev_op="" head ch
   local -i line_first=${#SCAN_STATEMENTS[@]}
-  _scan_stmt=""
+  _scan_stmt=""; _scan_ph_stmt=""
 
   while [[ -n "$scan_rest" ]]; do
     # Everything up to the next character that could mean something is content.
@@ -737,7 +737,7 @@ _scan_line() {
     if [[ -n "$head" ]]; then
       _scan_st+="$head"
       _scan_sq+="$head"
-      _scan_ph+="$head"
+      _scan_ph+="$head"; _scan_ph_stmt+="$head"
       _scan_stmt+="$head"
       scan_rest="${scan_rest:${#head}}"
       # A redirect's `&` is only attached across whitespace-free text, so any
@@ -758,7 +758,7 @@ _scan_line() {
         else
           _scan_st+="$ch"
           _scan_sq+="$ch"
-          _scan_ph+="$ch"
+          _scan_ph+="$ch"; _scan_ph_stmt+="$ch"
           _scan_stmt+="$ch"
           _SCAN_TAKEN=1
         fi ;;
@@ -766,7 +766,7 @@ _scan_line() {
     scan_rest="${scan_rest:$_SCAN_TAKEN}"
   done
 
-  SCAN_STATEMENTS+=("$_scan_stmt")
+  SCAN_STATEMENTS+=("$_scan_stmt"); SCAN_PH_STATEMENTS+=("$_scan_ph_stmt")
   SCAN_PIPED+=(0)
 
   (( _SCAN_LINE_UNPARSED )) || return 0
@@ -780,7 +780,7 @@ _scan_line() {
   #
   # Mirrors the same fallback in ai/pi/extensions/_shared/statements.ts, and the
   # corpus test in tests/pi_extensions_testpipe.bats requires the two to agree.
-  SCAN_STATEMENTS=("${SCAN_STATEMENTS[@]:0:$line_first}")
+  SCAN_STATEMENTS=("${SCAN_STATEMENTS[@]:0:$line_first}"); SCAN_PH_STATEMENTS=("${SCAN_PH_STATEMENTS[@]:0:$line_first}")
   SCAN_PIPED=("${SCAN_PIPED[@]:0:$line_first}")
   # Walked rather than split on IFS, because the separator run has to be read as
   # well as cut on: a run holding `|` is a pipe, and dropping that made
@@ -795,7 +795,7 @@ _scan_line() {
       run+="${fallback_rest:0:1}"
       fallback_rest="${fallback_rest:1}"
     done
-    SCAN_STATEMENTS+=("$piece")
+    SCAN_STATEMENTS+=("$piece"); SCAN_PH_STATEMENTS+=("$piece")
     if [[ "$run" == *'|'* ]]; then
       SCAN_PIPED+=(1)
     else
@@ -812,7 +812,7 @@ _scan() {
   _scan_st=""
   _scan_sq=""
   _scan_ph=""
-  SCAN_STATEMENTS=()
+  SCAN_STATEMENTS=(); SCAN_PH_STATEMENTS=()
   SCAN_PIPED=()
 
   while IFS= read -r line; do
@@ -921,6 +921,31 @@ fi
 if _command_might_write_github; then
   _owner_boundary_refusal
   [[ -z "$OWNER_BOUNDARY_REFUSAL" ]] || block "$OWNER_BOUNDARY_REFUSAL"
+fi
+
+# First non-exempt pr/review in SCAN_PH_STATEMENTS. Quoted spans are QUOTEDARG.
+_foreground_pr_program() {
+  local stmt word prog; local -a words
+  FOREGROUND_PR_PROGRAM=""
+  for stmt in "${SCAN_PH_STATEMENTS[@]}"; do
+    read -ra words <<< "$stmt"; prog=
+    for word in "${words[@]}"; do
+      word="${word#(}"
+      [[ -z "$word" || ( -z "$prog" && "$word" =~ ^[A-Za-z_][A-Za-z0-9_]*= ) ]] && continue
+      if [[ -z "$prog" ]]; then
+        prog="${word##*/}"; [[ "$prog" == pr || "$prog" == review ]] || continue 2; continue
+      fi
+      [[ "$word" == -- ]] && break
+      [[ "$word" == -h || "$word" == --help || "$word" == --tool-schema ]] && continue 2
+    done
+    [[ -n "$prog" ]] || continue
+    FOREGROUND_PR_PROGRAM="$prog"; return 0
+  done
+  return 1
+}
+
+if [[ -z "$agent_id" && "$run_in_background" != true ]] && _foreground_pr_program; then
+  block "Do not run \`$FOREGROUND_PR_PROGRAM\` in the foreground — it blocks steering and questions. Re-run with run_in_background: true (only -h, --help, and --tool-schema stay foreground). See general.md § Waiting on Background Work."
 fi
 
 if [[ "$cmd" == *"-exec "* || "$cmd" == *'-exec"'* ]]; then

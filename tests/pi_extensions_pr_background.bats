@@ -1,5 +1,7 @@
 #!/usr/bin/env bats
-# Tests for the Pi pr-background-guard predicate.
+# Tests for the Pi pr-background-guard predicate and the Claude Code half in
+# claude-bash-guard. The fixture repo lets owners-check allow, so a foreground
+# `pr` is refused by this rule rather than the owner boundary.
 # select-on: ai/pi/extensions/* ai/claude/bin/*
 setup() {
   load 'test_helper'
@@ -8,6 +10,12 @@ setup() {
   # pi_extensions_testpipe.bats for why $BATS_FILE_TMPDIR rather than $TMPDIR.
   export NODE_COMPILE_CACHE="$BATS_FILE_TMPDIR/node-compile-cache"
   DETECT="$REPO_ROOT/ai/pi/extensions/pr-background-guard/detect.ts"
+  GUARD="$REPO_ROOT/ai/claude/bin/claude-bash-guard"
+  export HOME="$TMPDIR/home"
+  mkdir -p "$HOME"
+  unset GH_REPO GH_HOST WORKBENCH_ALLOW_UPSTREAM WORKBENCH_ALLOW_CROSS_REF
+  _owners_config otto-nation
+  _upstream_repo git@github.com:otto-nation/svc.git
 }
 
 teardown() {
@@ -29,6 +37,29 @@ _assert_prog() {
   _prog "$cmd"
   [ "$status" -eq 0 ]
   [ "$output" = "$expected" ]
+}
+
+# _claude_fg COMMAND [BG [AGENT]] — run claude-bash-guard from the fixture repo.
+# BG is `true` to set run_in_background; AGENT is a non-empty agent_id.
+# Sets _CLAUDE_VERDICT (allowed|blocked) and _CLAUDE_OUT. Status is not read
+# through `$?` after an assignment: that would report the assignment.
+_claude_fg() {
+  local rc=0 payload
+  payload=$(python3 -c '
+import json, sys
+p = {"cwd": sys.argv[4], "tool_input": {"command": sys.argv[1]}}
+if sys.argv[2] == "true":
+    p["tool_input"]["run_in_background"] = True
+if sys.argv[3]:
+    p["agent_id"] = sys.argv[3]
+print(json.dumps(p))
+' "$1" "${2:-false}" "${3:-}" "$TMPDIR/repo")
+  _CLAUDE_OUT=$(printf '%s' "$payload" | "$GUARD" 2>&1) || rc=$?
+  if ((rc == 0)); then
+    _CLAUDE_VERDICT=allowed
+  else
+    _CLAUDE_VERDICT=blocked
+  fi
 }
 
 # _coerce COMMAND TIMEOUT — TIMEOUT is `omit`, or a number.
@@ -204,4 +235,94 @@ EOF' null
   grep -qF 'coercePrJobTimeout(event.input)' "$index"
   grep -qF 'appendCoerceNoteToResult' "$index"
   ! grep -Eq "from ['\"]\\.\\./_" "$index"
+}
+
+@test "claude-bash-guard: parity with foregroundPrProgram" {
+  local cmd pi
+  local -a blocked=(
+    'pr create --draft'
+    'pr review --self --fix'
+    'pr comments --fix'
+    'pr ci'
+    'pr push --expect abc'
+    'pr status'
+    'review --self'
+    'ai/bin/pr status'
+    'FOO=1 pr create'
+    'cd /tmp/wt && pr push'
+    'pr comments | jq .'
+    'pr --help && pr create'
+    'pr create --title "--help"'
+    'pr create --title "foo --help bar"'
+    'pr review -- --help'
+  )
+  local -a allowed=(
+    'pr -h'
+    'pr --help'
+    'pr --tool-schema'
+    'pr batch run --help'
+    'review -h'
+    'gh pr view 123'
+    'git commit -m "pr review"'
+    'echo pr create'
+    'otto-queue submit -- pr review --self'
+  )
+  local heredoc=$'cat > /tmp/s.sh <<EOF\npr create\nEOF'
+  for cmd in "${blocked[@]}"; do
+    _prog "$cmd"
+    pi="$output"
+    [[ "$pi" == pr || "$pi" == review ]] || {
+      echo "pi missed: $cmd -> $pi"
+      return 1
+    }
+    _claude_fg "$cmd"
+    [[ "$_CLAUDE_VERDICT" == blocked ]] || {
+      echo "claude allowed: $cmd ($_CLAUDE_OUT)"
+      return 1
+    }
+    [[ "$_CLAUDE_OUT" == *"run_in_background: true"* ]] || {
+      echo "wrong rule: $cmd ($_CLAUDE_OUT)"
+      return 1
+    }
+  done
+  allowed+=("$heredoc")
+  for cmd in "${allowed[@]}"; do
+    _prog "$cmd"
+    [[ "$output" == null ]] || {
+      echo "pi blocked: $cmd -> $output"
+      return 1
+    }
+    _claude_fg "$cmd"
+    [[ "$_CLAUDE_VERDICT" == allowed ]] || {
+      echo "claude blocked: $cmd ($_CLAUDE_OUT)"
+      return 1
+    }
+  done
+}
+
+@test "claude-bash-guard: run_in_background allows pr create and review" {
+  _claude_fg 'pr create --draft' true
+  [[ "$_CLAUDE_VERDICT" == allowed ]] || {
+    echo "blocked: $_CLAUDE_OUT"
+    return 1
+  }
+  _claude_fg 'review --self' true
+  [[ "$_CLAUDE_VERDICT" == allowed ]] || {
+    echo "blocked: $_CLAUDE_OUT"
+    return 1
+  }
+}
+
+@test "claude-bash-guard: a subagent may run a foreground pr read" {
+  _claude_fg 'pr status'
+  [[ "$_CLAUDE_VERDICT" == blocked ]] || {
+    echo "empty agent_id allowed: $_CLAUDE_OUT"
+    return 1
+  }
+  [[ "$_CLAUDE_OUT" == *"run_in_background: true"* ]]
+  _claude_fg 'pr status' false sub-1
+  [[ "$_CLAUDE_VERDICT" == allowed ]] || {
+    echo "subagent blocked: $_CLAUDE_OUT"
+    return 1
+  }
 }

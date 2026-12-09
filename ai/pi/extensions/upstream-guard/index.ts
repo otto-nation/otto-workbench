@@ -12,7 +12,8 @@
  * a write's target cannot be resolved — which refuses.
  *
  * It also holds the Pi tools that publish without bash (the PR comment tools)
- * to the same check — see ./tool-calls.ts.
+ * and a `job_start` command to the same check — see ./tool-calls.ts.
+ * `job_start` uses `input.cwd` when supplied.
  *
  * The refusal lives in ./detect.ts so it can be tested without the SDK. What
  * stays here is only the wiring.

@@ -83,8 +83,17 @@ equivalent `gh api` call run from the session's directory, so every remote there
 must be in one group and every body must stay inside it. The tool names are a
 list in `tool-calls.ts`; a new publishing tool upstream is unguarded until listed.
 The Linear write tools' text fields (`LINEAR_TEXT_TOOLS`, including a release `version`) go to `owners-check --text`,
-judged against the group of the session's checkout. oneshot-publish-guard refuses
-both sets in one-shot sessions.
+judged against the group of the session's checkout. oneshot-publish-guard refuses both sets in one-shot
+sessions. `job_start` commands are
+checked through `tool-calls.ts` too: `upstreamRefusal` on `input.command`, using
+`input.cwd` when supplied.
+
+pr-background-guard refuses a foreground `pr` or standalone `review` in an
+interactive session (only `-h`, `--help`, and `--tool-schema` stay in bash),
+coerces a `job_start` of those programs to `timeout_minutes: 0` (Pi's default
+is 30 minutes), and injects that rule as a `bash` tool guideline via
+`before_agent_start`. One-shot and subagent sessions keep foreground. Claude
+Code's twin is `ai/claude/bin/claude-bash-guard`.
 
 ## agent-worktree
 

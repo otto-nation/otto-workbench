@@ -220,7 +220,8 @@ teardown() {
 }
 
 @test "sleep hook: allows a --sleep flag on another command" {
-  run _run_guard '{"tool_input":{"command":"pr ci --wait --sleep 30"}}'
+  # Not `pr … --sleep`: the foreground-pr rule would steal this assertion.
+  run _run_guard '{"tool_input":{"command":"some-cmd --sleep 30"}}'
   [ "$status" -eq 0 ]
 }
 

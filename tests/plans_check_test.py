@@ -1,4 +1,4 @@
-"""Tests for workspace-doc-check (ai/lib/cli/workspace_doc_check.py + ai/bin/workspace-doc-check)."""
+"""Tests for workspace-doc-check (ai/lib/cli/plans_check.py + ai/bin/workspace-doc-check)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ BIN = REPO_ROOT / "ai" / "bin" / "workspace-doc-check"
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
-import cli.workspace_doc_check  # noqa: E402
+import cli.plans_check  # noqa: E402
 import core.workspace_docs  # noqa: E402
 
 WS = "/repo/workspace"
@@ -64,10 +64,10 @@ def test_usage_error_is_not_the_refusal_code():
 
 
 def test_the_example_in_the_refusal_is_itself_valid_for_both_kinds():
-    plan = cli.workspace_doc_check.EXAMPLE + "\n# T\n"
+    plan = cli.plans_check.EXAMPLE + "\n# T\n"
     assert core.workspace_docs.parse(core.workspace_docs.Kind.PLAN, plan).ok
     spec = "\n".join(
-        line for line in cli.workspace_doc_check.EXAMPLE.split("\n") if not line.startswith("spec:")
+        line for line in cli.plans_check.EXAMPLE.split("\n") if not line.startswith("spec:")
     ) + "\n# T\n"
     assert core.workspace_docs.parse(core.workspace_docs.Kind.SPEC, spec).ok
 

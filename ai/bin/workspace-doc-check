@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Judge a plan or spec's frontmatter before it is written — see ai/lib/cli/workspace_doc_check.py.
+"""Judge a plan or spec's frontmatter before it is written — see ai/lib/cli/plans_check.py.
 
 Reads the content from stdin; exits 4 and names each problem when the file is a plan or spec in
 the workspace whose frontmatter does not meet the contract. Both write guards call it.
@@ -18,6 +18,6 @@ if os.environ.get("WORKBENCH_AI_LIB_DIR"):
     _AI_LIB_DIR = pinned_ai_lib_dir()
 sys.path.insert(0, str(_AI_LIB_DIR))
 
-from cli.workspace_doc_check import main  # noqa: E402
+from cli.plans_check import main  # noqa: E402
 
 sys.exit(main(sys.argv[1:]))

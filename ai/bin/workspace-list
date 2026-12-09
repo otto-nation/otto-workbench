@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""List the plans and specs in repository workspaces — see ai/lib/cli/workspace_list.py.
+"""List the plans and specs in repository workspaces — see ai/lib/cli/plans_list.py.
 
 Prints each plan and spec with its frontmatter and derived fields; --json is what the herdr
 Plans panel reads.
@@ -18,6 +18,6 @@ if os.environ.get("WORKBENCH_AI_LIB_DIR"):
     _AI_LIB_DIR = pinned_ai_lib_dir()
 sys.path.insert(0, str(_AI_LIB_DIR))
 
-from cli.workspace_list import main  # noqa: E402
+from cli.plans_list import main  # noqa: E402
 
 sys.exit(main(sys.argv[1:]))

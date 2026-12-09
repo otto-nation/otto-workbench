@@ -1,4 +1,4 @@
-"""Tests for workspace-list (ai/lib/workspace/listing.py + ai/lib/cli/workspace_list.py)."""
+"""Tests for workspace-list (ai/lib/workspace/listing.py + ai/lib/cli/plans_list.py)."""
 
 from __future__ import annotations
 

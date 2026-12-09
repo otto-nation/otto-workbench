@@ -1,4 +1,4 @@
-"""Tests for workspace-doc-init (ai/lib/workspace/legacy.py, init.py, ai/lib/cli/workspace_doc_init.py)."""
+"""Tests for workspace-doc-init (ai/lib/workspace/legacy.py, init.py, ai/lib/cli/plans_init.py)."""
 
 from __future__ import annotations
 
@@ -16,7 +16,7 @@ BIN = REPO_ROOT / "ai" / "bin" / "workspace-doc-init"
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
-import cli.workspace_doc_init  # noqa: E402
+import cli.plans_init  # noqa: E402
 import core.workspace_docs  # noqa: E402
 import workspace.init  # noqa: E402
 import workspace.listing  # noqa: E402
@@ -352,7 +352,7 @@ def test_backup_dirs_of_same_named_containers_differ(tmp_path):
     a, b = tmp_path / "x" / "proj", tmp_path / "y" / "proj"
     a.mkdir(parents=True)
     b.mkdir(parents=True)
-    assert cli.workspace_doc_init._backup_key(a) != cli.workspace_doc_init._backup_key(b)
+    assert cli.plans_init._backup_key(a) != cli.plans_init._backup_key(b)
 
 
 def test_negated_done_words_and_a_later_spec_line():
@@ -370,8 +370,8 @@ def test_the_command_exits_75_for_a_retryable_refusal_and_1_for_a_content_refusa
     args = ["--repo-dir", str(container / "main"), "--apply", "--quiet"]
 
     monkeypatch.setattr(workspace.init, "init_container", refused(True))
-    retry = cli.workspace_doc_init.main(args)
+    retry = cli.plans_init.main(args)
     monkeypatch.setattr(workspace.init, "init_container", refused(False))
-    content = cli.workspace_doc_init.main(args)
+    content = cli.plans_init.main(args)
 
     assert (retry, content) == (75, 1)

@@ -3,7 +3,7 @@
 # plans and specs written before the frontmatter contract the block they lack,
 # through workspace-doc-init.
 #
-# What the tool decides is covered by tests/workspace_doc_init_test.py. These
+# What the tool decides is covered by tests/plans_init_test.py. These
 # cover what only the migration owns: which targets it skips without work
 # (an ordinary clone, a workspace with nothing to do), that a second run
 # finds nothing, that a tool failure is retried while a

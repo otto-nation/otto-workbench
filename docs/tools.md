@@ -1719,7 +1719,7 @@ Takes no flags.
 
 ### `workspace-doc-set`
 
-Set the status and PR of the plans and specs naming a branch — see ai/lib/cli/workspace_doc_set.py.
+Set the status and PR of the plans and specs naming a branch — see ai/lib/cli/plans_set.py.
 
 Called when a PR opens (`--pr`) and when it merges (`--status shipped`) so a document's state follows its work.
 
@@ -1735,7 +1735,7 @@ Called when a PR opens (`--pr`) and when it merges (`--status shipped`) so a doc
 
 ### `workspace-list`
 
-List the plans and specs in repository workspaces — see ai/lib/cli/workspace_list.py.
+List the plans and specs in repository workspaces — see ai/lib/cli/plans_list.py.
 
 Prints each plan and spec with its frontmatter and derived fields; --json is what the herdr
 Plans panel reads.

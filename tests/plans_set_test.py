@@ -1,4 +1,4 @@
-"""Tests for workspace-doc-set (ai/lib/workspace/update.py + ai/lib/cli/workspace_doc_set.py)."""
+"""Tests for workspace-doc-set (ai/lib/workspace/update.py + ai/lib/cli/plans_set.py)."""
 
 from __future__ import annotations
 

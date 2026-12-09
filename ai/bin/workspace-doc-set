@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Set the status and PR of the plans and specs naming a branch — see ai/lib/cli/workspace_doc_set.py.
+"""Set the status and PR of the plans and specs naming a branch — see ai/lib/cli/plans_set.py.
 
 Called when a PR opens (`--pr`) and when it merges (`--status shipped`) so a document's state follows its work.
 """
@@ -17,6 +17,6 @@ if os.environ.get("WORKBENCH_AI_LIB_DIR"):
     _AI_LIB_DIR = pinned_ai_lib_dir()
 sys.path.insert(0, str(_AI_LIB_DIR))
 
-from cli.workspace_doc_set import main  # noqa: E402
+from cli.plans_set import main  # noqa: E402
 
 sys.exit(main(sys.argv[1:]))

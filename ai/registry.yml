@@ -134,31 +134,31 @@ tools:
     description: "Locate a repo's architecture.md (committed .agents/architecture.md or private <container>/architecture.md), or print the target path for a chosen mode"
 
   - name: workspace-list
-    parser: cli.workspace_list:build_parser
+    parser: cli.plans_list:build_parser
     permission: true
     visibility: brief
     description: "Lists the plans and specs in a repository's workspace with their frontmatter status, branch and PR, derived title and task progress, and any frontmatter problems — read by the Plans herdr panel"
 
   - name: workspace-doc-set
-    parser: cli.workspace_doc_set:build_parser
+    parser: cli.plans_set:build_parser
     permission: true
     visibility: brief
     description: "Sets the status and PR on the plans and specs whose frontmatter names a branch — run when a PR opens and when it merges, so a document's state follows its work; refuses what the frontmatter contract refuses"
 
   - name: workspace-doc-init
-    parser: cli.workspace_doc_init:build_parser
+    parser: cli.plans_init:build_parser
     permission: false
     visibility: hidden
     description: "Adds frontmatter to the plans and specs written before the contract — a dry run unless --apply, which backs each original up first; run once by a migration"
 
   - name: workspace-doc-archive
-    parser: cli.workspace_doc_archive:build_parser
+    parser: cli.plans_archive:build_parser
     permission: false
     visibility: hidden
     description: "Moves finished plans and specs into their archive/ directory — a dry run unless --apply; the lister hides archived documents unless asked, and --finished picks every shipped or superseded one"
 
   - name: workspace-doc-check
-    parser: cli.workspace_doc_check:build_parser
+    parser: cli.plans_check:build_parser
     permission: false
     visibility: hidden
     description: "Judges the frontmatter of a plan or spec read from stdin before it is written — called by both harnesses' edit guards"

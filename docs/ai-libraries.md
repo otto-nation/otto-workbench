@@ -10155,6 +10155,115 @@ the id in either. Claude's root is ``$CLAUDE_CONFIG_DIR`` else ``~/.claude``.
 
 Exit codes: 0 done; 1 no such session, or not running here; 2 usage.
 
+### cli/plans_archive.py
+
+``workspace-doc-archive`` — move finished plans and specs into `archive/`.
+
+```
+workspace-doc-archive [--apply] FILE...
+workspace-doc-archive [--apply] --finished [--repo-dir DIR | --all]
+```
+
+Moves each plan or spec FILE into the `archive/` directory under its kind (`plans/x.md` to
+`plans/archive/x.md`). With `--finished` it takes every live `shipped` or `superseded` document in the
+workspace of the repository `DIR` belongs to (default: the current directory) or, with `--all`, of every
+repository registered on this machine. `workspace.archive` decides what may move: only a document whose
+frontmatter meets the contract and whose status is `shipped`, `superseded` or `parked`. Anything else is
+refused by name, and the rest still move.
+
+Without `--apply` it is a dry run: one line per document says what would move, and nothing does. The move
+is a rename, so frontmatter, bytes and modification time are unchanged; `workspace-list --archived`
+shows the result. A live document that quotes a moved document's `<kind>/<name>` path is named on stderr,
+since it now points at the old place.
+
+Exit codes: 0 done (including nothing to do); 1 a document was refused; 2 usage error.
+
+### cli/plans_check.py
+
+``workspace-doc-check`` — judge a plan or spec's frontmatter before it is written.
+
+```
+workspace-doc-check --workspace DIR --path FILE < content
+```
+
+Reads the content a Write is about to put at FILE from stdin. FILE is judged only when it
+is a `.md` directly inside `DIR/plans`, `DIR/specs` or their `archive/` (`core.workspace_docs.kind_of`);
+anything else is none of this command's business and passes. Both write guards call it
+with the workspace `resolve-workspace` printed, so neither restates the contract.
+
+Exit codes:
+  0  FILE is not a plan or spec, or its frontmatter is valid
+  4  refused: stderr names each problem and shows a valid block
+  2  usage error (argparse's code); a guard must not read this as a refusal
+
+### cli/plans_init.py
+
+``workspace-doc-init`` — give plans and specs written before the frontmatter contract their block.
+
+```
+workspace-doc-init [--repo-dir DIR | --all] [--apply] [--quiet]
+```
+
+Finds every plan and spec in the workspace of the repository `DIR` belongs to (default: the current
+directory) or, with `--all`, of every repository registered on this machine, that does not open with
+a frontmatter block, and prepends one: a `status` read from the document's own `Status:` line when it
+says `draft`, `approved`, `accepted`, `superseded` or `parked` (anything else, or no line, is `parked`),
+`branch: n/a`, and for a plan the `spec` its `Spec:` line names when that spec exists. A document in
+`plans/archive/` or `specs/archive/` is included, and there a `draft` or `approved` it claims for itself is
+`parked` instead: an archived document is not live work. `workspace.legacy` decides the values and `workspace.init` writes them.
+
+Without `--apply` it is a dry run: one line per document says what it would add and why, and nothing
+is written. With `--apply` each original is first copied under
+`<state>/workspace-backup/<repo>-<hash>/<UTC timestamp>/`, then replaced; a document that already has a
+block, valid or not, is never touched. `--quiet` prints only refusals and one summary line, and
+nothing at all when there is nothing to do.
+
+Exit codes: 0 done (including nothing to do); 1 a document was refused for its content; 2 usage error;
+75 a document could not be read, backed up or written (a later run may get past it).
+
+### cli/plans_list.py
+
+``workspace-list`` — the plans and specs in repository workspaces, with their metadata.
+
+```
+workspace-list [--repo-dir DIR | --all] [--archived] [--json]
+```
+
+Lists every plan and spec directly in `<container>/workspace/{plans,specs}` for the repository
+`DIR` belongs to (default: the current directory) or, with `--all`, for every repository
+registered on this machine (`otto-workbench projects`). Finished documents moved into `archive/` are left out
+unless `--archived` is given; a plan still finds a spec that has been archived. `workspace.listing` reads the files;
+`core.workspace_docs` owns the frontmatter contract and what is derived from the body.
+
+`--json` prints `{"schema": 1, "docs": [...], "errors": [...]}`. A doc is `repo`, `kind`
+(`plan` | `spec`), `name`, `path`, `mtime`, `archived`, `date`, `title`, `tasks` (`done`, `total`),
+`status`, `branch`, `spec`, `pr`, `worktree` (the checkout on `branch`, or null), `spec_exists`
+(plans), `linked_plans` (specs) and `problems`. A doc whose frontmatter is invalid lists with
+its `problems` and null `status`/`branch`/`spec`/`pr`. Without `--json` it prints one line per doc.
+
+Exit codes: 0 listed (possibly nothing, and possibly with `errors`); 2 usage error.
+
+### cli/plans_set.py
+
+``workspace-doc-set`` — move the plans and specs that name a branch to a new status and PR.
+
+```
+workspace-doc-set --branch BRANCH [--status STATUS] [--pr N] [--repo-dir DIR]
+```
+
+Finds every plan and spec in the workspace of the repository `DIR` belongs to (default: the
+current directory) whose frontmatter `branch` is `BRANCH`, and sets its `status` and/or `pr`.
+`workspace.update` does the rewriting and judges the result against `core.workspace_docs`, the
+contract the write guards enforce, so an update the contract refuses (`--status shipped` on a
+document with no `pr`) leaves that file as it was and prints why.
+
+Prints one line per matching document (`updated`, `unchanged` or `refused`), or says that no
+document names the branch. A repository with no workspace (an ordinary clone) has nothing to
+update; that is said and is not an error.
+
+Exit codes: 0 done (including no matching document); 1 a matching document was refused; 2 usage
+error, including a sentinel `--branch` (`not-created`, `n/a`) and no `--status` or `--pr`.
+
 ### cli/pr.py
 
 `pr`'s parser, its dispatcher, and the two commands that shape argv.
@@ -10796,112 +10905,3 @@ Claude Code's status line: the reuse level when it differs from the
 default, then the PR segment. A broken `pr` package blanks the PR segment
 and leaves the reuse segment. The help text is the shim's docstring, printed
 before `ai/lib` is loaded.
-
-### cli/workspace_doc_archive.py
-
-``workspace-doc-archive`` — move finished plans and specs into `archive/`.
-
-```
-workspace-doc-archive [--apply] FILE...
-workspace-doc-archive [--apply] --finished [--repo-dir DIR | --all]
-```
-
-Moves each plan or spec FILE into the `archive/` directory under its kind (`plans/x.md` to
-`plans/archive/x.md`). With `--finished` it takes every live `shipped` or `superseded` document in the
-workspace of the repository `DIR` belongs to (default: the current directory) or, with `--all`, of every
-repository registered on this machine. `workspace.archive` decides what may move: only a document whose
-frontmatter meets the contract and whose status is `shipped`, `superseded` or `parked`. Anything else is
-refused by name, and the rest still move.
-
-Without `--apply` it is a dry run: one line per document says what would move, and nothing does. The move
-is a rename, so frontmatter, bytes and modification time are unchanged; `workspace-list --archived`
-shows the result. A live document that quotes a moved document's `<kind>/<name>` path is named on stderr,
-since it now points at the old place.
-
-Exit codes: 0 done (including nothing to do); 1 a document was refused; 2 usage error.
-
-### cli/workspace_doc_check.py
-
-``workspace-doc-check`` — judge a plan or spec's frontmatter before it is written.
-
-```
-workspace-doc-check --workspace DIR --path FILE < content
-```
-
-Reads the content a Write is about to put at FILE from stdin. FILE is judged only when it
-is a `.md` directly inside `DIR/plans`, `DIR/specs` or their `archive/` (`core.workspace_docs.kind_of`);
-anything else is none of this command's business and passes. Both write guards call it
-with the workspace `resolve-workspace` printed, so neither restates the contract.
-
-Exit codes:
-  0  FILE is not a plan or spec, or its frontmatter is valid
-  4  refused: stderr names each problem and shows a valid block
-  2  usage error (argparse's code); a guard must not read this as a refusal
-
-### cli/workspace_doc_init.py
-
-``workspace-doc-init`` — give plans and specs written before the frontmatter contract their block.
-
-```
-workspace-doc-init [--repo-dir DIR | --all] [--apply] [--quiet]
-```
-
-Finds every plan and spec in the workspace of the repository `DIR` belongs to (default: the current
-directory) or, with `--all`, of every repository registered on this machine, that does not open with
-a frontmatter block, and prepends one: a `status` read from the document's own `Status:` line when it
-says `draft`, `approved`, `accepted`, `superseded` or `parked` (anything else, or no line, is `parked`),
-`branch: n/a`, and for a plan the `spec` its `Spec:` line names when that spec exists. A document in
-`plans/archive/` or `specs/archive/` is included, and there a `draft` or `approved` it claims for itself is
-`parked` instead: an archived document is not live work. `workspace.legacy` decides the values and `workspace.init` writes them.
-
-Without `--apply` it is a dry run: one line per document says what it would add and why, and nothing
-is written. With `--apply` each original is first copied under
-`<state>/workspace-backup/<repo>-<hash>/<UTC timestamp>/`, then replaced; a document that already has a
-block, valid or not, is never touched. `--quiet` prints only refusals and one summary line, and
-nothing at all when there is nothing to do.
-
-Exit codes: 0 done (including nothing to do); 1 a document was refused for its content; 2 usage error;
-75 a document could not be read, backed up or written (a later run may get past it).
-
-### cli/workspace_doc_set.py
-
-``workspace-doc-set`` — move the plans and specs that name a branch to a new status and PR.
-
-```
-workspace-doc-set --branch BRANCH [--status STATUS] [--pr N] [--repo-dir DIR]
-```
-
-Finds every plan and spec in the workspace of the repository `DIR` belongs to (default: the
-current directory) whose frontmatter `branch` is `BRANCH`, and sets its `status` and/or `pr`.
-`workspace.update` does the rewriting and judges the result against `core.workspace_docs`, the
-contract the write guards enforce, so an update the contract refuses (`--status shipped` on a
-document with no `pr`) leaves that file as it was and prints why.
-
-Prints one line per matching document (`updated`, `unchanged` or `refused`), or says that no
-document names the branch. A repository with no workspace (an ordinary clone) has nothing to
-update; that is said and is not an error.
-
-Exit codes: 0 done (including no matching document); 1 a matching document was refused; 2 usage
-error, including a sentinel `--branch` (`not-created`, `n/a`) and no `--status` or `--pr`.
-
-### cli/workspace_list.py
-
-``workspace-list`` — the plans and specs in repository workspaces, with their metadata.
-
-```
-workspace-list [--repo-dir DIR | --all] [--archived] [--json]
-```
-
-Lists every plan and spec directly in `<container>/workspace/{plans,specs}` for the repository
-`DIR` belongs to (default: the current directory) or, with `--all`, for every repository
-registered on this machine (`otto-workbench projects`). Finished documents moved into `archive/` are left out
-unless `--archived` is given; a plan still finds a spec that has been archived. `workspace.listing` reads the files;
-`core.workspace_docs` owns the frontmatter contract and what is derived from the body.
-
-`--json` prints `{"schema": 1, "docs": [...], "errors": [...]}`. A doc is `repo`, `kind`
-(`plan` | `spec`), `name`, `path`, `mtime`, `archived`, `date`, `title`, `tasks` (`done`, `total`),
-`status`, `branch`, `spec`, `pr`, `worktree` (the checkout on `branch`, or null), `spec_exists`
-(plans), `linked_plans` (specs) and `problems`. A doc whose frontmatter is invalid lists with
-its `problems` and null `status`/`branch`/`spec`/`pr`. Without `--json` it prints one line per doc.
-
-Exit codes: 0 listed (possibly nothing, and possibly with `errors`); 2 usage error.

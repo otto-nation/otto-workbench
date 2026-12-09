@@ -3,7 +3,7 @@
 # documents already in plans/archive/ and specs/archive/ the frontmatter block
 # they lack, through workspace-doc-init.
 #
-# What the tool decides is covered by tests/workspace_doc_init_test.py. These
+# What the tool decides is covered by tests/plans_init_test.py. These
 # cover what only the migration owns: that it reaches the archive the earlier
 # migration did not, that a second run finds nothing, and that a repo with no
 # archive is a no-op.

@@ -923,23 +923,33 @@ if _command_might_write_github; then
   [[ -z "$OWNER_BOUNDARY_REFUSAL" ]] || block "$OWNER_BOUNDARY_REFUSAL"
 fi
 
-# First non-exempt pr/review in SCAN_PH_STATEMENTS. Quoted spans are QUOTEDARG.
+# Non-exempt pr/review at the head of one quote-placeheld statement.
+_stmt_pr_program() {
+  local word prog=""
+  local -a words
+  read -ra words <<< "$1"
+  for word in "${words[@]}"; do
+    word="${word#(}"
+    [[ -z "$word" || ( -z "$prog" && "$word" =~ ^[A-Za-z_][A-Za-z0-9_]*= ) ]] && continue
+    if [[ -z "$prog" ]]; then
+      prog="${word##*/}"
+      [[ "$prog" == pr || "$prog" == review ]] || return 1
+      continue
+    fi
+    [[ "$word" == -- ]] && break
+    [[ "$word" == -h || "$word" == --help || "$word" == --tool-schema ]] && return 1
+  done
+  [[ -n "$prog" ]] || return 1
+  FOREGROUND_PR_PROGRAM="$prog"
+}
+
 _foreground_pr_program() {
-  local stmt word prog; local -a words
+  local stmt
   FOREGROUND_PR_PROGRAM=""
   for stmt in "${SCAN_PH_STATEMENTS[@]}"; do
-    read -ra words <<< "$stmt"; prog=
-    for word in "${words[@]}"; do
-      word="${word#(}"
-      [[ -z "$word" || ( -z "$prog" && "$word" =~ ^[A-Za-z_][A-Za-z0-9_]*= ) ]] && continue
-      if [[ -z "$prog" ]]; then
-        prog="${word##*/}"; [[ "$prog" == pr || "$prog" == review ]] || continue 2; continue
-      fi
-      [[ "$word" == -- ]] && break
-      [[ "$word" == -h || "$word" == --help || "$word" == --tool-schema ]] && continue 2
-    done
-    [[ -n "$prog" ]] || continue
-    FOREGROUND_PR_PROGRAM="$prog"; return 0
+    if _stmt_pr_program "$stmt"; then
+      return 0
+    fi
   done
   return 1
 }

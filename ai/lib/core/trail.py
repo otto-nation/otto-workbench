@@ -703,14 +703,29 @@ class Trail:
         self._emit(self._make_event(Level.DEBUG, EventType.ACTION, action, detail, data=data))
 
     @contextmanager
-    def span(self, name: str):
+    def span(self, name: str, *, data: dict | None = None):
+        """Record the start and end of *name*, with its duration on the end.
+
+        *data* rides on both events, so a reader holding only the end can say
+        what the span was. A body that raises marks the end event
+        ``failed: true`` and re-raises: the end is written either way, and
+        without the mark a failed span reads like one that finished.
+        """
         start_ns = time.monotonic_ns()
-        self._emit(self._make_event(Level.INFO, EventType.SPAN_START, name, "", span=name))
+        self._emit(self._make_event(Level.INFO, EventType.SPAN_START, name, "", span=name, data=data))
+        failed = False
         try:
             yield
+        except BaseException:
+            failed = True
+            raise
         finally:
             elapsed_ms = (time.monotonic_ns() - start_ns) // NS_PER_MS
-            self._emit(self._make_event(Level.INFO, EventType.SPAN_END, name, "", span=name, duration_ms=elapsed_ms))
+            end_data = {**(data or {}), "failed": True} if failed else data
+            self._emit(self._make_event(
+                Level.INFO, EventType.SPAN_END, name, "",
+                span=name, duration_ms=elapsed_ms, data=end_data,
+            ))
 
     def summary(self, action: str, detail: str, *, data: dict | None = None,
                 context: dict | None = None) -> None:
@@ -769,9 +784,9 @@ def tdecision(trail: Trail | None, action: str, detail: str, **kwargs) -> None:
         trail.decision(action, detail, **kwargs)
 
 
-def tspan(trail: Trail | None, name: str):
+def tspan(trail: Trail | None, name: str, *, data: dict | None = None):
     """The trail's span, or a no-op context manager when there is no trail."""
-    return trail.span(name) if trail else nullcontext()
+    return trail.span(name, data=data) if trail else nullcontext()
 
 
 def billed_to(trail: Trail | None) -> dict[str, str | None]:

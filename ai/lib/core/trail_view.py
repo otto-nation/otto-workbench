@@ -16,6 +16,7 @@ from __future__ import annotations
 import json
 from datetime import datetime, timedelta, timezone
 
+import core.stages
 import core.trail
 import core.trail_query
 import core.workbench_paths
@@ -68,6 +69,22 @@ _SCRIPT_WIDTH = 20
 _EVENT_COUNT_WIDTH = 3
 
 
+def _stage_detail(e: dict) -> str:
+    """The shared stage line for a stage's span events, or "" for any other event."""
+    if e.get("event_type") not in (core.trail.EventType.SPAN_START, core.trail.EventType.SPAN_END):
+        return ""
+    data = e.get("data") or {}
+    where = data.get(core.stages.STAGE_KEY)
+    if not isinstance(where, dict):
+        return ""
+    label = e.get("action", "?")
+    index, total = where.get("index"), where.get("total")
+    if e["event_type"] == core.trail.EventType.SPAN_START:
+        return core.stages.stage_line(label, index, total, core.stages.StageState.RUNNING)
+    state = core.stages.StageState.FAILED if data.get("failed") else core.stages.StageState.DONE
+    return core.stages.stage_line(label, index, total, state, e.get("duration_ms"))
+
+
 def _format_event_line(e: dict, script_width: int = 0) -> str:
     """One event as a line, optionally naming the script that wrote it.
 
@@ -81,6 +98,9 @@ def _format_event_line(e: dict, script_width: int = 0) -> str:
     etype = e.get("event_type", "?").ljust(core.trail.EVENT_TYPE_WIDTH)
     action = e.get("action", "?").ljust(_ACTION_WIDTH)
     detail = e.get("detail", "")
+    stage_detail = _stage_detail(e)
+    if stage_detail:
+        detail = stage_detail
     color = ANSI_LEVELS.get(e.get("level", ""), "")
     origin = f"{e.get('script', '?'):<{script_width}} " if script_width else ""
     parts = [f"{ts} {origin}{color}{level}{ANSI_RESET} {etype} {action} {detail}"]
@@ -89,7 +109,8 @@ def _format_event_line(e: dict, script_width: int = 0) -> str:
     hang = _DETAIL_COLUMN + (script_width + 1 if script_width else 0)
     if e.get("reason"):
         parts.append(f"\n{'':>{hang}}reason: {e['reason']}")
-    if e.get("duration_ms") is not None:
+    # A stage's line already carries its duration in the shared format.
+    if e.get("duration_ms") is not None and not stage_detail:
         parts.append(f" ({e['duration_ms']}ms)")
     artifact = (e.get("data") or {}).get("log")
     if artifact:

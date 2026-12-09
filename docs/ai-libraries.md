@@ -7550,6 +7550,30 @@ terminal, SIGTERM forwarded to the child's pid.
 A fourth, `otto_queue.job`, runs a queued job in its own session with its
 output sent to the job's log.
 
+### core/stages.py
+
+One stage of a run: announced to the person watching and recorded in the trail.
+
+`stage(label, index, total, trail=)` is the only way a command narrates a
+stage. It prints `[2/5] Triage…` through `core.log` when the stage begins and
+`[2/5] Triage done (14s)` (or `failed`) when it ends, and opens a `trail.span`
+carrying the stage's index and total, so `otto-log show` replays the run the way
+it looked live. `stage_line` is the one formatter: the live display and
+`core.trail_view` both call it, so a stage reads the same in both.
+
+Progress goes to stderr only, so a command's JSON on stdout is untouched. It is
+plain lines rather than a redrawing bar on purpose: these runs are mostly
+background jobs, agent captures and CI, where one line per stage is the right
+form, and `core.log` already drops colour off a TTY and under `NO_COLOR`.
+
+`label` is the phase's own (`PHASES[phase].label`) so a stage has one name
+wherever it is scheduled, logged or reported.
+
+ceiling: stdlib lines, no progress library. Upgrade trigger: live TTY redraw is
+wanted, in which case adopt `rich` behind `stage` and keep `stage_line` for the
+replay. The span fields (name, duration, `data`) are named so an OpenTelemetry
+export would be a mapping.
+
 ### core/strict.py
 
 Strict reading of a dataclass from JSON someone else wrote.

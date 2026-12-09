@@ -20,6 +20,7 @@ from pr.comments_state import ThreadState
 import core.log
 import core.publishing
 import git.client
+import git.push
 from git.land import CommitStatus
 import pr.comments
 import pr.thread_replies
@@ -195,8 +196,12 @@ class TestFinishDeferredWork:
                 patch.object(review.closeout, "post_pending_fix_replies"), \
                 patch.object(review.deferred_issue, "finalize_deferred",
                              return_value=True), \
-                patch.object(pr.summary_publish, "render_deferred_summary", return_value=_SUMMARY_NOT_REFUSED):
-            review.closeout.finish_deferred_work(self._ctx(worktree), PRReport())
+                patch.object(git.push, "holds", return_value=True), \
+                patch.object(pr.summary_publish, "render_deferred_summary",
+                             return_value=_SUMMARY_NOT_REFUSED) as summary:
+            assert review.closeout.finish_deferred_work(
+                self._ctx(worktree), PRReport()) is True
+        summary.assert_called_once()
         # The unfiled-deferral notice names the id too; the listing's line is
         # the item's own `format_item_line`, with its outcome beside the id.
         assert not any("rb-4100200300-3  needs_human" in str(c[0][0])

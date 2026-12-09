@@ -317,19 +317,26 @@ def _resolve_verified_report_threads(
     if not resolved_ids:
         return 0
     core.log.info(f"Resolved {len(resolved_ids)} verified threads")
+    _sync_resolved_ledger(target_dir, resolved_ids)
+    return len(resolved_ids)
+
+
+def _sync_resolved_ledger(target_dir: Path, resolved_ids: list[str]) -> None:
+    """Persist RESOLVED onto the threads ledger for ids just resolved on GitHub."""
     ledger_path = pr.comments.threads_state_path(target_dir)
     ledger = pr.comments_state.load_state(ledger_path)
-    if ledger is not None:
-        updated = dict(ledger.threads)
-        for tid in resolved_ids:
-            if tid in updated:
-                updated[tid] = dataclasses.replace(
-                    updated[tid], state=ThreadState.RESOLVED,
-                )
-        pr.comments_state.save_state(
-            ledger_path, dataclasses.replace(ledger, threads=updated),
+    if ledger is None:
+        return
+    updated = dict(ledger.threads)
+    for tid in resolved_ids:
+        if tid not in updated:
+            continue
+        updated[tid] = dataclasses.replace(
+            updated[tid], state=ThreadState.RESOLVED,
         )
-    return len(resolved_ids)
+    pr.comments_state.save_state(
+        ledger_path, dataclasses.replace(ledger, threads=updated),
+    )
 
 
 def _push_block(

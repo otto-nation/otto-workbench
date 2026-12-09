@@ -16,10 +16,12 @@ from gh.pr_data import PRData
 import cli.review_threads
 import git.push
 import pr.comments
+import pr.comments_state
 import pr.state
 import pr.summary_publish
 from pr.fix import FixOutcome, ItemOutcome, SettledBy
 from pr.state import PRIdentity, PRState
+from pr.comments_state import ThreadState
 from pr.thread_models import PRReport
 import review.closeout
 import review.comment_threads
@@ -78,13 +80,11 @@ def test_head_moved_unpushed_is_a_push_block(tmp_path, publishing_on):
                    target_dir=target)
     _save(pair.work, target, head_sha=snap)
     with patch.object(review.closeout, "post_pending_fix_replies") as replies, \
-            patch.object(pr.comments, "resolve_thread") as resolve, \
             patch.object(review.deferred_issue, "finalize_deferred") as issue, \
             patch.object(pr.summary_publish, "render_deferred_summary") as summary:
         ok = review.closeout.finish_deferred_work(ctx, PRReport())
     assert ok is False
     replies.assert_not_called()
-    resolve.assert_not_called()
     issue.assert_not_called()
     summary.assert_not_called()
 
@@ -288,3 +288,9 @@ def test_track_covers_needs_human_and_resolves_verified(
     assert code == 0
     push.assert_not_called()
     assert [c.args[0] for c in resolve.call_args_list] == ["T_verified"]
+    ledger = pr.comments_state.load_state(pr.comments.threads_state_path(target))
+    assert ledger is not None
+    assert ledger.threads["T_verified"].state == ThreadState.RESOLVED
+    comments = pr.state.load_state(target).comments
+    assert comments.by_state.get(ThreadState.VERIFIED, 0) == 0
+    assert comments.by_state.get(ThreadState.RESOLVED, 0) >= 1

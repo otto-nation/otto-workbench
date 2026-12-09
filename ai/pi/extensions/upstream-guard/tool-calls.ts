@@ -1,6 +1,6 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { CHECK_TIMEOUT_MS, OWNERS_CHECK, checkRefusal, upstreamRefusal } from "./detect.ts";
 import { runOwnersCheck } from "../_shared/github-writes.ts";
 
@@ -90,7 +90,7 @@ export function toolCallRefusal(
 ): string | null {
   if (toolName === "job_start") {
     const effectiveCwd =
-      typeof input.cwd === "string" && input.cwd !== "" ? input.cwd : cwd;
+      typeof input.cwd === "string" && input.cwd !== "" ? resolve(cwd, input.cwd) : cwd;
     return upstreamRefusal(
       String(input.command ?? ""),
       effectiveCwd,

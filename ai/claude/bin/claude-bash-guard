@@ -925,29 +925,45 @@ fi
 
 # Non-exempt pr/review at the head of one quote-placeheld statement.
 _stmt_pr_program() {
-  local word prog=""
-  local -a words
-  read -ra words <<< "$1"
-  for word in "${words[@]}"; do
-    word="${word#(}"
+  local word prog="" seen=""
+  local -a raw_words ph_words
+  read -ra raw_words <<< "$1"
+  read -ra ph_words <<< "$2"
+  for word in "${raw_words[@]}"; do
+    if [[ "$word" != [\'\"]* ]]; then
+      while [[ "$word" == \(* ]]; do word="${word#(}"; done
+      while [[ "$word" == *\) ]]; do word="${word%)}"; done
+    fi
+    word="${word#[\'\"]}"
+    word="${word%[\'\"]}"
     [[ -z "$word" || ( -z "$prog" && "$word" =~ ^[A-Za-z_][A-Za-z0-9_]*= ) ]] && continue
     if [[ -z "$prog" ]]; then
       prog="${word##*/}"
       [[ "$prog" == pr || "$prog" == review ]] || return 1
+    fi
+  done
+  [[ -n "$prog" ]] || return 1
+  for word in "${ph_words[@]}"; do
+    if [[ "$word" != [\'\"]* ]]; then
+      while [[ "$word" == \(* ]]; do word="${word#(}"; done
+      while [[ "$word" == *\) ]]; do word="${word%)}"; done
+    fi
+    [[ -z "$word" || ( -z "$seen" && "$word" =~ ^[A-Za-z_][A-Za-z0-9_]*= ) ]] && continue
+    if [[ -z "$seen" ]]; then
+      seen=1
       continue
     fi
     [[ "$word" == -- ]] && break
     [[ "$word" == -h || "$word" == --help || "$word" == --tool-schema ]] && return 1
   done
-  [[ -n "$prog" ]] || return 1
   FOREGROUND_PR_PROGRAM="$prog"
 }
 
 _foreground_pr_program() {
-  local stmt
+  local -i idx
   FOREGROUND_PR_PROGRAM=""
-  for stmt in "${SCAN_PH_STATEMENTS[@]}"; do
-    if _stmt_pr_program "$stmt"; then
+  for ((idx = 0; idx < ${#SCAN_PH_STATEMENTS[@]}; idx++)); do
+    if _stmt_pr_program "${SCAN_STATEMENTS[$idx]}" "${SCAN_PH_STATEMENTS[$idx]}"; then
       return 0
     fi
   done

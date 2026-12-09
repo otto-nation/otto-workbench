@@ -126,7 +126,7 @@ export function addPrBackgroundGuideline(toolGuidelines: Record<string, string[]
   toolGuidelines.bash = [...existing, PR_BACKGROUND_GUIDELINE];
 }
 
-/** The TooLong-style block reason, kept here so index.ts only dispatches. */
+/** Block reason returned when a foreground pr/review command is refused. */
 export function prBlockReason(program: string): string {
   return (
     `Do not run \`${program}\` in foreground bash — it blocks steering and questions. ` +

@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHECK_TIMEOUT_MS, OWNERS_CHECK, checkRefusal } from "./detect.ts";
+import { CHECK_TIMEOUT_MS, OWNERS_CHECK, checkRefusal, upstreamRefusal } from "./detect.ts";
 import { runOwnersCheck } from "../_shared/github-writes.ts";
 
 /**
@@ -25,6 +25,10 @@ import { runOwnersCheck } from "../_shared/github-writes.ts";
  *
  * The Linear write tools are held to the cross-group rule the same way: their
  * text goes to `owners-check --text`, judged against the checkout's group.
+ *
+ * A `job_start` is checked the same way as bash: `upstreamRefusal` on
+ * `input.command`, using `input.cwd` when it is a non-empty string, else the
+ * session cwd.
  *
  * Imports only Node built-ins and sibling modules, never the Pi SDK, so node
  * can load it in tests/pi_extensions_upstream.bats.
@@ -84,6 +88,16 @@ export function toolCallRefusal(
   ownersCheck: string = OWNERS_CHECK,
   timeoutMs: number = CHECK_TIMEOUT_MS,
 ): string | null {
+  if (toolName === "job_start") {
+    const effectiveCwd =
+      typeof input.cwd === "string" && input.cwd !== "" ? input.cwd : cwd;
+    return upstreamRefusal(
+      String(input.command ?? ""),
+      effectiveCwd,
+      ownersCheck,
+      timeoutMs,
+    );
+  }
   if (Object.hasOwn(LINEAR_TEXT_TOOLS, toolName)) {
     return linearRefusal(linearTexts(toolName, input), cwd, ownersCheck, timeoutMs);
   }

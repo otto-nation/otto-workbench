@@ -219,6 +219,7 @@ EOF' null
     if (!prBlockReason('review').includes('job_start with timeout_minutes: 0')) process.exit(1);
     if (!prBlockReason('pr').includes('See general.md')) process.exit(1);
     if (!coerceNote('pr', undefined).includes('was unset/default 30')) process.exit(1);
+    if (!coerceNote('pr', null).includes('was unset/default 30')) process.exit(1);
     if (!coerceNote('review', 15).includes('was 15')) process.exit(1);
     process.stdout.write('ok');
   "

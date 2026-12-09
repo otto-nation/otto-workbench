@@ -85,13 +85,13 @@ export function foregroundPrProgram(command: string): string | null {
 /** The `job_start` input fields this guard reads and may rewrite. */
 export interface JobStartTimeoutInput {
   command: string;
-  timeout_minutes?: number;
+  timeout_minutes?: number | null;
 }
 
 /** What a later `tool_result` note needs after a timeout coercion. */
 export interface TimeoutCoercion {
   program: string;
-  previous: number | undefined;
+  previous: number | null | undefined;
 }
 
 /**
@@ -140,8 +140,8 @@ export function prBlockReason(program: string): string {
  * coerced, so the model sees the correction in-context and stops repeating a
  * finite bound on later calls in the same session.
  */
-export function coerceNote(program: string, previous: number | undefined): string {
-  const was = previous === undefined ? "unset/default 30" : previous;
+export function coerceNote(program: string, previous: number | null | undefined): string {
+  const was = previous == null ? "unset/default 30" : previous;
   return (
     `[pr-background-guard: set job_start timeout_minutes=0 (was ${was}) ` +
     `for \`${program}\`; pass timeout_minutes: 0 directly]`
@@ -169,7 +169,7 @@ export function appendCoerceNoteToResult<
   content: readonly TPart[] | undefined,
   structuredContent: TStructured | undefined,
   program: string,
-  previous: number | undefined,
+  previous: number | null | undefined,
 ): { content: (TPart | { type: "text"; text: string })[]; structuredContent?: TStructured } {
   const parts = Array.isArray(content) ? content : [];
   const next = [...parts, { type: "text" as const, text: coerceNote(program, previous) }];

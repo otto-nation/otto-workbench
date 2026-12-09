@@ -256,6 +256,11 @@ EOF' null
     'pr create --title "--help"'
     'pr create --title "foo --help bar"'
     'pr review -- --help'
+    "'pr' create"
+    '"pr" status'
+    '"ai/bin/pr" create'
+    '(pr)'
+    '((pr status))'
   )
   local -a allowed=(
     'pr -h'
@@ -267,6 +272,7 @@ EOF' null
     'git commit -m "pr review"'
     'echo pr create'
     'otto-queue submit -- pr review --self'
+    '(pr --help)'
   )
   local heredoc=$'cat > /tmp/s.sh <<EOF\npr create\nEOF'
   for cmd in "${blocked[@]}"; do

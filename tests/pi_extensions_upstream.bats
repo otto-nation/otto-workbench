@@ -342,6 +342,23 @@ import gh.owners; print(gh.owners.ALLOW_CROSS_REF_ENV)
   [[ "$output" == *"owner boundary"*"stranger"* ]]
 }
 
+@test "upstream-guard: job_start resolves relative input.cwd against session cwd" {
+  _owners_config otto-nation
+  _upstream_repo git@github.com:stranger/lib.git
+  mkdir -p "$TMPDIR/ours" "$TMPDIR/elsewhere/nested"
+  git -C "$TMPDIR/ours" init -q
+  git -C "$TMPDIR/ours" remote add origin git@github.com:otto-nation/svc.git
+  # Process cwd is nested so `../repo` from here is not `$TMPDIR/repo`.
+  # path.resolve(session, ../repo) still is; a raw cwd would miss the stranger origin.
+  cd "$TMPDIR/elsewhere/nested"
+  _tool_refusal "$TMPDIR/ours" job_start \
+    '{"command":"gh issue create --title x","cwd":"../repo"}'
+  [[ "$output" == *"owner boundary"*"stranger"* ]]
+  _tool_refusal "$TMPDIR/repo" job_start \
+    '{"command":"gh issue create --title x","cwd":"../ours"}'
+  [ "$output" = ALLOWED ]
+}
+
 @test "upstream-guard: job_start of a write in our own repo is allowed" {
   _owners_config otto-nation
   _upstream_repo git@github.com:otto-nation/svc.git

@@ -68,8 +68,8 @@ from agent.diagnosis import Diagnosis
 from agent.registry import PHASES
 from core.phases import Effort, Phase
 from fix.batches import (
-    TRACKING_FILENAME, Batch, Settled, chunks, record_unevidenced, run_batch,
-    settle,
+    ESCALATIONS_DIRNAME, PLANS_DIRNAME, TRACKING_FILENAME, Batch, Settled, chunks,
+    record_unevidenced, run_batch, settle,
 )
 from fix.types import FixItem
 from pr.fix import ItemOutcome
@@ -305,11 +305,11 @@ class FixAdapter(ABC):
     @property
     def plans_dir(self) -> Path:
         """Local JSON plans; never posted."""
-        return self.artifacts / "plans"
+        return self.artifacts / PLANS_DIRNAME
 
     @property
     def escalations_dir(self) -> Path:
-        return self.artifacts / "escalations"
+        return self.artifacts / ESCALATIONS_DIRNAME
 
     def plan_tracking_path(self, chunk: int) -> Path:
         if chunk < 1:
@@ -471,6 +471,14 @@ class FixAdapter(ABC):
     def test_exempt_ids(self) -> frozenset[str]:
         """Item ids that owe no test when `requires_tests` is on; none by default."""
         return frozenset()
+
+    def planned_tests(self) -> dict[str, str]:
+        """Item id to the `Test:` line of the plan its fix followed; none by default.
+
+        `fix.regression` reads it when `requires_tests` is on, so a plan's
+        verdict on what a change owes outranks the implementer's own box.
+        """
+        return {}
 
     def after_verify(self, outcomes: list[ItemOutcome]) -> None:
         """A domain's last word before the commit is landed and pushed.

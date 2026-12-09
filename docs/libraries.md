@@ -238,7 +238,7 @@ Every key any of them accepts:
 | `queue.agent_max` | integer | — |
 | `queue.stuck_holder_minutes` | integer | `30` |
 
-`<phase>` is one of: `single`, `holistic`, `scout`, `group`, `synthesis`, `disprove`, `fix`, `fix_verify`, `comments_fix`, `comments_verify`, `comments_triage`, `comments_plan`, `comments_implement`, `comments_escalate`, `ci_fix`, `ci_verify`, `ci_plan`, `ci_implement`, `rebase`, `prepush_fix`, `prepush_plan`, `prepush_implement`, `describe`, `create`, `focus`
+`<phase>` is one of: `single`, `holistic`, `scout`, `group`, `synthesis`, `disprove`, `fix`, `fix_verify`, `fix_plan`, `fix_implement`, `fix_escalate`, `comments_fix`, `comments_verify`, `comments_triage`, `comments_plan`, `comments_implement`, `comments_escalate`, `ci_fix`, `ci_verify`, `ci_plan`, `ci_implement`, `rebase`, `prepush_fix`, `prepush_plan`, `prepush_implement`, `describe`, `create`, `focus`
 
 `batch.watch`, `batch.watch_checkouts` and `batch.watch_interval` may only be written at global scope: watch runs once per machine on its timer, from no repo in particular, so a repo's value would never be the one it read.
 

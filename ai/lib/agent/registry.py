@@ -164,6 +164,40 @@ _SPECS: tuple[PhaseSpec, ...] = (
         scales_with_omitted=False,
         scaling=ItemScaling(turns_per_item=5, turns_cap=40),
     ),
+    # The review fix pass's plan, implement and escalate stages, run when
+    # `fix.plan_stage` is on. Review-domain, so each takes the effort preset's
+    # per-agent dollar cap (`max_budget=None`) and refuses the light tier, and
+    # the pass's own `--max-cost` check (`review.fix_stages`) bounds the total.
+    # Sized as the comments trio they mirror: a deep read-only plan, a
+    # standard-tier implementer, and one deep escalation with no retry.
+    PhaseSpec(
+        Phase.FIX_PLAN, PhaseDomain.REVIEW, "Fix plan",
+        tier=Tier.DEEP,
+        template="plan-findings.md",
+        thinking=Thinking.MEDIUM, max_turns=16,
+        shape=PhaseShape.FIX,
+        scales_with_omitted=False,
+        scaling=ItemScaling(turns_per_item=4, turns_cap=40),
+    ),
+    PhaseSpec(
+        Phase.FIX_IMPLEMENT, PhaseDomain.REVIEW, "Fix implement",
+        tier=Tier.STANDARD,
+        template="implement-findings.md",
+        thinking=Thinking.LOW, max_turns=16,
+        shape=PhaseShape.FIX,
+        scales_with_omitted=False,
+        scaling=ItemScaling(turns_per_item=4, turns_cap=48),
+        retry=RetryBudget(ceiling=96, turns_min=24, bump=12),
+    ),
+    PhaseSpec(
+        Phase.FIX_ESCALATE, PhaseDomain.REVIEW, "Fix escalation",
+        tier=Tier.DEEP,
+        template="escalate-findings.md",
+        thinking=Thinking.MEDIUM, max_turns=16,
+        shape=PhaseShape.FIX,
+        scales_with_omitted=False,
+        scaling=ItemScaling(turns_per_item=8, turns_cap=40),
+    ),
     # The comments fix pass runs outside a review, so no effort preset sets its
     # dollar cap: it scales with the checklist it is handed, between a floor
     # that covers a single item and a cap one agent can finish inside.
@@ -417,14 +451,16 @@ def is_verify_phase(phase: str) -> bool:
 # Plan and escalate run once. Listed rather than derived, for the reason
 # VERIFY_PHASES is: nothing on a PhaseSpec says "one shot".
 ONE_SHOT_FIX_PHASES: frozenset[Phase] = frozenset(
-    {Phase.COMMENTS_PLAN, Phase.COMMENTS_ESCALATE, Phase.CI_PLAN,
-     Phase.PREPUSH_PLAN}
+    {
+        Phase.COMMENTS_PLAN, Phase.COMMENTS_ESCALATE, Phase.CI_PLAN,
+        Phase.PREPUSH_PLAN, Phase.FIX_PLAN, Phase.FIX_ESCALATE,
+    }
 )
 
-# Verify gates plus the comments plan stage. Claude denies Edit/Write and Pi
+# Verify gates plus the plan stages. Claude denies Edit/Write and Pi
 # sets REVIEW_VERIFY_PHASE for these. is_verify_phase stays the narrower set.
 READ_ONLY_FIX_PHASES: frozenset[Phase] = VERIFY_PHASES | {
-    Phase.COMMENTS_PLAN, Phase.CI_PLAN, Phase.PREPUSH_PLAN,
+    Phase.COMMENTS_PLAN, Phase.CI_PLAN, Phase.PREPUSH_PLAN, Phase.FIX_PLAN,
 }
 
 

@@ -130,21 +130,24 @@ def test_the_argv_carries_resume_fix(tmp_path):
 def test_resume_runs_the_fix_pass_alone(tmp_path, monkeypatch):
     job = review_job(tmp_path, tmp_path / "rev")
     calls = []
-    monkeypatch.setattr(review.orchestrate, "run_fix_pass", lambda j, t: calls.append(j) or 0)
+    monkeypatch.setattr(review.orchestrate, "run_fix_pass",
+                        lambda j, t, **kw: calls.append((j, kw)) or 0)
     monkeypatch.setattr(review.orchestrate, "_inject_static_analysis_section", lambda j: None)
     monkeypatch.setattr(review.orchestrate, "run_multi_phase",
                         lambda *a, **k: pytest.fail("reviewed again"))
     monkeypatch.setattr(review.orchestrate, "run_single_agent",
                         lambda *a, **k: pytest.fail("reviewed again"))
-    args = SimpleNamespace(resume_fix=True, fix=True, track=[], track_all=False)
+    args = SimpleNamespace(
+        resume_fix=True, fix=True, track=[], track_all=False, max_cost=4.5)
     run = review.orchestrate._run_phases(MagicMock(), args, job)
-    assert calls == [job] and run.fix_rc == 0
+    # The review's --max-cost reaches the pass, which is what bounds its stages.
+    assert calls == [(job, {"max_cost": 4.5})] and run.fix_rc == 0
 
 
 def test_resume_stamps_the_run_start_so_its_logs_are_counted(tmp_path, monkeypatch):
     job = review_job(tmp_path, tmp_path / "rev")
     write_review_meta(Path(job.artifact_dir), ReviewMeta(started_at="2026-01-01T00:00:00+00:00"))
-    monkeypatch.setattr(review.orchestrate, "run_fix_pass", lambda j, t: 0)
+    monkeypatch.setattr(review.orchestrate, "run_fix_pass", lambda j, t, **_: 0)
     monkeypatch.setattr(review.orchestrate, "_inject_static_analysis_section", lambda j: None)
     review.orchestrate._resume_fix_pass(MagicMock(), SimpleNamespace(track=[], track_all=False), job)
     assert read_review_meta(Path(job.artifact_dir)).started_at == job.started_at

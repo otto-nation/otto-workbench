@@ -340,6 +340,31 @@ _SPECS: tuple[PhaseSpec, ...] = (
         # gives: the same flat 20, so the same retry above it.
         retry=RetryBudget(ceiling=30, turns_min=30, bump=10),
     ),
+    # The pre-push pass's plan and implement stages, run when `fix.plan_stage`
+    # is on. Sized and floored as the CI pair they mirror. No escalation phase:
+    # this pass has no verify gate, and a plan that hands a file back is
+    # reported as is.
+    PhaseSpec(
+        Phase.PREPUSH_PLAN, PhaseDomain.REBASE, "Pre-push plan",
+        tier=Tier.DEEP,
+        template="plan-prepush.md",
+        thinking=Thinking.MEDIUM, max_turns=16, max_budget=2.0,
+        shape=PhaseShape.FIX,
+        scales_with_omitted=False,
+        scaling=ItemScaling(turns_per_item=4, turns_cap=40,
+                            budget_per_item=0.50, budget_cap=4.0),
+    ),
+    PhaseSpec(
+        Phase.PREPUSH_IMPLEMENT, PhaseDomain.REBASE, "Pre-push implement",
+        tier=Tier.STANDARD,
+        template="implement-prepush.md",
+        thinking=Thinking.LOW, max_turns=16, max_budget=1.6,
+        shape=PhaseShape.FIX,
+        scales_with_omitted=False,
+        scaling=ItemScaling(turns_per_item=4, turns_cap=48,
+                            budget_per_item=0.40, budget_cap=4.0),
+        retry=RetryBudget(ceiling=96, turns_min=24, bump=12),
+    ),
     PhaseSpec(
         Phase.DESCRIBE, PhaseDomain.DESCRIBE, "Describe",
         tier=Tier.LIGHT,
@@ -392,12 +417,15 @@ def is_verify_phase(phase: str) -> bool:
 # Plan and escalate run once. Listed rather than derived, for the reason
 # VERIFY_PHASES is: nothing on a PhaseSpec says "one shot".
 ONE_SHOT_FIX_PHASES: frozenset[Phase] = frozenset(
-    {Phase.COMMENTS_PLAN, Phase.COMMENTS_ESCALATE, Phase.CI_PLAN}
+    {Phase.COMMENTS_PLAN, Phase.COMMENTS_ESCALATE, Phase.CI_PLAN,
+     Phase.PREPUSH_PLAN}
 )
 
 # Verify gates plus the comments plan stage. Claude denies Edit/Write and Pi
 # sets REVIEW_VERIFY_PHASE for these. is_verify_phase stays the narrower set.
-READ_ONLY_FIX_PHASES: frozenset[Phase] = VERIFY_PHASES | {Phase.COMMENTS_PLAN, Phase.CI_PLAN}
+READ_ONLY_FIX_PHASES: frozenset[Phase] = VERIFY_PHASES | {
+    Phase.COMMENTS_PLAN, Phase.CI_PLAN, Phase.PREPUSH_PLAN,
+}
 
 
 def is_read_only_fix_phase(phase: str) -> bool:
@@ -410,7 +438,8 @@ def is_read_only_fix_phase(phase: str) -> bool:
 
 # Deep comments stages that refuse the light tier, same as the review domain.
 LIGHT_FLOOR_PHASES: frozenset[Phase] = frozenset(
-    {Phase.COMMENTS_PLAN, Phase.COMMENTS_ESCALATE, Phase.CI_PLAN, Phase.FOCUS}
+    {Phase.COMMENTS_PLAN, Phase.COMMENTS_ESCALATE, Phase.CI_PLAN,
+     Phase.PREPUSH_PLAN, Phase.FOCUS}
 )
 
 # The phases whose retry budget `agent.phases.phase_retry_turns` actually

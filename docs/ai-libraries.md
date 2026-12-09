@@ -345,8 +345,8 @@ turns on top of whatever the winning layer said, where a level it flattened
 would discard a per-phase override.
 
 **Reviews, plan and escalation never run on the light tier.** Every
-review-domain phase, plus ``comments_plan``, ``comments_escalate`` and
-``ci_plan``, reads
+review-domain phase, plus ``comments_plan``, ``comments_escalate``,
+``ci_plan`` and ``prepush_plan``, reads
 the standard or deep tier, and a phase that ``refuses_light`` and resolves to
 the light tier or a Haiku model — from any layer, a tier set to Haiku included
 — raises `ReviewModelTooLight`. A review pass that finds nothing on a light

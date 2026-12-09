@@ -395,6 +395,44 @@
       },
       "error": null
     },
+    "prepush_plan": {
+      "domain": "rebase",
+      "tier": "deep",
+      "model": null,
+      "model_source": {
+        "layer": "unset",
+        "key": "models.deep",
+        "scope": null,
+        "via": null
+      },
+      "thinking": "medium",
+      "thinking_source": {
+        "layer": "spec",
+        "key": null,
+        "scope": "default",
+        "via": null
+      },
+      "error": null
+    },
+    "prepush_implement": {
+      "domain": "rebase",
+      "tier": "standard",
+      "model": null,
+      "model_source": {
+        "layer": "unset",
+        "key": "models.standard",
+        "scope": null,
+        "via": null
+      },
+      "thinking": "low",
+      "thinking_source": {
+        "layer": "spec",
+        "key": null,
+        "scope": "default",
+        "via": null
+      },
+      "error": null
+    },
     "describe": {
       "domain": "describe",
       "tier": "light",

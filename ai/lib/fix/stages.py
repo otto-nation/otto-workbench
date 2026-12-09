@@ -241,6 +241,16 @@ def _act(adapter, start, work, by_staged, usable, original):
             outcome.plan_path = plan_paths.get(outcome.id, outcome.plan_path)
         results.append(_batch(settled.outcomes, settled.exit_code, settled.stop))
         local += n
+    # Items the adapter left out of `staged_items` are not planned: they take
+    # today's single-agent path in the same pass, and so the same commit.
+    planned_ids = {item.id for item in work}
+    rest = [item for item in original if item.id not in planned_ids]
+    if rest:
+        rest_results, start, n = _run_stage(
+            adapter, start, rest, None, after_edits=bool(implement),
+        )
+        results.extend(rest_results)
+        local += n
     if not results:
         return _legacy(adapter, start, original)
     return fix.engine._AgentRun(start, tuple(results), local)
@@ -300,7 +310,15 @@ def _legacy(adapter, start, items):
     return fix.engine._AgentRun(start, tuple(results), n)
 
 
-def _run_stage(adapter, start, items, stage: BatchStage | None):
+def _run_stage(
+    adapter, start, items, stage: BatchStage | None, *, after_edits: bool = False,
+):
+    """Run *items* in chunks; *after_edits* when an earlier stage already edited.
+
+    The pass baseline is the first batch's "before" reading, so a stage that
+    follows another stage's edits takes its own reading: reusing the baseline
+    would credit the earlier stage's files to this one's items.
+    """
     phase = stage.phase if stage is not None else adapter.phase
     chunk_size = agent.phases.phase_chunk_size(phase)
     prior = {}
@@ -324,8 +342,10 @@ def _run_stage(adapter, start, items, stage: BatchStage | None):
         ran = run_batch(
             adapter, chunk, label,
             before=(
-                None if start.resume_phase is not None or n > 1 or prior
-                else dirty_before
+                None if (
+                    start.resume_phase is not None or n > 1 or prior
+                    or after_edits
+                ) else dirty_before
             ),
             stage=stage,
         )

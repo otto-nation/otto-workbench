@@ -15,7 +15,7 @@ hedges an unverified fix carries the reason.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping
 from pathlib import Path
 
 import fix.scope
@@ -57,12 +57,23 @@ def _has_test(anchor: str, committed: Iterable[str]) -> bool:
     )
 
 
+def _evidence(
+    outcome: ItemOutcome, planned_tests: Mapping[str, str],
+) -> fix.tracking.RegressionEvidence:
+    """What decides whether *outcome* owes a test: its plan's line, else its reason."""
+    planned = fix.tracking.classify_test_evidence(planned_tests.get(outcome.id, ""))
+    if planned is fix.tracking.RegressionEvidence.MISSING:
+        return fix.tracking.classify_test_evidence(outcome.reason)
+    return planned
+
+
 def flag_untested(
     outcomes: list[ItemOutcome],
     committed: Collection[str] | None,
     anchors: dict[str, str],
     *,
     exempt_ids: frozenset[str] = frozenset(),
+    planned_tests: Mapping[str, str] | None = None,
     trail: Trail | None = None,
 ) -> int:
     """Mark claimed fixes with no test in *committed* unverified, in place.
@@ -73,6 +84,13 @@ def flag_untested(
     checked item has a checker as its oracle), or when its reason opens with
     `No test:` and gives a why. A prior gate verdict is overwritten to False
     and its detail kept after the regression reason.
+
+    *planned_tests* maps an outcome id to the `Test:` line of the plan its fix
+    was carried out from. The plan decided what the change is owed, so it
+    outranks the implementer's own reason: a plan that names a test makes one
+    owed however the box reads, and a `No test:` the implementer writes over it
+    does not waive it; a plan that says `No test: <why>` owes none. An id with
+    no plan, or an empty line, leaves the decision to the reason as before.
 
     None *committed* means the pass could not attribute its edits, so there is
     no commit to hold a test and nothing is said.
@@ -94,7 +112,7 @@ def flag_untested(
             continue
         if _has_test(anchor, committed):
             continue
-        evidence = fix.tracking.classify_test_evidence(outcome.reason)
+        evidence = _evidence(outcome, planned_tests or {})
         if evidence is fix.tracking.RegressionEvidence.EXEMPT:
             continue
         detail = f"{UNTESTED_DETAIL_PREFIX} {anchor} in this commit"
@@ -121,5 +139,6 @@ def check(
         return 0
     return flag_untested(
         outcomes, committed, anchors,
-        exempt_ids=adapter.test_exempt_ids(), trail=trail,
+        exempt_ids=adapter.test_exempt_ids(),
+        planned_tests=adapter.planned_tests(), trail=trail,
     )

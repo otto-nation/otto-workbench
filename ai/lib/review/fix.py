@@ -73,6 +73,7 @@ from review.paths import phase_log_path, read_review_meta, write_review_meta
 from review.convergence import FixCoverage, blob_of, fix_candidates, fix_coverage, mark_skips
 from review.document import ReviewDocument
 import review.fix_logs
+import review.fix_stages
 from review.grammar import UNVERIFIED_TAIL_RE
 from review.record import (
     Disposition, RecordFinding, ReviewRecord, defuse_first_line,
@@ -581,8 +582,10 @@ class ReviewFixAdapter(fix.engine.FixAdapter):
     def __init__(
         self, job: ReviewJob, findings: list[Finding],
         violations: list[StaticViolation] | None = None,
+        max_cost: float | None = None,
     ) -> None:
         self.job = job
+        self.max_cost = max_cost
         self.workdir = Path(job.wt_path)
         self.artifacts = Path(job.artifact_dir)
         self.branch = job.pr.head
@@ -616,6 +619,23 @@ class ReviewFixAdapter(fix.engine.FixAdapter):
         self.violations = {v.id: v for v in violations}
         self.changed: set[str] | None = None
         self.summary = ""
+        review.fix_stages.apply(self)
+
+    def staged_items(self) -> list:
+        """The findings the stages plan; violations and nits take the old path."""
+        return review.fix_stages.staged_items(self)
+
+    def escalates(self, outcome: ItemOutcome, staged: object | None = None) -> bool:
+        """Whether this outcome may take its one escalation, inside `--max-cost`."""
+        return review.fix_stages.escalates(self, outcome, staged)
+
+    def pr_files(self) -> frozenset[str] | None:
+        """The branch's files against its PR or stack base, for a plan's `outside_pr`."""
+        return frozenset(self._branch_files()) or None
+
+    def planned_tests(self) -> dict[str, str]:
+        """The `Test:` lines of this pass's plans, which decide what a fix owes."""
+        return review.fix_stages.planned_tests(self)
 
     @property
     def session_log(self) -> Path:
@@ -792,7 +812,7 @@ class ReviewFixAdapter(fix.engine.FixAdapter):
             core.log.info("Fix summary:")
             for line in self.summary.splitlines():
                 print(f"  {line}", file=sys.stderr)
-        outcomes = run.outcomes
+        outcomes = review.fix_stages.settled(run.outcomes)
         if (run.landed is not None
                 and run.landed.status is git.land.CommitStatus.COMMIT_FAILED):
             # The edits never became a commit, so a ticked box would report a
@@ -895,12 +915,18 @@ class ReviewFixAdapter(fix.engine.FixAdapter):
             "Re-running the self-review with --fix on this HEAD resumes the pass.")
 
 
-def run_fix_pass(job: ReviewJob, trail: Trail | None = None) -> int:
+def run_fix_pass(
+    job: ReviewJob, trail: Trail | None = None, max_cost: float | None = None,
+) -> int:
     """Apply what an agent can of the findings in `job`'s review, and commit it.
 
     Returns 1 when landing reports `COMMIT_FAILED`, else 0. Returns 0 without
     running an agent when there is no review to work from or nothing in it
     still open.
+
+    *max_cost* is the review's `--max-cost`. The plan and escalate stages count
+    against it with the pipeline's own spend and do not start past it
+    (`review.fix_stages`); None, the default, applies no cap to them.
 
     The gate runs on every pass, with no flag to switch it off. A ticked `fixed`
     box is the agent saying it made an edit, and this pass commits on the
@@ -933,7 +959,7 @@ def run_fix_pass(job: ReviewJob, trail: Trail | None = None) -> int:
         return 0
 
     review.fix_logs.clear(review_dir)
-    adapter = ReviewFixAdapter(job, findings, violations)
+    adapter = ReviewFixAdapter(job, findings, violations, max_cost=max_cost)
     # In a `finally` so an interrupted pass keeps its logs too: they are the
     # record of what it was doing when it stopped.
     try:

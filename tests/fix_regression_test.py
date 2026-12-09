@@ -112,3 +112,54 @@ class TestFlagUntested:
         outcome = ItemOutcome(id="M1", outcome=FixOutcome.DECLINED)
         assert _flag([outcome], {"src/mod.py"}) == 0
         assert outcome.verified is None
+
+
+class TestPlannedTests:
+    """A plan's `Test:` line decides what the change it planned is owed."""
+
+    def test_a_plan_that_names_a_test_is_not_waived_by_the_implementer(self):
+        outcome = _fixed(reason="No test: prose-like change")
+        planned = {"M1": "tests/mod_test.py::test_x — asserts x"}
+        assert _flag([outcome], {"src/mod.py"}, planned_tests=planned) == 1
+        assert outcome.verified is False
+
+    def test_a_plan_that_names_a_test_owes_it_when_the_box_is_empty(self):
+        outcome = _fixed(reason="")
+        planned = {"M1": "tests/mod_test.py::test_x — asserts x"}
+        assert _flag([outcome], {"src/mod.py"}, planned_tests=planned) == 1
+
+    def test_a_plan_that_exempts_the_change_owes_no_test(self):
+        outcome = _fixed(reason="Test: test_mod — asserts x")
+        planned = {"M1": "No test: wording only"}
+        assert _flag([outcome], {"src/mod.py"}, planned_tests=planned) == 0
+        assert outcome.verified is None
+
+    def test_a_named_test_in_the_commit_satisfies_the_plan(self):
+        outcome = _fixed(reason="")
+        planned = {"M1": "tests/mod_test.py::test_x — asserts x"}
+        committed = {"src/mod.py", "tests/mod_test.py"}
+        assert _flag([outcome], committed, planned_tests=planned) == 0
+
+    def test_an_item_with_no_plan_falls_back_to_its_reason(self):
+        waived = _fixed("M1", reason="No test: wording only")
+        owed = _fixed("M2", reason="Test: test_mod — asserts x")
+        planned = {"M3": "tests/mod_test.py::test_x — asserts x"}
+        flagged = _flag([waived, owed], {"src/mod.py"}, planned_tests=planned)
+        assert flagged == 1
+        assert waived.verified is None
+        assert owed.verified is False
+
+    def test_check_hands_the_adapters_planned_tests_to_the_flag(self):
+        class _Adapter:
+            requires_tests = True
+
+            def test_exempt_ids(self):
+                return frozenset()
+
+            def planned_tests(self):
+                return {"M1": "tests/mod_test.py::test_x — asserts x"}
+
+        outcome = _fixed(reason="No test: prose-like change")
+        flagged = fix.regression.check(
+            _Adapter(), [outcome], {"src/mod.py"}, {"M1": "src/mod.py"})
+        assert flagged == 1

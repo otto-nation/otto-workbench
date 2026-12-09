@@ -144,7 +144,7 @@ def test_the_review_states_its_models_before_the_fix_pass(tmp_path, ledger, monk
         store_record(j.review_file, record(summary="s"), ReviewMeta(head_sha="abc"))
         _row("single", served={"m": 1}, thinking="low")
 
-    def fix(j, trail):
+    def fix(j, trail, max_cost=None):
         _row("fix", served={"f": 1})
         return 0
 

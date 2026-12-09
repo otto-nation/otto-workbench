@@ -62,6 +62,13 @@ TRACKING_FILENAME = "fix-tracking.md"
 # glob, and can stop once no in-flight review predates the suffix.
 VERIFY_TRACKING_GLOB = "verify-tracking-*.md"
 STAGE_TRACKING_GLOBS = ("plan-tracking-*.md", "escalate-tracking-*.md")
+# The plan and escalation stages' session logs and the directories their plans
+# and escalations are saved in, published for the same reason: `review.gc` and
+# `review.fix_logs` name them from here, and `FixAdapter` derives its own paths
+# from the same spellings, so a sweep cannot drift from the write.
+STAGE_SESSION_GLOBS = ("plan-session-*.jsonl", "escalate-session-*.jsonl")
+PLANS_DIRNAME = "plans"
+ESCALATIONS_DIRNAME = "escalations"
 
 # What a retry is told about the file it is handed. The first pass's settled
 # items are not in it, and an agent that assumes otherwise re-reads work that is

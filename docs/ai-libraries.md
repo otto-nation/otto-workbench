@@ -2234,6 +2234,29 @@ and every record carries who started the run.
 It sits downstream of the pipeline rather than inside it — nothing here runs
 during a review, and a fix pass needs only a finished review file to work from.
 
+### review/fix_stages.py
+
+Review-domain wiring for the plan / implement / escalate stages.
+
+`fix.stage_wiring` owns the switch and the availability check; this module names
+the review's stages and holds what only a review can answer: which items are
+planned, what the pass has spent against ``--max-cost``, and how an infrastructure
+failure in a stage is reported.
+
+Three kinds of item stay off the stages and take the single-agent fix path in the
+same pass, and so in the same commit: static-analysis violations (a checker's
+measurement is not a claim a deep plan can improve on), nits and idioms (a
+plan costs more than the finding is worth), and everything when no finding is
+left to plan. Nits the review withheld never reach the adapter at all — that
+filter is `review.convergence.fix_candidates`.
+
+``--max-cost`` bounds the review's whole spend. The pipeline already measures it
+from the session logs its phases leave; the fix pass reads those same logs plus
+its own, so a plan or an escalation that would start past the cap does not.
+``--model`` never reaches the plan or escalate stages (`fix.stages` and
+`fix.escalate` run them with ``use_adapter_model=False``); they resolve their
+model from the deep tier like any other phase.
+
 ### review/format.py
 
 Diff classification, inline comments, and permalinks.

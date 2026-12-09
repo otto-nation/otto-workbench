@@ -11,13 +11,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ai" / "lib"))
 
+import agent.phases
 import agent.registry
 from agent.registry import (
     LIGHT_FLOOR_PHASES, ONE_SHOT_FIX_PHASES, PHASES, READ_ONLY_FIX_PHASES,
     RETRYABLE_FIX_PHASES, REVIEW_PHASES,
 )
 from agent.types import EFFORT_PRESETS
-from core.phases import AgentKind, Phase, PhaseDomain, PhaseShape, Thinking, Tier
+from core.phases import AgentKind, Effort, Phase, PhaseDomain, PhaseShape, Thinking, Tier
 
 
 class TestPhasesRegistry:
@@ -54,6 +55,9 @@ class TestPhaseDomains:
             Phase.DISPROVE: PhaseDomain.REVIEW,
             Phase.FIX: PhaseDomain.REVIEW,
             Phase.FIX_VERIFY: PhaseDomain.REVIEW,
+            Phase.FIX_PLAN: PhaseDomain.REVIEW,
+            Phase.FIX_IMPLEMENT: PhaseDomain.REVIEW,
+            Phase.FIX_ESCALATE: PhaseDomain.REVIEW,
             Phase.COMMENTS_FIX: PhaseDomain.COMMENTS,
             Phase.COMMENTS_VERIFY: PhaseDomain.COMMENTS,
             Phase.COMMENTS_TRIAGE: PhaseDomain.COMMENTS,
@@ -98,6 +102,9 @@ class TestPhaseThinkingDefaults:
             Phase.DISPROVE: Thinking.MEDIUM,
             Phase.FIX: Thinking.LOW,
             Phase.FIX_VERIFY: Thinking.LOW,
+            Phase.FIX_PLAN: Thinking.MEDIUM,
+            Phase.FIX_IMPLEMENT: Thinking.LOW,
+            Phase.FIX_ESCALATE: Thinking.MEDIUM,
             # Neither fix pass named a thinking level before it was a phase —
             # both called the backend without one and took its default.
             Phase.COMMENTS_FIX: None,
@@ -143,6 +150,9 @@ class TestPhaseMaxTurnsDefaults:
             Phase.DISPROVE: 15,
             Phase.FIX: 20,
             Phase.FIX_VERIFY: 15,
+            Phase.FIX_PLAN: 16,
+            Phase.FIX_IMPLEMENT: 16,
+            Phase.FIX_ESCALATE: 16,
             Phase.COMMENTS_FIX: 20,
             Phase.COMMENTS_VERIFY: 15,
             Phase.COMMENTS_PLAN: 16,
@@ -237,7 +247,8 @@ class TestPhaseShapes:
     def test_only_the_fix_phases_edit_the_workspace(self):
         editing = {p for p, s in PHASES.items() if s.shape is PhaseShape.FIX}
         assert editing == {
-            Phase.FIX, Phase.FIX_VERIFY, Phase.COMMENTS_FIX,
+            Phase.FIX, Phase.FIX_VERIFY, Phase.FIX_PLAN, Phase.FIX_IMPLEMENT,
+            Phase.FIX_ESCALATE, Phase.COMMENTS_FIX,
             Phase.COMMENTS_VERIFY, Phase.COMMENTS_PLAN,
             Phase.COMMENTS_IMPLEMENT, Phase.COMMENTS_ESCALATE,
             Phase.CI_FIX, Phase.CI_VERIFY, Phase.CI_PLAN, Phase.CI_IMPLEMENT,
@@ -366,6 +377,9 @@ class TestPhaseLogNames:
             Phase.DISPROVE: "disprove.jsonl",
             Phase.FIX: "fix.jsonl",
             Phase.FIX_VERIFY: "fix_verify-{}.jsonl",
+            Phase.FIX_PLAN: "fix_plan.jsonl",
+            Phase.FIX_IMPLEMENT: "fix_implement.jsonl",
+            Phase.FIX_ESCALATE: "fix_escalate.jsonl",
         }
         assert {p: PHASES[p].log_filename for p in REVIEW_PHASES} == expected
 
@@ -399,14 +413,21 @@ class TestPhaseOutputNames:
             Phase.DISPROVE: "disprove.json",
             Phase.FIX: "",
             Phase.FIX_VERIFY: "",
+            Phase.FIX_PLAN: "",
+            Phase.FIX_IMPLEMENT: "",
+            Phase.FIX_ESCALATE: "",
         }
         assert {p: PHASES[p].output_filename for p in REVIEW_PHASES} == expected
 
     def test_phases_that_write_no_findings_artifact(self):
-        # fix edits the review through the record, and the verify gate answers
-        # on the fix engine's own checklist.
+        # fix edits the review through the record, the verify gate and the
+        # plan, implement and escalate stages answer on the fix engine's own
+        # checklists.
         empty = {p for p in REVIEW_PHASES if not PHASES[p].output_filename}
-        assert empty == {Phase.FIX, Phase.FIX_VERIFY}
+        assert empty == {
+            Phase.FIX, Phase.FIX_VERIFY,
+            Phase.FIX_PLAN, Phase.FIX_IMPLEMENT, Phase.FIX_ESCALATE,
+        }
 
     def test_every_artifact_name_is_distinct(self):
         names = [
@@ -543,6 +564,42 @@ class TestPrePushPlanImplement:
         assert Phase.PREPUSH_IMPLEMENT not in LIGHT_FLOOR_PHASES
         assert Phase.PREPUSH_IMPLEMENT in RETRYABLE_FIX_PHASES
         assert not agent.registry.is_read_only_fix_phase("prepush_implement")
+
+
+class TestReviewFixStages:
+    """The review trio takes the effort preset's dollar cap and the light floor."""
+
+    def test_plan_is_deep_read_only_one_shot_and_takes_the_effort_cap(self):
+        spec = PHASES[Phase.FIX_PLAN]
+        assert spec.tier is Tier.DEEP
+        assert spec.template_for() == "plan-findings.md"
+        assert spec.max_budget is None
+        assert Phase.FIX_PLAN in READ_ONLY_FIX_PHASES
+        assert Phase.FIX_PLAN in ONE_SHOT_FIX_PHASES
+        assert Phase.FIX_PLAN not in RETRYABLE_FIX_PHASES
+        assert agent.phases.refuses_light(Phase.FIX_PLAN)
+
+    def test_implement_is_standard_retryable_and_may_edit(self):
+        spec = PHASES[Phase.FIX_IMPLEMENT]
+        assert spec.tier is Tier.STANDARD
+        assert spec.template_for() == "implement-findings.md"
+        assert spec.max_budget is None
+        assert Phase.FIX_IMPLEMENT in RETRYABLE_FIX_PHASES
+        assert Phase.FIX_IMPLEMENT not in READ_ONLY_FIX_PHASES
+        assert agent.phases.refuses_light(Phase.FIX_IMPLEMENT)
+
+    def test_escalate_is_deep_one_shot_and_may_edit(self):
+        spec = PHASES[Phase.FIX_ESCALATE]
+        assert spec.tier is Tier.DEEP
+        assert spec.template_for() == "escalate-findings.md"
+        assert Phase.FIX_ESCALATE in ONE_SHOT_FIX_PHASES
+        assert Phase.FIX_ESCALATE not in READ_ONLY_FIX_PHASES
+        assert Phase.FIX_ESCALATE not in RETRYABLE_FIX_PHASES
+
+    def test_each_phase_budget_is_the_effort_presets(self):
+        for phase in (Phase.FIX_PLAN, Phase.FIX_IMPLEMENT, Phase.FIX_ESCALATE):
+            assert agent.phases.phase_budget(phase, Effort.HIGH, items=3) == (
+                EFFORT_PRESETS[Effort.HIGH].agent_budget)
 
 
 class TestFocusPhase:

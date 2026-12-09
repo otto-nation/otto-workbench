@@ -431,7 +431,7 @@ def _run_phases(trail, args, job) -> _PhasesRun:
     if args.fix and Path(job.review_file).exists():
         trail.decision("fix_pass", "running fix pass", reason="--fix flag set and review file exists")
         with trail.span("fix_pass"):
-            rc = run_fix_pass(job, trail)
+            rc = run_fix_pass(job, trail, max_cost=getattr(args, "max_cost", None))
         _file_open_findings(args, job, trail)
     elif args.fix:
         trail.decision("fix_pass", "skipping fix pass", reason="review file not found")
@@ -457,7 +457,7 @@ def _resume_fix_pass(trail, args, job) -> _PhasesRun:
                                           started_at=job.started_at))
     _inject_static_analysis_section(job)
     with trail.span("fix_pass"):
-        rc = run_fix_pass(job, trail)
+        rc = run_fix_pass(job, trail, max_cost=getattr(args, "max_cost", None))
     _file_open_findings(args, job, trail)
     return _PhasesRun(pipeline=Pipeline.SINGLE, selected=Pipeline.SINGLE, fix_rc=rc)
 

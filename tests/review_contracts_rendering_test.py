@@ -417,6 +417,25 @@ class TestTemplateRendering:
         ))
         assert not left, f"{name} left: {left}"
 
+    @pytest.mark.parametrize(
+        "phase", [Phase.FIX_PLAN, Phase.FIX_IMPLEMENT, Phase.FIX_ESCALATE])
+    def test_staged_review_templates_need_only_the_engine_and_review_vars(
+            self, phase, tmp_path):
+        """What `ReviewFixAdapter.template_vars` supplies, and nothing more."""
+        job = _make_review_job(
+            wt_path=str(tmp_path), review_file=str(tmp_path / "reviews" / "review.md"))
+        adapter = review.fix.ReviewFixAdapter(job, [])
+        name = PHASES[phase].template_for()
+        text = agent.templates.render(
+            name,
+            branch_name="b", repo="o/r", tracking_content="items",
+            tracking_file="t.md", answer_format="boxes",
+            execution_claim_guard="guard", worktree_block="wt",
+            generated_block="gen", role_block="role", max_turns="16",
+            **adapter.template_vars(),
+        )
+        assert not _unsubstituted(text), f"{name} left: {_unsubstituted(text)}"
+
     def test_the_comments_adapter_declares_the_gate_s_own_phase(self):
         """The one domain that runs a gate must name the gate's phase.
 
@@ -472,6 +491,9 @@ class TestTemplateRendering:
             PHASES[Phase.CI_IMPLEMENT].template_for(),
             PHASES[Phase.PREPUSH_PLAN].template_for(),
             PHASES[Phase.PREPUSH_IMPLEMENT].template_for(),
+            PHASES[Phase.FIX_PLAN].template_for(),
+            PHASES[Phase.FIX_IMPLEMENT].template_for(),
+            PHASES[Phase.FIX_ESCALATE].template_for(),
         }
         uncovered = sorted(
             name for name in _template_files() - covered

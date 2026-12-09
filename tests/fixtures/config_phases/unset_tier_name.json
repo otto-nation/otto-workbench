@@ -157,6 +157,63 @@
       },
       "error": null
     },
+    "fix_plan": {
+      "domain": "review",
+      "tier": "deep",
+      "model": null,
+      "model_source": {
+        "layer": "unset",
+        "key": "models.deep",
+        "scope": null,
+        "via": null
+      },
+      "thinking": "medium",
+      "thinking_source": {
+        "layer": "spec",
+        "key": null,
+        "scope": "default",
+        "via": null
+      },
+      "error": null
+    },
+    "fix_implement": {
+      "domain": "review",
+      "tier": "standard",
+      "model": null,
+      "model_source": {
+        "layer": "unset",
+        "key": "models.standard",
+        "scope": null,
+        "via": null
+      },
+      "thinking": "low",
+      "thinking_source": {
+        "layer": "spec",
+        "key": null,
+        "scope": "default",
+        "via": null
+      },
+      "error": null
+    },
+    "fix_escalate": {
+      "domain": "review",
+      "tier": "deep",
+      "model": null,
+      "model_source": {
+        "layer": "unset",
+        "key": "models.deep",
+        "scope": null,
+        "via": null
+      },
+      "thinking": "medium",
+      "thinking_source": {
+        "layer": "spec",
+        "key": null,
+        "scope": "default",
+        "via": null
+      },
+      "error": null
+    },
     "comments_fix": {
       "domain": "comments",
       "tier": "standard",

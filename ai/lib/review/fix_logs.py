@@ -20,6 +20,7 @@ import re
 import shutil
 from pathlib import Path
 
+import fix.batches
 from agent.registry import PHASES
 from core.phases import Phase
 
@@ -36,7 +37,11 @@ _STAMP_RE = re.compile(r"^\d{8}T\d+$")
 def _live_logs(review_dir: Path) -> list[Path]:
     names = [PHASES[Phase.FIX].log_filename]
     verify = sorted(review_dir.glob(PHASES[Phase.FIX_VERIFY].log_filename.format("*")))
-    return [review_dir / n for n in names if (review_dir / n).is_file()] + verify
+    staged = sorted(
+        path for pattern in fix.batches.STAGE_SESSION_GLOBS
+        for path in review_dir.glob(pattern)
+    )
+    return [review_dir / n for n in names if (review_dir / n).is_file()] + verify + staged
 
 
 def pass_dir(review_dir: Path, started_at: str) -> Path:

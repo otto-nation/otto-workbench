@@ -56,7 +56,10 @@ DEFAULT_RETRY_CEILING = 30
 # its checklist is the fix engine's file, named by the engine rather than
 # derived from a phase. Its session log is indexed the same way `group` is, one
 # file per chunk. Every other review phase writes `<phase>.json`.
-_NO_FINDINGS_ARTIFACT = frozenset({Phase.FIX, Phase.FIX_VERIFY})
+_NO_FINDINGS_ARTIFACT = frozenset({
+    Phase.FIX, Phase.FIX_VERIFY,
+    Phase.FIX_PLAN, Phase.FIX_IMPLEMENT, Phase.FIX_ESCALATE,
+})
 _INDEXED = frozenset({Phase.GROUP, Phase.FIX_VERIFY})
 
 

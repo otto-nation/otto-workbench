@@ -143,12 +143,18 @@ def cleanup_intermediates(review_dir: Path) -> None:
     cleanup.extend(sorted(review_dir.glob(fix.batches.VERIFY_TRACKING_GLOB)))
     # A run that started before chunked names may have left the unsuffixed file.
     cleanup.append(review_dir / "verify-tracking.md")
+    # The staged fix pass's checklists and session logs, one file per chunk, and
+    # the directories its plans and escalations are saved in.
+    for pattern in (*fix.batches.STAGE_TRACKING_GLOBS, *fix.batches.STAGE_SESSION_GLOBS):
+        cleanup.extend(sorted(review_dir.glob(pattern)))
     cleanup.extend(
         p for p in review_dir.glob("prompt-*") if p.name != FILENAME_PROMPT_STATS
     )
 
     for path in cleanup:
         path.unlink(missing_ok=True)
+    for dirname in (fix.batches.PLANS_DIRNAME, fix.batches.ESCALATIONS_DIRNAME):
+        shutil.rmtree(review_dir / dirname, ignore_errors=True)
 
 
 @contextmanager

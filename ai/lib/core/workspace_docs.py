@@ -16,7 +16,7 @@ filename, its first heading, its checkbox counts — so a lister shows them with
 a second copy that could disagree.
 
 Public: `Kind`, `Status`, `DocMeta`, `Problem`, `Parsed`, `Tasks`, `Derived`, `WORKSPACE_DIRNAME`,
-`parse`, `kind_of`, `derive`.
+`FRONTMATTER_DELIMITER`, `NOT_APPLICABLE`, `parse`, `kind_of`, `derive`, `lacks_frontmatter`.
 """
 
 # doc-group: platform
@@ -187,10 +187,20 @@ def parse(kind: Kind, text: str) -> Parsed:
     return Parsed(DocMeta(status, branch, spec, pr), ())
 
 
-def _fields(text: str) -> tuple[dict[str, str] | None, list[Problem]]:
+def lacks_frontmatter(text: str) -> bool:
+    """Whether *text* does not open with a frontmatter block at all.
+
+    That is a document written before the contract, as opposed to one whose block is there
+    and wrong: only the first can be given a block without overwriting anything it said.
+    """
     lines = text.removeprefix("\ufeff").splitlines()
-    if not lines or lines[0].rstrip() != FRONTMATTER_DELIMITER:
+    return not lines or lines[0].rstrip() != FRONTMATTER_DELIMITER
+
+
+def _fields(text: str) -> tuple[dict[str, str] | None, list[Problem]]:
+    if lacks_frontmatter(text):
         return None, [Problem("frontmatter", "no frontmatter: the file must open with a '---' block")]
+    lines = text.removeprefix("\ufeff").splitlines()
     fields: dict[str, str] = {}
     problems: list[Problem] = []
     for line in lines[1:]:

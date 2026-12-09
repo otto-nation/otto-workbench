@@ -52,6 +52,7 @@
     "command:workbench-rules",
     "command:workbench-statusline",
     "command:workspace-doc-check",
+    "command:workspace-doc-init",
     "command:workspace-doc-set",
     "command:workspace-list",
     "setting:attribution",

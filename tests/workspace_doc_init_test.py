@@ -1,0 +1,264 @@
+"""Tests for workspace-doc-init (ai/lib/workspace/legacy.py, init.py, ai/lib/cli/workspace_doc_init.py)."""
+
+from __future__ import annotations
+
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+from workspace_support import GIT_ENV, make_container, reset_workspace
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+LIB_DIR = REPO_ROOT / "ai" / "lib"
+BIN = REPO_ROOT / "ai" / "bin" / "workspace-doc-init"
+
+if str(LIB_DIR) not in sys.path:
+    sys.path.insert(0, str(LIB_DIR))
+
+import core.workspace_docs  # noqa: E402
+import workspace.init  # noqa: E402
+import workspace.listing  # noqa: E402
+from core.workspace_docs import Kind, Status  # noqa: E402
+from workspace.init import Outcome  # noqa: E402
+from workspace.legacy import Basis, propose  # noqa: E402
+
+
+@pytest.fixture(scope="module")
+def _container(tmp_path_factory) -> Path:
+    return make_container(tmp_path_factory.mktemp("ws"))
+
+
+@pytest.fixture
+def container(_container: Path) -> Path:
+    return reset_workspace(_container)
+
+
+def write(container: Path, kind: str, name: str, text: str | bytes) -> Path:
+    path = container / "workspace" / kind / name
+    path.write_bytes(text if isinstance(text, bytes) else text.encode("utf-8"))
+    return path
+
+
+def run_cli(container: Path, tmp_path: Path, *args: str) -> subprocess.CompletedProcess:
+    env = {**GIT_ENV, "WORKBENCH_STATE_DIR": str(tmp_path / "state")}
+    return subprocess.run([str(BIN), "--repo-dir", str(container / "main"), *args],
+                          capture_output=True, text=True, env=env)
+
+
+# ─── legacy.propose ──────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("line, status", [
+    ("**Status:** Draft for review — no code written", Status.DRAFT),
+    ("> **Status:** approved", Status.APPROVED),
+    ("Status: Accepted for implementation", Status.APPROVED),
+    ("**Status**: superseded by the pr-board plan", Status.SUPERSEDED),
+    ("status: parked until the queue lands", Status.PARKED),
+    ("**Status:** draft for review, 2026-11-07. Nothing implemented.", Status.DRAFT),
+    ("**Status:** approved in session; not implemented", Status.APPROVED),
+])
+def test_a_status_line_opening_with_a_known_word_sets_the_status(line, status):
+    got = propose(Kind.PLAN, f"# T\n\n{line}\n", frozenset())
+
+    assert (got.status, got.basis) == (status, Basis.STATUS_LINE)
+
+
+@pytest.mark.parametrize("line", [
+    "approved; implemented on branch isaac/feat/x",
+    "Draft, shipped in #12",
+    "approved — merged, follow-ups remain",
+])
+def test_a_status_line_that_also_says_the_work_is_done_is_not_believed(line):
+    got = propose(Kind.PLAN, f"# T\n\nStatus: {line}\n", frozenset())
+
+    assert (got.status, got.basis) == (Status.PARKED, Basis.CONFLICT)
+
+
+@pytest.mark.parametrize("line", ["design approved section by section", "decisions taken (§ 5)", "plan, not started"])
+def test_a_status_line_opening_with_other_words_is_parked(line):
+    got = propose(Kind.PLAN, f"# T\n\nStatus: {line}\n", frozenset())
+
+    assert (got.status, got.basis, got.quote) == (Status.PARKED, Basis.UNCLEAR, line)
+
+
+def test_no_status_line_is_parked_and_a_line_below_the_opening_block_is_not_read():
+    deep = "\n" * 40 + "Status: approved\n"
+
+    assert propose(Kind.PLAN, "# T\n\nno status here\n", frozenset()).basis is Basis.NO_STATUS
+    assert propose(Kind.PLAN, "# T\n" + deep, frozenset()).status is Status.PARKED
+
+
+def test_the_shipped_and_in_progress_statuses_are_never_proposed():
+    for word in ("shipped", "in-progress", "implemented", "merged"):
+        assert propose(Kind.PLAN, f"Status: {word}\n", frozenset()).status is Status.PARKED
+
+
+def test_a_spec_line_names_a_spec_only_when_exactly_one_named_file_exists():
+    specs = frozenset({"a-design.md", "b-design.md"})
+
+    def spec(line: str, kind: Kind = Kind.PLAN):
+        return propose(kind, f"# T\n\n{line}\n", specs).spec
+
+    assert spec("**Spec:** `workspace/specs/a-design.md` (§ 3)") == "a-design.md"
+    assert spec("**Spec:** a-design.md and b-design.md") is None
+    assert spec("**Spec:** missing.md") is None
+    assert spec("**Spec:** this document's Design section") is None
+    assert spec("**Spec:** a-design.md", Kind.SPEC) is None
+
+
+# ─── init_container ──────────────────────────────────────────────────────────
+
+LEGACY = "# Old plan\n\n**Status:** Draft for review\n\n- [x] one\n- [ ] two\n"
+
+
+def test_a_dry_run_reports_each_document_and_writes_nothing(container):
+    plan = write(container, "plans", "2026-01-01-p.md", LEGACY)
+    before = plan.read_bytes()
+
+    (result,) = workspace.init.init_container(container, None)
+
+    assert (result.outcome, result.proposal.status) == (Outcome.WOULD_ADD, Status.DRAFT)
+    assert plan.read_bytes() == before
+
+
+def test_applying_prepends_a_valid_block_and_keeps_the_body_byte_for_byte(container, tmp_path):
+    plan = write(container, "plans", "2026-01-01-p.md", LEGACY)
+    backup = tmp_path / "bk"
+
+    (result,) = workspace.init.init_container(container, backup)
+
+    assert result.outcome is Outcome.ADDED
+    assert plan.read_text() == "---\nstatus: draft\nbranch: n/a\n---\n\n" + LEGACY
+    assert core.workspace_docs.parse(Kind.PLAN, plan.read_text()).ok
+    assert (backup / "plans" / "2026-01-01-p.md").read_text() == LEGACY
+
+
+def test_a_second_run_finds_nothing_to_do(container, tmp_path):
+    write(container, "plans", "2026-01-01-p.md", LEGACY)
+    workspace.init.init_container(container, tmp_path / "bk")
+
+    assert workspace.init.init_container(container, tmp_path / "bk2") == []
+    assert not (tmp_path / "bk2").exists()
+
+
+def test_a_document_with_a_block_is_left_alone_whether_the_block_is_valid_or_not(container, tmp_path):
+    valid = write(container, "plans", "valid.md", "---\nstatus: approved\nbranch: n/a\n---\n\n# T\n")
+    broken = write(container, "plans", "broken.md", "---\nstatus: nonsense\n---\n\n# T\n")
+    before = (valid.read_bytes(), broken.read_bytes())
+
+    assert workspace.init.init_container(container, tmp_path / "bk") == []
+
+    assert (valid.read_bytes(), broken.read_bytes()) == before
+
+
+def test_a_plan_naming_an_existing_spec_gets_the_spec_and_both_list_as_valid(container, tmp_path):
+    write(container, "plans", "2026-01-01-p.md", "# P\n\n**Spec:** `2026-01-01-p-design.md`\n")
+    write(container, "specs", "2026-01-01-p-design.md", "# S\n\nStatus: approved\n")
+
+    workspace.init.init_container(container, tmp_path / "bk")
+
+    docs = {d.name: d for d in workspace.listing.list_container(container).docs}
+    assert all(not d.problems for d in docs.values())
+    assert docs["2026-01-01-p.md"].spec_exists is True
+    assert docs["2026-01-01-p-design.md"].linked_plans == ("2026-01-01-p.md",)
+    assert docs["2026-01-01-p-design.md"].meta.status is Status.APPROVED
+
+
+def test_crlf_endings_and_a_byte_order_mark_are_kept(container, tmp_path):
+    crlf = write(container, "plans", "crlf.md", "# T\r\n\r\nStatus: draft\r\n")
+    bom = write(container, "plans", "bom.md", "\ufeff# T\n")
+
+    workspace.init.init_container(container, tmp_path / "bk")
+
+    assert crlf.read_bytes() == b"---\r\nstatus: draft\r\nbranch: n/a\r\n---\r\n\r\n# T\r\n\r\nStatus: draft\r\n"
+    assert bom.read_bytes() == "\ufeff---\nstatus: parked\nbranch: n/a\n---\n\n# T\n".encode("utf-8")
+    assert core.workspace_docs.parse(Kind.PLAN, bom.read_text(encoding="utf-8")).ok
+
+
+def test_a_file_that_is_not_utf8_is_refused_and_left_as_it_was(container, tmp_path):
+    path = write(container, "plans", "latin.md", b"# T\n\xe9\n")
+
+    (result,) = workspace.init.init_container(container, tmp_path / "bk")
+
+    assert result.outcome is Outcome.REFUSED
+    assert "UTF-8" in result.reason
+    assert path.read_bytes() == b"# T\n\xe9\n"
+    assert not (tmp_path / "bk").exists()
+
+
+def test_a_file_whose_backup_cannot_be_made_is_not_written(container, tmp_path):
+    path = write(container, "plans", "p.md", LEGACY)
+    taken = tmp_path / "bk" / "plans" / "p.md"
+    taken.parent.mkdir(parents=True)
+    taken.write_text("an earlier copy")
+
+    (result,) = workspace.init.init_container(container, tmp_path / "bk")
+
+    assert result.outcome is Outcome.REFUSED
+    assert path.read_text() == LEGACY
+    assert taken.read_text() == "an earlier copy"
+
+
+# ─── the command ─────────────────────────────────────────────────────────────
+
+def test_the_command_is_a_dry_run_unless_told_to_apply(container, tmp_path):
+    plan = write(container, "plans", "2026-01-01-p.md", LEGACY)
+
+    out = run_cli(container, tmp_path)
+
+    assert out.returncode == 0, out.stderr
+    assert "would add  draft" in out.stdout
+    assert "dry run, nothing written" in out.stdout
+    assert plan.read_text() == LEGACY
+    assert not (tmp_path / "state").exists()
+
+
+def test_apply_writes_and_saves_the_originals_under_the_state_root(container, tmp_path):
+    plan = write(container, "plans", "2026-01-01-p.md", LEGACY)
+
+    out = run_cli(container, tmp_path, "--apply")
+
+    assert out.returncode == 0, out.stderr
+    assert plan.read_text().startswith("---\nstatus: draft\nbranch: n/a\n---\n")
+    (saved,) = (tmp_path / "state" / "workspace-backup" / "proj").glob("*/plans/2026-01-01-p.md")
+    assert saved.read_text() == LEGACY
+    assert "originals saved under" in out.stdout
+
+
+def test_quiet_prints_one_summary_line_and_nothing_when_there_is_nothing_to_do(container, tmp_path):
+    write(container, "plans", "a.md", LEGACY)
+    write(container, "plans", "b.md", LEGACY)
+
+    first = run_cli(container, tmp_path, "--apply", "--quiet")
+    second = run_cli(container, tmp_path, "--apply", "--quiet")
+
+    assert first.stdout.strip() == "workspace-doc-init: 2 without frontmatter given a block"
+    assert (second.returncode, second.stdout, second.stderr) == (0, "", "")
+
+
+def test_a_refused_document_makes_the_exit_status_one_and_is_named_on_stderr(container, tmp_path):
+    write(container, "plans", "latin.md", b"# T\n\xe9\n")
+
+    out = run_cli(container, tmp_path, "--apply", "--quiet")
+
+    assert out.returncode == 1
+    assert "latin.md" in out.stderr and "UTF-8" in out.stderr
+
+
+def test_an_ordinary_clone_has_no_workspace_and_is_not_an_error(tmp_path):
+    clone = tmp_path / "clone"
+    clone.mkdir()
+    subprocess.run(["git", "init", "-q", str(clone)], check=True, env=GIT_ENV)
+
+    out = subprocess.run([str(BIN), "--repo-dir", str(clone)], capture_output=True, text=True, env=GIT_ENV)
+
+    assert (out.returncode, out.stdout.strip()) == (0, "workspace-doc-init: no plan or spec lacks frontmatter")
+
+
+def test_usage_errors_exit_two_and_version_prints(tmp_path):
+    missing = subprocess.run([str(BIN), "--repo-dir", str(tmp_path / "nope")], capture_output=True, text=True)
+    both = subprocess.run([str(BIN), "--all", "--repo-dir", str(tmp_path)], capture_output=True, text=True)
+    version = subprocess.run([str(BIN), "-V"], capture_output=True, text=True)
+
+    assert (missing.returncode, both.returncode, version.returncode) == (2, 2, 0)
+    assert version.stdout.startswith("workspace-doc-init")

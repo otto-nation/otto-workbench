@@ -141,36 +141,6 @@ tools:
     description: "The plans and specs in a repository's workspace — list them with their frontmatter status, branch and PR, move the documents naming a branch to a status and PR, give older ones a frontmatter block, archive finished ones, and judge a document before it is written"
     when_to_use: "Reading what plans and specs exist and where each stands (`plans list --all --json`, read by the Plans herdr panel); recording that a PR opened or merged (`plans set --branch B --status in-progress --pr N`, `plans set --branch B --status shipped`); moving finished documents into archive/ (`plans archive --finished`, a dry run until `--apply`). `plans init` and `plans check` are run by a migration and by the write guards"
 
-  - name: workspace-list
-    parser: cli.plans_list:build_parser
-    permission: true
-    visibility: brief
-    description: "Lists the plans and specs in a repository's workspace with their frontmatter status, branch and PR, derived title and task progress, and any frontmatter problems — read by the Plans herdr panel"
-
-  - name: workspace-doc-set
-    parser: cli.plans_set:build_parser
-    permission: true
-    visibility: brief
-    description: "Sets the status and PR on the plans and specs whose frontmatter names a branch — run when a PR opens and when it merges, so a document's state follows its work; refuses what the frontmatter contract refuses"
-
-  - name: workspace-doc-init
-    parser: cli.plans_init:build_parser
-    permission: false
-    visibility: hidden
-    description: "Adds frontmatter to the plans and specs written before the contract — a dry run unless --apply, which backs each original up first; run once by a migration"
-
-  - name: workspace-doc-archive
-    parser: cli.plans_archive:build_parser
-    permission: false
-    visibility: hidden
-    description: "Moves finished plans and specs into their archive/ directory — a dry run unless --apply; the lister hides archived documents unless asked, and --finished picks every shipped or superseded one"
-
-  - name: workspace-doc-check
-    parser: cli.plans_check:build_parser
-    permission: false
-    visibility: hidden
-    description: "Judges the frontmatter of a plan or spec read from stdin before it is written — called by both harnesses' edit guards"
-
   - name: standup
     parser: cli.standup:build_parser
     permission: true

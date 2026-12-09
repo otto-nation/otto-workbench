@@ -27,9 +27,10 @@ Exit codes: 0 done; 2 no command or an unknown one; otherwise the chosen command
 
 from __future__ import annotations
 
-import importlib
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
+from types import ModuleType
 
 import core.cli_reference
 import core.version
@@ -40,19 +41,47 @@ SCRIPT = "plans"
 
 @dataclass(frozen=True)
 class Subcommand:
-    """One command of `plans`: its name, its one-line help, and the module that runs it."""
+    """One command of `plans`: its name, its one-line help, and how to load the module that runs it."""
 
     name: str
     help: str
-    module: str
+    load: Callable[[], ModuleType]
+
+
+# Each loader imports its module when called, not when this one is imported, and spells the import
+# out rather than naming the module in a string: the tarball test follows static imports to decide
+# which layers a packaged binary needs, and a string would hide `workspace` from it.
+def _list() -> ModuleType:
+    import cli.plans_list
+    return cli.plans_list
+
+
+def _set() -> ModuleType:
+    import cli.plans_set
+    return cli.plans_set
+
+
+def _init() -> ModuleType:
+    import cli.plans_init
+    return cli.plans_init
+
+
+def _archive() -> ModuleType:
+    import cli.plans_archive
+    return cli.plans_archive
+
+
+def _check() -> ModuleType:
+    import cli.plans_check
+    return cli.plans_check
 
 
 COMMANDS = (
-    Subcommand("list", "List the plans and specs in repository workspaces", "cli.plans_list"),
-    Subcommand("set", "Set the status and PR of the plans and specs naming a branch", "cli.plans_set"),
-    Subcommand("init", "Give plans and specs written before the contract a frontmatter block", "cli.plans_init"),
-    Subcommand("archive", "Move finished plans and specs into archive/", "cli.plans_archive"),
-    Subcommand("check", "Judge a plan or spec's frontmatter before it is written", "cli.plans_check"),
+    Subcommand("list", "List the plans and specs in repository workspaces", _list),
+    Subcommand("set", "Set the status and PR of the plans and specs naming a branch", _set),
+    Subcommand("init", "Give plans and specs written before the contract a frontmatter block", _init),
+    Subcommand("archive", "Move finished plans and specs into archive/", _archive),
+    Subcommand("check", "Judge a plan or spec's frontmatter before it is written", _check),
 )
 
 _BY_NAME = {command.name: command for command in COMMANDS}
@@ -81,7 +110,7 @@ def reference_shape() -> core.cli_reference.CLIShape:
         commands=tuple(
             core.cli_reference.Command(
                 command.name, command.help,
-                importlib.import_module(command.module).build_parser(),
+                command.load().build_parser(),
             )
             for command in COMMANDS
         ),
@@ -104,4 +133,4 @@ def main(argv: list[str] | None = None) -> int:
     if command is None:
         print(f"plans: unknown command {first!r}\n\n{usage()}", file=sys.stderr, end="")
         return ExitCode.USAGE
-    return importlib.import_module(command.module).main(rest)
+    return command.load().main(rest)

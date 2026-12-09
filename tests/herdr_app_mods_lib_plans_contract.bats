@@ -3,7 +3,7 @@
 # container, and its output goes through plans.js. The pure suite builds its documents by hand, so only
 # this one can notice the two disagreeing about a field's spelling.
 bats_require_minimum_version 1.5.0
-# select-on: ai/herdr/app/mods/_lib/plans.js ai/lib/workspace/listing.py ai/lib/core/workspace_docs.py ai/lib/cli/plans_list.py ai/bin/workspace-list
+# select-on: ai/herdr/app/mods/_lib/plans.js ai/lib/workspace/listing.py ai/lib/core/workspace_docs.py ai/lib/cli/plans_list.py ai/bin/plans
 
 setup() {
   load 'test_helper'

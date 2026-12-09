@@ -91,9 +91,9 @@ export function workspaceRefusal(path: string): string | null {
   return refusalFor(workspaceFor(tree));
 }
 
-/** The checker that owns the plan and spec frontmatter contract. */
-const WORKSPACE_DOC_CHECK = fileURLToPath(
-  new URL("../../../bin/workspace-doc-check", import.meta.url),
+/** The command whose `check` subcommand owns the plan and spec frontmatter contract. */
+const PLANS = fileURLToPath(
+  new URL("../../../bin/plans", import.meta.url),
 );
 
 /** The checker's refusal status; any other failure is the checker itself breaking. */
@@ -109,8 +109,8 @@ const CHECK_TIMEOUT_MS = 10_000;
  * Unlike `workspaceRefusal` this looks at the real workspace, which sits at the
  * container — a bare repo with no working tree, which is why that function lets a
  * write there through. Only a write carries the whole file; an edit's fragment
- * cannot be judged, and `workspace-list` reports what an edit left invalid. The
- * contract and the message belong to `bin/workspace-doc-check`, which
+ * cannot be judged, and `plans list` reports what an edit left invalid. The
+ * contract and the message belong to `plans check`, which
  * claude-edit-guard calls too, so the harnesses cannot disagree.
  *
  * The path test is a pre-filter in front of a `resolve-workspace` call; which files
@@ -128,8 +128,8 @@ export function workspaceDocRefusal(path: string, content: string): string | nul
 
   try {
     execFileSync(
-      WORKSPACE_DOC_CHECK,
-      ["--workspace", workspace, "--path", abs],
+      PLANS,
+      ["check", "--workspace", workspace, "--path", abs],
       { input: content, timeout: CHECK_TIMEOUT_MS, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] },
     );
     return null;

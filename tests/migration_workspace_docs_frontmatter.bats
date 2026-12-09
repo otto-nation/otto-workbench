@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # Tests for bin/migrations/20261208-workspace-docs-frontmatter.sh — gives the
 # plans and specs written before the frontmatter contract the block they lack,
-# through workspace-doc-init.
+# through plans init.
 #
 # What the tool decides is covered by tests/plans_init_test.py. These
 # cover what only the migration owns: which targets it skips without work
@@ -60,7 +60,7 @@ _run_migration() {
   _run_migration "$CONTAINER/main"
 
   [ "$status" -eq 0 ]
-  [[ "$output" == "INFO workspace-doc-init: 1 without frontmatter given a block" ]]
+  [[ "$output" == "INFO plans init: 1 without frontmatter given a block" ]]
   [ "$(head -4 "$CONTAINER/workspace/plans/2026-01-01-old.md")" = $'---\nstatus: draft\nbranch: n/a\n---' ]
   saved=("$STATE"/workspace-backup/container-*/*/plans/2026-01-01-old.md)
   [ "$(cat "${saved[0]}")" = $'# Old\n\nStatus: draft for review' ]
@@ -125,8 +125,8 @@ _run_migration() {
   mkdir -p "$TMPDIR/ai/bin"
 
   for code in 7 75; do
-    printf '#!/usr/bin/env bash\nexit %s\n' "$code" > "$TMPDIR/ai/bin/workspace-doc-init"
-    chmod +x "$TMPDIR/ai/bin/workspace-doc-init"
+    printf '#!/usr/bin/env bash\nexit %s\n' "$code" > "$TMPDIR/ai/bin/plans"
+    chmod +x "$TMPDIR/ai/bin/plans"
 
     AI_SRC_OVERRIDE="$TMPDIR/ai" _run_migration "$CONTAINER/main"
 

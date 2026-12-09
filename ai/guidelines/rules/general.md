@@ -117,16 +117,16 @@ and is always present so its absence never has to be interpreted. A plan may add
 `spec: <spec filename>`; `pr: <number>` is required once `status` is `shipped`, and
 `not-created` is not valid once it is `in-progress` or `shipped`. Keep it true: set
 `in-progress` and the branch when you cut it; the PR number is set when the PR opens and
-`shipped` when it merges, by `workspace-doc-set --branch <branch> --pr <N>` and
-`workspace-doc-set --branch <branch> --status shipped` (`finishing-a-development-branch` runs both).
+`shipped` when it merges, by `plans set --branch <branch> --pr <N>` and
+`plans set --branch <branch> --status shipped` (`finishing-a-development-branch` runs both).
 `claude-edit-guard` and `workspace-guard` refuse a Write of a plan or spec in the
 workspace without a valid block, and the refusal shows one. An Edit cannot be judged, so
 re-check the block after editing it. `ai/lib/core/workspace_docs.py` owns the contract.
 
 Finished documents move to `plans/archive/` and `specs/archive/`, never deleted: the file keeps its
 block, so a `shipped` one still names its PR. Only `shipped`, `superseded` and `parked` work is
-archived, with `workspace-doc-archive` (a dry run unless `--apply`; `--finished` takes every `shipped`
-and `superseded` document). The Plans panel and `workspace-list` leave archived documents out unless
+archived, with `plans archive` (a dry run unless `--apply`; `--finished` takes every `shipped`
+and `superseded` document). The Plans panel and `plans list` leave archived documents out unless
 `--archived` is given, and a plan still finds a spec that has been archived. Archive on request or when
 a batch of work closes, not on each merge, so the plan an open follow-up reads stays where it is.
 

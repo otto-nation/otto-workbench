@@ -9717,7 +9717,7 @@ What a knowledge base reports about itself: status, findings, index.
 
 ### workspace/archive.py
 
-Move finished plans and specs into `archive/`, where the Plans panel and `workspace-list` stop showing them.
+Move finished plans and specs into `archive/`, where the Plans panel and `plans list` stop showing them.
 
 `archive_paths(paths, apply)` moves each document into the `archive/` directory under its kind
 (`plans/x.md` to `plans/archive/x.md`); `finished(container)` names the live documents worth moving —

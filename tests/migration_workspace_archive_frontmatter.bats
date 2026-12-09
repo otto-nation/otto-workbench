@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # Tests for bin/migrations/20261209-workspace-archive-frontmatter.sh — gives the
 # documents already in plans/archive/ and specs/archive/ the frontmatter block
-# they lack, through workspace-doc-init.
+# they lack, through plans init.
 #
 # What the tool decides is covered by tests/plans_init_test.py. These
 # cover what only the migration owns: that it reaches the archive the earlier
@@ -50,7 +50,7 @@ _run_migration() {
   _run_migration "$CONTAINER/main"
 
   [ "$status" -eq 0 ]
-  [[ "$output" == "INFO workspace-doc-init: 1 without frontmatter given a block" ]]
+  [[ "$output" == "INFO plans init: 1 without frontmatter given a block" ]]
   [ "$(head -4 "$CONTAINER/workspace/plans/archive/2026-01-01-old.md")" = $'---\nstatus: parked\nbranch: n/a\n---' ]
   saved=("$STATE"/workspace-backup/container-*/*/plans/archive/2026-01-01-old.md)
   [ "$(cat "${saved[0]}")" = $'# Old\n\nStatus: approved' ]

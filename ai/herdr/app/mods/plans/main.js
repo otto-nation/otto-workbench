@@ -1,6 +1,6 @@
 // Plans: the plans and specs in each repository's workspace — status, progress, branch, PR — with Open
 // session, Open plan and Open spec. No polling (T1-a): it loads on mount, when the panel comes on
-// screen, on Refresh. Python owns every fact (`workspace-list`); _lib/plans.js
+// screen, on Refresh. Python owns every fact (`plans list`); _lib/plans.js
 // words, groups and orders them.
 import { View } from "gpui-kit";
 import { exec, run, panes, spaces, terminals, layout, shared, setShared } from "herdr";

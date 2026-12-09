@@ -34,7 +34,7 @@ _js() {
 @test "listArgv asks every registered repository for JSON" {
   _js 'out(p.listArgv())'
   [ "$status" -eq 0 ]
-  [ "$output" = '["--all","--json"]' ]
+  [ "$output" = '["list","--all","--json"]' ]
 }
 
 @test "parseList: schema 1 with docs and errors is ok; anything else is outdated" {
@@ -44,11 +44,11 @@ _js() {
   [ "$output" = '[true,"outdated","Update this machine to list plans (otto-workbench sync)"]' ]
 }
 
-@test "loadPlans: runs workspace-list and parses; a missing tool reads as outdated" {
+@test "loadPlans: runs plans list and parses; a missing tool reads as outdated" {
   _js '
     const seen = [];
     const ok = async (cmd, args) => { ({ cmd, args } = peel(cmd, args)); seen.push([cmd].concat(args)); return { code: 0, stdout: JSON.stringify({ schema: 1, docs: [], errors: [] }), stderr: "" }; };
-    const missing = async () => ({ code: 127, stdout: "", stderr: "workspace-list: command not found" });
+    const missing = async () => ({ code: 127, stdout: "", stderr: "plans: command not found" });
     const garbled = async () => ({ code: 0, stdout: "nope", stderr: "" });
     const a = await p.loadPlans(ok, { on: null, cwd: null });
     const b = await p.loadPlans(missing, { on: null, cwd: null });
@@ -56,7 +56,7 @@ _js() {
     out([a.ok, seen[0], b.error.kind, c.error.kind]);
   '
   [ "$status" -eq 0 ]
-  [ "$output" = '[true,["workspace-list","--all","--json"],"outdated","bad-json"]' ]
+  [ "$output" = '[true,["plans","list","--all","--json"],"outdated","bad-json"]' ]
 }
 
 @test "itemsOf: a plan carries the spec it names; a spec no plan links stands alone" {

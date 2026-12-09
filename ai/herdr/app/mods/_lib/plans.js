@@ -1,6 +1,6 @@
 /**
  * The Plans panel's model: the plans and specs in every registered repository's workspace, from
- * `workspace-list --all --json`. Pure. Python owns every fact — the frontmatter (status, branch,
+ * `plans list --all --json`. Pure. Python owns every fact — the frontmatter (status, branch,
  * spec, pr), what is derived from the file (title, date, task counts, mtime), the worktree that
  * holds a branch, whether a plan's spec exists, which plans link a spec, and what is wrong with a
  * document (ai/lib/workspace/listing.py). This only loads, pairs a plan with its spec, words,
@@ -22,7 +22,7 @@ const INVALID_RANK = 0;
 const FINISHED = Object.freeze(['shipped', 'superseded']);
 
 export function listArgv() {
-  return ['--all', '--json'];
+  return ['list', '--all', '--json'];
 }
 
 export function parseList(value) {
@@ -31,9 +31,9 @@ export function parseList(value) {
   return ok ? { ok: true, doc: value } : { ok: false, error: { kind: 'outdated', message: OUTDATED_TEXT } };
 }
 
-// A machine without workspace-list has not synced since this landed: say so, not "command not found".
+// A machine without `plans` has not synced since this landed: say so, not "command not found".
 export async function loadPlans(exec, ctx) {
-  const ran = await invoke(exec, ctx, 'workspace-list', listArgv());
+  const ran = await invoke(exec, ctx, 'plans', listArgv());
   if (!ran.ok) {
     return ran.error?.kind === 'missing-tool'
       ? { ok: false, error: { kind: 'outdated', message: OUTDATED_TEXT } }

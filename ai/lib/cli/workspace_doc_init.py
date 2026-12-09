@@ -18,7 +18,7 @@ block, valid or not, is never touched. `--quiet` prints only refusals and one su
 nothing at all when there is nothing to do.
 
 Exit codes: 0 done (including nothing to do); 1 a document was refused for its content; 2 usage error;
-3 a document could not be read or written (worth retrying).
+75 a document could not be read, backed up or written (a later run may get past it).
 """
 
 # doc-group: cli
@@ -116,7 +116,9 @@ def main(argv: list[str] | None = None) -> int:
     results: list[workspace.init.Result] = []
     backups: list[Path] = []
     for container in _containers(args):
-        backup = (core.workbench_paths.state_dir() / BACKUP_DIRNAME / _backup_key(container) / stamp) if args.apply else None
+        backup = None
+        if args.apply:
+            backup = core.workbench_paths.state_dir() / BACKUP_DIRNAME / _backup_key(container) / stamp
         found = workspace.init.init_container(container, backup)
         results.extend(found)
         if backup is not None and any(r.outcome is workspace.init.Outcome.ADDED for r in found):
@@ -134,5 +136,5 @@ def main(argv: list[str] | None = None) -> int:
     elif not args.quiet:
         print(f"{SCRIPT}: no plan or spec lacks frontmatter")
     if any(r.retryable for r in refused):
-        return ExitCode.CONFLICTS
+        return ExitCode.TEMPFAIL
     return ExitCode.FAILURE if refused else ExitCode.OK

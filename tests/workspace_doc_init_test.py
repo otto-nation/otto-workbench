@@ -16,9 +16,11 @@ BIN = REPO_ROOT / "ai" / "bin" / "workspace-doc-init"
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
+import cli.workspace_doc_init  # noqa: E402
 import core.workspace_docs  # noqa: E402
 import workspace.init  # noqa: E402
 import workspace.listing  # noqa: E402
+import workspace.update  # noqa: E402
 from core.workspace_docs import Kind, Status  # noqa: E402
 from workspace.init import Outcome  # noqa: E402
 from workspace.legacy import Basis, propose  # noqa: E402
@@ -288,26 +290,28 @@ def test_a_failed_write_removes_the_unused_backup(container, tmp_path, monkeypat
     assert not (tmp_path / "bk" / "plans" / "p.md").exists()
 
 
-def test_an_unreadable_specs_dir_is_refused_and_holds_plans_back(container, tmp_path):
+def test_an_unreadable_specs_dir_is_refused_and_holds_plans_back(container, tmp_path, monkeypatch):
     plan = write(container, "plans", "p.md", LEGACY)
-    specs = container / "workspace" / "specs"
-    specs.mkdir(parents=True, exist_ok=True)
-    specs.chmod(0)
-    try:
-        results = workspace.init.init_container(container, tmp_path / "bk")
-    finally:
-        specs.chmod(0o755)
+    real = workspace.listing.list_container
 
-    assert results and all(r.outcome is Outcome.REFUSED and r.retryable for r in results)
+    def specs_failed(path):
+        found = real(path)
+        denied = workspace.listing.ReadError(str(path / "workspace" / "specs"), "permission denied")
+        return workspace.listing.Listing(found.docs, (*found.errors, denied))
+    monkeypatch.setattr(workspace.listing, "list_container", specs_failed)
+
+    results = workspace.init.init_container(container, tmp_path / "bk")
+
+    assert {r.path.rsplit("/", 1)[-1] for r in results} == {"specs", "p.md"}
+    assert all(r.outcome is Outcome.REFUSED and r.retryable for r in results)
     assert plan.read_text() == LEGACY
 
 
 def test_backup_dirs_of_same_named_containers_differ(tmp_path):
-    import cli.workspace_doc_init as cli
     a, b = tmp_path / "x" / "proj", tmp_path / "y" / "proj"
     a.mkdir(parents=True)
     b.mkdir(parents=True)
-    assert cli._backup_key(a) != cli._backup_key(b)
+    assert cli.workspace_doc_init._backup_key(a) != cli.workspace_doc_init._backup_key(b)
 
 
 def test_negated_done_words_and_a_later_spec_line():
@@ -315,3 +319,18 @@ def test_negated_done_words_and_a_later_spec_line():
     assert propose(Kind.PLAN, "Status: draft, not been implemented\n", frozenset()).status is Status.DRAFT
     text = "Spec: gone.md\nSpec: real.md\n"
     assert propose(Kind.PLAN, text, frozenset({"real.md"})).spec == "real.md"
+
+
+def test_the_command_exits_75_for_a_retryable_refusal_and_1_for_a_content_refusal(container, tmp_path, monkeypatch):
+    def refused(retryable: bool):
+        result = workspace.init.Result("proj", Kind.PLAN, "/w/plans/p.md", Outcome.REFUSED, None, "why", retryable)
+        return lambda *_a: [result]
+    monkeypatch.setenv("WORKBENCH_STATE_DIR", str(tmp_path / "state"))
+    args = ["--repo-dir", str(container / "main"), "--apply", "--quiet"]
+
+    monkeypatch.setattr(workspace.init, "init_container", refused(True))
+    retry = cli.workspace_doc_init.main(args)
+    monkeypatch.setattr(workspace.init, "init_container", refused(False))
+    content = cli.workspace_doc_init.main(args)
+
+    assert (retry, content) == (75, 1)

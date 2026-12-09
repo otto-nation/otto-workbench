@@ -26,7 +26,7 @@
 # A content refusal (a file that is not UTF-8, exit 1) is warned about once and
 # still counts as done. Retrying would refuse the same file on every sync; the
 # document stays as it was, and the lister keeps naming it. An I/O failure
-# (cannot read, back up or write; exit 3) is retried on the next sync.
+# (cannot read, back up or write; exit 75) is retried on the next sync.
 
 migration_20261208_workspace_docs_frontmatter() {
   local work_tree="$1"

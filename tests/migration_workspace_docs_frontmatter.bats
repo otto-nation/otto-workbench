@@ -117,15 +117,20 @@ _run_migration() {
   [ "$(printf '# T\n\xe9\n' | od -An -c)" = "$(od -An -c < "$CONTAINER/workspace/plans/latin.md")" ]
 }
 
-@test "a tool that fails outright is retried on the next run, not recorded" {
+# The tool exits 75 for an I/O failure a later run may get past, and anything
+# else above 1 is the tool itself failing; both are retried, neither recorded.
+@test "a tool that fails outright, or reports a retryable I/O failure, is retried on the next run" {
   _make_container
   printf '# Old\n' > "$CONTAINER/workspace/plans/p.md"
   mkdir -p "$TMPDIR/ai/bin"
-  printf '#!/usr/bin/env bash\nexit 7\n' > "$TMPDIR/ai/bin/workspace-doc-init"
-  chmod +x "$TMPDIR/ai/bin/workspace-doc-init"
 
-  AI_SRC_OVERRIDE="$TMPDIR/ai" _run_migration "$CONTAINER/main"
+  for code in 7 75; do
+    printf '#!/usr/bin/env bash\nexit %s\n' "$code" > "$TMPDIR/ai/bin/workspace-doc-init"
+    chmod +x "$TMPDIR/ai/bin/workspace-doc-init"
 
-  [ "$status" -eq 1 ]
-  [[ "$stderr" == *"will retry on next run"* ]]
+    AI_SRC_OVERRIDE="$TMPDIR/ai" _run_migration "$CONTAINER/main"
+
+    [ "$status" -eq 1 ]
+    [[ "$stderr" == *"exit $code"*"will retry on next run"* ]]
+  done
 }

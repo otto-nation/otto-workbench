@@ -10723,11 +10723,12 @@ says `draft`, `approved`, `accepted`, `superseded` or `parked` (anything else, o
 
 Without `--apply` it is a dry run: one line per document says what it would add and why, and nothing
 is written. With `--apply` each original is first copied under
-`<state>/workspace-backup/<repo>/<UTC timestamp>/`, then replaced; a document that already has a
+`<state>/workspace-backup/<repo>-<hash>/<UTC timestamp>/`, then replaced; a document that already has a
 block, valid or not, is never touched. `--quiet` prints only refusals and one summary line, and
 nothing at all when there is nothing to do.
 
-Exit codes: 0 done (including nothing to do); 1 a document was refused; 2 usage error.
+Exit codes: 0 done (including nothing to do); 1 a document was refused for its content; 2 usage error;
+75 a document could not be read, backed up or written (a later run may get past it).
 
 ### cli/workspace_doc_set.py
 

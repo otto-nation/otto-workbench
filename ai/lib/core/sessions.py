@@ -175,6 +175,7 @@ AUTOMATION_PREFIXES: tuple[str, ...] = (
     "Fix PR review comment suggestions for branch",
     "Plan PR review comment fixes for branch",
     "Plan CI failure fixes for branch",
+    "Plan pre-push fixes for branch",
     "Carry out each plan exactly for branch",
     "These items are on their way to the operator",
     "Fix CI failures for branch",

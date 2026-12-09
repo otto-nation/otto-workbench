@@ -66,6 +66,8 @@ class TestPhaseDomains:
             Phase.CI_IMPLEMENT: PhaseDomain.CI,
             Phase.REBASE: PhaseDomain.REBASE,
             Phase.PREPUSH_FIX: PhaseDomain.REBASE,
+            Phase.PREPUSH_PLAN: PhaseDomain.REBASE,
+            Phase.PREPUSH_IMPLEMENT: PhaseDomain.REBASE,
             Phase.DESCRIBE: PhaseDomain.DESCRIBE,
             Phase.CREATE: PhaseDomain.DESCRIBE,
             Phase.FOCUS: PhaseDomain.FOCUS,
@@ -113,6 +115,8 @@ class TestPhaseThinkingDefaults:
             Phase.COMMENTS_TRIAGE: None,
             Phase.REBASE: None,
             Phase.PREPUSH_FIX: None,
+            Phase.PREPUSH_PLAN: Thinking.MEDIUM,
+            Phase.PREPUSH_IMPLEMENT: Thinking.LOW,
             Phase.DESCRIBE: None,
             Phase.CREATE: None,
             Phase.FOCUS: Thinking.MEDIUM,
@@ -149,6 +153,8 @@ class TestPhaseMaxTurnsDefaults:
             Phase.CI_PLAN: 16,
             Phase.CI_IMPLEMENT: 16,
             Phase.PREPUSH_FIX: 20,
+            Phase.PREPUSH_PLAN: 16,
+            Phase.PREPUSH_IMPLEMENT: 16,
         }
         assert {
             p: s.max_turns for p, s in PHASES.items()
@@ -170,6 +176,7 @@ class TestPhaseBudgetDefaults:
             Phase.COMMENTS_FIX, Phase.COMMENTS_VERIFY, Phase.COMMENTS_PLAN,
             Phase.COMMENTS_IMPLEMENT, Phase.COMMENTS_ESCALATE, Phase.CI_FIX,
             Phase.CI_VERIFY, Phase.CI_PLAN, Phase.CI_IMPLEMENT, Phase.PREPUSH_FIX,
+            Phase.PREPUSH_PLAN, Phase.PREPUSH_IMPLEMENT,
         }
 
     def test_preserves_current_caps(self):
@@ -234,7 +241,7 @@ class TestPhaseShapes:
             Phase.COMMENTS_VERIFY, Phase.COMMENTS_PLAN,
             Phase.COMMENTS_IMPLEMENT, Phase.COMMENTS_ESCALATE,
             Phase.CI_FIX, Phase.CI_VERIFY, Phase.CI_PLAN, Phase.CI_IMPLEMENT,
-            Phase.PREPUSH_FIX,
+            Phase.PREPUSH_FIX, Phase.PREPUSH_PLAN, Phase.PREPUSH_IMPLEMENT,
         }
 
     def test_only_the_stateless_phases_are_prompts(self):
@@ -510,6 +517,32 @@ class TestCIPlanImplement:
         assert Phase.CI_IMPLEMENT not in LIGHT_FLOOR_PHASES
         assert Phase.CI_IMPLEMENT in RETRYABLE_FIX_PHASES
         assert not agent.registry.is_read_only_fix_phase("ci_implement")
+
+
+class TestPrePushPlanImplement:
+    """The pre-push pair mirrors the CI pair and runs no escalation."""
+
+    def test_plan_is_deep_medium_fix_read_only_one_shot_and_light_floored(self):
+        spec = PHASES[Phase.PREPUSH_PLAN]
+        assert spec.tier is Tier.DEEP
+        assert spec.thinking is Thinking.MEDIUM
+        assert spec.shape is PhaseShape.FIX
+        assert spec.template_for() == "plan-prepush.md"
+        assert Phase.PREPUSH_PLAN in READ_ONLY_FIX_PHASES
+        assert Phase.PREPUSH_PLAN in ONE_SHOT_FIX_PHASES
+        assert Phase.PREPUSH_PLAN in LIGHT_FLOOR_PHASES
+        assert Phase.PREPUSH_PLAN not in RETRYABLE_FIX_PHASES
+        assert agent.registry.is_read_only_fix_phase("prepush_plan")
+
+    def test_implement_is_standard_low_fix_and_retryable(self):
+        spec = PHASES[Phase.PREPUSH_IMPLEMENT]
+        assert spec.tier is Tier.STANDARD
+        assert spec.thinking is Thinking.LOW
+        assert spec.template_for() == "implement-prepush.md"
+        assert Phase.PREPUSH_IMPLEMENT not in READ_ONLY_FIX_PHASES
+        assert Phase.PREPUSH_IMPLEMENT not in LIGHT_FLOOR_PHASES
+        assert Phase.PREPUSH_IMPLEMENT in RETRYABLE_FIX_PHASES
+        assert not agent.registry.is_read_only_fix_phase("prepush_implement")
 
 
 class TestFocusPhase:

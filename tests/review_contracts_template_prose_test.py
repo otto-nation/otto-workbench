@@ -189,6 +189,7 @@ def test_execution_claim_templates_are_found():
         "fix-ci.md", "fix-prepush.md",
         "plan-comments.md", "implement-plan.md", "escalate-comments.md",
         "plan-ci.md", "implement-ci.md",
+        "plan-prepush.md", "implement-prepush.md",
     }, f"unexpected set of execution-claim templates: {sorted(found)}"
 
 

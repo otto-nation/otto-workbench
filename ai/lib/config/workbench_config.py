@@ -556,7 +556,8 @@ class FixConfig:
     remaining-budget baseline re-run get the same interval.
 
     ``plan_stage`` is the one switch for every staged fix pass: ``pr comments
-    --fix`` (plan/implement/escalate) and ``pr ci --fix`` (plan/implement).
+    --fix`` (plan/implement/escalate), ``pr ci --fix`` and the pre-push repair
+    in ``pr update --fix`` (plan/implement).
     True (the default) is the staged pass, including routing high-complexity
     valid suggestions through the plan; false is each command's single-agent
     path. Allowed at every scope: it is an operator cost preference, not a fact

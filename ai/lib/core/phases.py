@@ -95,6 +95,8 @@ class Phase(StrEnum):
     CI_IMPLEMENT = "ci_implement"
     REBASE = "rebase"
     PREPUSH_FIX = "prepush_fix"
+    PREPUSH_PLAN = "prepush_plan"
+    PREPUSH_IMPLEMENT = "prepush_implement"
     DESCRIBE = "describe"
     # PR title and body for a new PR — `pr create`
     CREATE = "create"

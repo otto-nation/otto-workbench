@@ -60,6 +60,8 @@
     "config:agent.phases=group",
     "config:agent.phases=holistic",
     "config:agent.phases=prepush_fix",
+    "config:agent.phases=prepush_implement",
+    "config:agent.phases=prepush_plan",
     "config:agent.phases=rebase",
     "config:agent.phases=scout",
     "config:agent.phases=single",

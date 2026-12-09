@@ -126,6 +126,8 @@
               "ci_implement",
               "rebase",
               "prepush_fix",
+              "prepush_plan",
+              "prepush_implement",
               "describe",
               "create",
               "focus"

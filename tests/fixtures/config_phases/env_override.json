@@ -570,6 +570,62 @@
       },
       "error": null
     },
+    "prepush_plan": {
+      "domain": "rebase",
+      "tier": "deep",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-opus-5",
+        "level": "high"
+      },
+      "model_source": {
+        "layer": "global_env",
+        "key": "WORKBENCH_AI_MODEL",
+        "scope": "env",
+        "via": {
+          "layer": "tier",
+          "key": "models.deep",
+          "scope": "global",
+          "via": null
+        }
+      },
+      "thinking": "minimal",
+      "thinking_source": {
+        "layer": "global_env",
+        "key": "WORKBENCH_AI_THINKING",
+        "scope": "env",
+        "via": null
+      },
+      "error": null
+    },
+    "prepush_implement": {
+      "domain": "rebase",
+      "tier": "standard",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-opus-5",
+        "level": "high"
+      },
+      "model_source": {
+        "layer": "global_env",
+        "key": "WORKBENCH_AI_MODEL",
+        "scope": "env",
+        "via": {
+          "layer": "tier",
+          "key": "models.deep",
+          "scope": "global",
+          "via": null
+        }
+      },
+      "thinking": "minimal",
+      "thinking_source": {
+        "layer": "global_env",
+        "key": "WORKBENCH_AI_THINKING",
+        "scope": "env",
+        "via": null
+      },
+      "error": null
+    },
     "describe": {
       "domain": "describe",
       "tier": "light",

@@ -475,6 +475,52 @@
       },
       "error": null
     },
+    "prepush_plan": {
+      "domain": "rebase",
+      "tier": "deep",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-opus-5",
+        "level": "high"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.deep",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "high",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.deep",
+        "scope": "global",
+        "via": null
+      },
+      "error": null
+    },
+    "prepush_implement": {
+      "domain": "rebase",
+      "tier": "standard",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-sonnet-5",
+        "level": "medium"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "medium",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "error": null
+    },
     "describe": {
       "domain": "describe",
       "tier": "light",

@@ -43,6 +43,7 @@ import core.log
 from core.phases import Phase
 from core.trail import Trail, terr, tinfo
 import fix.engine
+import fix.stage_wiring
 import fix.types
 import gh.owner_hooks
 import git.land
@@ -65,6 +66,14 @@ REGEN_MESSAGE = rebase_types.REGEN_MESSAGE
 # best-effort and a partial tail still reads fine.
 FIX_ERROR_MAX_CHARS = 4000
 FIX_SUBJECT = "fix: resolve pre-push check failures after rebase"
+
+# Plan and implement only: this pass has no verify gate to escalate from, so a
+# file the plan hands back is reported as is and the engine skips that stage.
+STAGES = fix.stage_wiring.Stages(
+    plan=Phase.PREPUSH_PLAN,
+    implement=Phase.PREPUSH_IMPLEMENT,
+    fallback=Phase.PREPUSH_FIX,
+)
 
 # The action every entry this module writes is filed under. Unchanged from the
 # hand-rolled loop this replaces: it is what `otto-log query` is searched on,
@@ -230,6 +239,7 @@ class PrePushFixAdapter(fix.engine.FixAdapter):
         self, cwd: str, editable: list[str], check_output: str, *,
         args: Sequence[str],
         rebuilt: Sequence[str] = (),
+        resolved: Sequence[str] = (),
         repo: str = "", pr_ref: str = "", branch: str = "",
         trail: Trail | None = None,
     ) -> None:
@@ -242,11 +252,20 @@ class PrePushFixAdapter(fix.engine.FixAdapter):
         # They are still this commit's: one commit is what the hook validated,
         # and splitting the rebuild out pushes a HEAD the green run never saw.
         self.rebuilt = list(rebuilt)
+        # Every file the rebase resolved, the set a plan's `outside_pr` flag is
+        # judged against: a plan reaching past it edits what the rebase never
+        # touched.
+        self.resolved = frozenset(resolved)
         self.check_output = check_output
         self.repo = repo
         self.pr = pr_ref
         self.branch = branch
         self.trail = trail
+        fix.stage_wiring.apply(self, STAGES)
+
+    def pr_files(self) -> frozenset[str] | None:
+        """The files the rebase resolved, for the plan's `outside_pr` flag."""
+        return self.resolved or None
 
     def items(self) -> list[fix.types.FixItem]:
         """One item per file the check named, keyed by the path itself.
@@ -398,6 +417,7 @@ def fix_push_failures(
         cwd, editable, truncated,
         args=args,
         rebuilt=_rebuilt_files(generated),
+        resolved=candidates,
         repo=str(context.get("repo") or ""),
         pr_ref=str(pr_ref) if pr_ref else "",
         branch=str(context.get("branch") or ""),

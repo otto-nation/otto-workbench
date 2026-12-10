@@ -235,19 +235,26 @@ step_pi_guidelines() {
 # mise's shims directory off PATH. The gate above is asked with the full PATH, so
 # a working shim is still left alone.
 step_install_pi() {
-  if _cmd_runnable pi; then
-    install_via_installer pi "$PI_INSTALL_URL" "Pi"
+  if _pi_user_scope _cmd_runnable pi; then
+    _pi_user_scope install_via_installer pi "$PI_INSTALL_URL" "Pi"
     return
   fi
 
-  local entry stripped=""
+  local entry stripped="" node_bin=""
   local -a entries
   IFS=: read -ra entries <<< "$PATH"
   for entry in "${entries[@]}"; do
     [[ -n "$entry" && "$entry" != "$MISE_SHIMS_DIR" ]] || continue
     stripped+="${stripped:+:}$entry"
   done
-  PATH="$stripped" install_via_installer pi "$PI_INSTALL_URL" "Pi"
+  node_bin="$(_pi_user_scope mise which node 2>/dev/null)" || true
+  if [[ -n "$node_bin" ]]; then
+    node_bin="${node_bin%/*}"
+    if [[ ":$stripped:" != *":$node_bin:"* ]]; then
+      stripped+="${stripped:+:}$node_bin"
+    fi
+  fi
+  PATH="$stripped" _pi_user_scope install_via_installer pi "$PI_INSTALL_URL" "Pi"
 }
 
 # step_pi_entrypoint — removes the `pi` link Pi's installer leaves in
@@ -268,8 +275,12 @@ step_pi_entrypoint() {
   local link="$LOCAL_BIN_DIR/pi" launcher="$PI_BIN_DIR/pi"
 
   if [[ -L "$link" ]]; then
-    if [[ -x "$launcher" && "$(realpath "$link" 2> /dev/null)" == "$(realpath "$launcher")" ]]; then
+    local resolved_link resolved_launcher
+    resolved_link="$(realpath "$link" 2>/dev/null)" || resolved_link=""
+    resolved_launcher="$(realpath "$launcher" 2>/dev/null)" || resolved_launcher=""
+    if [[ -x "$launcher" && -n "$resolved_link" && "$resolved_link" == "$resolved_launcher" ]]; then
       rm -f "$link" || { err "Could not remove $link"; return 0; }
+      hash -d pi 2>/dev/null || true
       [[ "${WORKBENCH_SYNC:-}" != true ]] && success "Removed $link (shadowed repo-pinned pi)" || true
     else
       warn "$link is not Pi's managed launcher link — leaving it in place"
@@ -279,7 +290,7 @@ step_pi_entrypoint() {
   fi
 
   if [[ -x "$launcher" && ":$PATH:" != *":$PI_BIN_DIR:"* ]]; then
-    PATH="$PI_BIN_DIR:$PATH"
+    PATH="$PATH:$PI_BIN_DIR"
   fi
   return 0
 }
@@ -675,7 +686,7 @@ step_pi_packages() {
 # step_update_pi — moves the installed pi forward, so the host does not sit
 # still while the package clones beside it advance.
 #
-# step_install_pi is gated on `command -v pi`: it installs a machine that has
+# step_install_pi is gated on whether a pi runs: it installs a machine that has
 # no pi and says "already installed" to every machine that does. Nothing else
 # touched the host, so a pi installed once stayed at that release indefinitely
 # — this machine reached twelve releases behind that way while step_pi_packages
@@ -852,7 +863,7 @@ _export_pi_config() {
 # config, and the install belongs to setup, where the operator chose the tool.
 # Same guard sync_claude carries.
 sync_pi() {
-  command -v pi >/dev/null 2>&1 || { warn "pi not found in PATH — skipping"; return; }
+  _pi_user_scope _cmd_runnable pi || { warn "pi not found in PATH — skipping"; return; }
 
   sync_header "pi entrypoint"
   step_pi_entrypoint

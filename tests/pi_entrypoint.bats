@@ -19,7 +19,7 @@ teardown() {
 }
 
 # _run_entrypoint [PATH] — runs the step in its own bash against the sandbox and
-# prints the PATH it leaves behind on the last line.
+# prints PATH=$PATH on the second-to-last line, then `command -v pi` (or no-pi).
 _run_entrypoint() {
   bash -c '
     set -e
@@ -91,8 +91,67 @@ _run_entrypoint() {
 
   run _run_entrypoint
   [ "$status" -eq 0 ]
-  [[ "${lines[*]}" == *"PATH=$PI_BIN:"* ]]
+  [[ "$output" == *"PATH=$LOCAL_BIN:/usr/bin:/bin:$PI_BIN"* ]]
   [ "${lines[-1]}" = "$PI_BIN/pi" ]
+}
+
+@test "leaves a regular file and names it — operator LOCAL_BIN_DIR/pi still wins" {
+  printf '#!/usr/bin/env bash\necho mine\n' > "$LOCAL_BIN/pi"
+  chmod +x "$LOCAL_BIN/pi"
+  MISE_SHIMS="$TMPDIR/mise-shims"
+  mkdir -p "$MISE_SHIMS"
+
+  run _run_entrypoint "$LOCAL_BIN:$MISE_SHIMS:/usr/bin:/bin"
+  [ "$status" -eq 0 ]
+  [ -f "$LOCAL_BIN/pi" ] && [ ! -L "$LOCAL_BIN/pi" ]
+  [[ "$output" == *"WARN $LOCAL_BIN/pi"* ]]
+  [[ "$output" == *"PATH=$LOCAL_BIN:$MISE_SHIMS:/usr/bin:/bin:$PI_BIN"* ]]
+  [[ "$output" != *"PATH=$PI_BIN:$LOCAL_BIN"* ]]
+  [ "${lines[-1]}" = "$LOCAL_BIN/pi" ]
+}
+
+@test "clears a hashed pi entry after removing the managed symlink" {
+  ln -s ../../.pi/agent/bin/pi "$LOCAL_BIN/pi"
+  run bash -c '
+    set -e
+    success() { echo "OK $*"; }
+    warn()    { echo "WARN $*"; }
+    err()     { echo "ERR $*"; }
+    LOCAL_BIN_DIR="$2"
+    PI_BIN_DIR="$3"
+    PATH="$2:/usr/bin:/bin"
+    hash -p "$2/pi" pi
+    . "$1"
+    step_pi_entrypoint
+    command -v pi
+  ' _ "$PI_STEPS" "$LOCAL_BIN" "$PI_BIN"
+  [ "$status" -eq 0 ]
+  [ "${lines[-1]}" = "$PI_BIN/pi" ]
+}
+
+@test "leaves symlink untouched when realpath fails or is absent" {
+  printf '#!/usr/bin/env bash\necho other\n' > "$TMPDIR/other-pi"
+  chmod +x "$TMPDIR/other-pi"
+  ln -s "$TMPDIR/other-pi" "$LOCAL_BIN/pi"
+  mkdir -p "$TMPDIR/empty-bin"
+  printf '#!/usr/bin/env bash\nexit 1\n' > "$TMPDIR/empty-bin/realpath"
+  chmod +x "$TMPDIR/empty-bin/realpath"
+
+  run bash -c '
+    set -e
+    success() { echo "OK $*"; }
+    warn()    { echo "WARN $*"; }
+    err()     { echo "ERR $*"; }
+    LOCAL_BIN_DIR="$2"
+    PI_BIN_DIR="$3"
+    PATH="$5:$2:/usr/bin:/bin"
+    . "$1"
+    step_pi_entrypoint
+    echo "PATH=$PATH"
+  ' _ "$PI_STEPS" "$LOCAL_BIN" "$PI_BIN" unused "$TMPDIR/empty-bin"
+  [ "$status" -eq 0 ]
+  [ -L "$LOCAL_BIN/pi" ]
+  [[ "$output" == *"WARN $LOCAL_BIN/pi"* ]]
 }
 
 @test "a launcher directory already on PATH is not added twice" {

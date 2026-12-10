@@ -3,7 +3,8 @@
 #
 # Usage: sync-plans
 #
-# Called by otto-workbench-maintenance on the timer, after sweep-worktrees.
+# Called by otto-workbench-maintenance on the timer, before sweep-worktrees: the sweep can
+# remove the only registered worktree of a repo whose PR just merged.
 # Runs `plans sync --all --apply --quiet --count`, which moves a document to
 # shipped or in-progress only when its branch's pull requests settle it, and
 # copies the original aside first (see `plans sync --help`).

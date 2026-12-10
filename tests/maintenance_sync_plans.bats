@@ -106,13 +106,13 @@ _run_sync() {
   [[ "$stderr" == *"WARNING: plans sync failed (exit 2)"* ]]
 }
 
-@test "the maintenance cycle calls the step right after the worktree sweep" {
-  local sweep_line plans_line prune_line
+@test "the maintenance cycle syncs plans before the worktree sweep" {
+  # A bare container registered only at a merged feature worktree leaves the
+  # registry once the sweep removes that worktree; plans sync --all reads it.
+  local sweep_line plans_line
   sweep_line="$(grep -n 'maintenance/bin/sweep-worktrees' "$MAINTENANCE" | head -1 | cut -d: -f1)"
   plans_line="$(grep -n 'maintenance/bin/sync-plans' "$MAINTENANCE" | head -1 | cut -d: -f1)"
-  prune_line="$(grep -n 'maintenance/bin/prune-caches' "$MAINTENANCE" | head -1 | cut -d: -f1)"
   [ -n "$sweep_line" ]
   [ -n "$plans_line" ]
-  [ "$sweep_line" -lt "$plans_line" ]
-  [ "$plans_line" -lt "$prune_line" ]
+  [ "$plans_line" -lt "$sweep_line" ]
 }

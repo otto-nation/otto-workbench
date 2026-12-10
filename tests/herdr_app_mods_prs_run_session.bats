@@ -91,8 +91,8 @@ RUNS_JS
     H.panesList = [{ pane: 'p0', tab: 'tab0', cwd: '/w/box' }];
     H.focusedPane = { pane: 'p0' };
     H.exec = fakePr(doc);
-    const { default: PrsBoard } = await import(M + '/board_view.js');
-    const b = new PrsBoard();
+    const { default: PrsBoard } = await import(M + '/board_view.js'); const { resetSharedBoard } = await import(M + '/_lib/board_shared.js');
+    const b = (resetSharedBoard(), new PrsBoard());
     const host = fakeCx();
     b.init({}, host.cx);
     await host.settle();

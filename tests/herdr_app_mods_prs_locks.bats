@@ -134,8 +134,8 @@ LOCK_JS
     const fs = await import('node:fs');
     const doc = JSON.parse(fs.readFileSync(FIX, 'utf8'));
     H.exec = fakePr(doc);
-    const { default: PrsBoard } = await import(M + '/main.js');
-    const b = new PrsBoard();
+    const { default: PrsBoard } = await import(M + '/main.js'); const { resetSharedBoard } = await import(M + '/_lib/board_shared.js');
+    const b = (resetSharedBoard(), new PrsBoard());
     const host = fakeCx();
     b.init({}, host.cx);
     await host.settle();
@@ -165,8 +165,8 @@ LOCK_JS
     const fs = await import('node:fs');
     const doc = JSON.parse(fs.readFileSync(FIX, 'utf8'));
     H.exec = fakePr(doc);
-    const { default: PrsBoard } = await import(M + '/board_view.js');
-    const b = new PrsBoard();
+    const { default: PrsBoard } = await import(M + '/board_view.js'); const { resetSharedBoard } = await import(M + '/_lib/board_shared.js');
+    const b = (resetSharedBoard(), new PrsBoard());
     const host = fakeCx();
     b.init({}, host.cx);
     await host.settle();
@@ -186,8 +186,8 @@ LOCK_JS
     const fs = await import('node:fs');
     const doc = JSON.parse(fs.readFileSync(FIX, 'utf8'));
     H.exec = fakePr(doc);
-    const { default: PrsBoard } = await import(M + '/main.js');
-    const b = new PrsBoard();
+    const { default: PrsBoard } = await import(M + '/main.js'); const { resetSharedBoard } = await import(M + '/_lib/board_shared.js');
+    const b = (resetSharedBoard(), new PrsBoard());
     const host = fakeCx();
     b.init({}, host.cx);
     await host.settle();

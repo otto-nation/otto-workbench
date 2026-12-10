@@ -25,7 +25,7 @@ const spacesOf = (folders, machine = null) => {
 };
 let t = 1000;
 Date.now = () => t;
-const { default: PrsBoard } = await import(M + "/board_view.js");
+const { default: PrsBoard } = await import(M + "/board_view.js"); const { resetSharedBoard } = await import(M + "/_lib/board_shared.js");
 // Base fallback: before Step 5 (and at the merge base check-new-tests runs) PrsBoard has no
 // stateView; this is render's own lines 306-308, so those runs read exactly the view render draws.
 if (!PrsBoard.prototype.stateView) {
@@ -43,7 +43,7 @@ const layoutWith = (hidden) => ({ id: "root", children: [{ id: "main" },
 const reached = async (l) => { for (let i = 0; i < 200 && !labels().includes(l); i++) await new Promise((r) => setTimeout(r, 1)); };
 const start = async (exec) => {
   H.exec = exec;
-  const b = new PrsBoard();
+  const b = (resetSharedBoard(), new PrsBoard());
   const host = fakeCx();
   b.init({}, host.cx);
   await host.settle();
@@ -110,6 +110,7 @@ BOARD_JS
     const busy = await start(withLoad(fakePr(doc), busyLoad)); take();
     busy.timers.filter((x) => x.ms === 15000).at(-1).fn(busy.cx); await busy.settle(); await tick();
     take();
+    t += 15000;
     busy.timers.filter((x) => x.ms === 15000).at(-1).fn(busy.cx); await busy.settle(); await tick();
     const skipped = take();
     const probed = loadCalls.filter((c) => c.cmd === 'nproc');
@@ -118,6 +119,7 @@ BOARD_JS
     const quiet = await start(withLoad(fakePr(doc), quietLoad)); take();
     quiet.timers.filter((x) => x.ms === 15000).at(-1).fn(quiet.cx); await quiet.settle(); await tick();
     take();
+    t += 15000;
     quiet.timers.filter((x) => x.ms === 15000).at(-1).fn(quiet.cx); await quiet.settle(); await tick();
     const quieted = take();
     out({ probed, skipped, quiet: quieted.filter((l) => l.startsWith('pr:')) });"
@@ -155,7 +157,7 @@ BOARD_JS
   _host "$BOARD
     spacesOf(['/w/box']);
     H.exec = fakePr(doc);
-    const b = new PrsBoard(); const { cx, settle } = fakeCx();
+    const b = (resetSharedBoard(), new PrsBoard()); const { cx, settle } = fakeCx();
     b.init({}, cx); b.refresh(cx, { listingOnly: true }); b.refresh(cx);
     await settle();
     out(labels());"
@@ -241,7 +243,7 @@ BOARD_JS
     let release; const gate = new Promise((r) => { release = r; });
     spacesOf(['/w/box', '/w/kit']);
     H.exec = fakePr(doc, async (l, o) => (l === 'pr:listing' && o.checkout === '/w/box' ? (await gate, null) : null));
-    const b = new PrsBoard(); const { cx, settle } = fakeCx();
+    const b = (resetSharedBoard(), new PrsBoard()); const { cx, settle } = fakeCx();
     b.init({}, cx);
     for (let i = 0; i < 100 && !labels().includes('pr:listing'); i++) await new Promise((r) => setTimeout(r, 1));
     H.spacesList[0].active = false; H.spacesList[1].active = true; H.focusedPane = { pane: 'p1' };
@@ -283,7 +285,7 @@ BOARD_JS
     const patched = { ...doc, phase: 'owed', complete: false, stamp: 'st-owed',
       rows: [{ ...doc.rows[1], lanes: { ...doc.rows[1].lanes, mine: 'has-comments' } }] };
     H.exec = fakePr(doc, async (l) => (l === 'pr:owed' ? (await gate, { code: 0, stdout: JSON.stringify(patched), stderr: '' }) : null));
-    const b = new PrsBoard(); const { cx, settle } = fakeCx();
+    const b = (resetSharedBoard(), new PrsBoard()); const { cx, settle } = fakeCx();
     b.init({}, cx);
     await reached('pr:owed');
     H.state['prs.tab'] = 'team';

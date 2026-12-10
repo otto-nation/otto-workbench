@@ -22,11 +22,11 @@ const spacesOf = (folders, machine = null) => {
 };
 let t = 1000;
 Date.now = () => t;
-const { default: PrsBoard } = await import(M + "/board_view.js");
+const { default: PrsBoard } = await import(M + "/board_view.js"); const { resetSharedBoard } = await import(M + "/_lib/board_shared.js");
 const reached = async (l) => { for (let i = 0; i < 200 && !labels().includes(l); i++) await new Promise((r) => setTimeout(r, 1)); };
 const start = async (exec) => {
   H.exec = exec;
-  const b = new PrsBoard();
+  const b = (resetSharedBoard(), new PrsBoard());
   const host = fakeCx();
   b.init({}, host.cx);
   await host.settle();

@@ -15,7 +15,7 @@ teardown() { common_teardown; }
 @test "render: panel detail is prs-detail without prs; fullscreen and tab wrap it; expanded fullscreen is prs-detail alone" {
   _host "
     const { pane } = await import(M + '/_ui/ui.js');
-    const { default: PrsBoard } = await import(M + '/board_view.js');
+    const { default: PrsBoard } = await import(M + '/board_view.js'); const { resetSharedBoard } = await import(M + '/_lib/board_shared.js');
     const pr = { repoSlug: 'a/b', number: 1, title: 't' };
     const fsOn = {
       id: 'root',
@@ -27,7 +27,7 @@ teardown() { common_teardown; }
     const shot = (props, layoutRoot, expanded = false) => {
       H.props = () => props;
       H.layout = () => layoutRoot;
-      const b = new PrsBoard();
+      const b = (resetSharedBoard(), new PrsBoard());
       const host = fakeCx();
       b.init({}, host.cx);
       b.size = { width: 800, height: 800 };
@@ -57,12 +57,12 @@ teardown() { common_teardown; }
 
 @test "toggleDetailExpand: panel enters fullscreen as expanded; collapse exits" {
   _host "
-    const { default: PrsBoard } = await import(M + '/board_view.js');
+    const { default: PrsBoard } = await import(M + '/board_view.js'); const { resetSharedBoard } = await import(M + '/_lib/board_shared.js');
     const runs = [];
     H.run = (command, args) => runs.push(command);
     H.props = () => ({ placement: 'panel' });
     H.layout = () => ({});
-    const b = new PrsBoard();
+    const b = (resetSharedBoard(), new PrsBoard());
     b.init({}, fakeCx().cx);
     b.toggleDetailExpand();
     const afterOpen = { expanded: b.prExpanded, entered: b.expandedEnteredFs, runs: [...runs] };
@@ -75,7 +75,7 @@ teardown() { common_teardown; }
 
 @test "toggleDetailExpand: already fullscreen expands without enter or exit" {
   _host "
-    const { default: PrsBoard } = await import(M + '/board_view.js');
+    const { default: PrsBoard } = await import(M + '/board_view.js'); const { resetSharedBoard } = await import(M + '/_lib/board_shared.js');
     const runs = [];
     H.run = (command) => runs.push(command);
     H.props = () => ({ placement: 'panel' });
@@ -86,7 +86,7 @@ teardown() { common_teardown; }
         { id: 'panel', children: [{ id: 'panel-body', active: 'prs-panel' }] },
       ],
     });
-    const b = new PrsBoard();
+    const b = (resetSharedBoard(), new PrsBoard());
     b.init({}, fakeCx().cx);
     b.toggleDetailExpand();
     const afterOpen = { expanded: b.prExpanded, entered: b.expandedEnteredFs, runs: [...runs] };
@@ -99,12 +99,12 @@ teardown() { common_teardown; }
 
 @test "closeDetail: expanded-from-panel exits fullscreen; already-fullscreen does not" {
   _host "
-    const { default: PrsBoard } = await import(M + '/board_view.js');
+    const { default: PrsBoard } = await import(M + '/board_view.js'); const { resetSharedBoard } = await import(M + '/_lib/board_shared.js');
     const runs = [];
     H.run = (command) => runs.push(command);
     H.props = () => ({ placement: 'panel' });
     H.layout = () => ({});
-    const b = new PrsBoard();
+    const b = (resetSharedBoard(), new PrsBoard());
     b.init({}, fakeCx().cx);
     b.selectedId = 'pr-a/b#1';
     b.selectedPr = { repoSlug: 'a/b', number: 1 };

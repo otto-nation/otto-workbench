@@ -85,7 +85,8 @@ LANE_EXEMPT='/prs/batch_page.js:|/web/public/batch_page.js:'
 }
 
 @test "parity: both views use the shared store and model, and ask the model what their tab wants" {
-  grep -q 'createBoardStore' "$MODS/prs/board_view.js"
+  grep -q 'sharedBoard' "$MODS/prs/board_view.js"
+  grep -q 'createBoardStore' "$MODS/_lib/board_shared.js"
   grep -q 'createBoardStore' "$WEB/server/board.js"
   grep -q 'boardModel' "$MODS/prs/board_view.js"
   grep -q "from '../../app/mods/_lib/board_model.js'" "$WEB/lib/view.js"

@@ -13,7 +13,8 @@ import { cardId, friendlyError, spaceTargets } from "./_lib/scope.js";
 import { LOAD_DELAY_MS, loadState, errorsStatus } from "./_lib/load_state.js";
 import { runStatus } from "./_lib/batch.js";
 import { batchReason, selectionPreset } from "./_lib/batch_launch.js";
-import { createBoardStore, ctxKey, NO_WANT, FULL_PULL_MS } from "./_lib/board_store.js";
+import { ctxKey, NO_WANT, FULL_PULL_MS } from "./_lib/board_store.js";
+import { sharedBoard } from "./_lib/board_shared.js";
 import { applyOverlay, reconcileOverlay } from "./_lib/board_overlay.js";
 import { createGateMap, createReaders } from "./_lib/load_backoff.js";
 import { boardModel, mineOpen, wantFor } from "./_lib/board_model.js";
@@ -114,7 +115,11 @@ export default class PrsBoard extends View {
     // PRs are being picked for a batch on Mine (the boxes and the selection bar show).
     this.selecting = false;
     // Every pull goes through the shared store (_lib/board_store.js); this view only schedules and draws.
-    this.store = createBoardStore({ exec, now: () => Date.now() });
+    // The store and the pull bookkeeping are shared by every copy of this mod (board_shared.js), so
+    // a copy that opens draws from what another already loaded, and ticks do not repeat each other.
+    this.board = sharedBoard(exec, () => Date.now());
+    this.store = this.board.store;
+    this.board.subscribe(() => this.acx.notify());
     this.overlay = {};
     this.inflight = this.again = this.againListing = false;
     this.watchRoot = this.key = null;
@@ -126,12 +131,12 @@ export default class PrsBoard extends View {
     this.workflows.useLoadReaders(readers);
     cx.timer.every(FULL_PULL_MS, (cx) => {
       const targets = fullGates.filter(this.activeTargets());
-      if (targets.length) this.refresh(cx, { targets });
+      if (targets.length) this.refresh(cx, { targets, tickGapMs: FULL_PULL_MS / 2 });
     });
     cx.timer.every(15000, (cx) => {
       const needed = this.activeTargets().filter((c) => c.on != null || this.pollListing);
       const targets = listingGates.filter(needed);
-      if (targets.length) this.refresh(cx, { listingOnly: true, targets });
+      if (targets.length) this.refresh(cx, { listingOnly: true, targets, tickGapMs: 7500 });
     });
     this.refresh(cx);
   }
@@ -148,7 +153,7 @@ export default class PrsBoard extends View {
     }
     this.inflight = true;
     cx.spawn(async (cx) => {
-      try { await this.pull(cx, listingOnly, opts.targets); }
+      try { await this.pull(cx, listingOnly, opts.targets, opts.tickGapMs); }
       finally {
         this.inflight = false;
         // Clear only on a full pull with no other full pull queued behind it.
@@ -196,7 +201,14 @@ export default class PrsBoard extends View {
     return { ...v, prs: applyOverlay(v.prs, this.overlay) };
   }
 
-  async pull(cx, listingOnly, targets) {
+  async pull(cx, listingOnly, targets, tickGapMs = 0) {
+    // A timer tick yields to a pull another copy already ran or is running (board_shared.js claim).
+    const release = this.board.claim(listingOnly ? "listing" : "full", tickGapMs);
+    if (!release) return;
+    try { await this.pullClaimed(cx, listingOnly, targets); } finally { release(); }
+  }
+
+  async pullClaimed(cx, listingOnly, targets) {
     const fresh = !listingOnly && this.freshNext;
     if (!listingOnly) this.freshNext = false;
     this.pullStartedAt = Date.now();
@@ -207,7 +219,7 @@ export default class PrsBoard extends View {
       isCurrent: (key) => this.same(key),
       keep: () => [ctxOf(), ...spaceTargets(spaces(), panes())],
     }, {
-      onChange: () => cx.notify(),
+      onChange: () => { cx.notify(); this.board.changed(); },
       // The watch follows the machine's reviews root, not a checkout.
       onCommit: (state, ctx) => { if (ctx.on == null) this.startWatch(cx, state.reviewsRoot); },
     });

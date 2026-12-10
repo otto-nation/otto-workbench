@@ -22,10 +22,10 @@ const spacesOf = (folders, machine = null) => {
   H.panesList = folders.map((f, i) => ({ pane: "p" + i, tab: "tab" + i, cwd: f }));
   H.focusedPane = { pane: "p0" };
 };
-const { default: PrsBoard } = await import(M + "/main.js");
+const { default: PrsBoard } = await import(M + "/main.js"); const { resetSharedBoard } = await import(M + "/_lib/board_shared.js");
 const start = async (exec = fakePr(doc)) => {
   H.exec = exec;
-  const b = new PrsBoard();
+  const b = (resetSharedBoard(), new PrsBoard());
   const host = fakeCx();
   let rendering = false;
   host.cx.notify = () => {

@@ -64,6 +64,39 @@ _run_step() {
   [ ! -e "$INSTALLER_RAN" ]
 }
 
+# A repo that pins pi through mise leaves a shim behind with no global version.
+# The shim resolves, so `command -v pi` calls the machine installed, and every
+# directory outside that repo has no pi.
+_write_shim() {
+  mkdir -p "$TMPDIR/home/.local/share/mise/shims"
+  printf '#!/bin/sh\necho "mise ERROR No version is set for shim: pi" >&2\nexit 1\n' \
+    > "$TMPDIR/home/.local/share/mise/shims/pi"
+  chmod +x "$TMPDIR/home/.local/share/mise/shims/pi"
+}
+
+@test "a mise shim with no version behind it does not count as pi installed" {
+  _write_shim
+
+  MISE_DATA_DIR="$TMPDIR/home/.local/share/mise" \
+    PATH_OVERRIDE="$TMPDIR/home/.local/share/mise/shims:$STUBS:/usr/bin:/bin" run _run_step
+  [ "$status" -eq 0 ]
+  [ -f "$INSTALLER_RAN" ]
+  [[ "$output" == *"Pi installed"* ]]
+}
+
+@test "a mise shim with a pi behind it still counts as installed" {
+  _write_shim
+  mkdir -p "$TMPDIR/managed"
+  printf '#!/bin/sh\nexit 0\n' > "$TMPDIR/managed/pi"
+  chmod +x "$TMPDIR/managed/pi"
+
+  MISE_DATA_DIR="$TMPDIR/home/.local/share/mise" \
+    PATH_OVERRIDE="$TMPDIR/home/.local/share/mise/shims:$TMPDIR/managed:$STUBS:/usr/bin:/bin" run _run_step
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"Pi already installed"* ]]
+  [ ! -e "$INSTALLER_RAN" ]
+}
+
 @test "a machine without pi runs the installer" {
   run _run_step
   [ "$status" -eq 0 ]

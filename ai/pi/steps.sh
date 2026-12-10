@@ -232,6 +232,40 @@ step_install_pi() {
   install_via_installer pi "$PI_INSTALL_URL" "Pi"
 }
 
+# step_pi_entrypoint — removes the `pi` link Pi's installer leaves in
+# ~/.local/bin, so a repo that pins its own pi through mise is not shadowed by
+# the unpinned managed one.
+#
+# ~/.local/bin is first on PATH (zsh/env.sh `workbench_path`), so a launcher
+# linked there wins over mise's shim and the repo's pin never runs; the
+# toolchain guard in such a repo then refuses every mise command. The launcher
+# itself stays reachable from $PI_BIN_DIR, which sits behind the shims.
+#
+# Only a symlink that resolves to the managed launcher is removed. A regular
+# file or a link to anything else is the operator's and is left in place with a
+# warning naming it. $PI_BIN_DIR is then put on this run's PATH if it is not
+# there: ensure_tool_path skips a directory that did not exist when it ran, and
+# the steps after this one still need to find `pi`.
+step_pi_entrypoint() {
+  local link="$LOCAL_BIN_DIR/pi" launcher="$PI_BIN_DIR/pi"
+
+  if [[ -L "$link" ]]; then
+    if [[ -x "$launcher" && "$(realpath "$link" 2> /dev/null)" == "$(realpath "$launcher")" ]]; then
+      rm -f "$link" || { err "Could not remove $link"; return 0; }
+      [[ "${WORKBENCH_SYNC:-}" != true ]] && success "Removed $link (shadowed repo-pinned pi)" || true
+    else
+      warn "$link is not Pi's managed launcher link — leaving it in place"
+    fi
+  elif [[ -e "$link" ]]; then
+    warn "$link is not a link to Pi's managed launcher — leaving it in place"
+  fi
+
+  if [[ -x "$launcher" && ":$PATH:" != *":$PI_BIN_DIR:"* ]]; then
+    PATH="$PI_BIN_DIR:$PATH"
+  fi
+  return 0
+}
+
 # _clear_pi_extension_entry PATH — empties an extension-root slot the workbench
 # owns, with the same tri-state contract as _clear_skill_entry.
 #
@@ -802,6 +836,9 @@ _export_pi_config() {
 sync_pi() {
   command -v pi >/dev/null 2>&1 || { warn "pi not found in PATH — skipping"; return; }
 
+  sync_header "pi entrypoint"
+  step_pi_entrypoint
+
   sync_header "pi settings → $PI_SETTINGS_FILE"
   step_pi_settings
 
@@ -829,6 +866,7 @@ sync_pi() {
 
 register_pi_steps() {
   register_step "Install pi"     step_install_pi
+  register_step "Pi entrypoint"  step_pi_entrypoint
   register_step "Pi settings"    step_pi_settings
   register_step "Pi extensions"  step_pi_extensions
   register_step "Pi guidelines"  step_pi_guidelines

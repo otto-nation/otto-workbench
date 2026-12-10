@@ -38,10 +38,10 @@ _host_brew() {
   printf '%s' "$out"
 }
 
-@test "workbench_path puts ~/.local/bin, Pi's bin, mise shims, then Homebrew ahead of the inherited PATH" {
+@test "workbench_path puts ~/.local/bin, mise shims, Pi's bin, then Homebrew ahead of the inherited PATH" {
   local brew expected
   brew="$(_host_brew)"
-  expected="$FAKE_HOME/.local/bin:$FAKE_HOME/.pi/agent/bin:$SHIMS${brew:+:$brew}:/usr/bin:/bin"
+  expected="$FAKE_HOME/.local/bin:$SHIMS:$FAKE_HOME/.pi/agent/bin${brew:+:$brew}:/usr/bin:/bin"
 
   run _in_sh /usr/bin:/bin 'workbench_path; printf "%s" "$PATH"'
 
@@ -53,7 +53,7 @@ _host_brew() {
   run _in_sh "/usr/bin:$SHIMS:/bin:$FAKE_HOME/.local/bin" 'workbench_path; workbench_path; printf "%s" "$PATH"'
 
   [ "$status" -eq 0 ]
-  [[ "$output" == "$FAKE_HOME/.local/bin:$FAKE_HOME/.pi/agent/bin:$SHIMS:"* ]]
+  [[ "$output" == "$FAKE_HOME/.local/bin:$SHIMS:$FAKE_HOME/.pi/agent/bin:"* ]]
   [[ "$output" == *":/usr/bin:/bin" ]]
   [ "$(grep -o "$SHIMS" <<<"$output" | wc -l | tr -d ' ')" -eq 1 ]
   [ "$(grep -o "$FAKE_HOME/.local/bin" <<<"$output" | wc -l | tr -d ' ')" -eq 1 ]
@@ -239,7 +239,7 @@ _stub_uname() {
   # The caller's PATH, so `bash` is the modern one lib/roots.sh requires.
   run env -i HOME="$FAKE_HOME" PATH="$PATH" bash -c '
     . "$1/lib/constants.sh"
-    printf "%s\n" "$LOCAL_BIN_DIR:$PI_BIN_DIR:$MISE_SHIMS_DIR"
+    printf "%s\n" "$LOCAL_BIN_DIR:$MISE_SHIMS_DIR:$PI_BIN_DIR"
     grep -qF "$HOMEBREW_BIN_DIR_MACOS" "$1/zsh/env.sh" && echo macos-brew-listed
     grep -qF "$HOMEBREW_BIN_DIR_LINUX" "$1/zsh/env.sh" && echo linux-brew-listed
   ' _ "$REPO_ROOT"

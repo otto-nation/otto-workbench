@@ -28,13 +28,13 @@ _with_tool_path() {
   ' _ "$REPO_ROOT" "$start_path" "$then"
 }
 
-@test "puts ~/.local/bin, Pi's bin and mise shims ahead of the inherited PATH, in that order" {
+@test "puts ~/.local/bin, mise shims and Pi's bin ahead of the inherited PATH, in that order" {
   mkdir -p "$FAKE_HOME/.local/bin" "$FAKE_HOME/.pi/agent/bin" "$FAKE_HOME/.local/share/mise/shims"
 
   run _with_tool_path /usr/bin:/bin 'echo "$PATH"'
 
   [ "$status" -eq 0 ]
-  [[ "$output" == "$FAKE_HOME/.local/bin:$FAKE_HOME/.pi/agent/bin:$FAKE_HOME/.local/share/mise/shims:"* ]]
+  [[ "$output" == "$FAKE_HOME/.local/bin:$FAKE_HOME/.local/share/mise/shims:$FAKE_HOME/.pi/agent/bin:"* ]]
   [[ "$output" == *":/usr/bin:/bin" ]]
 }
 

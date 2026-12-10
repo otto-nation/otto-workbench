@@ -22,8 +22,13 @@
 
 # workbench_path — puts the directories user-installed tools live in at the head
 # of PATH, in the precedence an interactive shell resolves them: ~/.local/bin
-# (the workbench's own `pr` must beat coreutils'), Pi's bin, mise's shims,
+# (the workbench's own `pr` must beat coreutils'), mise's shims, Pi's bin,
 # Homebrew, then the inherited PATH. Directories that do not exist are skipped.
+#
+# Pi's bin sits behind the shims so a repo that pins pi through mise resolves
+# its own version; the managed launcher there is the fallback outside such a
+# repo. The same launcher linked into ~/.local/bin would shadow the pin, which
+# is why the pi sync step (step_pi_entrypoint) removes that link.
 #
 # A listed directory already on PATH is moved rather than duplicated, so the
 # order holds whatever the caller started from. An interactive shell is not
@@ -38,8 +43,8 @@ workbench_path() {
   for _wb_dir in \
     /home/linuxbrew/.linuxbrew/bin \
     /opt/homebrew/bin \
-    "${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}/shims" \
     "$HOME/.pi/agent/bin" \
+    "${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}/shims" \
     "$HOME/.local/bin"; do
     [ -d "$_wb_dir" ] || continue
     _wb_rest=""

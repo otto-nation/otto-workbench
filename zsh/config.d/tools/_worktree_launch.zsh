@@ -28,7 +28,22 @@
 # with "command not found" (tests/zsh_function_names.bats).
 #
 # Docs:            docs/architecture.md § Shell (ZSH)
-# duplicate-check: ^(wb_launch_in_worktree *\(\)|function wb_launch_in_worktree)
+# duplicate-check: ^(wb_launch_(in_worktree|exec) *\(\)|function wb_launch_(in_worktree|exec))
+
+# wb_launch_exec CMD [ARGS...] — the one place a launch actually starts CMD.
+# Runs `wb_launch_exec_<CMD>` when a snippet has defined one, so a tool whose
+# repo has its own launch path (pi.zsh) can take it; otherwise `command CMD`,
+# which skips this wrapper's own function of the same name. Called after the
+# redirect has chosen the directory, so a hook sees the worktree it launches in.
+wb_launch_exec() {
+  local cmd="$1"
+  shift
+  if (( $+functions[wb_launch_exec_$cmd] )); then
+    "wb_launch_exec_$cmd" "$@"
+    return
+  fi
+  command "$cmd" "$@"
+}
 
 # wb_launch_in_worktree CMD [ARGS...] — run CMD with ARGS in the worktree a
 # bare-repo container stands in for, or in place anywhere else. Returns CMD's
@@ -40,7 +55,7 @@ wb_launch_in_worktree() {
   # resolve-worktree is the workbench's container resolver. Without it there is
   # nothing to resolve against, so the launch passes straight through.
   if ! command -v resolve-worktree >/dev/null 2>&1; then
-    command "$cmd" "$@"
+    wb_launch_exec "$cmd" "$@"
     return
   fi
 
@@ -54,7 +69,7 @@ wb_launch_in_worktree() {
 
   # 2 — not a bare-repo container, which is the ordinary case.
   if (( rc == 2 )); then
-    command "$cmd" "$@"
+    wb_launch_exec "$cmd" "$@"
     return
   fi
 
@@ -62,7 +77,7 @@ wb_launch_in_worktree() {
   # the consequence rather than launching somewhere useless without a word.
   if (( rc != 0 )); then
     print -u2 -- "$cmd: cannot resolve a worktree for $PWD — launching here, where no tracked file is in scope"
-    command "$cmd" "$@"
+    wb_launch_exec "$cmd" "$@"
     return
   fi
 
@@ -74,8 +89,8 @@ wb_launch_in_worktree() {
   # starts a session, in place, rather than silently returning without one.
   if ! (cd "$worktree" 2>/dev/null); then
     print -u2 -- "$cmd: cannot cd into $worktree — launching here, where no tracked file is in scope"
-    command "$cmd" "$@"
+    wb_launch_exec "$cmd" "$@"
     return
   fi
-  (cd "$worktree" && command "$cmd" "$@")
+  (cd "$worktree" && wb_launch_exec "$cmd" "$@")
 }

@@ -345,3 +345,9 @@ _two_machines() {
   [ "$status" -eq 0 ]
   jq -e '(.repoStates|length)==1 and (.errors|length)==1 and .errors[0].on=="homelab" and (.prs[1].reviewRuns|length)==2' <<<"$output"
 }
+
+@test "mergeStates: primary is the board host regardless of state order" {
+  _js 'mergeStates([{repo:{slug:"a/b",host:"h",on:"zed",cwd:"/z"},prs:[{number:1}]},{repo:{slug:"a/b",host:"h",on:null,cwd:"/l"},prs:[{number:1}]}]).prs.map(p=>[p.on,p.cwd])'
+  [ "$status" -eq 0 ]
+  jq -e '. == [[null,"/l"]]' <<<"$output"
+}

@@ -105,7 +105,8 @@ function taggedRuns(runs, machine, elsewhere) {
 
 // Merge per-target states into one PR list: one card per (repo, number) (two spaces on one repo count
 // once), each PR tagged with its repo slug, plus repoSlugs in first-seen order (one per distinct
-// repoId, even when that repo has no PRs). The primary state of a repo (board host first, then machine name) is its primary: it owns the card
+// repoId, even when that repo has no PRs). A repo's primary state is the first by (board host, then
+// machine name), so discovery and load order never change who owns a card: it owns the card
 // (checkout, actions, lane). The same repo read on another machine adds that machine's review runs to
 // the primary's cards it also lists; a card only that machine lists is not added. A second state on
 // a machine the repo already has is ignored.

@@ -119,6 +119,9 @@ function pickBest(name: string, candidates: Candidate[]): string {
   return labels[0];
 }
 
+// What the model can do when a name it was given resolves to nothing.
+const UNRESOLVED_HINT = "Pass a provider/id from `pi --list-models`, or omit `model`.";
+
 export function resolveNamedModel(
   name: string,
   available: readonly ModelRef[],
@@ -132,7 +135,7 @@ export function resolveNamedModel(
     candidates.push({ model, parsed: parseId(model.id) });
   }
   if (candidates.length === 0) {
-    throw new UnresolvedModelError(`No models are available to resolve "${name}".`);
+    throw new UnresolvedModelError(`No models are available to resolve "${name}". ${UNRESOLVED_HINT}`);
   }
 
   const exact = candidates.filter((candidate) => candidate.model.id === name || label(candidate.model) === name);
@@ -140,7 +143,7 @@ export function resolveNamedModel(
 
   const family = FAMILY_NAME.exec(name);
   if (!family) {
-    throw new UnresolvedModelError(`No available model matches "${name}".`);
+    throw new UnresolvedModelError(`No available model matches "${name}". ${UNRESOLVED_HINT}`);
   }
   const wanted = family[2] === undefined ? undefined : toVersion(family[2]);
   const matches = candidates.filter(
@@ -150,7 +153,7 @@ export function resolveNamedModel(
       (wanted === undefined || sameVersion(candidate.parsed.version, wanted)),
   );
   if (matches.length === 0) {
-    throw new UnresolvedModelError(`No available model matches "${name}".`);
+    throw new UnresolvedModelError(`No available model matches "${name}". ${UNRESOLVED_HINT}`);
   }
   return pickBest(name, preferConfigured(matches, configured));
 }

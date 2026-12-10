@@ -149,19 +149,19 @@ _resolve() {
 @test "empty available throws" {
   run _resolve opus '[]'
   [ "$status" -eq 3 ]
-  [ "$output" = 'ERR:No models are available to resolve "opus".' ]
+  [ "$output" = 'ERR:No models are available to resolve "opus". Pass a provider/id from `pi --list-models`, or omit `model`.' ]
 }
 
 @test "an unknown family version throws" {
   run _resolve opus-9.9 '[{"provider":"p","id":"claude-opus-4-9"}]'
   [ "$status" -eq 3 ]
-  [ "$output" = 'ERR:No available model matches "opus-9.9".' ]
+  [ "$output" = 'ERR:No available model matches "opus-9.9". Pass a provider/id from `pi --list-models`, or omit `model`.' ]
 }
 
 @test "an unknown id throws" {
   run _resolve mystery-model '[{"provider":"p","id":"claude-opus-4-9"}]'
   [ "$status" -eq 3 ]
-  [ "$output" = 'ERR:No available model matches "mystery-model".' ]
+  [ "$output" = 'ERR:No available model matches "mystery-model". Pass a provider/id from `pi --list-models`, or omit `model`.' ]
 }
 
 TIERS_JSON='{"deep":{"provider":"google-vertex","id":"gemini-4-neon","level":"high"},"standard":{"provider":"xai","id":"grok-4.6","level":"high"},"light":{"provider":"google-vertex-claude","id":"claude-haiku-4-5@20251001","level":"low"}}'
@@ -232,7 +232,7 @@ _subagent() {
 @test "a user-named opus with nothing available throws" {
   run _subagent opus "use opus for this" '[]'
   [ "$status" -eq 3 ]
-  [ "$output" = 'ERR:No models are available to resolve "opus".' ]
+  [ "$output" = 'ERR:No models are available to resolve "opus". Pass a provider/id from `pi --list-models`, or omit `model`.' ]
 }
 
 @test "a user-named opus without available stays as written" {
@@ -267,7 +267,7 @@ _subagent() {
     }
   " "$TIERS_JSON" "$AVAILABLE_JSON"
   [ "$status" -eq 3 ]
-  [ "$output" = 'ERR:No available model matches "opus-9.9".' ]
+  [ "$output" = 'ERR:No available model matches "opus-9.9". Pass a provider/id from `pi --list-models`, or omit `model`.' ]
 }
 
 @test "rewriteSubagentInput resolves a named task and tiers the rest" {
@@ -317,7 +317,7 @@ _fire_tool_call() {
   _seed_router_tiers
   run _fire_tool_call subagent "use opus for the plan review" '[]' '{"model":"opus"}'
   [ "$status" -eq 0 ]
-  [ "$output" = '{"result":{"block":true,"reason":"No models are available to resolve \"opus\"."},"input":{"model":"opus"}}' ]
+  [ "$output" = '{"result":{"block":true,"reason":"No models are available to resolve \"opus\". Pass a provider/id from `pi --list-models`, or omit `model`."},"input":{"model":"opus"}}' ]
 }
 
 @test "tool_call leaves a non-subagent tool untouched" {

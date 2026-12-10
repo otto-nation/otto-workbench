@@ -146,6 +146,18 @@ _resolve() {
   [[ "$output" == *'"opus"'* ]]
 }
 
+@test "two variants on one provider throw naming ids with no repeated provider" {
+  run _resolve grok-4.20 '[{"provider":"p","id":"grok-4.20-reasoning"},{"provider":"p","id":"grok-4.20-non-reasoning"}]'
+  [ "$status" -eq 3 ]
+  [ "$output" = 'ERR:"grok-4.20" is ambiguous between ids p/grok-4.20-reasoning, p/grok-4.20-non-reasoning. Pass provider/id.' ]
+}
+
+@test "the same id on two providers names the providers once each" {
+  run _resolve opus '[{"provider":"alpha","id":"claude-opus-5-5"},{"provider":"beta","id":"claude-opus-5-5"}]'
+  [ "$status" -eq 3 ]
+  [ "$output" = 'ERR:"opus" is ambiguous between providers alpha, beta: alpha/claude-opus-5-5, beta/claude-opus-5-5. Pass provider/id.' ]
+}
+
 @test "empty available throws" {
   run _resolve opus '[]'
   [ "$status" -eq 3 ]

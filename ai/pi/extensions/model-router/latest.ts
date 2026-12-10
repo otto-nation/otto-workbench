@@ -111,10 +111,10 @@ function pickBest(name: string, candidates: Candidate[]): string {
   const top = sorted.filter((candidate) => compareCandidates(sorted[0], candidate) === 0);
   const labels = [...new Set(top.map((candidate) => label(candidate.model)))];
   if (labels.length > 1) {
-    const providers = top.map((candidate) => candidate.model.provider).join(", ");
-    throw new UnresolvedModelError(
-      `"${name}" is ambiguous between providers ${providers}: ${labels.join(", ")}. Pass provider/id.`,
-    );
+    const providers = [...new Set(top.map((candidate) => candidate.model.provider))];
+    const between =
+      providers.length > 1 ? `providers ${providers.join(", ")}: ${labels.join(", ")}` : `ids ${labels.join(", ")}`;
+    throw new UnresolvedModelError(`"${name}" is ambiguous between ${between}. Pass provider/id.`);
   }
   return labels[0];
 }

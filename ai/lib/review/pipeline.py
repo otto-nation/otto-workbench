@@ -513,7 +513,7 @@ def run_multi_phase(
         # The prior run synthesised cleanly and only the gate is outstanding, so
         # the review on disk is the one this run would write again. Re-checking
         # the file keeps the plan honest about a review deleted between runs.
-        core.log.info("Phase 4: Synthesis — the prior run's review stands, resuming at the gate")
+        core.log.info("Synthesis — the prior run's review stands, resuming at the gate")
         review.phase_runs.record(
             job, Phase.SYNTHESIS, ran=True, reason="resumed from prior attempt")
         synthesis = PhaseResult()

@@ -333,7 +333,8 @@ def run_phase(
         core.log.warn(f"{PHASES[phase].label} not run ({diagnosis.message}) — {scan.without}")
         return PhaseResult.of(runner.session_log, output=output, diagnosis=diagnosis)
 
-    core.log.info(announce)
+    if announce:
+        core.log.info(announce)
     core.log.blank()
 
     label = PHASES[phase].label
@@ -413,14 +414,14 @@ def _review_group(
 
     if skip is GroupSkip.CARRIED:
         core.log.info(
-            f"Phase 2: Group {i}/{group_count} — {grp.name} skipped "
+            f"Group {i}/{group_count} — {grp.name} skipped "
             f"(unchanged — findings carried forward)"
         )
         return (i, group_output, None)
 
     if skip is GroupSkip.RECOVERY:
         if _has_output(group_output):
-            core.log.info(f"Phase 2: Group {i}/{group_count} — {grp.name} skipped (exists)")
+            core.log.info(f"Group {i}/{group_count} — {grp.name} skipped (exists)")
             return (i, group_output, None)
         core.log.warn(f"Group {i} ({grp.name}) marked skip but output missing — reporting failure")
         return (i, group_output, GroupFailure(
@@ -461,7 +462,7 @@ def _review_group(
             _update_group_failed(job, i, diagnosis, pipeline_state)
         return (i, group_output, GroupFailure(grp.name, diagnosis))
 
-    core.log.info(f"Phase 2: Group {i}/{group_count} — {grp.name} ({grp.lines} lines)...")
+    core.log.info(f"Group {i}/{group_count} — {grp.name} ({grp.lines} lines)...")
 
     def _after(_text: str) -> Diagnosis | None:
         if _has_output(group_output):
@@ -506,7 +507,7 @@ def _review_group(
         )
         if not outcome.ok:
             return _malformed_group(i, grp, job, group_output, outcome, pipeline_state)
-        core.log.info(f"Phase 2: Group {i}/{group_count} — {grp.name} done")
+        core.log.info(f"Group {i}/{group_count} — {grp.name} done")
         if pipeline_state is not None:
             _update_group_done(job, i, pipeline_state)
 
@@ -684,7 +685,7 @@ def _run_parallel_reviews(
     skip_groups: dict[int, GroupSkip],
     pipeline_state: PipelineState | None,
 ) -> list[GroupFailure]:
-    core.log.info(f"Phase 2: Reviewing {group_count} groups ({workers} parallel)...")
+    core.log.info(f"Reviewing {group_count} groups ({workers} parallel)...")
     core.log.blank()
     failed_groups: list[GroupFailure] = []
     with ThreadPoolExecutor(max_workers=workers) as pool:

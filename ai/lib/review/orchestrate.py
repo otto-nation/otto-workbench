@@ -387,6 +387,7 @@ def _run_phases(trail, args, job) -> _PhasesRun:
         },
     )
 
+    job.trail = trail
     if pipeline is Pipeline.MULTI:
         with trail.span("multi_phase"):
             run_multi_phase(

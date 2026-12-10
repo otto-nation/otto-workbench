@@ -143,18 +143,21 @@ _resolve() {
   [ "$output" = '{"vendor":true,"pin":false,"ours":false,"namesDeep":true,"namesOpusTarget":true}' ]
 }
 
-@test "the tier guideline says a user-named model goes in as provider/id and a bare id fails" {
+@test "the tier guideline says a user-named model goes in bare and resolves to what Pi serves" {
   run node --input-type=module -e "
     const { subagentTierGuidelines } = await import('$ROUTER/subagent.ts');
     const ours = subagentTierGuidelines(JSON.parse(process.argv[1])).join('\\n');
     console.log(JSON.stringify({
-      providerId: ours.includes('provider/id'),
-      bareId: ours.includes('workbench/auto'),
+      bare: ours.includes('goes in bare (a family such as \`opus\`, a version such as \`opus-5.5\`, or an id)'),
+      newest: ours.includes('resolves it to the newest model Pi serves'),
+      passthrough: ours.includes('A \`provider/id\` is passed through unchanged'),
+      blocks: ours.includes('blocks the call with a reason'),
+      oldContract: ours.includes('workbench/auto') || ours.includes('and fails'),
       preferTiers: ours.includes('prefer the tier'),
     }));
   " "$TIERS_JSON"
   [ "$status" -eq 0 ]
-  [ "$output" = '{"providerId":true,"bareId":true,"preferTiers":true}' ]
+  [ "$output" = '{"bare":true,"newest":true,"passthrough":true,"blocks":true,"oldContract":false,"preferTiers":true}' ]
 }
 
 @test "parsePartialTiers keeps a tier that names no provider" {

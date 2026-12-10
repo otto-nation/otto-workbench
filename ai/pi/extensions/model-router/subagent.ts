@@ -233,10 +233,11 @@ export function subagentTierGuidelines(tiers: PartialTiers): string[] {
       "resolves those names to `models.*` in config.yml. Do not pass opus, grok, gemini, " +
       "or any other hardcoded model name: those aliases are rewritten to the matching " +
       "tier unless the user named that model on this turn. A model the user named " +
-      "outright goes in as `provider/id` and is passed through; a bare id with no `/` " +
-      "that is not a tier inherits the session's provider (`workbench` under " +
-      "`workbench/auto`) and fails. When the user named no model, prefer the tier " +
-      "names. Omit `model` to inherit the session model, " +
+      "on this turn goes in bare (a family such as `opus`, a version such as `opus-5.5`, or an id): " +
+      "the workbench resolves it to the newest model Pi serves for an unversioned family, " +
+      "or exactly the named version otherwise, and blocks the call with a reason when nothing " +
+      "matches. A `provider/id` is passed through unchanged. When the user named no model, " +
+      "prefer the tier names. Omit `model` to inherit the session model, " +
       "and omit it when the session is a local model (oss-120b) so children stay on " +
       "that server.\n" +
       rows.join("\n"),

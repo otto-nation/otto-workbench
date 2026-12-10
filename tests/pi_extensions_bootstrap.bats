@@ -72,6 +72,18 @@ _section() {
   [[ "$output" == *'pi-subagents'* ]]
 }
 
+@test "superpowers-bootstrap: a user-named model is passed bare and the workbench resolves it" {
+  mkdir -p "$TMPDIR/sp"
+  printf -- '---\nname: using-superpowers\n---\nBody.\n' > "$TMPDIR/sp/SKILL.md"
+
+  _section "[{\"name\":\"using-superpowers\",\"filePath\":\"$TMPDIR/sp/SKILL.md\"}]"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'then pass it bare (`opus`, `opus-5.5`, an id) and the workbench resolves it to the newest model Pi serves'* ]]
+  [[ "$output" == *'A `provider/id` is passed through unchanged'* ]]
+  [[ "$output" == *'blocks the call with a reason'* ]]
+  [[ "$output" != *'inherits'* ]]
+}
+
 @test "superpowers-bootstrap: the section names the skill directory relative paths resolve against" {
   # The skill links references/pi-tools.md by relative path; read from the
   # system prompt it has no directory to resolve that against unless told.

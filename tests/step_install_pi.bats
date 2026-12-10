@@ -84,6 +84,18 @@ _write_shim() {
   [[ "$output" == *"Pi installed"* ]]
 }
 
+@test "the installer runs with mise's shims off PATH, which Pi's installer would refuse" {
+  _write_shim
+  printf 'printf "%%s" "$PATH" > "$INSTALLER_PATH"\ntouch "$INSTALLER_RAN"\n' > "$INSTALLER_BODY"
+  export INSTALLER_PATH="$TMPDIR/installer-path"
+
+  MISE_DATA_DIR="$TMPDIR/home/.local/share/mise" \
+    PATH_OVERRIDE="$TMPDIR/home/.local/share/mise/shims:$STUBS:/usr/bin:/bin" run _run_step
+  [ "$status" -eq 0 ]
+  [ -f "$INSTALLER_RAN" ]
+  [ "$(cat "$INSTALLER_PATH")" = "$STUBS:/usr/bin:/bin" ]
+}
+
 @test "a mise shim with a pi behind it still counts as installed" {
   _write_shim
   mkdir -p "$TMPDIR/managed"

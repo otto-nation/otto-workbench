@@ -224,12 +224,30 @@ step_pi_guidelines() {
 # installer prompts on /dev/tty for a missing Node and for a PATH edit it does
 # not need here, and skips both when no terminal is attached.
 #
-# Gated on `command -v pi`, not a path: the installer writes to npm's global
+# Gated on whether a pi runs, not a path: the installer writes to npm's global
 # prefix, which varies by machine, so there is no fixed launcher to test by name.
 # That gate means this step never moves a pi that is already there — keeping an
 # installed host current is step_update_pi's job, and it runs on every sync.
+#
+# A mise shim with no version behind it (a repo pins pi, nothing global does) is
+# not a pi that runs. The installer also refuses to run without a terminal while
+# any other `pi` is on PATH, and that shim counts, so the install runs with
+# mise's shims directory off PATH. The gate above is asked with the full PATH, so
+# a working shim is still left alone.
 step_install_pi() {
-  install_via_installer pi "$PI_INSTALL_URL" "Pi"
+  if _cmd_runnable pi; then
+    install_via_installer pi "$PI_INSTALL_URL" "Pi"
+    return
+  fi
+
+  local entry stripped=""
+  local -a entries
+  IFS=: read -ra entries <<< "$PATH"
+  for entry in "${entries[@]}"; do
+    [[ -n "$entry" && "$entry" != "$MISE_SHIMS_DIR" ]] || continue
+    stripped+="${stripped:+:}$entry"
+  done
+  PATH="$stripped" install_via_installer pi "$PI_INSTALL_URL" "Pi"
 }
 
 # step_pi_entrypoint — removes the `pi` link Pi's installer leaves in

@@ -135,11 +135,11 @@ tools:
 
   - name: plans
     parser: cli.plans:reference_shape
-    permission: ["Bash(plans list:*)", "Bash(plans set:*)"]
+    permission: ["Bash(plans list:*)", "Bash(plans set:*)", "Bash(plans sync:*)"]
     visibility: full
     usage_mode: help
-    description: "The plans and specs in a repository's workspace — list them with their frontmatter status, branch and PR, move the documents naming a branch to a status and PR, give older ones a frontmatter block, archive finished ones, and judge a document before it is written"
-    when_to_use: "Reading what plans and specs exist and where each stands (`plans list --all --json`, read by the Plans herdr panel); recording that a PR opened or merged (`plans set --branch B --status in-progress --pr N`, `plans set --branch B --status shipped`); moving finished documents into archive/ (`plans archive --finished`, a dry run until `--apply`). `plans init` and `plans check` are run by a migration and by the write guards"
+    description: "The plans and specs in a repository's workspace — list them with their frontmatter status, branch and PR, move the documents naming a branch to a status and PR, give older ones a frontmatter block, archive finished ones, bring their status up to date from GitHub, and judge a document before it is written"
+    when_to_use: "Reading what plans and specs exist and where each stands (`plans list --all --json`, read by the Plans herdr panel); recording that a PR opened or merged (`plans set --branch B --status in-progress --pr N`, `plans set --branch B --status shipped`); setting `shipped` and `in-progress` from what GitHub says about each document's branch (`plans sync`, a dry run until `--apply`; the maintenance timer runs it); moving finished documents into archive/ (`plans archive --finished`, a dry run until `--apply`). `plans init` and `plans check` are run by a migration and by the write guards"
 
   - name: standup
     parser: cli.standup:build_parser

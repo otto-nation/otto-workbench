@@ -29,7 +29,7 @@ Complete catalog of workbench scripts, installed tools, and shell aliases. Gener
 | `retro-consume` | Delete the local reviews a retro consumed, for the scan ID that recorded them |
 | `wiki` | Mechanical operations over a compiled knowledge base — status, lint, signals, archive, source hashes, index, browsing link, snapshots |
 | `resolve-architecture` | Locate a repo's architecture.md (committed .agents/architecture.md or private <container>/architecture.md), or print the target path for a chosen mode |
-| `plans` | The plans and specs in a repository's workspace — list them with their frontmatter status, branch and PR, move the documents naming a branch to a status and PR, give older ones a frontmatter block, archive finished ones, and judge a document before it is written |
+| `plans` | The plans and specs in a repository's workspace — list them with their frontmatter status, branch and PR, move the documents naming a branch to a status and PR, give older ones a frontmatter block, archive finished ones, bring their status up to date from GitHub, and judge a document before it is written |
 | `standup` | JSON inventory of the current user's PRs in one GitHub org, including unaddressed review comments |
 | `workbench-reference` | Reference card — lists all workbench skills, agents, and reuse modes |
 | `ci-check` | Fetch CI run data, classify failures, and output status dashboard |
@@ -1003,6 +1003,17 @@ The plans and specs in a repository's workspace — see ai/lib/cli/plans.py.
 | `--repo-dir` `<repo-dir>` | with --finished: a checkout of the repository (default: the current directory). Not with `--all`. |
 | `--all` | with --finished: every repository registered on this machine. Not with `--repo-dir`. |
 | `--apply` | move the documents (default: a dry run). |
+
+**`plans sync`** — Move plans and specs to the status their GitHub pull requests settle
+
+| Flag | Description |
+|------|-------------|
+| `-V`, `--version` | print version and exit. |
+| `--repo-dir` `<repo-dir>` | a checkout of the repository (default: the current directory). Not with `--all`. |
+| `--all` | every repository registered on this machine. Not with `--repo-dir`. |
+| `--apply` | write the changes, after backing each original up (default: a dry run). |
+| `--quiet` | print only changes, ambiguities, conflicts and failures, and nothing else. |
+| `--count` | print one line of counts (workspaces, docs_updated, docs_ambiguous, docs_conflicts, docs_failed). |
 
 **`plans check`** — Judge a plan or spec's frontmatter before it is written
 

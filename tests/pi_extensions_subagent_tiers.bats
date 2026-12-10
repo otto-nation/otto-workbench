@@ -196,7 +196,7 @@ _seed_router_tiers() {
     };
     await handlers.before_agent_start(event);
     const input = { model: "opus" };
-    await handlers.tool_call({ toolName: "subagent", input });
+    await handlers.tool_call({ toolName: "subagent", input }, { modelRegistry: { getAvailable: () => [] } });
     const g = event.systemPromptOptions.promptGuidelines.join("\n");
     console.log(JSON.stringify({ model: input.model, strippedVendor: !g.includes("Prefer grok"), namesDeep: g.includes("models.deep") }));
   ' -- "$ROUTER/index.ts"
@@ -223,7 +223,7 @@ _seed_router_tiers() {
       systemPromptOptions: {},
     });
     const input = { model: "opus" };
-    await handlers.tool_call({ toolName: "subagent", input });
+    await handlers.tool_call({ toolName: "subagent", input }, { modelRegistry: { getAvailable: () => [] } });
     console.log(input.model);
   ' -- "$ROUTER/index.ts"
   [ "$status" -eq 0 ]

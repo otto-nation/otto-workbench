@@ -280,3 +280,57 @@ _subagent() {
   [ "$status" -eq 0 ]
   [ "$output" = '["anthropic/claude-opus-5-5","xai/grok-4.6"]' ]
 }
+
+_seed_router_tiers() {
+  export WORKBENCH_CONFIG_DIR="$BATS_TEST_TMPDIR/config"
+  mkdir -p "$WORKBENCH_CONFIG_DIR"
+  printf '%s\n' 'models:' '  deep: google-vertex/gemini-4-neon:high' '  standard: xai/grok-4.6:high' '  light: google-vertex-claude/claude-haiku-4-5@20251001:low' '  session: auto' \
+    > "$WORKBENCH_CONFIG_DIR/config.yml"
+}
+
+# _fire_tool_call <tool name> <user prompt> <registry json> <input json>
+# Prints {"result":<handler return>,"input":<input after the call>}.
+_fire_tool_call() {
+  node --input-type=module -e '
+    const { default: register } = await import(process.argv[1]);
+    const handlers = {};
+    register({ registerVirtualModel() {}, on(event, fn) { handlers[event] = fn; } });
+    await handlers.before_agent_start({ messageType: "user", prompt: process.argv[3], systemPromptOptions: {} });
+    const models = JSON.parse(process.argv[4]);
+    const ctx = { modelRegistry: { getAvailable: () => models } };
+    const input = JSON.parse(process.argv[5]);
+    const result = await handlers.tool_call({ toolName: process.argv[2], input }, ctx);
+    console.log(JSON.stringify({ result: result ?? null, input }));
+  ' -- "$ROUTER/index.ts" "$1" "$2" "$3" "$4"
+}
+
+@test "tool_call sets a named opus to the newest opus the registry serves" {
+  _seed_router_tiers
+  run _fire_tool_call subagent "use opus for the plan review" \
+    '[{"provider":"p","id":"claude-opus-4-6"},{"provider":"p","id":"claude-opus-5-5"},{"provider":"p","id":"claude-opus-4-10"}]' \
+    '{"model":"opus"}'
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"result":null,"input":{"model":"p/claude-opus-5-5"}}' ]
+}
+
+@test "tool_call blocks a named opus the registry cannot resolve" {
+  _seed_router_tiers
+  run _fire_tool_call subagent "use opus for the plan review" '[]' '{"model":"opus"}'
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"result":{"block":true,"reason":"No models are available to resolve \"opus\"."},"input":{"model":"opus"}}' ]
+}
+
+@test "tool_call leaves a non-subagent tool untouched" {
+  _seed_router_tiers
+  run _fire_tool_call bash "use opus for the plan review" '[]' '{"model":"opus"}'
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"result":null,"input":{"model":"opus"}}' ]
+}
+
+@test "tool_call with no model named still rewrites the alias onto its tier" {
+  _seed_router_tiers
+  run _fire_tool_call subagent "review the plan" \
+    '[{"provider":"p","id":"claude-opus-5-5"}]' '{"model":"opus"}'
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"result":null,"input":{"model":"google-vertex/gemini-4-neon"}}' ]
+}

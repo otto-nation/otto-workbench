@@ -5,6 +5,7 @@ import {
   type RouteMessage,
   type RouterState,
   type SubagentCallInput,
+  UnresolvedModelError,
   decide,
   formatSpend,
   isAutoModel,
@@ -72,9 +73,19 @@ export default function (pi: ExtensionAPI) {
       opts.promptGuidelines = [...(opts.promptGuidelines ?? []), ...extra];
     }
   });
-  pi.on("tool_call", (event) => {
+  pi.on("tool_call", (event, ctx) => {
     if (event.toolName !== "subagent") return;
-    rewriteSubagentInput(event.input as SubagentCallInput, lastUserPrompt, loadPartialTiers());
+    try {
+      rewriteSubagentInput(
+        event.input as SubagentCallInput,
+        lastUserPrompt,
+        loadPartialTiers(),
+        ctx.modelRegistry.getAvailable(),
+      );
+    } catch (error) {
+      if (error instanceof UnresolvedModelError) return { block: true, reason: error.message };
+      throw error;
+    }
   });
   // One predicate per working directory: resolving the workspace spawns git and
   // resolve-workspace, and a session asks on every request.

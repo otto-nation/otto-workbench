@@ -375,3 +375,10 @@ def test_the_command_exits_75_for_a_retryable_refusal_and_1_for_a_content_refusa
     content = cli.plans_init.main(args)
 
     assert (retry, content) == (75, 1)
+
+
+def test_backup_dir_names_relative_container_by_resolved_name(tmp_path, monkeypatch):
+    (tmp_path / "repo").mkdir()
+    monkeypatch.chdir(tmp_path / "repo")
+    assert workspace.update.backup_dir(Path("."), "s").parent.name.startswith("repo-")
+

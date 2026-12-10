@@ -163,3 +163,120 @@ _resolve() {
   [ "$status" -eq 3 ]
   [ "$output" = 'ERR:No available model matches "mystery-model".' ]
 }
+
+TIERS_JSON='{"deep":{"provider":"google-vertex","id":"gemini-4-neon","level":"high"},"standard":{"provider":"xai","id":"grok-4.6","level":"high"},"light":{"provider":"google-vertex-claude","id":"claude-haiku-4-5@20251001","level":"low"}}'
+AVAILABLE_JSON='[{"provider":"anthropic","id":"claude-opus-4-9"},{"provider":"anthropic","id":"claude-opus-5-5"},{"provider":"google-vertex","id":"gemini-4-neon"},{"provider":"xai","id":"grok-4.6"}]'
+
+# _subagent <requested> <prompt> [available json]
+# Prints the resolved model ("undefined" when it inherits), or "ERR:<message>" with exit status 3.
+_subagent() {
+  node --input-type=module -e "
+    const { resolveSubagentModel } = await import('$ROUTER/subagent.ts');
+    const { UnresolvedModelError } = await import('$ROUTER/latest.ts');
+    const available = process.argv[4] ? JSON.parse(process.argv[4]) : undefined;
+    try {
+      process.stdout.write(String(resolveSubagentModel(process.argv[1], process.argv[2], JSON.parse(process.argv[3]), available)));
+    } catch (error) {
+      if (!(error instanceof UnresolvedModelError)) throw error;
+      process.stdout.write('ERR:' + error.message);
+      process.exit(3);
+    }
+  " "$1" "$2" "$TIERS_JSON" "${3:-}"
+}
+
+@test "a user-named opus resolves to the newest opus Pi serves" {
+  run _subagent opus "review these with an opus subagent" "$AVAILABLE_JSON"
+  [ "$status" -eq 0 ]
+  [ "$output" = "anthropic/claude-opus-5-5" ]
+}
+
+@test "an article after the verb still counts as naming opus" {
+  local prompt
+  for prompt in "run an opus subagent" "using the opus"; do
+    run _subagent opus "$prompt" "$AVAILABLE_JSON"
+    [ "$status" -eq 0 ]
+    [ "$output" = "anthropic/claude-opus-5-5" ]
+  done
+}
+
+@test "a dotted version in the prompt matches the dashed and claude-prefixed spellings" {
+  local requested
+  for requested in opus-5.5 opus-5-5 claude-opus-5-5; do
+    run _subagent "$requested" "use opus 5.5" "$AVAILABLE_JSON"
+    [ "$status" -eq 0 ]
+    [ "$output" = "anthropic/claude-opus-5-5" ]
+  done
+}
+
+@test "a versioned opus the prompt did not name rewrites onto the deep tier" {
+  run _subagent opus-5.5 "run an opus subagent" "$AVAILABLE_JSON"
+  [ "$status" -eq 0 ]
+  [ "$output" = "google-vertex/gemini-4-neon" ]
+}
+
+@test "a negated or incidental opus mention still rewrites onto the deep tier" {
+  local prompt
+  for prompt in "don't use an opus" "opus was too slow"; do
+    run _subagent opus "$prompt" "$AVAILABLE_JSON"
+    [ "$status" -eq 0 ]
+    [ "$output" = "google-vertex/gemini-4-neon" ]
+  done
+}
+
+@test "no model named in the prompt rewrites onto the tier even with available given" {
+  run _subagent opus "review these changes" "$AVAILABLE_JSON"
+  [ "$status" -eq 0 ]
+  [ "$output" = "google-vertex/gemini-4-neon" ]
+}
+
+@test "a user-named opus with nothing available throws" {
+  run _subagent opus "use opus for this" '[]'
+  [ "$status" -eq 3 ]
+  [ "$output" = 'ERR:No models are available to resolve "opus".' ]
+}
+
+@test "a user-named opus without available stays as written" {
+  run _subagent opus "use opus for this"
+  [ "$status" -eq 0 ]
+  [ "$output" = "opus" ]
+}
+
+@test "a bare non-alias id resolves through its exact id" {
+  run _subagent gemini-4-neon "review these changes" "$AVAILABLE_JSON"
+  [ "$status" -eq 0 ]
+  [ "$output" = "google-vertex/gemini-4-neon" ]
+}
+
+@test "an unknown non-alias id stays unchanged rather than throwing" {
+  run _subagent mystery-model "review these changes" "$AVAILABLE_JSON"
+  [ "$status" -eq 0 ]
+  [ "$output" = "mystery-model" ]
+}
+
+@test "rewriteSubagentInput throws when one task entry cannot be resolved" {
+  run node --input-type=module -e "
+    const { rewriteSubagentInput } = await import('$ROUTER/subagent.ts');
+    const { UnresolvedModelError } = await import('$ROUTER/latest.ts');
+    const input = { tasks: [{ model: 'opus' }, { model: 'opus-9.9' }] };
+    try {
+      rewriteSubagentInput(input, 'use opus 9.9 and use opus', JSON.parse(process.argv[1]), JSON.parse(process.argv[2]));
+    } catch (error) {
+      if (!(error instanceof UnresolvedModelError)) throw error;
+      process.stdout.write('ERR:' + error.message);
+      process.exit(3);
+    }
+  " "$TIERS_JSON" "$AVAILABLE_JSON"
+  [ "$status" -eq 3 ]
+  [ "$output" = 'ERR:No available model matches "opus-9.9".' ]
+}
+
+@test "rewriteSubagentInput resolves a named task and tiers the rest" {
+  run node --input-type=module -e "
+    const { rewriteSubagentInput } = await import('$ROUTER/subagent.ts');
+    const input = { tasks: [{ model: 'opus' }, { model: 'grok' }] };
+    rewriteSubagentInput(input, 'use opus', JSON.parse(process.argv[1]), JSON.parse(process.argv[2]));
+    process.stdout.write(JSON.stringify(input.tasks.map((t) => t.model)));
+  " "$TIERS_JSON" "$AVAILABLE_JSON"
+  [ "$status" -eq 0 ]
+  [ "$output" = '["anthropic/claude-opus-5-5","xai/grok-4.6"]' ]
+}

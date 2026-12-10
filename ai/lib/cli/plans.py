@@ -31,10 +31,13 @@ import sys
 from collections.abc import Callable
 from dataclasses import dataclass
 from types import ModuleType
+from typing import TYPE_CHECKING
 
-import core.cli_reference
 import core.version
 from core.exit_codes import ExitCode
+
+if TYPE_CHECKING:
+    import core.cli_reference
 
 SCRIPT = "plans"
 
@@ -105,6 +108,8 @@ def reference_shape() -> core.cli_reference.CLIShape:
     Deliberately no `CommandContract`: the MCP server offers a tool only for a CLI whose shape
     carries one, and none of these commands is offered today.
     """
+    import core.cli_reference
+
     return core.cli_reference.CLIShape(
         prog=SCRIPT,
         commands=tuple(

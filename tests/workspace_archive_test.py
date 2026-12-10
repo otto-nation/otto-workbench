@@ -130,7 +130,7 @@ def test_a_move_that_cannot_remove_the_original_leaves_one_copy(container, monke
     assert (path.exists(), (container / "workspace" / "plans" / "archive" / "a.md").exists()) == (True, False)
 
 
-def test_workspace_list_archived_flag_adds_them_to_the_json(container):
+def test_plans_list_archived_flag_adds_them_to_the_json(container):
     put(container, "plans", "live.md", block("draft"))
     put(container, "plans", "done.md", block("parked"), archived=True)
     plain = json.loads(run(container, "--json", binary=LIST_CMD).stdout)

@@ -155,6 +155,75 @@ _write_shim() {
   [ ! -e "$TMPDIR/home/.pi" ]
 }
 
+@test "installs global pi when run from inside a repo that pins pi" {
+  repo="$TMPDIR/pinned-repo"
+  mkdir -p "$repo" "$TMPDIR/home/.local/share/mise/shims" "$STUBS"
+  cat > "$repo/.mise.toml" <<'EOF'
+[tools]
+pi = "1.0.0"
+EOF
+  printf '#!/bin/sh\necho "mise ERROR No version is set for shim: pi" >&2\nexit 1\n' \
+    > "$TMPDIR/home/.local/share/mise/shims/pi"
+  chmod +x "$TMPDIR/home/.local/share/mise/shims/pi"
+  printf '#!/bin/sh\nexit 1\n' > "$STUBS/mise"
+  chmod +x "$STUBS/mise"
+
+  MISE_DATA_DIR="$TMPDIR/home/.local/share/mise" \
+    run bash -c '
+    HOME="$3"
+    cd "$4" || exit 1
+    . "$2/lib/ui.sh"
+    . "$2/ai/pi/steps.sh"
+    PATH="$1"
+    PI_INSTALL_URL="https://example.invalid/install.sh"
+    step_install_pi
+  ' _ "$TMPDIR/home/.local/share/mise/shims:$STUBS:/usr/bin:/bin" "$REPO_ROOT" "$TMPDIR/home" "$repo"
+  [ "$status" -eq 0 ]
+  [ -f "$INSTALLER_RAN" ]
+  [[ "$output" == *"Pi installed"* ]]
+}
+
+@test "installer keeps mise-managed node on PATH while hiding the pi shim" {
+  _write_shim
+  node_dir="$TMPDIR/home/.local/share/mise/installs/node/20.0.0/bin"
+  mkdir -p "$node_dir"
+  printf '#!/bin/sh\nexit 0\n' > "$node_dir/node"
+  chmod +x "$node_dir/node"
+  printf '#!/bin/sh\n  if [ "$1" = "which" ] && [ "$2" = "node" ]; then
+    echo "%s"
+    exit 0
+  fi
+  exit 1
+' "$node_dir/node" > "$STUBS/mise"
+  chmod +x "$STUBS/mise"
+  printf 'printf "%%s" "$PATH" > "$INSTALLER_PATH"\ntouch "$INSTALLER_RAN"\n' > "$INSTALLER_BODY"
+  export INSTALLER_PATH="$TMPDIR/installer-path"
+
+  MISE_DATA_DIR="$TMPDIR/home/.local/share/mise" \
+    PATH_OVERRIDE="$TMPDIR/home/.local/share/mise/shims:$STUBS:/usr/bin:/bin" run _run_step
+  [ "$status" -eq 0 ]
+  [ -f "$INSTALLER_RAN" ]
+  installer_path="$(cat "$INSTALLER_PATH")"
+  [[ ":$installer_path:" == *":$node_dir:"* ]]
+  [[ ":$installer_path:" != *":$TMPDIR/home/.local/share/mise/shims:"* ]]
+}
+
+@test "sync leaves a machine with only an unbacked mise shim alone" {
+  _write_shim
+  mkdir -p "$TMPDIR/home"
+  MISE_DATA_DIR="$TMPDIR/home/.local/share/mise" \
+    run bash -c '
+    HOME="$3"
+    . "$2/lib/ui.sh"
+    . "$2/ai/pi/steps.sh"
+    PATH="$1"
+    sync_pi
+  ' _ "$TMPDIR/home/.local/share/mise/shims:$STUBS:/usr/bin:/bin" "$REPO_ROOT" "$TMPDIR/home"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"pi not found"* ]]
+  [ ! -e "$TMPDIR/home/.pi" ]
+}
+
 @test "the install step is registered ahead of the config steps" {
   run bash -c '
     . "$1/lib/ui.sh"

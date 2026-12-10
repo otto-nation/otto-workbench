@@ -149,7 +149,7 @@ _RATE_LIMIT_MARKERS = (
 
 # What gh says when it is not signed in or the token was refused. The one owner of these markers,
 # so a caller deciding "stop, the credentials are bad" does not carry its own copy.
-AUTH_FAILURE_RE = re.compile(r"gh auth login|authentication|HTTP 401")
+AUTH_FAILURE_RE = re.compile(r"gh auth login|authentication|HTTP 401", re.IGNORECASE)
 
 
 def is_rate_limited(said: str) -> bool:

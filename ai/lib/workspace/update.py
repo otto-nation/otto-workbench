@@ -147,8 +147,9 @@ def backup_dir(container: Path, stamp: str) -> Path:
 
     The hash is of the container's resolved path, so two same-named containers do not share a directory.
     """
-    digest = hashlib.sha256(str(container.resolve()).encode()).hexdigest()[:8]
-    return core.workbench_paths.state_dir() / BACKUP_DIRNAME / f"{container.name}-{digest}" / stamp
+    resolved = container.resolve()
+    digest = hashlib.sha256(str(resolved).encode()).hexdigest()[:8]
+    return core.workbench_paths.state_dir() / BACKUP_DIRNAME / f"{resolved.name}-{digest}" / stamp
 
 
 def backup_file(path: Path, dest: Path) -> None:

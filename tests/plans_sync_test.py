@@ -288,6 +288,31 @@ def test_a_status_changed_to_parked_during_the_call_is_refused_and_exits_one(con
     assert "changed since it was read" in capsys.readouterr().err
 
 
+@pytest.mark.parametrize("damage", [lambda t: "", lambda t: t.replace("\n---\n", "\n", 1)])
+def test_a_file_truncated_or_unclosed_during_the_call_is_refused_without_crashing(container, github, damage):
+    plan = doc(container, "plans", "2026-12-08-p.md", "in-progress", pr="7")
+    github.answer(BRANCH, merged(7))
+    damaged: list[str] = []
+
+    def hook():
+        plan.write_text(damage(plan.read_text()))
+        damaged.append(plan.read_text())
+
+    github.during[BRANCH] = hook
+
+    assert run(container, "--apply") == 1
+    assert plan.read_text() == damaged[0]
+
+
+def test_a_concurrent_invalid_status_edit_is_refused_and_not_clobbered(container, github):
+    plan = doc(container, "plans", "2026-12-08-p.md", "in-progress", pr="7")
+    github.answer(BRANCH, merged(7))
+    github.during[BRANCH] = lambda: plan.write_text(plan.read_text().replace("in-progress", "bogus"))
+
+    assert run(container, "--apply") == 1
+    assert "status: bogus" in plan.read_text()
+
+
 def test_a_status_set_to_the_target_during_the_call_is_returned_unchanged(container, github, tmp_path):
     plan = doc(container, "plans", "2026-12-08-p.md", "in-progress", pr="7")
     github.answer(BRANCH, merged(7))
@@ -326,3 +351,21 @@ def test_sync_is_one_more_subcommand_of_plans(container, github):
     github.answer(BRANCH, opened(3))
 
     assert cli.plans.main(["sync", "--repo-dir", str(container / "main"), "--count"]) == 0
+
+
+def test_failed_replace_leaves_no_backup_so_a_retry_can_save_one(container, tmp_path, monkeypatch):
+    path = doc(container, "plans", "2026-12-01-x.md", "draft")
+    backup = tmp_path / "bk"
+    kind = core.workspace_docs.Kind.PLAN
+    edit = workspace.update.Edit(status=core.workspace_docs.Status.IN_PROGRESS)
+
+    def boom(*_a):
+        raise OSError("disk full")
+
+    with monkeypatch.context() as m:
+        m.setattr(workspace.update, "replace_text", boom)
+        first = workspace.update.update_doc(path, kind, edit, backup=backup)
+    second = workspace.update.update_doc(path, kind, edit, backup=backup)
+
+    assert first.outcome is workspace.update.Outcome.REFUSED
+    assert second.outcome is workspace.update.Outcome.UPDATED

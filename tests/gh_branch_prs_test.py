@@ -150,3 +150,13 @@ def test_a_draft_pull_request_is_an_open_one(stub_gh, tmp_path):
     says(stub_gh, json.dumps([{**pull(4), "draft": True}]), tmp_path=tmp_path)
     (only,) = gh.branch_prs.lookup_branch("o/r", BRANCH).pulls
     assert only.state is PullState.OPEN
+
+
+def test_head_filter_uses_the_slug_owner_so_fork_heads_are_not_asked_for(stub_gh, tmp_path):
+    calls = says(stub_gh, "[]", tmp_path=tmp_path)
+
+    lookup = gh.branch_prs.lookup_branch("upstream/repo", BRANCH)
+
+    (call,) = calls.read_text().splitlines()
+    assert "head=upstream:isaac%2Ffix%2Fx" in call and "fork" not in call
+    assert lookup.pulls == ()

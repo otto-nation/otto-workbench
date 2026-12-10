@@ -97,7 +97,11 @@ class PullLookup:
 
 
 def lookup_branch(slug: str, branch: str) -> PullLookup:
-    """Every pull request whose head is *branch* of the repository *slug* (`owner/name`)."""
+    """Every pull request whose head is *branch* of the repository *slug* (`owner/name`).
+
+    The `head` filter is `<slug owner>:<branch>`, so pull requests from forks (head owner differs)
+    are not returned and read as no pull request.
+    """
     owner = slug.partition("/")[0]
     head = urllib.parse.quote(f"{owner}:{branch}", safe=":")
     result = gh.client.api(f"repos/{slug}/pulls?state=all&head={head}&per_page={PAGE_SIZE}", retry=False)

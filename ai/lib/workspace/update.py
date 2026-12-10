@@ -117,20 +117,26 @@ def update_doc(
         text = raw.decode("utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         return Update(str(path), Outcome.REFUSED, f"cannot read: {exc}")
-    new = _rewritten(text, edit)
     parsed = core.workspace_docs.parse(kind, text)
-    if expected is not None and parsed.meta is not None and _changed_meanwhile(parsed.meta, expected, edit):
+    if parsed.meta is None:
+        return Update(str(path), Outcome.REFUSED, "; ".join(p.message for p in parsed.problems))
+    if expected is not None and _changed_meanwhile(parsed.meta, expected, edit):
         return Update(str(path), Outcome.REFUSED, "changed since it was read; left as it is")
+    new = _rewritten(text, edit)
     problems = core.workspace_docs.parse(kind, new).problems
     if problems:
         return Update(str(path), Outcome.REFUSED, "; ".join(p.message for p in problems))
     if new == text:
         return Update(str(path), Outcome.UNCHANGED)
+    saved = backup / kind.value / path.name if backup is not None else None
     try:
-        if backup is not None:
-            backup_bytes(raw, backup / kind.value / path.name)
+        if saved is not None:
+            backup_bytes(raw, saved)
         replace_text(path, new)
     except OSError as exc:
+        # A copy of a version that was never replaced would block a retry (exclusive create).
+        if saved is not None and not isinstance(exc, FileExistsError):
+            saved.unlink(missing_ok=True)
         return Update(str(path), Outcome.REFUSED, f"cannot write: {exc}")
     return Update(str(path), Outcome.UPDATED)
 

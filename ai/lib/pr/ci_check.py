@@ -15,6 +15,7 @@ import sys
 
 import core.log
 import core.report
+import core.stages
 import gh.run_reads
 import pr.ci_failures
 import pr.ci_report
@@ -27,6 +28,9 @@ import pr.state
 # name. Spelled out rather than derived, so the shim can be renamed only by
 # changing the name in both places at once.
 SCRIPT = "ci-check"
+
+# Both paths announce two stages: reading the run (or waiting for it), then the report.
+_STAGES = 2
 
 
 def report_run(trail, ctx, merged, run_ids, counts=None, show_status=False,
@@ -111,7 +115,8 @@ def report_run(trail, ctx, merged, run_ids, counts=None, show_status=False,
     return report
 
 
-def run_ci(trail, args, ctx) -> pr.ci_report.CIReport:
+def _fetch_run(trail, args, ctx):
+    """Read the run `pr ci` reports: its rows' ids and the merged payload."""
     repo = ctx.repo
     branch = ctx.branch
 
@@ -154,7 +159,15 @@ def run_ci(trail, args, ctx) -> pr.ci_report.CIReport:
             data={"run_id": payload["_run_id"], "conclusion": payload.get("conclusion")},
         )
 
-    report = report_run(trail, ctx, fetched.merged, run_ids)
+    return fetched, run_ids
+
+
+def run_ci(trail, args, ctx) -> pr.ci_report.CIReport:
+    stages = core.stages.Stages(_STAGES, trail=trail)
+    with stages.stage("Fetch runs"):
+        fetched, run_ids = _fetch_run(trail, args, ctx)
+    with stages.stage("Report"):
+        report = report_run(trail, ctx, fetched.merged, run_ids)
 
     if report.failures:
         core.report.emit_json(report.to_json())
@@ -164,16 +177,19 @@ def run_ci(trail, args, ctx) -> pr.ci_report.CIReport:
 
 def run_ci_wait(trail, args, ctx) -> pr.ci_report.CIReport:
     """Poll CI until all jobs complete, emitting partial reports as failures arrive."""
-    poll = pr.ci_wait.poll_until_complete(
-        ctx.repo, ctx.branch, run_id=args.run, head_sha=args.head_sha or ctx.head_sha,
-        timeout=args.wait_timeout, interval=args.wait_interval, trail=trail,
-        cwd=str(ctx.worktree_root) if ctx.worktree_root else None,
-    )
+    stages = core.stages.Stages(_STAGES, trail=trail)
+    with stages.stage("Wait for CI"):
+        poll = pr.ci_wait.poll_until_complete(
+            ctx.repo, ctx.branch, run_id=args.run, head_sha=args.head_sha or ctx.head_sha,
+            timeout=args.wait_timeout, interval=args.wait_interval, trail=trail,
+            cwd=str(ctx.worktree_root) if ctx.worktree_root else None,
+        )
 
-    report = report_run(
-        trail, ctx, poll.merged, poll.run_ids, counts=poll.counts, show_status=True,
-        changed_paths=poll.changed_paths,
-    )
+    with stages.stage("Report"):
+        report = report_run(
+            trail, ctx, poll.merged, poll.run_ids, counts=poll.counts, show_status=True,
+            changed_paths=poll.changed_paths,
+        )
     core.report.emit_stream_json(report.to_json(), pr.ci_report.FINAL_REPORT_TYPE)
 
     return report

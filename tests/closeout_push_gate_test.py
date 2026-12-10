@@ -105,9 +105,10 @@ def test_finish_post_refuses_before_resolving(tmp_path, publishing_on, capsys):
             patch.object(pr.comments, "resolve_thread") as resolve:
         code = review.comment_threads.run_threads(MagicMock(), args, ctx)
     captured = capsys.readouterr()
-    last = captured.err.strip().splitlines()[-1]
+    lines = captured.err.strip().splitlines()
     assert code == 1
-    assert "nothing was published: push" in last
+    assert "nothing was published: push" in lines[-2]
+    assert "Finish failed" in lines[-1]
     assert captured.out.strip() == ""
     resolve.assert_not_called()
 
@@ -150,9 +151,10 @@ def test_already_addressed_only_at_unpushed_head_is_a_push_block(
             patch.object(pr.comments, "resolve_thread") as resolve, \
             patch.object(pr.comments, "post_thread_reply") as reply:
         code = review.comment_threads.run_threads(MagicMock(), args, ctx)
-    last = capsys.readouterr().err.strip().splitlines()[-1]
+    lines = capsys.readouterr().err.strip().splitlines()
     assert code == 1
-    assert "nothing was published: push" in last
+    assert "nothing was published: push" in lines[-2]
+    assert "Finish failed" in lines[-1]
     resolve.assert_not_called()
     reply.assert_not_called()
 
@@ -171,9 +173,10 @@ def test_a_settle_row_at_unpushed_head_is_a_push_block(
             patch.object(pr.comments, "resolve_thread") as resolve, \
             patch.object(pr.comments, "post_thread_reply") as reply:
         code = review.comment_threads.run_threads(MagicMock(), args, ctx)
-    last = capsys.readouterr().err.strip().splitlines()[-1]
+    lines = capsys.readouterr().err.strip().splitlines()
     assert code == 1
-    assert "nothing was published: push" in last
+    assert "nothing was published: push" in lines[-2]
+    assert "Finish failed" in lines[-1]
     resolve.assert_not_called()
     reply.assert_not_called()
 

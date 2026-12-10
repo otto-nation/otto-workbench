@@ -159,16 +159,13 @@ The worktree stays. Your human partner iterates on PR feedback there, and the
 branch is now shared — someone may be reading it, may have marked it ready, may
 be merging it.
 
-After the PR merges, mark its documents shipped and then clean up:
-
-```bash
-plans set --branch <branch> --status shipped
-```
+After the PR merges, the maintenance timer marks its plan and spec `shipped` (`plans sync`,
+which asks GitHub about each document's branch, so it does not depend on the branch or worktree
+still existing). To see it now, `plans sync` is a dry run and `plans sync --apply` writes it;
+from another directory, add `--repo-dir /path/to/worktree`. A document it reports as ambiguous
+or conflicting is for you to settle with `plans set`.
 
 Cleanup is `wt-cleanup`, run without asking (`git-operations.md` § Worktree Cleanup).
-Plans and specs live in the workspace, which cleanup does not touch — which is why their
-status is yours to move, and why `shipped` goes first: `wt-cleanup` deletes the branch name
-the documents are found by.
 
 Prefer a follow-up PR. If you must push before merge,
 (`git-workflow/SKILL.md` § A Branch With an Open PR Is Shared) says when to comment,
@@ -191,7 +188,7 @@ and the push owes `pr review --self --fix --push`
 | Human partner named a next step | Do that directly |
 | PR open, more work needed | Follow-up PR by default; if pushing by hand, comment first |
 | PR opened | `plans set --branch <branch> --status in-progress --pr <N>` |
-| PR merged | `plans set --branch <branch> --status shipped`, then `wt-cleanup` (`git-operations.md` § Worktree Cleanup) |
+| PR merged | `wt-cleanup` (`git-operations.md` § Worktree Cleanup); the timer's `plans sync` marks the documents `shipped`, or run `plans sync --apply` now |
 
 ## Common Rationalizations
 

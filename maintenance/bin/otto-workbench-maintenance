@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Scheduled maintenance for otto-workbench.
 # Triggered by launchd (macOS) or a systemd timer (Linux), which only submit it to otto-queue; the queue's worker runs the body as a job.
-# Pulls latest changes, runs sync, sweeps merged worktrees in every registered repo, and collects stale PR artifacts.
+# Pulls latest changes, runs sync, sweeps merged worktrees in every registered repo, syncs plan and spec status from GitHub, and collects stale PR artifacts.
 #
 # Exit codes:
 #   0  Success (updated or already up-to-date)
@@ -142,6 +142,11 @@ log "Repo maintenance: ${maintain_result:-failed}"
 log "Sweeping merged worktrees in every registered repo"
 sweep_result="$("$MAIN_WORKTREE/maintenance/bin/sweep-worktrees")" || sweep_result=""
 log "Worktree sweep: ${sweep_result:-failed}"
+
+# A machine without the `plans` command prints nothing here, and that is a
+# skip, not a failure: the wrapper warns on stderr for the cases that are.
+plans_result="$("$MAIN_WORKTREE/maintenance/bin/sync-plans")" || plans_result="failed"
+[[ -z "$plans_result" ]] || log "Plan sync: $plans_result"
 
 prune_result="$("$MAIN_WORKTREE/maintenance/bin/prune-caches")" || prune_result=""
 log "Cache prune: ${prune_result:-failed}"

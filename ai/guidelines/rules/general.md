@@ -116,9 +116,10 @@ not write — add it. `status` is one of `draft`, `approved`, `in-progress`, `sh
 and is always present so its absence never has to be interpreted. A plan may add
 `spec: <spec filename>`; `pr: <number>` is required once `status` is `shipped`, and
 `not-created` is not valid once it is `in-progress` or `shipped`. Keep it true: set
-`in-progress` and the branch when you cut it; the PR number is set when the PR opens and
-`shipped` when it merges, by `plans set --branch <branch> --pr <N>` and
-`plans set --branch <branch> --status shipped` (`finishing-a-development-branch` runs both).
+`in-progress` and the branch when you cut it; the PR number is set when the PR opens, by
+`plans set --branch <branch> --pr <N>` (`finishing-a-development-branch` runs it). `shipped` is
+set after the merge by the maintenance timer's `plans sync`, which asks GitHub about each
+document's branch and writes only what the pull requests settle; `plans sync --apply` runs it now.
 `claude-edit-guard` and `workspace-guard` refuse a Write of a plan or spec in the
 workspace without a valid block, and the refusal shows one. An Edit cannot be judged, so
 re-check the block after editing it. `ai/lib/core/workspace_docs.py` owns the contract.

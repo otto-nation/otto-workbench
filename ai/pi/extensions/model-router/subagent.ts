@@ -115,9 +115,13 @@ export function userNamedModel(prompt: string, token: string): boolean {
     .split(/[-.\s]+/)
     .filter(Boolean);
   if (parts.length === 0) return false;
-  const t = parts.map(escapeRegExp).join("[-.\\s]+");
+  // The prompt may spell the id with a `claude` prefix and a trailing version
+  // ("claude-opus-5-5", "opus 5.5") whatever form the token took.
+  const t = `(?:claude[-.\\s]+)?${parts.map(escapeRegExp).join("[-.\\s]+")}(?:[-.\\s]+\\d+(?:[-.]\\d+)*)?`;
   const article = "(?:(?:a|an|the)\\s+)?";
-  const word = `(^|[^A-Za-z0-9_-])${t}([^A-Za-z0-9_-]|$)`;
+  // The trailing boundary is a lookahead so "<token> subagent" and "<token> was"
+  // can still consume the whitespace that follows the token.
+  const word = `(^|[^A-Za-z0-9_-])${t}(?=[^A-Za-z0-9_-]|$)`;
   if (!new RegExp(word, "i").test(prompt)) return false;
   if (new RegExp(`\\b(don'?t|do not|never|not)\\s+(use\\s+)?${article}${t}\\b`, "i").test(prompt)) return false;
   if (new RegExp(`${word}\\s+was\\b`, "i").test(prompt)) return false;

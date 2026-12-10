@@ -223,6 +223,42 @@ _subagent() {
   done
 }
 
+@test "a claude-prefixed id in the prompt counts as naming the model" {
+  run _subagent opus "use claude-opus-5-5" "$AVAILABLE_JSON"
+  [ "$status" -eq 0 ]
+  [ "$output" = "anthropic/claude-opus-5-5" ]
+}
+
+@test "a claude-prefixed id before the word subagent counts as naming the model" {
+  run _subagent claude-opus-5-5 "spin up a claude-opus-5-5 subagent" "$AVAILABLE_JSON"
+  [ "$status" -eq 0 ]
+  [ "$output" = "anthropic/claude-opus-5-5" ]
+}
+
+@test "a claude-and-space spelling with a dotted version counts as naming the model" {
+  run _subagent opus-5.5 "use claude opus 5.5" "$AVAILABLE_JSON"
+  [ "$status" -eq 0 ]
+  [ "$output" = "anthropic/claude-opus-5-5" ]
+}
+
+@test "a bare family with a versioned mention in the prompt resolves to the latest" {
+  run _subagent opus "use opus-4.9" "$AVAILABLE_JSON"
+  [ "$status" -eq 0 ]
+  [ "$output" = "anthropic/claude-opus-5-5" ]
+}
+
+@test "a negated claude-prefixed id still rewrites onto the deep tier" {
+  run _subagent claude-opus-5-5 "don't use claude-opus-5-5" "$AVAILABLE_JSON"
+  [ "$status" -eq 0 ]
+  [ "$output" = "google-vertex/gemini-4-neon" ]
+}
+
+@test "gemini-cli does not count as naming gemini" {
+  run _subagent gemini "run gemini-cli for this" "$AVAILABLE_JSON"
+  [ "$status" -eq 0 ]
+  [ "$output" = "google-vertex-claude/claude-haiku-4-5@20251001" ]
+}
+
 @test "no model named in the prompt rewrites onto the tier even with available given" {
   run _subagent opus "review these changes" "$AVAILABLE_JSON"
   [ "$status" -eq 0 ]

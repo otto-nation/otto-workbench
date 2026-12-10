@@ -122,6 +122,31 @@ function pickBest(name: string, candidates: Candidate[]): string {
 // What the model can do when a name it was given resolves to nothing.
 const UNRESOLVED_HINT = "Pass a provider/id from `pi --list-models`, or omit `model`.";
 
+// A name with no known family ("gemini") resolves only to a configured model
+// whose id starts with it, and only when Pi serves that model.
+function resolveConfiguredFamily(
+  name: string,
+  candidates: Candidate[],
+  configured: readonly { provider: string; id: string }[],
+): string {
+  const prefix = `${name.toLowerCase()}-`;
+  const served = new Set(candidates.map((candidate) => label(candidate.model)));
+  const labels = [
+    ...new Set(
+      configured
+        .filter((entry) => entry.id.toLowerCase().startsWith(prefix) && served.has(`${entry.provider}/${entry.id}`))
+        .map((entry) => `${entry.provider}/${entry.id}`),
+    ),
+  ];
+  if (labels.length === 1) return labels[0];
+  if (labels.length > 1) {
+    throw new UnresolvedModelError(
+      `"${name}" matches several configured models: ${labels.join(", ")}. ${UNRESOLVED_HINT}`,
+    );
+  }
+  throw new UnresolvedModelError(`No available model matches "${name}". ${UNRESOLVED_HINT}`);
+}
+
 export function resolveNamedModel(
   name: string,
   available: readonly ModelRef[],
@@ -142,9 +167,7 @@ export function resolveNamedModel(
   if (exact.length > 0) return pickBest(name, preferConfigured(exact, configured));
 
   const family = FAMILY_NAME.exec(name);
-  if (!family) {
-    throw new UnresolvedModelError(`No available model matches "${name}". ${UNRESOLVED_HINT}`);
-  }
+  if (!family) return resolveConfiguredFamily(name, candidates, configured);
   const wanted = family[2] === undefined ? undefined : toVersion(family[2]);
   const matches = candidates.filter(
     (candidate) =>

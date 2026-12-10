@@ -152,6 +152,36 @@ _resolve() {
   [ "$output" = 'ERR:No models are available to resolve "opus". Pass a provider/id from `pi --list-models`, or omit `model`.' ]
 }
 
+@test "a family with no table entry resolves to the one configured model in it" {
+  run _resolve gemini '[{"provider":"google-vertex","id":"gemini-4-neon"},{"provider":"xai","id":"grok-4.6"}]' '[{"provider":"google-vertex","id":"gemini-4-neon"},{"provider":"xai","id":"grok-4.6"}]'
+  [ "$status" -eq 0 ]
+  [ "$output" = "google-vertex/gemini-4-neon" ]
+}
+
+@test "a family with no table entry and no configured model in it throws" {
+  run _resolve gemini '[{"provider":"google-vertex","id":"gemini-4-neon"}]' '[{"provider":"xai","id":"grok-4.6"}]'
+  [ "$status" -eq 3 ]
+  [ "$output" = 'ERR:No available model matches "gemini". Pass a provider/id from `pi --list-models`, or omit `model`.' ]
+}
+
+@test "a family with no table entry throws naming two distinct configured models" {
+  run _resolve gemini '[{"provider":"google-vertex","id":"gemini-4-neon"},{"provider":"google-vertex","id":"gemini-4-ember"}]' '[{"provider":"google-vertex","id":"gemini-4-neon"},{"provider":"google-vertex","id":"gemini-4-ember"}]'
+  [ "$status" -eq 3 ]
+  [ "$output" = 'ERR:"gemini" matches several configured models: google-vertex/gemini-4-neon, google-vertex/gemini-4-ember. Pass a provider/id from `pi --list-models`, or omit `model`.' ]
+}
+
+@test "a configured model Pi does not serve is not a family match" {
+  run _resolve gemini '[{"provider":"xai","id":"grok-4.6"}]' '[{"provider":"google-vertex","id":"gemini-4-neon"}]'
+  [ "$status" -eq 3 ]
+  [ "$output" = 'ERR:No available model matches "gemini". Pass a provider/id from `pi --list-models`, or omit `model`.' ]
+}
+
+@test "a user-named gemini resolves to the configured gemini tier" {
+  run _subagent gemini "use gemini for this" "$AVAILABLE_JSON"
+  [ "$status" -eq 0 ]
+  [ "$output" = "google-vertex/gemini-4-neon" ]
+}
+
 @test "an unknown family version throws" {
   run _resolve opus-9.9 '[{"provider":"p","id":"claude-opus-4-9"}]'
   [ "$status" -eq 3 ]

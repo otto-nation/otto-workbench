@@ -138,3 +138,34 @@ class TestStageReplay:
         end_line = next(line for line in out.splitlines() if "span_end" in line)
         assert "post_review" in end_line
         assert "ms)" in end_line
+
+
+class TestStagesSequence:
+    def test_stages_take_the_next_index_in_the_order_they_start(self, capsys):
+        run = core.stages.Stages(3)
+        with run.stage("Fetch"):
+            pass
+        with run.stage("Fix pass"):
+            pass
+        lines = [ln for ln in capsys.readouterr().err.splitlines() if ln.endswith("…")]
+        assert [ln.split("] ")[0].split("[")[1] for ln in lines] == ["1/3", "2/3"]
+
+    def test_a_stage_the_run_never_starts_leaves_the_total_standing(self, capsys):
+        run = core.stages.Stages(4)
+        with run.stage("Fetch"):
+            pass
+        assert "[1/4] Fetch…" in capsys.readouterr().err
+
+    def test_each_stage_is_recorded_with_its_own_position(self):
+        trail = Trail.start(script="test", context={})
+        run = core.stages.Stages(2, trail=trail)
+        with run.stage("Fetch"):
+            pass
+        with run.stage("Triage"):
+            pass
+        trail.finish()
+        starts = {
+            e["span"]: e["data"]["stage"]
+            for e in _read_events() if e.get("event_type") == "span_start" and e.get("span") in {"Fetch", "Triage"}
+        }
+        assert starts == {"Fetch": {"index": 1, "total": 2}, "Triage": {"index": 2, "total": 2}}

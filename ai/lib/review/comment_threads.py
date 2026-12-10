@@ -24,6 +24,9 @@ import sys
 import core.log
 import core.publishing
 import core.run_lock
+import core.stages
+from core.phases import Phase
+from agent.registry import PHASES
 import fix.comments
 import fix.comments_resume
 import fix.comments_stages
@@ -244,6 +247,20 @@ def _resume_decision(args, ctx, toplevel, report, trail) -> fix.comments_resume.
     return decision
 
 
+def _triage_stage(stages, report, toplevel, ctx_args, trail):
+    """Triage announced as a stage; the label is the phase's own."""
+    with stages.stage(PHASES[Phase.COMMENTS_TRIAGE].label):
+        return pr.triage.run_triage(report, toplevel, ctx_args, trail=trail)
+
+
+def _fix_stage(stages, triage_result, report, toplevel, ctx, trail, *, verify, resume):
+    """The fix pass announced as a stage; the label is the phase's own."""
+    with stages.stage(PHASES[Phase.COMMENTS_FIX].label):
+        return fix.comments.run_pass(
+            triage_result, report, toplevel, ctx, trail=trail,
+            verify=verify, resume=resume)
+
+
 def run_threads(trail, args, ctx) -> int:
     repo = ctx.repo
     pr_number = ctx.pr_number
@@ -253,7 +270,16 @@ def run_threads(trail, args, ctx) -> int:
 
     owner, repo_name = repo.split("/", 1)
 
-    pr_data = fetch_pr_data(repo, str(pr_number))
+    # The most stages this run can announce: the fetch, then one for each of
+    # triage, the fix pass and the finish that the flags ask for. A stage the run
+    # does not reach (a resumed triage, an empty triage result) leaves a gap.
+    stages = core.stages.Stages(
+        1 + int(args.triage) + int(args.fix) + int(args.finish), trail=trail)
+
+    # Fetch from GitHub (the threads are served from pr_data, no extra API calls)
+    with stages.stage("Fetch threads"):
+        pr_data = fetch_pr_data(repo, str(pr_number))
+        fetched = pr.comments.fetch_threads(owner, repo_name, pr_number, pr_data)
     my_login = pr_data.viewer_login
 
     state_path = pr.comments.threads_state_path(ctx.target_dir)
@@ -262,8 +288,6 @@ def run_threads(trail, args, ctx) -> int:
     prior_state = pr.comments_state.load_state(state_path)
     prior_threads = prior_state.threads if prior_state else {}
 
-    # Fetch from GitHub (served from pr_data, no extra API calls)
-    fetched = pr.comments.fetch_threads(owner, repo_name, pr_number, pr_data)
     threads_raw = fetched.threads
     trail.info("fetch_threads", f"fetched {len(threads_raw)} threads",
                data={"count": len(threads_raw), "complete": fetched.complete})
@@ -365,8 +389,8 @@ def run_threads(trail, args, ctx) -> int:
         if resume_ckpt is not None:
             triage_result, rc = resume_ckpt.triage, 0
         else:
-            triage_result, rc = pr.triage.run_triage(
-                report, toplevel, ctx_args, trail=trail)
+            triage_result, rc = _triage_stage(
+                stages, report, toplevel, ctx_args, trail)
         if rc != 0:
             return rc
 
@@ -386,11 +410,9 @@ def run_threads(trail, args, ctx) -> int:
                       "total": len(triage_result.threads),
                       "total_items": len(triage_result.comment_items)},
             )
-            fix_pass = fix.comments.run_pass(
-                triage_result, report, toplevel, ctx, trail=trail,
-                verify=not args.no_verify,
-                resume=resume_ckpt,
-            )
+            fix_pass = _fix_stage(
+                stages, triage_result, report, toplevel, ctx, trail,
+                verify=not args.no_verify, resume=resume_ckpt)
             trail.info("fix_result", "fix pass complete",
                        data={"fixable": fixable_count,
                              "deferred": len(fix_pass.deferred),
@@ -438,9 +460,11 @@ def run_threads(trail, args, ctx) -> int:
 
     if args.finish:
         track = TRACK_ALL if args.track_all else frozenset(args.track)
-        if not review.closeout.finish_deferred_work(
+        with stages.stage("Finish"):
+            finished = review.closeout.finish_deferred_work(
                 ctx, report, trail=trail, track=track,
-                no_push_verify=args.no_push_verify):
+                no_push_verify=args.no_push_verify)
+        if not finished:
             return 1
 
     bare_finish = args.finish and not args.triage

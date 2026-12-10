@@ -86,3 +86,22 @@ def stage(
         raise
     elapsed_ms = (time.monotonic_ns() - start_ns) // NS_PER_MS
     core.log.ok(stage_line(label, index, total, StageState.DONE, elapsed_ms))
+
+
+class Stages:
+    """A run whose stages are numbered in the order they start.
+
+    For a command whose stage count depends on its flags: `total` is the most
+    stages the run can announce, and each `stage(label)` takes the next index. A
+    stage the run turns out not to need announces nothing, so the numbering
+    shows a gap rather than renumbering.
+    """
+
+    def __init__(self, total: int, *, trail: Trail | None = None) -> None:
+        self._total = total
+        self._trail = trail
+        self._started = 0
+
+    def stage(self, label: str):
+        self._started += 1
+        return stage(label, self._started, self._total, trail=self._trail)

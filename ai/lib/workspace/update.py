@@ -11,23 +11,34 @@ leaves that file untouched and says why. A
 file is replaced atomically, keeping its mode. A sentinel branch (`not-created`, `n/a`) names
 no branch and would match every draft, so it is refused rather than searched for.
 
-Public: `Edit`, `Outcome`, `Update`, `set_fields`, `validate`, `replace_text`.
+A rewrite that keeps the original first copies it under the state root's `workspace-backup/`, in the
+layout `backup_dir` names, because the workspace is outside every checkout and git cannot give it back.
+Every command that replaces a document and keeps the original uses these helpers, so a backup is found the same way whichever wrote it.
+
+Public: `Edit`, `Outcome`, `Update`, `set_fields`, `validate`, `replace_text`, `BACKUP_DIRNAME`,
+`backup_stamp`, `backup_dir`, `backup_file`.
 """
 
 # doc-group: platform
 
 from __future__ import annotations
 
+import hashlib
 import os
 import shutil
 import tempfile
 from dataclasses import dataclass
+from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
 
 import core.serde
+import core.workbench_paths
 import core.workspace_docs
 import workspace.listing
+
+
+BACKUP_DIRNAME = "workspace-backup"
 
 
 @dataclass(frozen=True)
@@ -124,3 +135,25 @@ def replace_text(path: Path, text: str) -> None:
     except BaseException:
         Path(tmp).unlink(missing_ok=True)
         raise
+
+
+def backup_stamp() -> str:
+    """The UTC time, to the second, naming one run's backup directory."""
+    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+
+
+def backup_dir(container: Path, stamp: str) -> Path:
+    """`<state>/workspace-backup/<repo>-<hash>/<stamp>`: where one run saves what it is about to replace.
+
+    The hash is of the container's resolved path, so two same-named containers do not share a directory.
+    """
+    digest = hashlib.sha256(str(container.resolve()).encode()).hexdigest()[:8]
+    return core.workbench_paths.state_dir() / BACKUP_DIRNAME / f"{container.name}-{digest}" / stamp
+
+
+def backup_file(path: Path, dest: Path) -> None:
+    """Copy *path* to *dest*, refusing to replace a copy already there."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    if dest.exists():
+        raise FileExistsError(f"{dest} already exists")
+    shutil.copy2(path, dest)

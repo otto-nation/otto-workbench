@@ -11,7 +11,6 @@ and its numbers stay unhydrated.
 from __future__ import annotations
 
 import json
-import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Sequence
@@ -67,7 +66,6 @@ class PullList:
     error: str = ""
 
 
-_AUTH_RE = re.compile(r"gh auth login|authentication|HTTP 401")
 _LISTING_FAILED = "listing open pull requests failed"
 
 
@@ -175,7 +173,7 @@ def list_pulls(slug: str) -> PullList:
 def pull_list_error(listed: PullList) -> RepoError:
     """Classify a failed listing: auth on 401 / login, else gh-failed."""
     text = listed.error.strip() or _LISTING_FAILED
-    if _AUTH_RE.search(text):
+    if gh.client.AUTH_FAILURE_RE.search(text):
         return RepoError(kind="auth", message=text)
     return RepoError(kind="gh-failed", message=text)
 

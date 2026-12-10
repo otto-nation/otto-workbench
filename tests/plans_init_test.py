@@ -352,7 +352,7 @@ def test_backup_dirs_of_same_named_containers_differ(tmp_path):
     a, b = tmp_path / "x" / "proj", tmp_path / "y" / "proj"
     a.mkdir(parents=True)
     b.mkdir(parents=True)
-    assert cli.plans_init._backup_key(a) != cli.plans_init._backup_key(b)
+    assert workspace.update.backup_dir(a, "s") != workspace.update.backup_dir(b, "s")
 
 
 def test_negated_done_words_and_a_later_spec_line():

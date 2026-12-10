@@ -50,6 +50,7 @@ from __future__ import annotations
 import functools
 import json
 import os
+import re
 from dataclasses import dataclass
 from pathlib import Path
 from time import sleep
@@ -146,8 +147,14 @@ _RATE_LIMIT_MARKERS = (
 )
 
 
-def _is_rate_limited(said: str) -> bool:
-    """Whether the response is a throttle that waiting will clear.
+# What gh says when it is not signed in or the token was refused. The one owner of these markers,
+# so a caller deciding "stop, the credentials are bad" does not carry its own copy.
+AUTH_FAILURE_RE = re.compile(r"gh auth login|authentication|HTTP 401")
+
+
+def is_rate_limited(said: str) -> bool:
+    """Whether the response is a throttle that waiting will clear. Public so a caller deciding to stop
+    on a throttle shares the markers `api` retries on.
 
     A bare ``"message": "Forbidden"`` used to be in the marker list, on the
     reading that a primary rate limit reports itself as a 403. It does, but it
@@ -182,7 +189,7 @@ def _ladder_for(r: CmdResult) -> _Ladder | None:
     """
     if r.ok:
         return None
-    if _is_rate_limited(r.combined_output):
+    if is_rate_limited(r.combined_output):
         return RATE_LIMIT_LADDER
     if r.server_error or r.returncode == core.proc.TIMEOUT_RETURNCODE:
         return TRANSIENT_LADDER

@@ -20,7 +20,7 @@
  * along with `pi.exec()` taking no stdin where Claude hooks are stdin-JSON.
  *
  * The frontmatter half is `workspaceDocRefusal`: the workspace sits at the container,
- * where `workspaceRefusal` has nothing to say, and `bin/workspace-doc-check` owns the
+ * where `workspaceRefusal` has nothing to say, and `plans check` owns the
  * contract for both harnesses.
  *
  * The probe and the refusal live in ./detect.ts so they can be tested without

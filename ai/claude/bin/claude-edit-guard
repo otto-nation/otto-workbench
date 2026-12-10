@@ -11,7 +11,7 @@
 # same lock, and ai/pi/extensions/workspace-guard applies the same workspace
 # rule and the same frontmatter rule. Each goes through the same underlying
 # command as this does — `with-tree-lock --check`, `resolve-workspace` and
-# `workspace-doc-check` — so one fact answers both harnesses rather than two
+# `plans check` — so one fact answers both harnesses rather than two
 # implementations drifting.
 #
 # Usage: claude-edit-guard        (stdin: {"tool_input":{"file_path":"..."}})
@@ -91,12 +91,12 @@ _repo_root="$(cd "$(dirname "$_SELF")/../../.." && pwd)"
 # a bare repo with no working tree, so `--show-toplevel` fails for every write
 # there and the exit below would let all of them through unread. Only a Write
 # carries the whole file; an Edit's fragment cannot be judged, and
-# `workspace-list` reports what an Edit left invalid. The contract and the
-# message are owned by `workspace-doc-check`, which the Pi twin
+# `plans list` reports what an Edit left invalid. The contract and the
+# message are owned by `plans check`, which the Pi twin
 # ai/pi/extensions/workspace-guard calls too.
 #
 # The `case` is only a cheap pre-filter in front of two git calls; which files are
-# plans or specs is decided by `workspace-doc-check`, not by this pattern.
+# plans or specs is decided by `plans check`, not by this pattern.
 _check_workspace_doc() {
   local tool ws rc=0 msg
   tool=$(jq -r '.tool_name // empty' <<<"$payload" 2>/dev/null) || return 0
@@ -107,13 +107,13 @@ _check_workspace_doc() {
   esac
   ws=$("$_repo_root/bin/resolve-workspace" "$parent" 2>/dev/null) || return 0
   msg=$(jq -j '.tool_input.content // ""' <<<"$payload" \
-    | "$_repo_root/ai/bin/workspace-doc-check" --workspace "$ws" --path "$_abs" 2>&1 >/dev/null) \
+    | "$_repo_root/ai/bin/plans" check --workspace "$ws" --path "$_abs" 2>&1 >/dev/null) \
     || rc=$?
   # 4 is the checker's refusal. Any other non-zero means the checker itself broke,
   # which lets the write through but is said aloud rather than swallowed.
   [[ "$rc" -eq 4 ]] && block "$msg"
   if [[ "$rc" -ne 0 ]]; then
-    echo "claude-edit-guard: workspace-doc-check exited $rc: $msg" >&2
+    echo "claude-edit-guard: plans check exited $rc: $msg" >&2
   fi
   return 0
 }

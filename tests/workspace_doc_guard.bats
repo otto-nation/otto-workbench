@@ -10,7 +10,7 @@
 #
 # The Claude half is ai/claude/bin/claude-edit-guard (stdin JSON, `file_path`,
 # `content`); the Pi half is ai/pi/extensions/workspace-guard/detect.ts. Both
-# shell out to ai/bin/workspace-doc-check, which owns the contract.
+# shell out to ai/bin/plans check, which owns the contract.
 
 bats_require_minimum_version 1.5.0
 

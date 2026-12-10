@@ -29,11 +29,7 @@ Complete catalog of workbench scripts, installed tools, and shell aliases. Gener
 | `retro-consume` | Delete the local reviews a retro consumed, for the scan ID that recorded them |
 | `wiki` | Mechanical operations over a compiled knowledge base — status, lint, signals, archive, source hashes, index, browsing link, snapshots |
 | `resolve-architecture` | Locate a repo's architecture.md (committed .agents/architecture.md or private <container>/architecture.md), or print the target path for a chosen mode |
-| `workspace-list` | Lists the plans and specs in a repository's workspace with their frontmatter status, branch and PR, derived title and task progress, and any frontmatter problems — read by the Plans herdr panel |
-| `workspace-doc-set` | Sets the status and PR on the plans and specs whose frontmatter names a branch — run when a PR opens and when it merges, so a document's state follows its work; refuses what the frontmatter contract refuses |
-| `workspace-doc-init` | Adds frontmatter to the plans and specs written before the contract — a dry run unless --apply, which backs each original up first; run once by a migration |
-| `workspace-doc-archive` | Moves finished plans and specs into their archive/ directory — a dry run unless --apply; the lister hides archived documents unless asked, and --finished picks every shipped or superseded one |
-| `workspace-doc-check` | Judges the frontmatter of a plan or spec read from stdin before it is written — called by both harnesses' edit guards |
+| `plans` | The plans and specs in a repository's workspace — list them with their frontmatter status, branch and PR, move the documents naming a branch to a status and PR, give older ones a frontmatter block, archive finished ones, and judge a document before it is written |
 | `standup` | JSON inventory of the current user's PRs in one GitHub org, including unaddressed review comments |
 | `workbench-reference` | Reference card — lists all workbench skills, agents, and reuse modes |
 | `ci-check` | Fetch CI run data, classify failures, and output status dashboard |
@@ -961,6 +957,61 @@ List pi sessions with their briefs, and act on live ones — see ai/lib/cli/pi_s
 list/show read session files; facts reports a session's worktrees and PRs; live
 records or clears a pi's live marker; close ends a live session's process.
 
+### `plans`
+
+The plans and specs in a repository's workspace — see ai/lib/cli/plans.py.
+
+`plans list | set | init | archive | check`; `plans <command> --help` prints that command's flags.
+
+**`plans list`** — List the plans and specs in repository workspaces
+
+| Flag | Description |
+|------|-------------|
+| `-V`, `--version` | print version and exit. |
+| `--repo-dir` `<repo-dir>` | a checkout of the repository to list (default: the current directory). Not with `--all`. |
+| `--all` | every repository registered on this machine. Not with `--repo-dir`. |
+| `--archived` | include documents in archive/. |
+| `--json` | print the listing as JSON. |
+
+**`plans set`** — Set the status and PR of the plans and specs naming a branch
+
+| Flag | Description |
+|------|-------------|
+| `-V`, `--version` | print version and exit. |
+| `--branch` `<branch>` | the branch the documents name in their frontmatter. |
+| `--status` `<draft\|approved\|in-progress\|shipped\|parked\|superseded>` | the status to set. |
+| `--pr` `<pr>` | the PR number to set. |
+| `--repo-dir` `<repo-dir>` | a checkout of the repository (default: the current directory). |
+
+**`plans init`** — Give plans and specs written before the contract a frontmatter block
+
+| Flag | Description |
+|------|-------------|
+| `-V`, `--version` | print version and exit. |
+| `--repo-dir` `<repo-dir>` | a checkout of the repository (default: the current directory). Not with `--all`. |
+| `--all` | every repository registered on this machine. Not with `--repo-dir`. |
+| `--apply` | write the frontmatter, after backing each original up (default: a dry run). |
+| `--quiet` | print only refusals and one summary line, and nothing when there is nothing to do. |
+
+**`plans archive`** — Move finished plans and specs into archive/
+
+| Flag | Description |
+|------|-------------|
+| `-V`, `--version` | print version and exit. |
+| `[<file> ...]` | a plan or spec to archive. |
+| `--finished` | every live shipped or superseded document, instead of FILEs. |
+| `--repo-dir` `<repo-dir>` | with --finished: a checkout of the repository (default: the current directory). Not with `--all`. |
+| `--all` | with --finished: every repository registered on this machine. Not with `--repo-dir`. |
+| `--apply` | move the documents (default: a dry run). |
+
+**`plans check`** — Judge a plan or spec's frontmatter before it is written
+
+| Flag | Description |
+|------|-------------|
+| `-V`, `--version` | print version and exit. |
+| `--workspace` `<workspace>` | the repository's workspace directory (resolve-workspace). |
+| `--path` `<path>` | absolute path the content will be written to. |
+
 ### `pr`
 
 Unified PR lifecycle CLI — creation, CI, code review, comments, rebasing, and push state.
@@ -1716,39 +1767,6 @@ Takes no flags.
 **`workbench-rules project show`** — Display the current repo's AGENTS.md
 
 Takes no flags.
-
-### `workspace-doc-set`
-
-Set the status and PR of the plans and specs naming a branch — see ai/lib/cli/workspace_doc_set.py.
-
-Called when a PR opens (`--pr`) and when it merges (`--status shipped`) so a document's state follows its work.
-
-**Flags**
-
-| Flag | Description |
-|------|-------------|
-| `-V`, `--version` | print version and exit. |
-| `--branch` `<branch>` | the branch the documents name in their frontmatter. |
-| `--status` `<draft\|approved\|in-progress\|shipped\|parked\|superseded>` | the status to set. |
-| `--pr` `<pr>` | the PR number to set. |
-| `--repo-dir` `<repo-dir>` | a checkout of the repository (default: the current directory). |
-
-### `workspace-list`
-
-List the plans and specs in repository workspaces — see ai/lib/cli/workspace_list.py.
-
-Prints each plan and spec with its frontmatter and derived fields; --json is what the herdr
-Plans panel reads.
-
-**Flags**
-
-| Flag | Description |
-|------|-------------|
-| `-V`, `--version` | print version and exit. |
-| `--repo-dir` `<repo-dir>` | a checkout of the repository to list (default: the current directory). Not with `--all`. |
-| `--all` | every repository registered on this machine. Not with `--repo-dir`. |
-| `--archived` | include documents in archive/. |
-| `--json` | print the listing as JSON. |
 
 ## Installed Tools
 

@@ -1,4 +1,4 @@
-"""Tests for archive/ in workspaces: listing, workspace-doc-archive (ai/lib/workspace/archive.py, ai/lib/cli/)."""
+"""Tests for archive/ in workspaces: listing, plans archive (ai/lib/workspace/archive.py, ai/lib/cli/)."""
 
 from __future__ import annotations
 
@@ -13,8 +13,9 @@ from workspace_support import GIT_ENV, make_container, reset_workspace
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LIB_DIR = REPO_ROOT / "ai" / "lib"
-ARCHIVE_BIN = REPO_ROOT / "ai" / "bin" / "workspace-doc-archive"
-LIST_BIN = REPO_ROOT / "ai" / "bin" / "workspace-list"
+PLANS = REPO_ROOT / "ai" / "bin" / "plans"
+ARCHIVE_CMD = [str(PLANS), "archive"]
+LIST_CMD = [str(PLANS), "list"]
 
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
@@ -48,10 +49,10 @@ def put(container: Path, kind: str, name: str, text: str, archived: bool = False
     return path
 
 
-def run(container: Path, *args: str, binary: Path = ARCHIVE_BIN) -> subprocess.CompletedProcess:
+def run(container: Path, *args: str, binary: list[str] = ARCHIVE_CMD) -> subprocess.CompletedProcess:
     # Archiving named files takes no repository: the paths say where they are.
-    scope = [] if binary is ARCHIVE_BIN and "--finished" not in args else ["--repo-dir", str(container / "main")]
-    return subprocess.run([str(binary), *scope, *args],
+    scope = [] if binary is ARCHIVE_CMD and "--finished" not in args else ["--repo-dir", str(container / "main")]
+    return subprocess.run([*binary, *scope, *args],
                           capture_output=True, text=True, env=GIT_ENV)
 
 
@@ -129,11 +130,11 @@ def test_a_move_that_cannot_remove_the_original_leaves_one_copy(container, monke
     assert (path.exists(), (container / "workspace" / "plans" / "archive" / "a.md").exists()) == (True, False)
 
 
-def test_workspace_list_archived_flag_adds_them_to_the_json(container):
+def test_plans_list_archived_flag_adds_them_to_the_json(container):
     put(container, "plans", "live.md", block("draft"))
     put(container, "plans", "done.md", block("parked"), archived=True)
-    plain = json.loads(run(container, "--json", binary=LIST_BIN).stdout)
-    both = json.loads(run(container, "--archived", "--json", binary=LIST_BIN).stdout)
+    plain = json.loads(run(container, "--json", binary=LIST_CMD).stdout)
+    both = json.loads(run(container, "--archived", "--json", binary=LIST_CMD).stdout)
     assert [d["name"] for d in plain["docs"]] == ["live.md"]
     assert [(d["name"], d["archived"]) for d in both["docs"]] == [("live.md", False), ("done.md", True)]
 
@@ -283,7 +284,7 @@ def test_the_command_says_which_documents_quote_a_moved_one(container):
 
 @pytest.mark.parametrize("args", [(), ("--finished", "somefile.md"), ("--repo-dir", "x", "somefile.md")])
 def test_the_command_wants_files_or_finished_and_nothing_else(container, args):
-    done = subprocess.run([str(ARCHIVE_BIN), *args], capture_output=True, text=True, env=GIT_ENV)
+    done = subprocess.run([*ARCHIVE_CMD, *args], capture_output=True, text=True, env=GIT_ENV)
     assert done.returncode == 2
 
 

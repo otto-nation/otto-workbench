@@ -1,7 +1,7 @@
-"""``workspace-doc-init`` — give plans and specs written before the frontmatter contract their block.
+"""``plans init`` — give plans and specs written before the frontmatter contract their block.
 
 ```
-workspace-doc-init [--repo-dir DIR | --all] [--apply] [--quiet]
+plans init [--repo-dir DIR | --all] [--apply] [--quiet]
 ```
 
 Finds every plan and spec in the workspace of the repository `DIR` belongs to (default: the current
@@ -41,13 +41,13 @@ import workspace.init
 import workspace.listing
 from core.exit_codes import ExitCode
 
-SCRIPT = "workspace-doc-init"
+SCRIPT = "plans init"
 BACKUP_DIRNAME = "workspace-backup"
 _QUOTE_WIDTH = 60
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """The workspace-doc-init parser, for `main` and prose-ref validation."""
+    """The plans init parser, for `main` and prose-ref validation."""
     parser = argparse.ArgumentParser(
         prog=SCRIPT,
         description="Add frontmatter to the plans and specs written before the contract.",

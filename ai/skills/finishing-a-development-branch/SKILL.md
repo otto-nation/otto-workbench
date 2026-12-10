@@ -131,7 +131,7 @@ Report the PR URL.
 Then point the branch's plan and spec at it, with the number from the URL:
 
 ```bash
-workspace-doc-set --branch <branch> --status in-progress --pr <N>
+plans set --branch <branch> --status in-progress --pr <N>
 ```
 
 It updates the plan and spec whose frontmatter `branch` names this one, and says so when
@@ -162,7 +162,7 @@ be merging it.
 After the PR merges, mark its documents shipped and then clean up:
 
 ```bash
-workspace-doc-set --branch <branch> --status shipped
+plans set --branch <branch> --status shipped
 ```
 
 Cleanup is `wt-cleanup`, run without asking (`git-operations.md` § Worktree Cleanup).
@@ -190,8 +190,8 @@ and the push owes `pr review --self --fix --push`
 | Ready to ship | `pr create --draft` |
 | Human partner named a next step | Do that directly |
 | PR open, more work needed | Follow-up PR by default; if pushing by hand, comment first |
-| PR opened | `workspace-doc-set --branch <branch> --status in-progress --pr <N>` |
-| PR merged | `workspace-doc-set --branch <branch> --status shipped`, then `wt-cleanup` (`git-operations.md` § Worktree Cleanup) |
+| PR opened | `plans set --branch <branch> --status in-progress --pr <N>` |
+| PR merged | `plans set --branch <branch> --status shipped`, then `wt-cleanup` (`git-operations.md` § Worktree Cleanup) |
 
 ## Common Rationalizations
 

@@ -1,7 +1,7 @@
-"""``workspace-doc-check`` — judge a plan or spec's frontmatter before it is written.
+"""``plans check`` — judge a plan or spec's frontmatter before it is written.
 
 ```
-workspace-doc-check --workspace DIR --path FILE < content
+plans check --workspace DIR --path FILE < content
 ```
 
 Reads the content a Write is about to put at FILE from stdin. FILE is judged only when it
@@ -27,7 +27,7 @@ import core.version
 import core.workspace_docs
 from core.exit_codes import ExitCode
 
-SCRIPT = "workspace-doc-check"
+SCRIPT = "plans check"
 
 EXAMPLE = """\
 ---
@@ -47,7 +47,7 @@ pr: optional; required once status is shipped"""
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """The workspace-doc-check parser, for `main` and prose-ref validation."""
+    """The plans check parser, for `main` and prose-ref validation."""
     parser = argparse.ArgumentParser(
         prog=SCRIPT,
         description="Judge the frontmatter of a plan or spec read from stdin.",

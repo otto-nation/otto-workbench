@@ -1,4 +1,4 @@
-"""Tests for workspace-doc-check (ai/lib/cli/workspace_doc_check.py + ai/bin/workspace-doc-check)."""
+"""Tests for plans check (ai/lib/cli/plans_check.py + ai/bin/plans)."""
 
 from __future__ import annotations
 
@@ -8,12 +8,12 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LIB_DIR = REPO_ROOT / "ai" / "lib"
-BIN = REPO_ROOT / "ai" / "bin" / "workspace-doc-check"
+BIN = REPO_ROOT / "ai" / "bin" / "plans"
 
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
-import cli.workspace_doc_check  # noqa: E402
+import cli.plans_check  # noqa: E402
 import core.workspace_docs  # noqa: E402
 
 WS = "/repo/workspace"
@@ -22,7 +22,7 @@ VALID = "---\nstatus: draft\nbranch: n/a\n---\n\n# T\n"
 
 def run(path: str, content: str, *extra: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [str(BIN), "--workspace", WS, "--path", path, *extra],
+        [str(BIN), "check", "--workspace", WS, "--path", path, *extra],
         input=content, capture_output=True, text=True, check=False,
     )
 
@@ -59,15 +59,15 @@ def test_a_write_into_archive_is_judged_as_the_kind_it_archives():
 
 
 def test_usage_error_is_not_the_refusal_code():
-    done = subprocess.run([str(BIN)], capture_output=True, text=True, check=False)
+    done = subprocess.run([str(BIN), "check"], capture_output=True, text=True, check=False)
     assert done.returncode == 2
 
 
 def test_the_example_in_the_refusal_is_itself_valid_for_both_kinds():
-    plan = cli.workspace_doc_check.EXAMPLE + "\n# T\n"
+    plan = cli.plans_check.EXAMPLE + "\n# T\n"
     assert core.workspace_docs.parse(core.workspace_docs.Kind.PLAN, plan).ok
     spec = "\n".join(
-        line for line in cli.workspace_doc_check.EXAMPLE.split("\n") if not line.startswith("spec:")
+        line for line in cli.plans_check.EXAMPLE.split("\n") if not line.startswith("spec:")
     ) + "\n# T\n"
     assert core.workspace_docs.parse(core.workspace_docs.Kind.SPEC, spec).ok
 
@@ -77,7 +77,7 @@ def test_dotdot_past_a_missing_directory_is_judged_as_the_file_it_names(tmp_path
     (ws / "plans").mkdir(parents=True)
     path = f"{ws}/plans/not-yet/../2026-01-01-x.md"
     done = subprocess.run(
-        [str(BIN), "--workspace", str(ws), "--path", path],
+        [str(BIN), "check", "--workspace", str(ws), "--path", path],
         input="# no block\n", capture_output=True, text=True, check=False,
     )
     assert done.returncode == 4
@@ -90,7 +90,7 @@ def test_a_symlinked_workspace_path_is_judged_against_the_real_workspace(tmp_pat
     link = tmp_path / "link"
     link.symlink_to(tmp_path / "real")
     done = subprocess.run(
-        [str(BIN), "--workspace", str(real), "--path", f"{link}/workspace/specs/2026-01-01-x-design.md"],
+        [str(BIN), "check", "--workspace", str(real), "--path", f"{link}/workspace/specs/2026-01-01-x-design.md"],
         input="# no block\n", capture_output=True, text=True, check=False,
     )
     assert done.returncode == 4
@@ -98,7 +98,7 @@ def test_a_symlinked_workspace_path_is_judged_against_the_real_workspace(tmp_pat
 
 def test_non_utf8_content_is_refused_not_a_crash():
     done = subprocess.run(
-        [str(BIN), "--workspace", WS, "--path", f"{WS}/plans/2026-01-01-x.md"],
+        [str(BIN), "check", "--workspace", WS, "--path", f"{WS}/plans/2026-01-01-x.md"],
         input=b"\xff\xfe not text\n", capture_output=True, check=False,
     )
     assert done.returncode == 4

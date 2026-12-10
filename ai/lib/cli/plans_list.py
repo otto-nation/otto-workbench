@@ -1,7 +1,7 @@
-"""``workspace-list`` — the plans and specs in repository workspaces, with their metadata.
+"""``plans list`` — the plans and specs in repository workspaces, with their metadata.
 
 ```
-workspace-list [--repo-dir DIR | --all] [--archived] [--json]
+plans list [--repo-dir DIR | --all] [--archived] [--json]
 ```
 
 Lists every plan and spec directly in `<container>/workspace/{plans,specs}` for the repository
@@ -33,12 +33,12 @@ import core.version
 import workspace.listing
 from core.exit_codes import ExitCode
 
-SCRIPT = "workspace-list"
+SCRIPT = "plans list"
 SCHEMA = 1
 
 
 def build_parser() -> argparse.ArgumentParser:
-    """The workspace-list parser, for `main` and prose-ref validation."""
+    """The plans list parser, for `main` and prose-ref validation."""
     parser = argparse.ArgumentParser(
         prog=SCRIPT, description="List the plans and specs in repository workspaces.",
     )

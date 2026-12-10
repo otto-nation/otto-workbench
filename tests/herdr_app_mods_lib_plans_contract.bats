@@ -1,9 +1,9 @@
 #!/usr/bin/env bats
-# The Plans panel's model reads what `workspace-list --json` really prints: the lister runs over a real
+# The Plans panel's model reads what `plans list --json` really prints: the lister runs over a real
 # container, and its output goes through plans.js. The pure suite builds its documents by hand, so only
 # this one can notice the two disagreeing about a field's spelling.
 bats_require_minimum_version 1.5.0
-# select-on: ai/herdr/app/mods/_lib/plans.js ai/lib/workspace/listing.py ai/lib/core/workspace_docs.py ai/lib/cli/workspace_list.py ai/bin/workspace-list
+# select-on: ai/herdr/app/mods/_lib/plans.js ai/lib/workspace/listing.py ai/lib/core/workspace_docs.py ai/lib/cli/plans_list.py ai/bin/plans
 
 setup() {
   load 'test_helper'
@@ -24,7 +24,7 @@ teardown() {
 
 # _rows — the lister's JSON for CONTAINER through plans.js, as the rows of its first group.
 _rows() {
-  "$REPO_ROOT/ai/bin/workspace-list" --repo-dir "$CONTAINER/main" --json > "$BATS_TEST_TMPDIR/list.json"
+  "$REPO_ROOT/ai/bin/plans" list --repo-dir "$CONTAINER/main" --json > "$BATS_TEST_TMPDIR/list.json"
   run node --input-type=module -e "
     import * as p from '$REPO_ROOT/ai/herdr/app/mods/_lib/plans.js';
     import { readFileSync } from 'node:fs';

@@ -1,0 +1,71 @@
+#!/usr/bin/env bash
+# Bring plan and spec status up to date from GitHub, in every registered repo.
+#
+# Usage: sync-plans
+#
+# Called by otto-workbench-maintenance on the timer, before sweep-worktrees: the sweep can
+# remove the only registered worktree of a repo whose PR just merged.
+# Runs `plans sync --all --apply --quiet --count`, which moves a document to
+# shipped or in-progress only when its branch's pull requests settle it, and
+# copies the original aside first (see `plans sync --help`).
+#
+# The step needs the `plans` command the ai component installs. A machine
+# without it never asked for plan syncing, so the step is skipped silently
+# rather than warned about on every cycle.
+#
+# Exit codes:
+#   0  Always. `plans sync` exits 75 when it stopped early (a rate limit, a
+#      missing or unauthenticated gh, a timeout): logged as "stopped early,
+#      next cycle". Any other non-zero is logged as a warning. Neither fails
+#      the maintenance run.
+#
+# Env:
+#   PLANS_BIN  — override the plans path (default: $LOCAL_BIN_DIR/plans)
+#
+# Stdout:
+#   workspaces=<W> docs_updated=<U> docs_ambiguous=<A> docs_conflicts=<C> docs_failed=<F>
+#   Nothing when the step is skipped or `plans sync` printed no counts.
+
+set -e
+
+usage() {
+  cat <<'EOF'
+Usage: sync-plans
+
+Run plans sync --all --apply --quiet --count, so a plan or spec whose pull
+request has merged is marked shipped without an agent remembering to.
+
+Prints the one counts line plans sync prints on stdout, or nothing when the
+plans command is not installed. Each change, ambiguity and failure is a line
+on stderr. Always exits 0.
+
+Env:
+  PLANS_BIN  override the plans path (default: $LOCAL_BIN_DIR/plans)
+EOF
+}
+
+[[ "${1:-}" == "-h" || "${1:-}" == "--help" ]] && { usage; exit 0; }
+
+_SELF="$(readlink "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")"
+_WB="$(cd "$(dirname "$_SELF")/../.." && pwd)"
+# shellcheck source=../../lib/constants.sh
+. "$_WB/lib/constants.sh"
+
+PLANS_BIN="${PLANS_BIN:-$LOCAL_BIN_DIR/plans}"
+
+log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" >&2; }
+
+[[ -x "$PLANS_BIN" ]] || exit 0
+
+# plans sync rewrites frontmatter through a sibling temp file and a rename, a
+# write that must not be killed midway, and it already stops on the first
+# rate limit or transport failure, so the run is not wrapped in a time bound.
+rc=0
+out="$("$PLANS_BIN" sync --all --apply --quiet --count)" || rc=$?
+case "$rc" in
+  0) ;;
+  75) log "plans sync stopped early, next cycle" ;;
+  *) log "WARNING: plans sync failed (exit $rc)" ;;
+esac
+[[ -z "$out" ]] || printf '%s\n' "$out"
+exit 0

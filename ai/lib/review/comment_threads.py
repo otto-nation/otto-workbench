@@ -261,6 +261,27 @@ def _fix_stage(stages, triage_result, report, toplevel, ctx, trail, *, verify, r
             verify=verify, resume=resume)
 
 
+class _FinishRefused(Exception):
+    """The finish stage ran and refused; it reports its own reason."""
+
+
+def _finish_stage(stages, ctx, report, trail, *, track, no_push_verify) -> bool:
+    """Finish announced as a stage; a refusal ends it `failed`, not `done`."""
+    try:
+        with stages.stage("Finish"):
+            _finish_or_refuse(ctx, report, trail, track, no_push_verify)
+    except _FinishRefused:
+        return False
+    return True
+
+
+def _finish_or_refuse(ctx, report, trail, track, no_push_verify) -> None:
+    if not review.closeout.finish_deferred_work(
+            ctx, report, trail=trail, track=track,
+            no_push_verify=no_push_verify):
+        raise _FinishRefused
+
+
 def run_threads(trail, args, ctx) -> int:
     repo = ctx.repo
     pr_number = ctx.pr_number
@@ -460,11 +481,8 @@ def run_threads(trail, args, ctx) -> int:
 
     if args.finish:
         track = TRACK_ALL if args.track_all else frozenset(args.track)
-        with stages.stage("Finish"):
-            finished = review.closeout.finish_deferred_work(
-                ctx, report, trail=trail, track=track,
-                no_push_verify=args.no_push_verify)
-        if not finished:
+        if not _finish_stage(stages, ctx, report, trail, track=track,
+                             no_push_verify=args.no_push_verify):
             return 1
 
     bare_finish = args.finish and not args.triage

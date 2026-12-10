@@ -9816,7 +9816,12 @@ leaves that file untouched and says why. A
 file is replaced atomically, keeping its mode. A sentinel branch (`not-created`, `n/a`) names
 no branch and would match every draft, so it is refused rather than searched for.
 
-Public: `Edit`, `Outcome`, `Update`, `set_fields`, `validate`, `replace_text`.
+A rewrite that keeps the original first copies it under the state root's `workspace-backup/`, in the
+layout `backup_dir` names, because the workspace is outside every checkout and git cannot give it back.
+Every command that replaces a document and keeps the original uses these helpers, so a backup is found the same way whichever wrote it.
+
+Public: `Edit`, `Outcome`, `Update`, `set_fields`, `validate`, `replace_text`, `BACKUP_DIRNAME`,
+`backup_stamp`, `backup_dir`, `backup_file`.
 
 ## Command entry points
 

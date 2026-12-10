@@ -19,7 +19,6 @@ Public: `Outcome`, `Result`, `init_container`.
 
 from __future__ import annotations
 
-import shutil
 from dataclasses import dataclass
 from enum import Enum
 from pathlib import Path
@@ -112,7 +111,7 @@ def _one(doc: workspace.listing.Doc, specs: frozenset[str], backup_dir: Path | N
     home = backup_dir / doc.kind.value
     saved = (home / core.workspace_docs.ARCHIVE_DIRNAME if doc.archived else home) / path.name
     try:
-        _backup(path, saved)
+        workspace.update.backup_file(path, saved)
     except OSError as exc:
         return Result(doc.repo, doc.kind, doc.path, Outcome.REFUSED, proposal, f"cannot back up: {exc}", True)
     try:
@@ -136,10 +135,3 @@ def _with_block(original: str, proposal: workspace.legacy.Proposal) -> str:
     block = eol.join([delimiter, *fields, delimiter]) + eol + eol
     return bom + block + body
 
-
-def _backup(path: Path, dest: Path) -> None:
-    """Copy *path* to *dest*, refusing to replace a copy already there."""
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    if dest.exists():
-        raise FileExistsError(f"{dest} already exists")
-    shutil.copy2(path, dest)

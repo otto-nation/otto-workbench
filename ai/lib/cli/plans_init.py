@@ -27,22 +27,19 @@ Exit codes: 0 done (including nothing to do); 1 a document was refused for its c
 from __future__ import annotations
 
 import argparse
-import hashlib
 import sys
 from collections import Counter
-from datetime import datetime, timezone
 from pathlib import Path
 
 import config.workbench_projects
 import core.version
-import core.workbench_paths
 import core.workspace_docs
 import workspace.init
 import workspace.listing
+import workspace.update
 from core.exit_codes import ExitCode
 
 SCRIPT = "plans init"
-BACKUP_DIRNAME = "workspace-backup"
 _QUOTE_WIDTH = 60
 
 
@@ -61,16 +58,6 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--quiet", action="store_true",
                         help="print only refusals and one summary line, and nothing when there is nothing to do")
     return parser
-
-
-def _stamp() -> str:
-    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
-
-
-def _backup_key(container: Path) -> str:
-    """A directory name for *container* that two same-named containers do not share."""
-    digest = hashlib.sha256(str(container.resolve()).encode()).hexdigest()[:8]
-    return f"{container.name}-{digest}"
 
 
 def _name(result: workspace.init.Result) -> str:
@@ -122,13 +109,13 @@ def main(argv: list[str] | None = None) -> int:
         return ExitCode.OK
     if args.repo_dir and not Path(args.repo_dir).is_dir():
         parser.error(f"--repo-dir {args.repo_dir}: not a directory")
-    stamp = _stamp()
+    stamp = workspace.update.backup_stamp()
     results: list[workspace.init.Result] = []
     backups: list[Path] = []
     for container in _containers(args):
         backup = None
         if args.apply:
-            backup = core.workbench_paths.state_dir() / BACKUP_DIRNAME / _backup_key(container) / stamp
+            backup = workspace.update.backup_dir(container, stamp)
         found = workspace.init.init_container(container, backup)
         results.extend(found)
         if backup is not None and any(r.outcome is workspace.init.Outcome.ADDED for r in found):

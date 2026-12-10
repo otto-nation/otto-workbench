@@ -603,3 +603,12 @@ exit 1
 """)
     assert gh.client.repo_slug() == ""
     assert len(no_sleep) == gh.client.RATE_LIMIT_LADDER.attempts - 1
+
+
+@pytest.mark.parametrize("said", ["gh auth login", "Authentication failed", "HTTP 401: Bad credentials"])
+def test_auth_failure_markers_match_whatever_the_case(said):
+    assert gh.client.AUTH_FAILURE_RE.search(said)
+
+
+def test_auth_failure_markers_do_not_match_a_server_error():
+    assert not gh.client.AUTH_FAILURE_RE.search("gh: Server Error (HTTP 502)")

@@ -352,7 +352,7 @@ def test_backup_dirs_of_same_named_containers_differ(tmp_path):
     a, b = tmp_path / "x" / "proj", tmp_path / "y" / "proj"
     a.mkdir(parents=True)
     b.mkdir(parents=True)
-    assert cli.plans_init._backup_key(a) != cli.plans_init._backup_key(b)
+    assert workspace.update.backup_dir(a, "s") != workspace.update.backup_dir(b, "s")
 
 
 def test_negated_done_words_and_a_later_spec_line():
@@ -375,3 +375,10 @@ def test_the_command_exits_75_for_a_retryable_refusal_and_1_for_a_content_refusa
     content = cli.plans_init.main(args)
 
     assert (retry, content) == (75, 1)
+
+
+def test_backup_dir_names_relative_container_by_resolved_name(tmp_path, monkeypatch):
+    (tmp_path / "repo").mkdir()
+    monkeypatch.chdir(tmp_path / "repo")
+    assert workspace.update.backup_dir(Path("."), "s").parent.name.startswith("repo-")
+

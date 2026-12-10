@@ -270,8 +270,10 @@ AGENTS_SKILLS_DIR="$HOME/.agents/skills"
 PI_HOME="$HOME/.pi"
 PI_AGENT_DIR="$PI_HOME/agent"
 PI_SETTINGS_FILE="$PI_AGENT_DIR/settings.json"
-# Pi's managed installer puts its launcher here (macOS); on Linux it is in
-# LOCAL_BIN_DIR instead.
+# Pi's managed installer puts its launcher here and links it into LOCAL_BIN_DIR.
+# step_pi_entrypoint removes that link, because LOCAL_BIN_DIR is first on PATH
+# and the link would shadow a repo's mise pin; this directory stays on PATH
+# behind mise's shims.
 PI_BIN_DIR="$PI_AGENT_DIR/bin"
 PI_LEGACY_SETTINGS_FILE="$PI_HOME/settings.json"
 # Pi's global context file — the one-file counterpart to Claude Code's
@@ -286,9 +288,9 @@ PI_EXTENSIONS_DIR="$PI_AGENT_DIR/extensions"
 # Pi's own installer, which step_install_pi pipes to bash. It runs
 # `npm install -g` into npm's global prefix, so the launcher it produces is
 # `$(npm prefix -g)/bin/pi` — /opt/homebrew/bin/pi wherever Node came from
-# Homebrew. A self-managed root under ~/.pi with its launcher linked into
-# ~/.local/bin is reached only under PI_EXPERIMENTAL=1, which the workbench
-# does not set. There is no fixed path to test the install by name, and no need
+# Homebrew. Where a self-managed root under ~/.pi is used instead, its launcher
+# is $PI_BIN_DIR/pi, linked into ~/.local/bin (which step_pi_entrypoint
+# removes). There is no fixed path to test the install by name, and no need
 # for one: `pi update` reads the install method off the copy it is running from
 # and handles the npm one natively.
 PI_INSTALL_URL="https://pi.dev/install.sh"

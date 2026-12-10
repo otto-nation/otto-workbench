@@ -113,7 +113,8 @@ install_cask() {
 # install_via_installer CMD URL LABEL — installs LABEL by running the vendor's
 # own install script at URL, announcing it as LABEL and returning non-zero with
 # a pointer to URL when curl is missing or the installer fails. The install is
-# skipped when CMD is already in PATH.
+# skipped when CMD is already runnable from PATH (see _cmd_runnable: a mise shim
+# with no version behind it does not count).
 #
 # The counterpart to install_cask for a tool whose artifact is a bare
 # executable: the installer's curl download carries no com.apple.quarantine
@@ -130,7 +131,11 @@ install_cask() {
 # a fixed target, and cover it with a test at the same time.
 install_via_installer() {
   local cmd="$1" url="$2" label="$3"
-  if command -v "$cmd" >/dev/null 2>&1; then
+  # Runnable, not merely resolvable: a repo that pins the tool through mise
+  # leaves a shim with no global version, which `command -v` finds and which
+  # then fails everywhere outside that repo. Counting it as installed would
+  # leave the machine with no global copy at all.
+  if _cmd_runnable "$cmd"; then
     success "$label already installed"
     return
   fi

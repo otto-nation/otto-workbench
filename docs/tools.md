@@ -1100,6 +1100,7 @@ Exit codes: `0` ok · `1` failure · `2` usage · `75` tempfail · `130` cancell
 | `--skip-user-verification` | Skip the PR-ownership check when --self is given a PR ref. |
 | `--force` | Skip stale-review and pending-review prompts; not with --recover. Also overrides supersession; prefer --force-superseded. |
 | `--force-superseded` | Review even when the branch looks superseded. |
+| `--full-review` | Review the whole PR and ignore the prior review, even when one exists on an earlier commit. A PR run's --force stays incremental; a self-review's --force already implies this. |
 | `--no-holistic` | Skip the holistic scan phase. |
 | `--no-scout` | Skip the scout phase. |
 | `--no-group` | Skip the group review phase. |
@@ -1239,6 +1240,7 @@ Exit codes: `0` ok · `1` failure · `2` usage — writes nothing remotely; [con
 | `--focus` `<text>` | An area the review must cover (repeatable; each text at most 4096 bytes; at most 5 texts). |
 | `--focus-file` `<path>` | A file whose contents are a focus area (repeatable; each file at most 4096 bytes; at most 5 texts). |
 | `--json` | Print the expanded focus as JSON. |
+| `--out` `<file>` | Write the JSON to FILE atomically instead of printing it. |
 
 Exit codes: `0` ok · `1` failure · `2` usage — writes nothing remotely; [contract](ai-automation.md#pr-focus-contract)
 
@@ -1484,6 +1486,7 @@ resolution, model selection, and Vertex quota preflight are in
 | `--skip-user-verification` | Skip the PR-ownership check when --self is given a PR ref. |
 | `--force` | Skip stale-review and pending-review prompts; not with --recover. Also overrides supersession; prefer --force-superseded. |
 | `--force-superseded` | Review even when the branch looks superseded. |
+| `--full-review` | Review the whole PR and ignore the prior review, even when one exists on an earlier commit. A PR run's --force stays incremental; a self-review's --force already implies this. |
 | `--recover` | Finish a review whose agents failed, at the commit it started from. |
 | `--no-holistic` | Skip the holistic scan phase. |
 | `--no-scout` | Skip the scout phase. |

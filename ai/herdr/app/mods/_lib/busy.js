@@ -78,9 +78,9 @@ function matchRepo(labels, repo) {
   return parsed;
 }
 
-// withRunning treats every busyMap entry as a live review. Session commands
-// share otto.pr but must not flip the PR into "Review running".
-const NOT_REVIEWING = new Set(['batch-fix']);
+// withRunning treats every busyMap entry as a live review. Session commands and the Focus
+// expansion share otto.pr but must not flip the PR into "Review running".
+const NOT_REVIEWING = new Set(['batch-fix', 'focus']);
 
 export function busyMap(entries, repo) {
   const out = new Map();

@@ -1,5 +1,5 @@
 // The board page: state, the event stream, and one render() for everything.
-import { events, getJson, postJson, q } from './api.js';
+import { events, getJson, postJson, q, reviewUrl } from './api.js';
 import { h, keepScroll, status, badge } from './dom.js';
 import { loadUi, saveUi } from './prefs.js';
 import { renderBoard, renderSections } from './board_view.js';
@@ -15,11 +15,12 @@ import { cardId } from '../../app/mods/_lib/scope.js';
 import { patchRows } from '../../app/mods/_lib/diff.js';
 import { MONO } from '../../app/mods/_lib/tokens.js';
 import { relativeTime, runKey, readingKeyOf, historyRows, toggleHistory } from '../../app/mods/_lib/history.js';
+import { STARTS_REVIEW } from '../../app/mods/_lib/actions.js';
 import { applyOverlay, overlayAfter, reconcileOverlay } from '../../app/mods/_lib/board_overlay.js';
 
 const $ = (s) => document.querySelector(s);
 const freshDetail = () => ({ tab: 'review', openKey: null, historyOpen: false, bodies: new Map(), files: null, openFile: null, diff: null, slots: null, act: freshAct() });
-const S = { ui: loadUi(), snap: null, sel: null, collapsed: new Set(['landed', 'merged']), refreshing: false, loadSince: null, detail: freshDetail(), overlay: {}, fetching: new Set() };
+const S = { ui: loadUi(), snap: null, sel: null, collapsed: new Set(['landed', 'merged']), refreshing: null, loadSince: null, detail: freshDetail(), overlay: {}, fetching: new Set() };
 // Later phases register here: detailSlots (Phase 2/3/4), onBoard, onRun (Phase 2), headExtra, cardItem and
 // boardOverride (Phase 4: the Batch page replaces the Mine board).
 export const hooks = { detailSlots: null, onBoard: [], headExtra: null, cardItem: null, boardOverride: null };
@@ -29,14 +30,14 @@ const selectedPr = () => (S.sel ? paintedPrs().find((p) => cardId(p) === S.sel) 
 
 const STREAM = {
   board: (snap) => {
-    S.snap = snap; if (!snap.refreshing) S.refreshing = false;
+    S.snap = snap; settleRefresh(snap.refreshing);
     reconcileOverlay(S.overlay, snap.prs);
     const busy = loadState(snap.repoStates).busy;
     if (busy && S.loadSince == null) { S.loadSince = Date.now(); setTimeout(render, LOAD_DELAY_MS); }
     else if (!busy) S.loadSince = null;
     for (const fn of hooks.onBoard) fn(snap, S); render();
   },
-  status: (st) => { if (S.snap) Object.assign(S.snap, st); if (!st.refreshing) S.refreshing = false; render(); },
+  status: (st) => { if (S.snap) Object.assign(S.snap, st); settleRefresh(st.refreshing); render(); },
 };
 
 function setUi(ui) {
@@ -105,9 +106,12 @@ async function loadRunBody(pr, key) {
   const wasFail = cached?.ok === false;
   if (!wasFail) S.detail.bodies.set(key, null);
   S.fetching.add(key);
-  const stamp = (pr.reviewRuns ?? []).map((r) => r.run).find((r) => r && runKey(r) === key)?.stamp ?? '';
-  try { S.detail.bodies.set(key, await getJson(`/api/review?${q({ repo: pr.repoSlug, number: pr.number, stamp })}`)); }
-  catch (err) { S.detail.bodies.set(key, { ok: false, error: { message: err.message } }); }
+  const run = (pr.reviewRuns ?? []).map((r) => r.run).find((r) => r && runKey(r) === key);
+  try {
+    // A key no run on the card holds asks for nothing: a blank (machine, stamp) would name the live run here.
+    if (!run) throw new Error('that run is no longer on this PR');
+    S.detail.bodies.set(key, await getJson(reviewUrl(pr, run)));
+  } catch (err) { S.detail.bodies.set(key, { ok: false, error: { message: err.message } }); }
   S.fetching.delete(key);
   if (wasFail && S.detail.bodies.get(key)?.ok === false) return;
   render();
@@ -137,15 +141,15 @@ function setAct(patch) {
 
 // The server runs the rule again and refuses what is not offered; its reason is what the reader sees.
 async function runAction(pr, action, confirmed = false) {
-  setAct({ busy: true, confirm: null, sheet: false });
+  setAct({ busy: true, confirm: null });
   try {
     await postJson('/api/action', { repo: pr.repoSlug, number: pr.number, id: action.id, confirmed, focus: S.detail.act.focus });
-    if (action.id === 'review' || action.id === 'rerun') {
+    if (STARTS_REVIEW.has(action.id)) {
       overlayAfter({ overlay: S.overlay, action: 'start', pr });
     }
     toast(`${action.label} started`, 'pass');
   } catch (err) {
-    if (action.id === 'review' || action.id === 'rerun') {
+    if (STARTS_REVIEW.has(action.id)) {
       overlayAfter({ overlay: S.overlay, action: 'fail', pr });
     }
     toast(err.message, 'fail');
@@ -154,17 +158,33 @@ async function runAction(pr, action, confirmed = false) {
 }
 
 hooks.detailSlots = (pr, st) => actionSlots(pr, st.detail.act, {
-  onRun: (a) => (a.confirm ? setAct({ confirm: a, sheet: false }) : runAction(pr, a)),
+  onRun: (a) => (a.confirm ? setAct({ confirm: a }) : runAction(pr, a)),
   onConfirm: (a) => runAction(pr, a, true),
   onCancel: () => setAct({ confirm: null }),
-  onSheet: (open) => setAct({ sheet: open }),
   onFocus: (text) => { S.detail.act.focus = text; },
 });
 
+// A click holds `S.refreshing` until a snapshot says the manual pull is over. `snapshot.refreshing`
+// is true only for a manual pull (server/board.js), from the click's arrival to its end, so a false one
+// means "over" only when it was produced after the server took the click: either an earlier snapshot
+// showed it running, or the POST has been answered (`acked`). Anything else is a background pull's
+// snapshot sent before the click landed, and clearing on it would stop the spinner at once.
+function settleRefresh(running) {
+  const r = S.refreshing;
+  if (!r) return;
+  if (running) r.running = true;
+  else if (r.running || r.acked) S.refreshing = null;
+}
+
 function refreshNow() {
-  S.refreshing = true;
+  if (S.refreshing) return;
+  const mine = { running: false, acked: false };
+  S.refreshing = mine;
+  const asked = postJson('/api/refresh')
+    .then(() => { mine.acked = true; })
+    .catch((err) => { if (S.refreshing === mine) S.refreshing = null; toast(err.message, 'fail'); render(); });
   render();
-  postJson('/api/refresh').catch((err) => { S.refreshing = false; toast(err.message, 'fail'); render(); });
+  return asked;
 }
 
 function renderErrors(errors, now) {
@@ -186,26 +206,28 @@ function renderUpdate() {
     h('button', { class: 'btn', onclick: () => location.reload() }, 'Reload'))] : []));
 }
 
+// The Refresh button spins for this page's own click, or for a manual pull any page started.
+function renderRefresh() {
+  const refreshing = Boolean(S.refreshing) || Boolean(S.snap?.refreshing);
+  $('#refresh').classList.toggle('spinning', refreshing);
+  $('#refresh').disabled = refreshing;
+  $('#refresh').title = refreshing ? 'Refreshing…' : 'Refresh';
+}
+
 export function render() {
   const now = Date.now();
   renderUpdate();
+  renderRefresh();
   const model = boardModel(S.snap ? { ...S.snap, prs: paintedPrs() } : S.snap, S.ui);
   for (const b of document.querySelectorAll('#tabSeg button')) {
     b.classList.toggle('on', b.dataset.tab === S.ui.tab);
     b.setAttribute('aria-selected', b.dataset.tab === S.ui.tab ? 'true' : 'false');
   }
   renderFilterBar($('#filters'), model.bar, { onAction: (a) => setUi(toggleFilter(S.ui, a)) });
-  $('#mfilters').textContent = 'Filters';
-  $('#mfilters').title = model.filterCount ? `${model.filterCount} filters on` : 'No filters on';
-  $('#mfstate').textContent = model.filterCount ? `${model.filterCount} on` : '';
   renderErrors(S.snap?.errors ?? [], now);
   renderLoad({ head: $('#headStatus'), strip: $('#loadStrip'), bar: $('#loadProgress') },
     loadState(S.snap?.repoStates, { since: S.loadSince, now }));
   $('#headExtra').replaceChildren(...(hooks.headExtra ? [hooks.headExtra(S)].flat().filter(Boolean) : []));
-  const refreshing = S.refreshing || Boolean(S.snap?.refreshing);
-  $('#refresh').classList.toggle('spinning', refreshing);
-  $('#refresh').disabled = refreshing;
-  $('#refresh').title = refreshing ? 'Refreshing…' : 'Refresh';
   $('#updated').textContent = S.snap?.updatedAt ? `updated ${relativeTime(new Date(S.snap.updatedAt).toISOString(), now)}` : '';
   const compact = viewOf(window.innerWidth) === 'compact';
   keepScroll(document.body, () => {
@@ -229,7 +251,7 @@ export function render() {
     }
     if (pr && S.detail.tab === 'files') loadFiles(pr);
     S.detail.slots = pr && hooks.detailSlots ? hooks.detailSlots(pr, S) : null;
-    renderDetail($('#detail'), pr, { ...S.detail, now }, {
+    renderDetail($('#detail'), pr, { ...S.detail, now, name: S.snap?.name }, {
       onClose: () => { location.hash = ''; },
       onTab: (tab) => { S.detail.tab = tab; S.detail.openFile = null; S.detail.diff = null; render(); },
       onToggleHistory: () => {
@@ -249,7 +271,6 @@ export function render() {
 
 function boot() {
   $('#tabSeg').addEventListener('click', (e) => { const t = e.target.closest('[data-tab]'); if (t) setUi({ ...S.ui, tab: t.dataset.tab }); });
-  $('#mfilters').addEventListener('click', () => $('#filters').classList.toggle('open'));
   $('#refresh').addEventListener('click', refreshNow);
   $('#themeBtn').addEventListener('click', () => { setUi({ ...S.ui, theme: { auto: 'light', light: 'dark', dark: 'auto' }[S.ui.theme] }); applyTheme(); });
   matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);

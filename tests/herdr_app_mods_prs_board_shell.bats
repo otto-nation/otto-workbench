@@ -143,3 +143,41 @@ teardown() { common_teardown; }
   [ "$status" -eq 0 ]
   jq -e '.hasBack == true and .hits == ["prs"] and .lonely == false and .backW == .h' <<<"$output"
 }
+
+@test "split detail is a framed window on the surface; the list side is tinted hover; board and rail alike" {
+  _host "
+    const { pane } = await import(M + '/_ui/ui.js');
+    const { RADIUS, SP } = await import(M + '/_lib/tokens.js');
+    const { default: PrsBoard } = await import(M + '/board_view.js');
+    H.theme = () => ({ surface: 'SURF', hover: 'HOVR', input: 'OUTL', border: 'HAIR', background: 'CANV' });
+    const pr = { repoSlug: 'a/b', number: 1, title: 't' };
+    const shot = (width) => {
+      const b = new PrsBoard();
+      b.init({}, fakeCx().cx);
+      b.size = { width, height: 800 };
+      b.selectedId = 'pr-a/b#1';
+      b.selectedPr = pr;
+      b.stateView = () => ({
+        prs: [pr], repoStates: [], repos: 1, errors: [], loading: false, me: '',
+        slug: 'a/b', repoSlugs: ['a/b'],
+      });
+      b.detailView = () => pane('prs-detail');
+      b.workflows.show = () => {};
+      globalThis.__gpuiRecord = [];
+      b.render(fakeCx().cx);
+      const rec = globalThis.__gpuiRecord;
+      const frame = rec.find((e) => e.id === 'prs-detail-frame');
+      const detail = rec.find((e) => e.id === 'prs-detail');
+      const holds = (e, x) => e.children.some((c) => c?.__el === x);
+      const inset = rec.find((e) => holds(e, frame));
+      const row = rec.find((e) => holds(e, inset));
+      return {
+        inset: inset?.p, frameBg: frame?.bg, frameBorder: frame?.border_color, frameRadius: frame?.rounded,
+        detailInFrame: holds(frame, detail), detailBg: detail?.bg,
+        listTint: row?.children[0]?.__el?.bg, listFirst: row?.children.findIndex((c) => c?.__el === inset) > 0,
+      };
+    };
+    out({ board: shot(800), rail: shot(400), card: RADIUS.card, sm: SP.sm });"
+  [ "$status" -eq 0 ]
+  jq -e '.card as $r | .sm as $sm | [.board, .rail] | all(.inset == $sm and .frameBg == "SURF" and .frameBorder == "OUTL" and .frameRadius == $r and .detailInFrame == true and .detailBg == "SURF" and .listTint == "HOVR" and .listFirst == true)' <<<"$output"
+}

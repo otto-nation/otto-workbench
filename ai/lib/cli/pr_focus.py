@@ -17,6 +17,7 @@ import core.command_contract
 import core.errors
 import core.log
 import core.report
+import core.serde
 import core.trail
 import gh.client
 import pr.context
@@ -34,25 +35,27 @@ SCHEMA_VERSION = 1
 CONTRACT = core.command_contract.CommandContract(
     summary=(
         "Expand a terse review focus into a thorough prompt (JSON). "
-        "Requires --json and one --focus / --focus-file. "
+        "Requires --json and one --focus / --focus-file; --out FILE writes the "
+        "document to FILE instead of stdout. "
         "--repo-dir and --pr are global flags."
     ),
     groups=(
         core.command_contract.FlagGroup("Steering", ("--focus", "--focus-file")),
-        core.command_contract.FlagGroup("Output", ("--json",)),
+        core.command_contract.FlagGroup("Output", ("--json", "--out")),
     ),
     remote_effects=(),
     exits=(
         core.command_contract.ExitOutcome(
-            ExitCode.OK, "the expanded focus printed"),
+            ExitCode.OK, "the expanded focus printed, or written to --out"),
         core.command_contract.ExitOutcome(
             ExitCode.FAILURE,
-            "GitHub or git metadata could not be read, or expansion failed",
+            "GitHub or git metadata could not be read, expansion failed, or "
+            "--out could not be written (nothing is left at --out)",
         ),
         core.command_contract.ExitOutcome(
             ExitCode.USAGE,
-            "no --json, not exactly one --focus / --focus-file, or the "
-            "focus text is empty, oversized or unreadable",
+            "no --json, not exactly one --focus / --focus-file, a blank "
+            "--out, or the focus text is empty, oversized or unreadable",
         ),
     ),
     examples=(
@@ -70,8 +73,10 @@ CONTRACT = core.command_contract.CommandContract(
     ),
     notes=(
         "Writes nothing remotely. --repo-dir and --pr are global flags. "
-        "stdout is {schema, focus, model}. Fail-closed: unusable model "
-        "output is an error, not the raw text.",
+        "stdout is {schema, focus, model}; with --out that document goes to "
+        "FILE (a sibling temp file, then an atomic replace) and stdout stays "
+        "empty. Fail-closed: unusable model output is an error, not the raw "
+        "text, and a failed run writes nothing to FILE.",
     ),
 )
 
@@ -86,6 +91,10 @@ def build_parser() -> ToolParser:
     parser.add_argument(
         "--json", action="store_true",
         help="Print the expanded focus as JSON",
+    )
+    parser.add_argument(
+        "--out", metavar="FILE", default=None,
+        help="Write the JSON to FILE atomically instead of printing it",
     )
     return parser
 
@@ -140,6 +149,11 @@ def cmd_focus(
     if not args.json:
         core.log.error(f"{SCRIPT} needs --json")
         return EXIT_USAGE
+    # Before any work: a blank path would otherwise surface only at the write,
+    # after the model call has been paid for.
+    if args.out is not None and not args.out.strip():
+        core.log.error(f"{SCRIPT} needs a non-empty --out path")
+        return EXIT_USAGE
     try:
         texts = review.focus.operator_texts(args)
         if len(texts) != 1:
@@ -175,12 +189,17 @@ def cmd_focus(
     except (config.workbench_config.ConfigError, core.errors.OperatorError) as exc:
         core.log.error(str(exc))
         return ExitCode.FAILURE
-    core.report.emit_json(
-        {
-            "schema": SCHEMA_VERSION,
-            "focus": expanded.text,
-            "model": expanded.model,
-        },
-        compact=True,
-    )
+    document = {
+        "schema": SCHEMA_VERSION,
+        "focus": expanded.text,
+        "model": expanded.model,
+    }
+    if args.out is None:
+        core.report.emit_json(document, compact=True)
+        return 0
+    try:
+        core.serde.write_json(Path(args.out), document)
+    except OSError as exc:
+        core.log.error(f"{SCRIPT} could not write --out {args.out}: {exc.strerror or exc}")
+        return ExitCode.FAILURE
     return 0

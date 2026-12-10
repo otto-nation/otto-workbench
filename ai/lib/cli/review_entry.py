@@ -128,7 +128,7 @@ CONTRACT = core.command_contract.CommandContract(
         core.command_contract.FlagGroup(
             "Publish", ("--no-post", "--force")),
         core.command_contract.FlagGroup(
-            "Overrides", ("--force-superseded",)),
+            "Overrides", ("--force-superseded", "--full-review")),
         core.command_contract.FlagGroup(
             "Fix", ("--fix", "--push", "--track")),
         core.command_contract.FlagGroup(
@@ -180,7 +180,7 @@ CONTRACT = core.command_contract.CommandContract(
         core.command_contract.ExitOutcome(
             ExitCode.FAILURE,
             "flag conflicts (--fix without --self, --push without "
-            "--fix, --recover with --force, --no-post with --post, "
+            "--fix, --recover with --force or --full-review, --no-post with --post, "
             "--track with a mode or without --self); no target; a "
             "removed subcommand; bad --focus; --expand-focus without --focus; unresolvable --base; "
             "every agent failed; no PR/review file for a mode; --publish "
@@ -238,6 +238,9 @@ CONTRACT = core.command_contract.CommandContract(
         "publishing it as a comment; --no-post skips both. --force skips the "
         "stale/pending prompts, not the post prompts. `--force` still "
         "overrides supersession; prefer `--force-superseded`.",
+        "`--full-review` reviews the whole PR and ignores the prior review "
+        "(a re-review is otherwise incremental from it). `--force` does not "
+        "imply it on a PR run; on `--self` it does.",
         "A self-review files no GitHub review.",
     ),
 )
@@ -274,6 +277,11 @@ def build_parser() -> argparse.ArgumentParser:
                              "Also overrides supersession; prefer --force-superseded")
     parser.add_argument("--force-superseded", action="store_true",
                         help="Review even when the branch looks superseded")
+    parser.add_argument("--full-review", action="store_true",
+                        help="Review the whole PR and ignore the prior review, even "
+                             "when one exists on an earlier commit. A PR run's "
+                             "--force stays incremental; a self-review's --force "
+                             "already implies this")
     parser.add_argument("--recover", action="store_true",
                         help="Finish a review whose agents failed, at the commit it started from")
     add_phase_skip_flags(parser)
@@ -355,6 +363,7 @@ def _flags(args, argv: list[str], generator_version: str) -> review.run.ReviewFl
         recover=getattr(args, "recover", False),
         force=args.force,
         force_superseded=getattr(args, "force_superseded", False),
+        full_review=getattr(args, "full_review", False),
         fix=args.fix,
         may_publish=args.post or args.push,
         no_post=args.no_post,
@@ -701,6 +710,11 @@ def _main_body(parsed, argv: list[str], json_stdout_fd: int | None) -> int:
 
     if parsed.recover and parsed.force:
         core.log.error("--recover and --force are mutually exclusive")
+        return 1
+
+    # A full review replaces the prior run; `--recover` finishes it.
+    if parsed.recover and parsed.full_review:
+        core.log.error("--recover and --full-review are mutually exclusive")
         return 1
 
     # Above the --self dispatch rather than below it: the two flags contradict

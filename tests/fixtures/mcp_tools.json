@@ -558,21 +558,21 @@
       "focus"
     ],
     "_script": "ai/bin/pr",
-    "description": "pr focus: Expand a terse review focus into a thorough prompt (JSON)\n\nExpand a terse review focus into a thorough prompt (JSON). Requires --json and one --focus / --focus-file. --repo-dir and --pr are global flags.",
+    "description": "pr focus: Expand a terse review focus into a thorough prompt (JSON)\n\nExpand a terse review focus into a thorough prompt (JSON). Requires --json and one --focus / --focus-file; --out FILE writes the document to FILE instead of stdout. --repo-dir and --pr are global flags.",
     "exit_codes": [
       {
         "code": 0,
-        "meaning": "the expanded focus printed",
+        "meaning": "the expanded focus printed, or written to --out",
         "name": "ok"
       },
       {
         "code": 1,
-        "meaning": "GitHub or git metadata could not be read, or expansion failed",
+        "meaning": "GitHub or git metadata could not be read, expansion failed, or --out could not be written (nothing is left at --out)",
         "name": "failure"
       },
       {
         "code": 2,
-        "meaning": "no --json, not exactly one --focus / --focus-file, or the focus text is empty, oversized or unreadable",
+        "meaning": "no --json, not exactly one --focus / --focus-file, a blank --out, or the focus text is empty, oversized or unreadable",
         "name": "usage"
       }
     ],
@@ -597,6 +597,10 @@
           "default": false,
           "description": "Print the expanded focus as JSON",
           "type": "boolean"
+        },
+        "out": {
+          "description": "Write the JSON to FILE atomically instead of printing it",
+          "type": "string"
         },
         "pr": {
           "description": "PR number or URL",

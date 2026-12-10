@@ -425,16 +425,16 @@ competes with `job_start`/`run_in_background` as a way to spawn work.
   Agents say where they work: in an interactive Pi or Claude Code session, `report-agent-worktree` claims the reached worktree in `workbench-session.lock` (so the board locks its PR and unattended fix passes back off) and, inside a herdr terminal, labels the terminal `otto.worktree=<worktree>` when a tool call targets a worktree other than the session's own checkout (`git -C`, `--repo-dir`, `cd`, `wt switch`, an edited file), clearing both when a session starts.
   `sessions` lists pi and Claude Code sessions per machine (a `pi` or `claude` tag on each row; Claude rows carry the session's title, no TL;DR or PRs, and Open resumes them with `claude --resume`; Rename is pi's only) — active in the last 9 days with a brief, a name or a live process, plus older named and live ones — grouped by repo (every worktree of one repo shares a group): title, TL;DR, PRs, live RSS and idle, and a close-candidate mark for live sessions idle over 16 h and over 200 MB, sorted first. Open brings the live terminal forward or starts `pi --session` in its cwd; Close ends a live session's process (the file stays); Rename names a closed one; Copy ID puts the session id on the clipboard; Show older widens the window. The data is `pi-sessions list --json` (Claude sessions from `$CLAUDE_CONFIG_DIR`, else `~/.claude`), and pi's briefs come from the `session-brief` Pi extension ([extensions README](../ai/pi/extensions/README.md#session-brief)).
   The board refreshes every 3 minutes (remote review listings every 15 s), and the refresh icon at the right of its header pulls everything now. While the machine being polled is busy (1-minute load per core at 1.5, or 3), that machine's timer refreshes (the board and its batch listings) run every 2nd (or 4th) time instead of every time; the refresh icon never waits. Linux only: where `/proc/loadavg` is unreadable every timer runs. The Queue panel lists otto-queue on this computer and every remote (polled every 15 s while shown, refresh icon to pull now). Each row is titled by the entry's label, else a readable queue key, else the command with its path cut to the script name, with `#id · class · key`, a failing exit and any retry below; clicking a row expands its full command, cwd, timings and the last 80 lines of its log, and a live row's Cancel asks for a confirm.
-  The board has This/All spaces; Team shows others' PRs and Mine shows yours, never the same PR on both; Team, Mine and the Batch page share one filter bar: Show (Drafts per tab, hidden by default; Landed; Empty lanes; Hide bots on Team), Repo when there is a choice, Label, and Author on Team; each value is included or hidden; active filters are removable tags with Clear on the same row; lanes with no PRs are hidden unless Empty lanes is on; in All spaces a Repo group filters by repository; a click opens the PR (the herdr panel fills with it; fullscreen keeps the list beside it unless the PR is expanded, then the window is that PR; the web keeps the list) with the latest run as a card, a History toggle for the stack, a click into the review, and actions:
-  review, re-run, recover, post, dismiss, cancel, and watch. Each but cancel and watch runs
+  The board has This/All spaces; Team shows others' PRs and Mine shows yours, never the same PR on both; Team, Mine and the Batch page share one filter bar: Show (Drafts per tab, hidden by default; Landed; Empty lanes; Hide bots on Team), Repo when there is a choice, Label, and Author on Team; each value is included or hidden; active filters are removable tags with Clear on the same row; lanes with no PRs are hidden unless Empty lanes is on; in All spaces a Repo group filters by repository; a click opens the PR (the herdr panel fills with it; fullscreen keeps the list beside it unless the PR is expanded, then the window is that PR; the web keeps the list) with the latest run as a card, a History toggle for the stack (a PR open on several machines lists every machine's runs, the others tagged with their machine; a PR with no run reads "No reviews yet", or "Reviewed on GitHub or another machine" when GitHub shows your review), a click into the review (`← Reviews` returns to the stack), and actions:
+  review, re-run, force review (`pr review --force-superseded --full-review`, which reviews the whole PR whatever the prior review says; re-run stays incremental; offered when board `features` include `full-review`), recover, post, dismiss, cancel, and watch. Each but cancel and watch runs
   `pr review --pr N --repo-dir DIR` as a labelled `hc` terminal; watch shows the run output in the pane and can open it as a tab.
-  Files is an outline toggle that lists the PR's changed files (from `gh api …/pulls/N/files`, page 1 first then the rest in parallel) and shows a file's diff inline (first 1,500 lines); files marked `linguist-generated` in `.gitattributes` sort last and are left out of the header's file and line counts; Session checks the PR out with `wt switch pr:N` and selects, or opens, a space on that worktree (this machine only). Review is `pr review` with optional `--focus` (Expand / `--expand-focus` when board `features` include `focus-expand`); a click paints the next lane at once (`pendingLane`) until `pr board` confirms. On Team, Review Ready (an unposted run) outranks Needs My Review.
+  Files is an outline toggle that lists the PR's changed files (from `gh api …/pulls/N/files`, page 1 first then the rest in parallel) and shows a file's diff inline (first 1,500 lines); files marked `linguist-generated` in `.gitattributes` sort last and are left out of the header's file and line counts; Session checks the PR out with `wt switch pr:N` and selects, or opens, a space on that worktree (this machine only). Review is `pr review` with optional `--focus` (Expand / `--expand-focus` when board `features` include `focus-expand` and `focus-out`; Expand runs `pr focus --json --out FILE` in a background `hc` terminal with no deadline and a spinner, reads FILE only after the terminal exits 0, and kills it when the Focus is edited or the PR closed); a click paints the next lane at once (`pendingLane`) until `pr board` confirms. On Team, Review Ready (an unposted run) outranks Needs My Review.
   Mine's Batch button (with "running" beside it while runs are active) opens a Batch page: running runs with Log/Cancel/Kill, a Start form (your shown PRs by repo, under the shared filters, plus steps and AI and push options; it starts one `pr batch run` per repo), and recent runs to look back, where an expanded run offers Open trail when that run has a trail id; Cancel and Kill remain (`pr batch cancel`); a PR's detail header offers Open session only on Mine for its target (`pr target session`); cards show their batch state and a PR's detail has a Batch tab; run, step and item states are `_lib/batch.js` `runStatus`/`stepStatus` and `pr_status.js` `itemStatus`. Cards show state tags (Merged, In merge queue, Draft) top right and every problem as status text in any lane (× Conflicts, × CI failing, … CI running, · CI unknown, · CI loading, ! owed feedback, ! Changes requested), then a running review and the batch state; positive state (CI passing, Approved) shows only in a PR's detail, and every view reads `_lib/pr_status.js` `presentationOf` on `pr board`'s per-row `presentation`; a draft keeps its real CI. Status is fetched in concurrent batches. The web reads the same `pr board` document through the same `_lib` store and model, so it shows owed feedback and lanes as the app does, and publishes each repo as it loads. Owed (Has Comments) is read only while a view shows Mine and is on screen; until it lands the lane reads "Loading comments…", and a failed read shows its reason. The lanes and each lane's Batch shortcut are described in `ai/herdr/app/mods/AGENTS.md`. While repos load, after a second the header reads "… Loading N of M repos" over a thin progress line, a strip beside the filters marks each repo queued (·), loading (…), stale (!) or failed (×); the header's stale · age, failed or N failed is `_lib/load_state.js` `errorsStatus`, shared with the web, and lanes show static dashed placeholders until the first repo lands.
 - **PR board on the web** (`ai/herdr/web/`): the same board in a browser or on a phone, for the repos the
   agent's herdr-core terminals sit in. A Bun server (`bun ai/herdr/web/server/main.js`) reuses
   `ai/herdr/app/mods/_lib/` for every fetch and decision, binds `127.0.0.1`, and requires its access
   token (`PR_BOARD_TOKEN`) on every request but `GET /healthz`, `GET /login`, `GET /login.css` and
-  `POST /login`; sign in once at `/login` and the browser keeps a host-only session cookie. Review and post actions (action bar; on a phone a bar plus ••• sheet) go through `POST /api/action` (same gate; a GitHub post asks to confirm). `ai/herdr/web/bin/pr-board-release --out DIR --ref REF` assembles a
+  `POST /login`; sign in once at `/login` and the browser keeps a host-only session cookie. The filter bar is always drawn above the list, and the refresh icon spins from the click until that manual pull is done (a background pull shows only the load line). Review and post actions (one action bar at every width; on a phone its buttons sit two to a row) go through `POST /api/action` (same gate; a GitHub post asks to confirm). `ai/herdr/web/bin/pr-board-release --out DIR --ref REF` assembles a
   self-contained, offline-startable release tree (no dependencies; brand fonts vendored by `bin/local/sync-web-board-fonts`). Environment, routes, health, auth
   behaviour, tools and memory: [PR board deploy contract](#pr-board-deploy-contract).
 - `herdr-app` with no arguments opens the main window through `open -n` and returns, so the
@@ -714,7 +714,7 @@ keeps the next round from starting over:
   counts as reviewed; a later review still measures its delta from `head_sha`.
 - **Re-reviews do only new work.** Same-HEAD dirty files (including ones the
   last round read that have since been reverted) are incremental; `--force`
-  keeps the run full. New nits outside the delta are dropped; new nits inside
+  keeps the run full (on a PR run `--force` stays incremental; `--full-review` is the full one). New nits outside the delta are dropped; new nits inside
   it stay as `held_nits` until a full review. A prior decline on an unchanged
   file is restated without an agent. A sticky skip keeps a finding away from
   the fix agent while its anchor is unchanged — it does not settle it.
@@ -755,17 +755,17 @@ line gets one repair turn; a second miss is published that way with a warning.
 A re-review without `--focus` keeps the prior requested areas and stays
 incremental. A different `--focus` replaces them and runs full — that round
 has no change set. `--issue` puts the issue's link and body in the prompt,
-capped at 8 KB, and synthesis sees it. `pr review --expand-focus` expands `--focus` with `Phase.FOCUS` (`models.deep`); `pr focus --json` previews it.
+capped at 8 KB, and synthesis sees it. `pr review --expand-focus` expands `--focus` with `Phase.FOCUS` (`models.deep`); `pr focus --json` previews it (`--out FILE` writes the result atomically to FILE for a mod to read back).
 
 Module detail: [`review/focus.py`](ai-libraries.md#reviewfocuspy), [`review/focus_expand.py`](ai-libraries.md#reviewfocus_expandpy).
 
 ### When a re-review is independent of its prior
 
-A non-incremental run with a prior — same HEAD, a different `--focus`, or an
-unreachable prior SHA — is an independent full review. Prior findings are
-listed for continuity only, so IDs, sids and declines carry over; that
-review's checks are not evidence. The prior Summary and Agent Failures are
-never shown to a re-review.
+A non-incremental run with a prior — same HEAD, a different `--focus`, an
+unreachable prior SHA, `pr review --full-review` or `--self --force` — is an
+independent full review. Prior findings are listed for continuity only, so IDs,
+sids and declines carry over; that review's checks are not evidence. The prior
+Summary and Agent Failures are never shown to a re-review.
 
 Module detail: [`review/prompt.py`](ai-libraries.md#reviewpromptpy),
 [`review/prompt_prior.py`](ai-libraries.md#reviewprompt_priorpy).
@@ -1176,7 +1176,7 @@ Run the configured review agent on a PR, or handle a mode (--post an existing re
 | Code | Meaning | Next |
 |---|---|---|
 | `0` | review completed (a partial run included), --version printed, a mode succeeded, or --track drafted/filed |  |
-| `1` | flag conflicts (--fix without --self, --push without --fix, --recover with --force, --no-post with --post, --track with a mode or without --self); no target; a removed subcommand; bad --focus; --expand-focus without --focus; unresolvable --base; every agent failed; no PR/review file for a mode; --publish with no pending draft or a moved head; --post of a too-large draft; a mode with --fix; --fix on a drifted recover; owner boundary |  |
+| `1` | flag conflicts (--fix without --self, --push without --fix, --recover with --force or --full-review, --no-post with --post, --track with a mode or without --self); no target; a removed subcommand; bad --focus; --expand-focus without --focus; unresolvable --base; every agent failed; no PR/review file for a mode; --publish with no pending draft or a moved head; --post of a too-large draft; a mode with --fix; --fix on a drifted recover; owner boundary |  |
 | `2` | bad flags; --if-changed without --schema-version |  |
 | `4` | the branch looks superseded; refused before reviewing; JSON names override --force-superseded | `pr review --force-superseded … to review it anyway` |
 | `75` | another pr run holds this branch or checkout, or no otto-queue slot came in time; retry once it finishes |  |
@@ -1195,6 +1195,7 @@ Run the configured review agent on a PR, or handle a mode (--post an existing re
 > Slow or hung? A push that prints '⏱ still pushing <branch>' every minute is slow, not hung: git is waiting on the pre-push hook or the transfer, and the workbench never kills a push (WORKBENCH_PUSH_HEARTBEAT_SECS sets the interval). This repo's own hook bounds each captured step (WORKBENCH_PREPUSH_STEP_TIMEOUT) and names the step it killed. Use --no-verify only for a hook failure already understood (a flake, or a check the branch did not cause), or when pushing a merge commit — never because a push is slow.
 > Under `pr review`, `--post` names a mode that posts an existing review; the `review` binary's own `--post` (post after running) is not reachable through `pr`.
 > A plain PR run prompts before posting a draft and again before publishing it as a comment; --no-post skips both. --force skips the stale/pending prompts, not the post prompts. `--force` still overrides supersession; prefer `--force-superseded`.
+> `--full-review` reviews the whole PR and ignores the prior review (a re-review is otherwise incremental from it). `--force` does not imply it on a PR run; on `--self` it does.
 > A self-review files no GitHub review.
 
 #### pr comments contract
@@ -1432,7 +1433,7 @@ The PR board document (JSON). Requires the global --schema-version (the versions
 - `pr --schema-version 1 board --checkout ~/git/o/r/main --phase listing` — print the listing document
 - `pr --schema-version 1 board --checkout ~/git/o/r/main --phase status --prs 12,15` — status for named PRs
 
-> Writes nothing remotely. --schema-version is a global flag. complete is false for status --prs and owed (clients merge by (repo, number)). Clients hide a row whose effective team lane is landed. The full document carries features (this build's pr capabilities a board consumer drives; currently review-publish, batch-session, target-session, queue-lanes, cache-age and focus-expand).
+> Writes nothing remotely. --schema-version is a global flag. complete is false for status --prs and owed (clients merge by (repo, number)). Clients hide a row whose effective team lane is landed. The full document carries features (this build's pr capabilities a board consumer drives; currently review-publish, batch-session, target-session, queue-lanes, cache-age, focus-expand, full-review and focus-out).
 
 #### pr models contract
 
@@ -1459,7 +1460,7 @@ The models a phase can be set to (JSON). Requires --json; without it exits 2. --
 
 #### pr focus contract
 
-Expand a terse review focus into a thorough prompt (JSON). Requires --json and one --focus / --focus-file. --repo-dir and --pr are global flags.
+Expand a terse review focus into a thorough prompt (JSON). Requires --json and one --focus / --focus-file; --out FILE writes the document to FILE instead of stdout. --repo-dir and --pr are global flags.
 
 **Writes remotely:** nothing.
 
@@ -1467,9 +1468,9 @@ Expand a terse review focus into a thorough prompt (JSON). Requires --json and o
 
 | Code | Meaning | Next |
 |---|---|---|
-| `0` | the expanded focus printed |  |
-| `1` | GitHub or git metadata could not be read, or expansion failed |  |
-| `2` | no --json, not exactly one --focus / --focus-file, or the focus text is empty, oversized or unreadable |  |
+| `0` | the expanded focus printed, or written to --out |  |
+| `1` | GitHub or git metadata could not be read, expansion failed, or --out could not be written (nothing is left at --out) |  |
+| `2` | no --json, not exactly one --focus / --focus-file, a blank --out, or the focus text is empty, oversized or unreadable |  |
 
 **Examples**
 
@@ -1478,7 +1479,7 @@ Expand a terse review focus into a thorough prompt (JSON). Requires --json and o
 
 **JSON on stdout:** schema 1: focus, model
 
-> Writes nothing remotely. --repo-dir and --pr are global flags. stdout is {schema, focus, model}. Fail-closed: unusable model output is an error, not the raw text.
+> Writes nothing remotely. --repo-dir and --pr are global flags. stdout is {schema, focus, model}; with --out that document goes to FILE (a sibling temp file, then an atomic replace) and stdout stays empty. Fail-closed: unusable model output is an error, not the raw text, and a failed run writes nothing to FILE.
 
 #### pr batch contract
 

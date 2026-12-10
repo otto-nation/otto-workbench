@@ -71,6 +71,10 @@ def resolve_prior_review(review_file: Path, session_log: str, resume: bool) -> s
     recover, and a pin whose commit is gone — and neither is reachable except
     under ``--recover``, which forces `resume` true. Archiving above a gate that
     can still abort would rotate a review the run never replaced.
+
+    A run that is not resuming also drops the `pipeline.json` of the run it
+    replaces: a state file left beside a fresh review at the same HEAD would be
+    read by the pipeline as a run to resume, skipping groups it never ran.
     """
     review_dir = review_file.parent
     if resume:
@@ -80,6 +84,7 @@ def resolve_prior_review(review_file: Path, session_log: str, resume: bool) -> s
         return ""
     path = archive_review(review_file, session_log)
     archive_prior(review_dir)
+    (review_dir / FILENAME_PIPELINE_STATE).unlink(missing_ok=True)
     return path
 
 

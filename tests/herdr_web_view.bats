@@ -39,9 +39,9 @@ const docRow = (name) => ({ presentation: fx.cases.find((c) => c.name === name).
         const k = v.boardModel(snap, v.toggleFilter(ui, 'repo:acme/kit'));
         out({ cols: m.columns.map((c) => c.key + ':' + c.items.map((p) => p.number).join(',')), kit: k.columns.flatMap((c) => c.items.map((p) => p.number)),
               mineOnTeam: m.list.some((p) => p.isMine),
-              authors: m.authors, repos: m.repoSlugs, count: [m.filterCount, k.filterCount], ui: Object.keys(v.DEFAULT_UI) });"
+              authors: m.authors, repos: m.repoSlugs, ui: Object.keys(v.DEFAULT_UI) });"
   [ "$status" -eq 0 ]
-  [ "$output" = '{"cols":["open:8,108"],"kit":[108],"mineOnTeam":false,"authors":["dependabot[bot]","pat","you"],"repos":["acme/box","acme/kit"],"count":[0,1],"ui":["tab","theme","filters"]}' ]
+  [ "$output" = '{"cols":["open:8,108"],"kit":[108],"mineOnTeam":false,"authors":["dependabot[bot]","pat","you"],"repos":["acme/box","acme/kit"],"ui":["tab","theme","filters"]}' ]
 }
 
 @test "view: mine tab buckets the viewer's PRs from the document; Has Comments is the owed lane" {
@@ -54,16 +54,16 @@ const docRow = (name) => ({ presentation: fx.cases.find((c) => c.name === name).
   [ "$output" = '[["has-comments"],["has-comments:2"],["has-comments"],["has-comments:2"],["has-comments"]]' ]
 }
 
-@test "view: toggleFilter is immutable and counts every chip off its default, including Drafts" {
+@test "view: toggleFilter is immutable and sets every chip off its default, including Drafts" {
   _web "$VIEW_FIX const v = await import(W + '/lib/view.js');
         const a = v.DEFAULT_UI; const b = v.toggleFilter(v.toggleFilter(v.toggleFilter(a, 'author:Bob'), 'repo:acme/box'), 'landed');
         const c = v.toggleFilter(b, 'author:bob');
         const d = v.toggleFilter(a, 'drafts');
         const m = v.toggleFilter({ ...a, tab: 'mine' }, 'mineDrafts');
         out([a.filters.authors, b.filters.authors, b.filters.repos, b.filters.landed, c.filters.authors,
-             v.boardModel(snap, b).filterCount, v.boardModel(snap, d).filterCount, v.boardModel(snap, m).filterCount]);"
+             a.filters.drafts, d.filters.drafts, a.filters.mineDrafts, m.filters.mineDrafts]);"
   [ "$status" -eq 0 ]
-  [ "$output" = '[[],["bob"],["acme/box"],true,[],2,1,1]' ]
+  [ "$output" = '[[],["bob"],["acme/box"],true,[],false,true,false,true]' ]
 }
 
 @test "view: boardModel exclude facets, hideBots, and stale author include; bar keys per tab" {
@@ -128,6 +128,30 @@ const docRow = (name) => ({ presentation: fx.cases.find((c) => c.name === name).
         out(Object.keys(bd.rowToPr(row)).filter((k) => !known.has(k)));"
   [ "$status" -eq 0 ]
   [ "$output" = '[]' ]
+}
+
+@test "view: the snapshot carries myReviewState from the row" {
+  _web "const fs = await import('node:fs');
+        const bd = await import(L + '/board_doc.js');
+        const s = await import(W + '/lib/snapshot.js');
+        const doc = JSON.parse(fs.readFileSync(W + '/../../../tests/fixtures/board_document.json', 'utf8'));
+        out([s.PUBLIC_PR_KEYS.includes('myReviewState'), s.publicPr(bd.rowToPr(doc.rows[0])).myReviewState]);"
+  [ "$status" -eq 0 ]
+  [ "$output" = '[true,"COMMENTED"]' ]
+}
+
+@test "view: a PR with no runs says No reviews yet, or that it was reviewed elsewhere" {
+  _web "$FAKE_DOM $DETAIL_FIX
+        const { renderDetail } = await import(W + '/public/detail_view.js');
+        const bare = { ...pr, reviewRuns: [] };
+        const seen = [];
+        for (const myReviewState of [null, 'APPROVED', 'SOMETHING_NEW']) {
+          renderDetail(el, { ...bare, myReviewState }, state({}), handlers);
+          seen.push(texts().filter((t) => /reviews yet|Reviewed on/.test(t)));
+        }
+        out(seen);"
+  [ "$status" -eq 0 ]
+  [ "$output" = '[["No reviews yet"],["Reviewed on GitHub or another machine (approved)"],["Reviewed on GitHub or another machine"]]' ]
 }
 
 @test "view: a pending run shows the draft-on-GitHub history label" {
@@ -278,6 +302,24 @@ DETAIL_FIX='const presentation = {
   [ "$output" = '{"off":{"cards":1,"insets":0,"history":true},"on":{"cards":2,"insets":0}}' ]
 }
 
+@test "view: a run from another machine carries a tag with its machine; the board's own host uses the snapshot name" {
+  _web "$FAKE_DOM $DETAIL_FIX
+        const { renderDetail } = await import(W + '/public/detail_view.js');
+        const mk = (runs) => ({ ...pr, reviewRuns: runs.map((run) => ({ run })) });
+        const runs = [
+          { stamp: 'a', reviewed_at: '2026-08-18T13:00:00Z', machine: null },
+          { stamp: 'b', reviewed_at: '2026-08-18T12:00:00Z', machine: 'homelab', elsewhere: true },
+          { stamp: 'c', reviewed_at: '2026-08-18T11:00:00Z', machine: null, elsewhere: true },
+        ];
+        const tags = () => walk(el).filter((n) => n.tagName === 'span' && cls(n) === 'tag').flatMap((n) => n.children.map((c) => c.text));
+        renderDetail(el, mk(runs), state({ historyOpen: true, name: 'studio-box' }), handlers);
+        const on = tags();
+        renderDetail(el, mk(runs.slice(0, 1)), state({ historyOpen: true, name: 'studio-box' }), handlers);
+        out({ on, own: tags() });"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"on":["homelab","studio-box"],"own":[]}' ]
+}
+
 @test "view: openKey drills into the review body and hides the cards" {
   _web "$FAKE_DOM $DETAIL_FIX
         const { runKey } = await import(L + '/history.js');
@@ -420,7 +462,7 @@ DETAIL_FIX='const presentation = {
         const lane = ready.lanes.find((l) => l.key === 'has-comments');
         out({ keys: Object.keys(ready).sort(), authors: ready.authors, batch: lane.batch, status: lane.status });"
   [ "$status" -eq 0 ]
-  [ "$output" = '{"keys":["authors","bar","columns","filterCount","lanes","list","options","repoSlugs","sections","spec","tab"],"authors":["dependabot[bot]","pat","you"],"batch":{"steps":["comments"],"ai":true},"status":"ready"}' ]
+  [ "$output" = '{"keys":["authors","bar","columns","lanes","list","options","repoSlugs","sections","spec","tab"],"authors":["dependabot[bot]","pat","you"],"batch":{"steps":["comments"],"ai":true},"status":"ready"}' ]
 }
 
 @test "view: a loading lane shows the running glyph in its count slot and Loading comments… instead of None" {

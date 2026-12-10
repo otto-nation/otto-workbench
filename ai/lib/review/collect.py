@@ -610,17 +610,22 @@ def _delta_diff_and_log(
 def _prior_sha_for_delta(job: ReviewJob, self_files: list[str] | None = None) -> str:
     """The commit this re-review is a delta against, or empty for a full one.
 
-    Every reason to review the whole PR instead is decided here: no prior
-    review, a prior review that recorded no SHA, one recorded against the
-    commit already checked out (unless a self-review's tree differs from what
-    that review read, which is its delta, and `--force` was not given), one
-    naming a commit this worktree cannot resolve, and an operator focus that
-    differs from the prior round's.
+    Every reason to review the whole PR instead is decided here: the run was
+    asked for one (`ReviewJob.full_review`, set by `pr review --full-review`
+    and by a self-review's `--force`; it is checked first, for PR and self
+    runs alike), no prior review, a prior review that recorded no SHA, one
+    recorded against the commit already checked out (unless a self-review's
+    tree differs from what that review read, which is its delta), one naming a
+    commit this worktree cannot resolve, and an operator focus that differs
+    from the prior round's.
 
     *self_files* is the self-delta list `_collect_delta` already computed, so
     a same-HEAD run does not numstat the tree twice. Direct callers omit it
     and this computes the list itself.
     """
+    if job.full_review:
+        core.log.info("Full review requested — ignoring the prior review")
+        return ""
     if job.prior is None:
         core.log.info("No prior review record — running full review")
         return ""
@@ -634,12 +639,13 @@ def _prior_sha_for_delta(job: ReviewJob, self_files: list[str] | None = None) ->
     if covers(prior_sha, job.pr.head_sha):
         # Self-review reads the working tree, so a run on the reviewed commit
         # has a delta when the tree differs from it, or when the last round read
-        # files dirty that are clean now (`ReviewMeta.dirty_files`). `--force`
-        # keeps the full re-review this case always got (`ReviewJob.full_review`).
+        # files dirty that are clean now (`ReviewMeta.dirty_files`). A self
+        # run asked to be full (`--force`) returned above, keeping the full
+        # re-review this case always got.
         files = self_files
-        if files is None and job.mode == Mode.SELF and not job.full_review:
+        if files is None and job.mode == Mode.SELF:
             files = review.worktree_delta.self_delta_files(job, prior_sha)
-        if job.mode == Mode.SELF and not job.full_review and files:
+        if job.mode == Mode.SELF and files:
             core.log.info("Prior review is on current HEAD and the tree differs from what it "
                           "read — reviewing the difference incrementally")
             return job.pr.head_sha
@@ -651,19 +657,6 @@ def _prior_sha_for_delta(job: ReviewJob, self_files: list[str] | None = None) ->
             "— running full review")
         return ""
     return prior_sha
-
-
-def _fallback_delta_files(
-    job: ReviewJob, prior_sha: str, head: str, self_files: list[str] | None,
-) -> list[str]:
-    """Untruncated file list when the ancestry walk cannot attribute the range."""
-    if job.mode != Mode.SELF:
-        return review.worktree_delta.range_delta_files(
-            job.wt_path, prior_sha, head, job.pr.files,
-        )
-    if self_files is not None:
-        return self_files
-    return review.worktree_delta.self_delta_files(job, prior_sha)
 
 
 def _collect_delta(job: ReviewJob) -> DeltaScope:
@@ -697,7 +690,7 @@ def _collect_delta(job: ReviewJob) -> DeltaScope:
             core.log.warn(
                 f"No ref resolves {base} — the delta covers every commit "
                 "since the prior review, the base's included")
-        files = _fallback_delta_files(job, prior_sha, head, self_files)
+        files = review.worktree_delta.fallback_delta_files(job, prior_sha, head, self_files)
         return DeltaScope(
             delta_diff, delta_log, files, 0, prior_sha,
             DeltaAttribution.UNATTRIBUTED,
@@ -711,7 +704,7 @@ def _collect_delta(job: ReviewJob) -> DeltaScope:
         # The log is rebuilt without the ancestry exclusion so that it and the
         # file list describe the same range: a log missing the base's commits
         # beside a list naming their files reads as a contradiction.
-        files = _fallback_delta_files(job, prior_sha, head, self_files)
+        files = review.worktree_delta.fallback_delta_files(job, prior_sha, head, self_files)
         return DeltaScope(
             delta_diff, _delta_log(job, prior_sha, "", head), files, 0, prior_sha,
             DeltaAttribution.UNATTRIBUTED,

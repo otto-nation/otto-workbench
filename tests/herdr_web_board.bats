@@ -146,6 +146,47 @@ const withPr = (rows, slugOf = () => "acme/box", extra = {}, answer = () => null
   [ "$output" = '[2,1,0,1]' ]
 }
 
+@test "board: a repo open on two machines is pulled on both; one card per PR carries both machines' runs, names only on the page" {
+  _web "$BOARD_TABLE
+        const rowsOn = (on) => DOC.rows.map((r) => (r.number === 7
+          ? { ...r, review_runs: [{ ...r.review_runs[0], stamp: on ? 'LAB' : 'MAC', review_file: '/secret/' + (on ?? 'mac') + '.md' }] }
+          : r));
+        const answer = (phase, opts) => ({ rows: rowsOn(opts.on) });
+        const { createBoard } = await import(W + '/server/board.js');
+        const b = createBoard({ exec: withPr(table([
+          { address: 't1', cwd: '/w/box', state: 'live' }, { address: 't2', cwd: '/w/box/sub', state: 'live' },
+          { address: 'homelab/t3', cwd: '/h/box', state: 'live' }]), undefined, {}, answer), name: 'srv', version: 'v1', now: () => 5 });
+        await b.refresh(); calls.length = 0; await b.refresh();
+        const s = b.snapshot();
+        const seven = s.prs.filter((p) => p.number === 7);
+        out({ pulled: [...new Set(calls.filter((c) => c.cmd === 'pr').map((c) => c.on + ':' + c.args[c.args.indexOf('--checkout') + 1]))].sort(),
+              cards: seven.length, repos: s.repoSlugs.length, hasCheckout: seven[0].hasCheckout,
+              runs: seven[0].reviewRuns.map((r) => [r.run.stamp, r.run.machine, r.run.elsewhere ?? false]),
+              leak: JSON.stringify(s).includes('/secret') || JSON.stringify(s).includes('/h/box'), launchOn: b.findPr('acme/box', 7).on });"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"pulled":["homelab:/h/box","null:/w/box"],"cards":1,"repos":1,"hasCheckout":true,"runs":[["MAC",null,false],["LAB","homelab",true]],"leak":false,"launchOn":null}' ]
+}
+
+@test "board: each machine's reviews root and runs stay apart; the page never sees a root or a checkout" {
+  _web "$BOARD_TABLE
+        const answer = (phase, opts) => ({ reviews_root: '/rv-' + (opts.on ?? 'mac'), rows: DOC.rows.map((r) => (r.number === 7
+          ? { ...r, review_runs: [{ ...r.review_runs[0], stamp: 'same', cwd: '/w/box', review_file: '/rv-' + (opts.on ?? 'mac') + '/same/review.md' }] }
+          : r)) });
+        const { createBoard } = await import(W + '/server/board.js');
+        const { runAt } = await import(W + '/../app/mods/_lib/history.js');
+        const b = createBoard({ exec: withPr(table([
+          { address: 't1', cwd: '/w/box', state: 'live' }, { address: 'homelab/t3', cwd: '/h/box', state: 'live' }]), undefined, {}, answer), name: 'srv', version: 'v1', now: () => 5 });
+        await b.refresh();
+        const runs = b.findPr('acme/box', 7).reviewRuns.map((r) => r.run);
+        const s = b.snapshot();
+        out({ roots: [b.reviewsRootFor(null), b.reviewsRootFor('homelab'), b.reviewsRootFor('studio')],
+              mac: runAt(runs, '', 'same').review_file, lab: runAt(runs, 'homelab', 'same').review_file, unknown: runAt(runs, 'studio', 'same'),
+              keys: Object.keys(s.prs.find((p) => p.number === 7).reviewRuns[1].run).filter((k) => ['cwd', 'on', 'review_file', 'machine', 'elsewhere'].includes(k)),
+              leak: JSON.stringify(s).match(/\/rv-|\/w\/box|\/h\/box|\"cwd\"/g) });"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"roots":["/rv-mac","/rv-homelab",null],"mac":"/rv-mac/same/review.md","lab":"/rv-homelab/same/review.md","unknown":null,"keys":["machine","elsewhere"],"leak":null}' ]
+}
+
 @test "board: each repo is published as it loads, before the slowest repo finishes" {
   _web "$BOARD_TABLE
         const { createBoard } = await import(W + '/server/board.js');
@@ -158,7 +199,7 @@ const withPr = (rows, slugOf = () => "acme/box", extra = {}, answer = () => null
         });
         const seen = [];
         const b = createBoard({ exec, name: 'srv', version: 'v1', onChange: (s) => seen.push(s) });
-        const done = b.refresh();
+        const done = b.refresh({ fresh: true });
         let early = null;
         for (let i = 0; i < 200 && !early; i++) {
           early = seen.find((s) => (s.repoStates ?? []).some((r) => r.folder === 'box' && r.phase === 'loaded')
@@ -174,13 +215,91 @@ const withPr = (rows, slugOf = () => "acme/box", extra = {}, answer = () => null
   [ "$output" = '{"early":[true,"loaded","loading"],"last":false}' ]
 }
 
+# A fake pull gated by hold(): a pull that has reached `hc ls` waits for the next release().
+REFRESH_GATE='const { createBoard } = await import(W + "/server/board.js");
+        const waiters = [];
+        const hold = async () => { await new Promise((r) => waiters.push(r)); };
+        const release = async () => { for (let n = 0; !waiters.length; n++) { if (n > 400) throw new Error("no pull reached the gate"); await new Promise((r) => setTimeout(r, 5)); } waiters.shift()(); };
+        const inner = withPr(table([{ address: "t1", cwd: "/w/box" }]));
+        const exec = async (cmd, args, o) => {
+          const call = peel(cmd, args);
+          if (call.cmd === "hc" && call.args.length === 2) await hold();
+          return inner(cmd, args, o);
+        };
+        const seen = [];
+        const b = createBoard({ exec, name: "srv", version: "v1", onChange: (s) => seen.push(s.refreshing) });
+        const idle = async (p) => { await p; await new Promise((r) => setTimeout(r, 50)); for (let n = 0; n < 100 && (waiters.length || b.snapshot().refreshing); n++) { if (waiters.length) waiters.shift()(); await new Promise((r) => setTimeout(r, 20)); } };'
+
+@test "board: a background pull never reports refreshing; a manual one does until it is done" {
+  _web "$BOARD_TABLE
+        $REFRESH_GATE
+        const bg = b.refresh(); await new Promise((r) => setTimeout(r, 20));
+        const during = b.snapshot().refreshing; const bgSeen = [...seen];
+        release(); await bg;
+        const man = b.refresh({ fresh: true }); await new Promise((r) => setTimeout(r, 20));
+        const manDuring = b.snapshot().refreshing;
+        release(); await man;
+        out({ during, bgSeen, manDuring, after: b.snapshot().refreshing });"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"during":false,"bgSeen":[false],"manDuring":true,"after":false}' ]
+}
+
+@test "board: a manual refresh asked for during a background pull reports refreshing until the manual pull is done" {
+  _web "$BOARD_TABLE
+        $REFRESH_GATE
+        const bg = b.refresh(); await new Promise((r) => setTimeout(r, 20));
+        const before = b.snapshot().refreshing;
+        b.refresh({ fresh: true });
+        const queuedNow = b.snapshot().refreshing;
+        seen.length = 0;
+        release(); await bg; await new Promise((r) => setTimeout(r, 30));
+        const betweenPulls = b.snapshot().refreshing;
+        const flicker = seen.includes(false);
+        release(); await idle(Promise.resolve());
+        out({ before, queuedNow, betweenPulls, flicker, after: b.snapshot().refreshing });"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"before":false,"queuedNow":true,"betweenPulls":true,"flicker":false,"after":false}' ]
+}
+
+@test "board: a background refresh queued behind a manual pull does not keep refreshing on after it" {
+  _web "$BOARD_TABLE
+        $REFRESH_GATE
+        const man = b.refresh({ fresh: true }); await new Promise((r) => setTimeout(r, 20));
+        b.refresh({ listingOnly: true });
+        release(); await man; await new Promise((r) => setTimeout(r, 30));
+        const backgroundRuns = b.snapshot().refreshing;
+        release(); await idle(Promise.resolve());
+        out({ backgroundRuns, after: b.snapshot().refreshing });"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"backgroundRuns":false,"after":false}' ]
+}
+
+@test "board: a manual ask collapsed into an already queued background pull makes that pull the manual one" {
+  _web "$BOARD_TABLE
+        $REFRESH_GATE
+        const bg = b.refresh(); await new Promise((r) => setTimeout(r, 20));
+        b.refresh();
+        const queuedBackground = b.snapshot().refreshing;
+        b.refresh({ fresh: true });
+        const collapsed = b.snapshot().refreshing;
+        release(); await bg; await new Promise((r) => setTimeout(r, 30));
+        const runs = b.snapshot().refreshing;
+        release(); await idle(Promise.resolve());
+        out({ queuedBackground, collapsed, runs, after: b.snapshot().refreshing });"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"queuedBackground":false,"collapsed":true,"runs":true,"after":false}' ]
+}
+
 @test "board: refreshes asked for during a pull collapse into one more pull" {
   _web "$BOARD_TABLE
         const { createBoard } = await import(W + '/server/board.js');
         const b = createBoard({ exec: withPr(table([{ address: 't1', cwd: '/w/box' }])), name: 'srv', version: 'v1' });
         const p = b.refresh(); b.refresh(); b.refresh({ listingOnly: true }); b.refresh();
-        await p; await new Promise((r) => setTimeout(r, 50)); while (b.snapshot().refreshing) await new Promise((r) => setTimeout(r, 20));
-        out(calls.filter((c) => c.cmd === 'hc' && c.args.length === 2).length);"
+        const pulls = () => calls.filter((c) => c.cmd === 'hc' && c.args.length === 2).length;
+        await p;
+        for (let n = 0; pulls() < 2; n++) { if (n > 400) throw new Error('the collapsed pull never ran'); await new Promise((r) => setTimeout(r, 5)); }
+        for (let n = 0; n < 50; n++) await new Promise((r) => setImmediate(r));
+        out(pulls());"
   [ "$status" -eq 0 ]
   [ "$output" = '2' ]
 }

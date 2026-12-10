@@ -3,6 +3,8 @@
  * this map paints the next lane until `pr board` confirms.
  */
 
+import { STARTS_REVIEW } from './actions.js';
+
 export function overlayKey(pr) {
   return `${pr.repoSlug}#${pr.number}`;
 }
@@ -18,9 +20,9 @@ export function applyOverlay(prs, overlay) {
   });
 }
 
-// review/rerun: exit 0 is unposted-ready; any other code or a missing code is fail.
+// review/rerun/force-review: exit 0 is unposted-ready; any other code or a missing code is fail.
 export function overlayActionForExit(action, exitCode) {
-  if (action !== 'review' && action !== 'rerun') return null;
+  if (!STARTS_REVIEW.has(action)) return null;
   return exitCode === 0 ? 'finishUnposted' : 'fail';
 }
 

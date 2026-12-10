@@ -98,3 +98,69 @@ STALE_PROBE='
   [ "$status" -eq 0 ]
   [ "$output" = '{"same":0,"other":1,"back":0}' ]
 }
+
+# The Refresh button is painted at the top of render(), so it survives the fake DOM throwing later.
+# fetch is gated: the POST /api/refresh answers only when ack() runs, as the server's 202 would.
+REFRESH_PROBE='
+        FakeES.prototype.addEventListener = function (name, fn) { (this.on ??= {})[name] = fn; };
+        globalThis.Node = class {};
+        el("anon").append = () => {};
+        document.body = { dataset: { version: "v" } };
+        let ack = () => {};
+        globalThis.fetch = () => new Promise((resolve) => { ack = () => resolve({ status: 202, ok: true, json: async () => ({ ok: true }) }); });
+        const settle = () => new Promise((r) => { process.nextTick(r); });
+        try { await import(W + "/public/app.js"); } catch { /* render needs a real DOM */ }
+        const send = (kind, refreshing) => {
+          const data = kind === "board" ? { version: "v", prs: [], errors: [], repoStates: [], refreshing } : { refreshing, updatedAt: 1 };
+          try { opened[0].on[kind]({ data: JSON.stringify(data) }); } catch { /* later render steps */ }
+          return el("refresh").disabled;
+        };
+        const click = () => { try { els.refresh.listeners.find((l) => l[0] === "click")[1](); } catch { /* later render steps */ } return el("refresh").disabled; };'
+
+@test "client: a click keeps Refresh on through a background snapshot and clears it when the manual pull is over" {
+  _web "$PAGE_DOM
+        $REFRESH_PROBE
+        const clicked = click();
+        const background = send('board', false); const backgroundStatus = send('status', false);
+        const running = send('status', true);
+        const stillRunning = send('board', true);
+        const over = send('status', false);
+        out({ clicked, background, backgroundStatus, running, stillRunning, over });"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"clicked":true,"background":true,"backgroundStatus":true,"running":true,"stillRunning":true,"over":false}' ]
+}
+
+@test "client: a manual pull that ended before the stream showed it running clears once the click is answered" {
+  _web "$PAGE_DOM
+        $REFRESH_PROBE
+        click(); const early = send('status', false);
+        ack(); await settle(); await settle();
+        const afterAck = send('status', false);
+        out({ early, afterAck });"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"early":true,"afterAck":false}' ]
+}
+
+@test "client: a refused click clears Refresh and a second click while one runs is ignored" {
+  _web "$PAGE_DOM
+        $REFRESH_PROBE
+        // The refusal handler's own render() needs a real DOM and rejects under the fake.
+        process.on('unhandledRejection', () => {});
+        let posts = 0;
+        globalThis.fetch = () => { posts++; return Promise.resolve({ status: 500, ok: false, json: async () => ({ error: 'boom' }) }); };
+        click(); click();
+        await settle(); await settle();
+        out({ posts, disabled: el('refresh').disabled });"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"posts":1,"disabled":false}' ]
+}
+
+@test "client: a run's body is asked for by its machine name and stamp, never a path" {
+  _web "const { reviewUrl } = await import(W + '/public/api.js');
+        const pr = { repoSlug: 'acme/box', number: 3 };
+        out([reviewUrl(pr, { stamp: 's1', machine: null, review_file: '/secret/a.md' }),
+             reviewUrl(pr, { stamp: 's1', machine: 'homelab', elsewhere: true }),
+             reviewUrl(pr, { stamp: '', machine: 'homelab' }), reviewUrl(pr, { stamp: '' })]);"
+  [ "$status" -eq 0 ]
+  [ "$output" = '["/api/review?repo=acme%2Fbox&number=3&stamp=s1&machine=","/api/review?repo=acme%2Fbox&number=3&stamp=s1&machine=homelab","/api/review?repo=acme%2Fbox&number=3&stamp=&machine=homelab","/api/review?repo=acme%2Fbox&number=3&stamp=&machine="]' ]
+}

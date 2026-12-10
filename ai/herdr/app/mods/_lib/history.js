@@ -1,7 +1,9 @@
 /**
  * Review-history view model for the PRs board detail window.
- * Pure values; no imports. Field names match listing.py (`ReviewRun`).
+ * Pure values; one import (the board host's name). Field names match listing.py (`ReviewRun`).
  */
+
+import { OWN_HOST } from './scope.js';
 
 const POST_BY_EVENT = {
   pending: { label: 'draft on GitHub — only you can see it', status: 'warn' },
@@ -16,6 +18,13 @@ const POSTED = { label: 'posted', status: 'none' };
 
 const HEALTH_STATUS = { Partial: 'warn', Error: 'fail' };
 
+// GitHub review states `my_review_state` can hold (ai/lib/board/reviews.py my_review_state).
+const REVIEW_STATE_WORDS = {
+  APPROVED: 'approved',
+  CHANGES_REQUESTED: 'changes requested',
+  COMMENTED: 'commented',
+};
+
 const FINDING_PARTS = [
   ['must_fix', 'must-fix'],
   ['should_fix', 'should-fix'],
@@ -23,12 +32,45 @@ const FINDING_PARTS = [
   ['idiom', 'idiom'],
 ];
 
-// The live run has stamp ""; identity is its reviewed_at (or started_at), never empty.
+// What a PR with no local runs shows. A review state with no runs means the review happened on
+// GitHub or another machine; an unknown state is named without guessing at its words.
+export function emptyHistoryText(myReviewState) {
+  if (!myReviewState) return 'No reviews yet';
+  const words = REVIEW_STATE_WORDS[myReviewState];
+  const base = 'Reviewed on GitHub or another machine';
+  return words ? `${base} (${words})` : base;
+}
+
+// The live run has stamp ""; identity is its reviewed_at (or started_at), never empty. A run read on
+// a named machine (scope.js mergeStates `machine`) is keyed under that machine, so the same stamp, or two
+// live runs, on two machines never share a key; the board's own host (machine null) keeps the bare key.
 export function runKey(run) {
   const stamp = run?.stamp ?? '';
-  if (stamp !== '') return stamp;
   const at = run?.reviewed_at || run?.started_at;
-  return at ? `live@${at}` : 'live';
+  const base = stamp !== '' ? stamp : (at ? `live@${at}` : 'live');
+  const machine = run?.machine ?? '';
+  return machine === '' ? base : `${machine}:${base}`;
+}
+
+// The machine a run's review file lives on: its tag from scope.js mergeStates, which is the `on` the board
+// reads that machine with (null: the board's own host). Never the card's primary machine, and a run with
+// no tag is the board's own host, not a guess at another.
+export const runMachine = (run) => run?.machine || null;
+
+// The run read on `machine` with this stamp, or null. Both halves must match: two machines can hold the
+// same stamp, or a live run with stamp "", and the one asked for is never swapped for the other's. A
+// machine given as "" is the board's own host.
+export function runAt(runs, machine, stamp) {
+  const on = machine == null || machine === '' ? null : machine;
+  const want = stamp ?? '';
+  return (runs ?? []).find((r) => r != null && runMachine(r) === on && (r.stamp ?? '') === want) ?? null;
+}
+
+// The run a card's actions work on: the latest one read on the card's own machine. Runs merged in from
+// another machine (scope.js mergeStates marks them `elsewhere`) have no review file there to post or
+// recover, and must not make a PR that was never reviewed here read as reviewed. Null when none.
+export function ownRun(runs) {
+  return (runs ?? []).find((r) => r != null && !r.elsewhere) ?? null;
 }
 
 // Open sentinel is null. load is true when this click opens a run (cache skip is the view's).
@@ -91,6 +133,8 @@ function healthOf(run) {
   return 'ok';
 }
 
+// The card shown with History off: the latest row on any machine. A run from another machine carries
+// its machine tag (`machine`), and reading it opens it there; only `ownRun` feeds what launches or acts.
 export function primaryRun(rows) {
   return rows?.[0] ?? null;
 }
@@ -109,7 +153,9 @@ export function readingKeyOf(rows, currentKey) {
   return null;
 }
 
-export function historyRows(runs, nowMs) {
+// `here` names the board's own host for a run tagged `machine: null` that is not on the card's primary
+// machine: the mod uses the default, the web board passes its `name`.
+export function historyRows(runs, nowMs, here = OWN_HOST) {
   const list = [...(runs ?? [])].sort((a, b) => {
     const ta = Date.parse(a.reviewed_at);
     const tb = Date.parse(b.reviewed_at);
@@ -123,6 +169,8 @@ export function historyRows(runs, nowMs) {
     return {
       stamp: run.stamp ?? '',
       key: runKey(run),
+      // The machine's name on a run read somewhere other than the card's primary machine; '' otherwise.
+      machine: run.elsewhere ? String(run.machine ?? here) : '',
       when: relativeTime(run.reviewed_at, nowMs) || run.stamp || '',
       verdict: structured ? (run.verdict ?? '') : '',
       findingsText: findingsText(run),

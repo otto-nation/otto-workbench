@@ -18,6 +18,9 @@ const PUBLIC_RUN_KEYS = Object.freeze([
   'cache_read_tokens', 'cache_write_tokens', 'duration_ms', 'failure_detail',
   'post', 'review_type', 'mode', 'unpushed_fix_commit', 'reviewed_through',
   'host', 'repo', 'pr_number', 'head_ref', 'base_ref',
+  // scope.js mergeStates tags: the machine's name (null: the board's own host) and whether the run was read
+  // on a machine other than the card's primary. A name only, never `cwd` or a path.
+  'machine', 'elsewhere',
 ]);
 
 function publicRun(run) {
@@ -49,7 +52,7 @@ export const PUBLIC_PR_KEYS = Object.freeze([
   'labels', 'isDraft', 'state',
   'additions', 'deletions', 'changedFiles',
   'hydrated', 'busy', 'lock', 'isMine',
-  'hasNewChangesSinceReview',
+  'hasNewChangesSinceReview', 'myReviewState',
   'reviewRuns', 'lanes', 'issues', 'presentation',
   'queue', 'reviewing', 'hasCheckout',
   'host', 'viewer', 'features',

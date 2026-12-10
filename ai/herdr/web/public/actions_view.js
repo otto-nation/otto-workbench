@@ -1,16 +1,17 @@
-// The detail's action bar (desktop) and phone bar (compact): the herdr-app mod's rule for what a PR
+// The detail's action bar, one at every width: the herdr-app mod's rule for what a PR
 // offers right now (_lib/actions.js actionsFor), drawn as buttons. The page holds no checkout path, so
 // the rule runs here with a stand-in for it; the server runs it again on the real record before
 // anything starts (server/actions.js), and a write to GitHub asks first on both sides.
-import { actionBarWarn, actionsFor } from '../../app/mods/_lib/actions.js';
+import { actionBarWarn, actionsFor, STARTS_REVIEW } from '../../app/mods/_lib/actions.js';
+import { ownRun } from '../../app/mods/_lib/history.js';
 import { h } from './dom.js';
 
-export const freshAct = () => ({ busy: false, confirm: null, sheet: false, focus: '' });
+export const freshAct = () => ({ busy: false, confirm: null, focus: '' });
 
 // Enabled actions as buttons; when none is enabled, the first reason says why.
 // Head-moved still leaves Re-run on, so the warn is a caption beside the buttons.
 export function pageActions(pr, act) {
-  const run = (pr.reviewRuns ?? [])[0]?.run ?? null;
+  const run = ownRun((pr.reviewRuns ?? []).map((r) => r.run));
   const headMoved = Boolean(pr.hasNewChangesSinceReview);
   const all = actionsFor({
     repo: pr.repoSlug, number: pr.number, repoDir: pr.hasCheckout ? 'checkout' : null,
@@ -33,31 +34,18 @@ const confirmRow = (act, { onConfirm, onCancel }, cls) => [
   h('button', { class: 'btn', type: 'button', onclick: onCancel }, 'Cancel'),
 ];
 
-// Returns the slots renderDetail reads: actionBar and phoneBar.
+// Returns the slots renderDetail reads: actionBar. The first enabled review action is the primary
+// (`solid`) one; the caption sits last. compact.css lays the same bar out as two buttons a row.
 export function actionSlots(pr, act, handlers) {
   const { on, why, warn } = pageActions(pr, act);
   const btn = (a, cls = 'btn') => h('button', { class: cls, type: 'button', disabled: act.busy, onclick: () => handlers.onRun(a) }, a.label);
-  if (act.confirm) {
-    return {
-      actionBar: h('div', { class: 'actions' }, confirmRow(act, handlers, 'msg')),
-      phoneBar: h('div', { class: 'mbar' }, confirmRow(act, handlers, 'msg')),
-    };
-  }
+  if (act.confirm) return { actionBar: h('div', { class: 'actions' }, confirmRow(act, handlers, 'msg')) };
   const note = act.busy ? 'Starting…' : on.length ? warn : (why?.reason ?? null);
-  const [first, ...rest] = on;
+  const primary = on.find((a) => STARTS_REVIEW.has(a.id));
   const caption = note ? h('span', { class: 'meta-text' }, note) : null;
-  const showFocus = on.some((a) => a.id === 'review' || a.id === 'rerun');
-  const focus = showFocus
+  const focus = primary
     ? h('input', { class: 'input', type: 'text', placeholder: 'Focus', value: act.focus ?? '',
       oninput: (e) => handlers.onFocus?.(e.target.value) })
     : null;
-  return {
-    actionBar: h('div', { class: 'actions' }, focus, on.map((a) => btn(a)), caption),
-    phoneBar: h('div', { class: 'mbar' },
-      focus,
-      first ? btn(first, 'btn solid') : h('span', { class: 'msg meta-text' }, note ?? ''),
-      rest.length ? h('button', { class: 'btn more', type: 'button', 'aria-label': 'More actions', 'aria-expanded': act.sheet ? 'true' : 'false',
-        onclick: () => handlers.onSheet(!act.sheet) }, '•••') : null,
-      rest.length ? h('div', { class: `sheet${act.sheet ? ' open' : ''}` }, rest.map((a) => btn(a))) : null),
-  };
+  return { actionBar: h('div', { class: 'actions' }, focus, on.map((a) => btn(a, a === primary ? 'btn solid' : 'btn')), caption) };
 }

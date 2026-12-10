@@ -15,6 +15,7 @@ import os
 
 import git.client
 import git.numstat
+from core.phases import Mode
 from review.types import ReviewJob
 
 
@@ -122,3 +123,17 @@ def range_delta_files(
         )
     )
     return _on_surface({f["path"] for f in counted.files}, pr_files)
+
+
+def fallback_delta_files(
+    job: ReviewJob, prior_sha: str, head: str, self_files: list[str] | None,
+) -> list[str]:
+    """Untruncated file list when the ancestry walk cannot attribute the range.
+
+    *self_files* is the self-delta list the caller already computed, if any.
+    """
+    if job.mode != Mode.SELF:
+        return range_delta_files(job.wt_path, prior_sha, head, job.pr.files)
+    if self_files is not None:
+        return self_files
+    return self_delta_files(job, prior_sha)

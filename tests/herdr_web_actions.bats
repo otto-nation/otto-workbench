@@ -68,6 +68,22 @@ const tail = (args) => args.slice(args.indexOf("--") + 1);'
   [ "$output" = '[409,{"error":"refused","reason":"Already reviewed — use Re-run"},{"error":"refused","reason":"No checkout for this repo"},{"error":"refused","reason":"A review or batch is running on this PR"},0]' ]
 }
 
+@test "action: force-review runs a full review of an already-reviewed PR, focus trimmed, no confirm" {
+  _web "$ACT cur = mk({ reviewRuns: [{ run: done }], features: ['full-review'] }); const app = build(fakeExec(HC_OK));
+        const r = await send(app, { repo: 'acme/box', number: 3, id: 'force-review', focus: '  auth  ' });
+        out([r.s, calls[0].args.filter((x) => x.startsWith('otto.action')), tail(calls[0].args)]);"
+  [ "$status" -eq 0 ]
+  [ "$output" = '[202,["otto.action=force-review"],["pr","review","--no-post","--force-superseded","--full-review","--pr","3","--repo-dir","/w/box","--focus","auth"]]' ]
+}
+
+@test "action: force-review on a pr without the full-review feature is refused with the update reason" {
+  _web "$ACT cur = mk({ reviewRuns: [{ run: done }] }); const app = build(fakeExec(HC_OK));
+        const r = await send(app, { repo: 'acme/box', number: 3, id: 'force-review' });
+        out([r.s, r.b, calls.length]);"
+  [ "$status" -eq 0 ]
+  [ "$output" = '[409,{"error":"refused","reason":"Update pr on this machine to force a review"},0]' ]
+}
+
 @test "action: a post writes to GitHub only with confirmed true, then runs the publish argv" {
   _web "$ACT cur = mk({ reviewRuns: [{ run: done }] }); const app = build(fakeExec(HC_OK));
         const ask = await send(app, { repo: 'acme/box', number: 3, id: 'post-comment' });
@@ -121,50 +137,77 @@ globalThis.document = {
 const text = (n) => n.text ?? n.kids.map(text).join("");
 const { actionSlots, pageActions, freshAct } = await import(W + "/public/actions_view.js");
 const done = { status: "done", head_sha: "0123456789abcdef", post: null };
-const pr = (over = {}) => ({ repoSlug: "acme/box", number: 3, hasCheckout: true, reviewRuns: [{ run: done }], features: ["review-publish"], ...over });
+const pr = (over = {}) => ({ repoSlug: "acme/box", number: 3, hasCheckout: true, reviewRuns: [{ run: done }], features: ["review-publish", "full-review"], ...over });
 const seen = [];
-const handlers = { onRun: (a) => seen.push(["run", a.id]), onConfirm: (a) => seen.push(["confirm", a.id]), onCancel: () => seen.push(["cancel"]), onSheet: (o) => seen.push(["sheet", o]) };'
+const handlers = { onRun: (a) => seen.push(["run", a.id]), onConfirm: (a) => seen.push(["confirm", a.id]), onCancel: () => seen.push(["cancel"]) };'
 
 @test "client: a reviewed PR offers its next actions; with no checkout the first reason says why" {
   _web "$DOM const on = pageActions(pr(), freshAct()); const bare = pageActions(pr({ hasCheckout: false }), freshAct());
         const live = pageActions(pr({ reviewing: true }), freshAct()); const busy = pageActions(pr(), { ...freshAct(), busy: true });
         out([on.on.map((a) => a.id), on.why.id, bare.on.length, bare.why.reason, live.on.length, live.why.reason, busy.on.length]);"
   [ "$status" -eq 0 ]
-  [ "$output" = '[["rerun","post-draft","post-comment","post-approve","post-request-changes","dismiss"],"review",0,"No checkout for this repo",0,"A review or batch is running on this PR",0]' ]
+  [ "$output" = '[["rerun","force-review","post-draft","post-comment","post-approve","post-request-changes","dismiss"],"review",0,"No checkout for this repo",0,"A review or batch is running on this PR",0]' ]
 }
 
-@test "client: the phone bar leads with the next action and keeps the rest behind the more button" {
-  _web "$DOM const s = actionSlots(pr(), freshAct(), handlers); const bar = s.phoneBar;
-        const [focus, first, more, sheet] = bar.kids; first.on.click(); more.on.click(); sheet.kids[0].on.click();
-        out([bar.className, focus.tag, focus.attrs.placeholder, first.className, text(first), more.className, more.attrs['aria-label'], sheet.className, sheet.kids.map(text), s.actionBar.className, s.actionBar.kids.map((k) => k.tag === 'input' ? k.attrs.placeholder : text(k)), seen]);"
+@test "client: a run read on another machine never makes the PR read as reviewed here; the primary's own run still decides" {
+  _web "$DOM const elsewhere = { ...done, machine: 'homelab', elsewhere: true };
+        const other = pageActions(pr({ reviewRuns: [{ run: elsewhere }] }), freshAct());
+        const both = pageActions(pr({ reviewRuns: [{ run: elsewhere }, { run: { ...done, machine: null } }] }), freshAct());
+        out([other.on.map((a) => a.id), both.on.map((a) => a.id).slice(0, 2)]);"
   [ "$status" -eq 0 ]
-  [ "$output" = '["mbar","input","Focus","btn solid","Re-run","btn more","More actions","sheet",["Post draft","Post comment","Approve","Request changes","Dismiss"],"actions",["Focus","Re-run","Post draft","Post comment","Approve","Request changes","Dismiss"],[["run","rerun"],["sheet",true],["run","post-draft"]]]' ]
+  [ "$output" = '[["review","force-review"],["rerun","force-review"]]' ]
 }
 
-@test "client: a post asks first on both bars; confirm and cancel reach their handlers" {
+@test "action: the server judges a PR by its own machine's run, not a run merged in from another machine" {
+  _web "$ACT cur = mk({ reviewRuns: [{ run: { ...done, machine: 'homelab', elsewhere: true } }] }); const app = build(fakeExec(HC_OK));
+        const r = await send(app, { repo: 'acme/box', number: 3, id: 'review' });
+        out([r.s, calls.length]);"
+  [ "$status" -eq 0 ]
+  [ "$output" = '[202,1]' ]
+}
+
+@test "client: one action bar at every width; the first enabled review action is solid and the caption sits last" {
+  _web "$DOM const s = actionSlots(pr({ hasNewChangesSinceReview: true }), freshAct(), handlers); const bar = s.actionBar;
+        const btns = bar.kids.filter((k) => k.tag === 'button'); btns[0].on.click(); btns[1].on.click();
+        const last = bar.kids[bar.kids.length - 1];
+        out([Object.keys(s), bar.className, bar.kids[0].tag, btns.map((b) => [text(b), b.className]), last.tag, last.className, text(last), seen]);"
+  [ "$status" -eq 0 ]
+  [ "$output" = '[["actionBar"],"actions","input",[["Re-run","btn solid"],["Force review","btn"],["Dismiss","btn"]],"span","meta-text","Head moved since the review — re-run",[["run","rerun"],["run","force-review"]]]' ]
+}
+
+@test "client: a PR never reviewed leads with a solid Review; a busy bar has no buttons and captions Starting" {
+  _web "$DOM const fresh = actionSlots(pr({ reviewRuns: [] }), freshAct(), handlers).actionBar;
+        const busy = actionSlots(pr(), { ...freshAct(), busy: true }, handlers).actionBar;
+        out([fresh.kids.filter((k) => k.tag === 'button').map((b) => [text(b), b.className]),
+             busy.kids.filter((k) => k.tag === 'button').length, text(busy.kids[busy.kids.length - 1])]);"
+  [ "$status" -eq 0 ]
+  [ "$output" = '[[["Review","btn solid"],["Force review","btn"]],0,"Starting…"]' ]
+}
+
+@test "client: a post asks first; confirm and cancel reach their handlers" {
   _web "$DOM const act = { ...freshAct(), confirm: pageActions(pr(), freshAct()).on.find((a) => a.id === 'post-comment') };
         const s = actionSlots(pr(), act, handlers);
-        const phone = s.phoneBar.kids.map(text); const desk = s.actionBar.kids.map(text);
-        s.phoneBar.kids[1].on.click(); s.actionBar.kids[2].on.click();
-        out([phone, desk, seen]);"
+        const desk = s.actionBar.kids.map(text);
+        s.actionBar.kids[1].on.click(); s.actionBar.kids[2].on.click();
+        out([Object.keys(s), desk, seen]);"
   [ "$status" -eq 0 ]
-  [ "$output" = '[["Post comment on acme/box#3? Publishes the review of 0123456 as a comment.","Confirm: Post comment","Cancel"],["Post comment on acme/box#3? Publishes the review of 0123456 as a comment.","Confirm: Post comment","Cancel"],[["confirm","post-comment"],["cancel"]]]' ]
+  [ "$output" = '[["actionBar"],["Post comment on acme/box#3? Publishes the review of 0123456 as a comment.","Confirm: Post comment","Cancel"],[["confirm","post-comment"],["cancel"]]]' ]
 }
 
-@test "client: with nothing to offer the phone bar says why instead of drawing an empty bar" {
+@test "client: with nothing to offer the bar says why instead of drawing an empty bar" {
   _web "$DOM const s = actionSlots(pr({ hasCheckout: false }), freshAct(), handlers);
-        out([s.phoneBar.kids.map((k) => [k.tag, text(k)]), s.actionBar.kids.map(text)]);"
+        out([s.actionBar.kids.map(text)]);"
   [ "$status" -eq 0 ]
-  [ "$output" = '[[["span","No checkout for this repo"]],["No checkout for this repo"]]' ]
+  [ "$output" = '[["No checkout for this repo"]]' ]
 }
 
 @test "client: head moved since review warns on the action bar while rerun stays" {
   _web "$DOM const p = pr({ hasNewChangesSinceReview: true });
         const a = pageActions(p, freshAct());
         const s = actionSlots(p, freshAct(), handlers);
-        out([a.on.map((x) => x.id), a.warn, s.actionBar.kids.map((k) => k.tag === 'input' ? k.attrs.placeholder : text(k)), s.phoneBar.kids.map((k) => k.tag === 'input' ? k.attrs.placeholder : text(k))]);"
+        out([a.on.map((x) => x.id), a.warn, s.actionBar.kids.map((k) => k.tag === 'input' ? k.attrs.placeholder : text(k))]);"
   [ "$status" -eq 0 ]
-  [ "$output" = '[["rerun","dismiss"],"Head moved since the review — re-run",["Focus","Re-run","Dismiss","Head moved since the review — re-run"],["Focus","Re-run","•••","Dismiss"]]' ]
+  [ "$output" = '[["rerun","force-review","dismiss"],"Head moved since the review — re-run",["Focus","Re-run","Force review","Dismiss","Head moved since the review — re-run"]]' ]
 }
 
 @test "client: head moved does not warn when posts are already blocked" {

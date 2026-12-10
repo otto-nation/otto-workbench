@@ -116,3 +116,46 @@ teardown() {
   run grep -nE 'body\.detail-open \.msections[^{]*\{[^}]*flex:' "$WEB/public/compact.css"
   [ "$status" -eq 1 ]
 }
+
+@test "filters are always on the list: no Filters button, no mfstate, no open toggle" {
+  run grep -rnE 'mfilters|mfstate' "$WEB/public" "$WEB/lib"
+  [ "$status" -eq 1 ]
+  run grep -rnE "filters'\)\.classList|\.filters\.open" "$WEB/public"
+  [ "$status" -eq 1 ]
+  grep -qE 'id="filters"' "$WEB/public/index.html"
+}
+
+@test "compact.css never hides the filters by default; a PR open hides them under compact only" {
+  run grep -nE '^\.filters[^{]*\{[^}]*display:\s*none' "$WEB/public/compact.css" "$WEB/public/style.css"
+  [ "$status" -eq 1 ]
+  grep -qE 'body\.detail-open \.filters[^{]*\{[^}]*display:\s*none' "$WEB/public/compact.css"
+  run grep -nE 'body\.detail-open[^{]*\.filters' "$WEB/public/style.css" "$WEB/public/wide.css" "$WEB/public/wrap.css"
+  [ "$status" -eq 1 ]
+}
+
+@test "one action bar at every width: no phone bar, sheet or more button; compact.css stacks .actions two buttons a row" {
+  run grep -rnE 'mbar|phoneBar|onSheet|\.sheet|id="sheet"|class: .btn more|•••' "$WEB/public" "$WEB/lib"
+  [ "$status" -eq 1 ]
+  run grep -nE '^\.actions[^{]*\{[^}]*display:\s*none' "$WEB/public/compact.css" "$WEB/public/style.css"
+  [ "$status" -eq 1 ]
+  grep -qE '^\.actions \.input \{[^}]*flex:\s*1 0 100%' "$WEB/public/compact.css"
+  grep -qE '^\.actions \.btn \{[^}]*flex:\s*1 1 calc\(50% - var\(--sp-sm\)\)' "$WEB/public/compact.css"
+  grep -qE '^\.actions > \.meta-text \{[^}]*flex:\s*1 0 100%' "$WEB/public/compact.css"
+  # the control height comes from .btn (--control-h), never a literal on the compact buttons.
+  run grep -nE '^\.actions \.btn \{[^}]*height' "$WEB/public/compact.css"
+  [ "$status" -eq 1 ]
+}
+
+@test "wide detail is the mod's framed window from theme and token variables; the board behind it is tinted; compact never frames" {
+  frame=$(grep -E '^\.detail \{' "$WEB/public/wide.css")
+  for d in 'background: var(--surface)' 'border: 1px solid var(--input)' 'border-radius: var(--radius-card)' 'margin: var(--sp-sm)' 'overflow: hidden'; do
+    grep -qF "$d" <<<"$frame"
+  done
+  run grep -nE '#[0-9a-fA-F]{3,8}|[0-9]px (solid|[a-z])|border-left|box-shadow' <<<"${frame//1px solid var(--input)/}"
+  [ "$status" -eq 1 ]
+  grep -qE '^body\.detail-open \.board \{[^}]*background: var\(--hover\)' "$WEB/public/wide.css"
+  run grep -nE '^[^{]*\.detail[^{]*\{[^}]*(background|border|margin|box-shadow)' "$WEB/public/compact.css"
+  [ "$status" -eq 1 ]
+  run grep -nE 'body\.detail-open[^{]*\{[^}]*background' "$WEB/public/compact.css" "$WEB/public/style.css"
+  [ "$status" -eq 1 ]
+}

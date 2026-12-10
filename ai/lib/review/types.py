@@ -811,8 +811,9 @@ class ReviewJob:
     # cannot do once the two sources read the same.
     skip_phases: frozenset[Phase] = frozenset()
     include_generated: bool = False
-    # Keep a same-HEAD self-review full even when the working tree gives it a
-    # delta — what `pr review --self --force` asks for.
+    # Review the whole change and ignore the prior review, even when one gives
+    # it a delta — what `pr review --full-review` and `pr review --self --force`
+    # ask for.
     full_review: bool = False
     # The stable ids of this round's new nits, read by
     # `review.outcome._reconcile_and_verify` while the record still carries the

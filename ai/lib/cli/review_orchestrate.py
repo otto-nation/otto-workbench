@@ -171,8 +171,8 @@ def main(argv: list[str] | None = None) -> int:
                         help="Commit a --recover run must complete against "
                              "(pins metadata to the failed run's HEAD)")
     parser.add_argument("--full-review", action="store_true",
-                        help="Review a self-review's commit in full even when the "
-                             "working tree gives it a delta (set by review --self --force)")
+                        help="Review the whole change and ignore the prior review "
+                             "(set by review --full-review, and by review --self --force)")
     add_trail_args(parser)
     args = parser.parse_args(argv)
 

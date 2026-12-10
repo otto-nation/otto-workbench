@@ -738,3 +738,40 @@ def test_both_flows_forward_operator_focus(tmp_path, monkeypatch, flow):
         )
 
     assert captured[0].focus == ("a",)
+
+
+@pytest.mark.parametrize("flow,flags,expected", [
+    ("pr", {}, False),
+    ("pr", {"force": True}, False),
+    ("pr", {"full_review": True}, True),
+    ("self", {}, False),
+    ("self", {"force": True}, True),
+    ("self", {"full_review": True}, True),
+])
+def test_only_a_full_review_or_a_self_force_asks_for_a_full_review(
+    tmp_path, monkeypatch, flow, flags, expected,
+):
+    """`--force` on a PR run stays incremental; `--full-review` is the PR run's ask."""
+    review_file = _review_file(tmp_path, flow)
+    _trace_common(monkeypatch, [])
+    monkeypatch.setattr(review.preflight, "refuse_if_superseded", lambda *a, **kw: None)
+    monkeypatch.setattr(review.recover, "pin_recover_worktree",
+                        lambda *a, **kw: (str(tmp_path), None))
+    monkeypatch.setattr(review.worktree, "cleanup_worktree", lambda *a, **kw: None)
+    if flow == "pr":
+        _stub_pr_edges(monkeypatch, tmp_path, [])
+    captured = []
+    monkeypatch.setattr(review.invoke, "run", lambda request: captured.append(request) or 0)
+
+    if flow == "self":
+        review.run.run_self_review(
+            make_ctx(target_dir=tmp_path / "t"), _flags(**flags), review_file.parent,
+            str(tmp_path), recover_head_sha="", trail=MagicMock(),
+        )
+    else:
+        review.run.run_pr_review(
+            make_ctx(target_dir=tmp_path / "t"), _flags(**flags), review_file,
+            trail=MagicMock(),
+        )
+
+    assert captured[0].full_review is expected

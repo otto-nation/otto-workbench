@@ -5,6 +5,7 @@
  */
 import { readFile } from 'node:fs/promises';
 import { readReview } from '../../app/mods/_lib/board_data.js';
+import { runAt, runMachine } from '../../app/mods/_lib/history.js';
 import {
   authenticated, clearedCookie, createGuessBudget, hasCredential, isJson, isSecure, sameOrigin, sessionCookie, tokenMatches,
 } from './auth.js';
@@ -81,14 +82,18 @@ export function createApp({
     return fn(pr);
   }
 
-  // Stamp → path is resolved from findPr's internal record (review_file is stripped from the
-  // snapshot). readTextFile then refuses anything outside the board's reviews root.
+  // (machine, stamp) → path is resolved from findPr's internal record (review_file is stripped from the
+  // snapshot): `machine` is the name a run carries ("" or absent: the board's own host), so a stamp two
+  // machines share, or a live run's "", is read from the machine asked for and never from another. A
+  // pair no run holds is 404, not a neighbour's file. readTextFile then refuses anything outside that
+  // machine's reviews root.
   async function review(url) {
     return withPr(url, async (pr) => {
       const stamp = url.searchParams.get('stamp') ?? '';
-      const run = (pr.reviewRuns ?? []).map((r) => r.run).find((r) => r && (r.stamp ?? '') === stamp);
+      const machine = url.searchParams.get('machine') ?? '';
+      const run = runAt((pr.reviewRuns ?? []).map((r) => r.run), machine, stamp);
       if (!run?.review_file) return json({ error: 'not_found' }, 404);
-      return json(await readReview(readTextFile, run.review_file, pr.on ?? null, null, {
+      return json(await readReview(readTextFile, run.review_file, runMachine(run), null, {
         timer: {
           after(ms, fn) {
             const t = setTimeout(fn, ms);

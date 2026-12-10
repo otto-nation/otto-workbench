@@ -1,10 +1,11 @@
 /**
  * The web board's data: the checkouts the agent's herdr-core terminals sit in (discovered with
  * `hc ls --json`), pulled through _lib/board_store.js — the same store the herdr-app mod pulls through
- * (`pr board` phases, owed when due, one checkout per repo) — and merged with boardState(…, 'all').
+ * (`pr board` phases, owed when due, one pull per (machine, repo)) — and merged with boardState(…, 'all').
  * Each repo is published as it loads; changeFeed in sse.js broadcasts a snapshot when the board
  * changed, or a small status event when only the clock moved. One pull at a time; refreshes asked for
  * meanwhile collapse into one more (full wins over listing; a fresh ask sticks to the next full pull).
+ * The snapshot's `refreshing` is true only for a manual (fresh) pull, running or queued.
  */
 import { NO_WANT, createBoardStore, ctxKey } from '../../app/mods/_lib/board_store.js';
 import { readJson } from '../../app/mods/_lib/board_data.js';
@@ -30,6 +31,9 @@ export function createBoard({ exec, name, version, now = Date.now, onChange = ()
   // null: nothing queued; true: a listing-only pull; false: a full pull.
   let queued = null;
   let queuedFresh = false;
+  // Whether the running pull is a manual one (a Refresh click): `refreshing` is that, not `inflight`,
+  // so a background poll never spins the page's button.
+  let inflightFresh = false;
   // Last reviews root per machine: the store only has one after a commit, so a first pull that
   // fails before publish would otherwise leave GET /api/review with nowhere to read.
   const reviewsRootByOn = new Map();
@@ -64,7 +68,7 @@ export function createBoard({ exec, name, version, now = Date.now, onChange = ()
   }
 
   function snapshot() {
-    return toSnapshot(view, { name, version, updatedAt: pulledAt, refreshing: inflight != null, discoveryError });
+    return toSnapshot(view, { name, version, updatedAt: pulledAt, refreshing: inflightFresh || (queued !== null && queuedFresh), discoveryError });
   }
 
   function refresh({ listingOnly = false, fresh = false } = {}) {
@@ -77,13 +81,18 @@ export function createBoard({ exec, name, version, now = Date.now, onChange = ()
     // as the mod's Refresh; a fresh ask queued behind a listing-only pull waits for the next full one.
     const runFresh = fresh && !listingOnly;
     if (fresh && listingOnly) queuedFresh = true;
-    // Through .then so `inflight` is set before the first onChange reads it (refreshing: true).
+    // A manual pull is refreshing from the click until it is done, including while it waits queued
+    // behind a background pull; the flag is set with `inflight` so the first onChange already reads it.
+    inflightFresh = runFresh;
     inflight = Promise.resolve().then(async () => {
       try {
         onChange(snapshot());
         await pull(listingOnly, runFresh);
       } finally {
         inflight = null;
+        inflightFresh = false;
+        // A manual ask queued behind this pull keeps `refreshing` on through this snapshot
+        // (queuedFresh), so the page's button does not flicker between the two pulls.
         onChange(snapshot());
         if (queued !== null) {
           const next = { listingOnly: queued, fresh: queuedFresh };

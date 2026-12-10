@@ -218,6 +218,100 @@ LOCK_JS
   [ "$output" = '{"buttons":["Re-run","Dismiss"],"warn":true}' ]
 }
 
+@test "detail: a PR with no runs says No reviews yet, or that it was reviewed elsewhere" {
+  _host "$LOCK_JS
+    const { detailOf, renderDetail } = await import(M + '/detail.js');
+    const pres = {
+      ref: 'a/b#1', title: 't', author: 'me', branch: 'feat', base_branch: '',
+      stats: { additions: '+0', deletions: '-0', files: '0 files' },
+      tags: [], ci: null, decision: null, detail_issues: [], review: null, busy: null,
+    };
+    const shown = (myReviewState) => {
+      const pr = { repoSlug: 'a/b', number: 1, title: 't', author: 'me', branch: 'feat', presentation: pres, reviewRuns: [], myReviewState };
+      const d = detailOf(pr);
+      globalThis.__gpuiRecord = [];
+      renderDetail(d, {
+        onClose() {}, onHub() {}, onOpenUrl() {}, onReview() {}, reviewState: { enabled: true, reason: null },
+        nowMs: 0, openKey: null, bodyFor() {}, onSelect() {}, onBack() {}, actionBar: null, outputPanel: null,
+        tab: 'review', onTab() {}, historyOpen: false, onToggleHistory() {}, filesBody: null, batchBody: null,
+        targetSession: null, copied: null, onCopy() {},
+      });
+      return [d.myReviewState, globalThis.__gpuiRecord.flatMap((e) => e.children).filter((c) => typeof c === 'string' && /reviews yet|Reviewed on/.test(c))];
+    };
+    out([shown(undefined), shown('APPROVED'), shown('SOMETHING_NEW')]);"
+  [ "$status" -eq 0 ]
+  [ "$output" = '[[null,["No reviews yet"]],["APPROVED",["Reviewed on GitHub or another machine (approved)"]],["SOMETHING_NEW",["Reviewed on GitHub or another machine"]]]' ]
+}
+
+@test "detail: a run card from another machine carries a tag with the machine; the Mac's own is named; the primary's has none" {
+  _host "$LOCK_JS
+    const { detailOf, renderDetail } = await import(M + '/detail.js');
+    const pres = {
+      ref: 'a/b#1', title: 't', author: 'me', branch: 'feat', base_branch: '',
+      stats: { additions: '+0', deletions: '-0', files: '0 files' },
+      tags: [], ci: null, decision: null, detail_issues: [], review: null, busy: null,
+    };
+    const shown = (runs) => {
+      const pr = { repoSlug: 'a/b', number: 1, title: 't', author: 'me', branch: 'feat', presentation: pres,
+        reviewRuns: runs.map((run) => ({ run })) };
+      globalThis.__gpuiRecord = [];
+      renderDetail(detailOf(pr), {
+        onClose() {}, onHub() {}, onOpenUrl() {}, onReview() {}, reviewState: { enabled: true, reason: null },
+        nowMs: 0, openKey: null, bodyFor() {}, onSelect() {}, onBack() {}, actionBar: null, outputPanel: null,
+        tab: 'review', onTab() {}, historyOpen: true, onToggleHistory() {}, filesBody: null, batchBody: null,
+        targetSession: null, copied: null, onCopy() {},
+      });
+      return globalThis.__gpuiRecord.flatMap((e) => e.children)
+        .filter((c) => c === 'homelab' || c === 'this Mac' || c === 'studio');
+    };
+    const at = '2026-01-01T00:00:00Z';
+    out({
+      mixed: shown([
+        { stamp: 'a', reviewed_at: at, machine: 'studio' },
+        { stamp: 'b', reviewed_at: at, machine: 'homelab', elsewhere: true },
+        { stamp: 'c', reviewed_at: at, machine: null, elsewhere: true },
+      ]),
+      primaryOnly: shown([{ stamp: 'a', reviewed_at: at, machine: 'studio' }]),
+    });"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"mixed":["homelab","this Mac"],"primaryOnly":[]}' ]
+}
+
+@test "detail: reading a review has no Back in the header; ← Reviews sits above the review inset" {
+  _host "$LOCK_JS
+    const { detailOf, renderDetail } = await import(M + '/detail.js');
+    const pres = {
+      ref: 'a/b#1', title: 't', author: 'me', branch: 'feat', base_branch: '',
+      stats: { additions: '+0', deletions: '-0', files: '0 files' },
+      tags: [], ci: null, decision: null, detail_issues: [], review: null, busy: null,
+    };
+    const pr = { repoSlug: 'a/b', number: 1, title: 't', author: 'me', branch: 'feat', presentation: pres,
+      reviewRuns: [{ run: { stamp: 's1', reviewed_at: '2026-01-01T00:00:00Z' } }] };
+    const shot = (showTrail, openKey) => {
+      const hits = [];
+      globalThis.__gpuiRecord = [];
+      renderDetail(detailOf(pr), {
+        onClose() {}, onHub() {}, onOpenUrl() {}, onReview() {}, reviewState: { enabled: true, reason: null },
+        nowMs: 0, openKey, bodyFor() {}, onSelect() {}, onBack() { hits.push('back'); }, actionBar: null, outputPanel: null,
+        tab: 'review', onTab() {}, historyOpen: false, onToggleHistory() {}, filesBody: null, batchBody: null,
+        targetSession: null, copied: null, onCopy() {}, showTrail,
+      });
+      const rec = globalThis.__gpuiRecord;
+      const at = (f) => rec.findIndex(f);
+      const back = at((e) => e.id === 'review-back');
+      const inset = at((e) => e.id === 'review-box-s1');
+      const labels = rec.flatMap((e) => e.children).filter((c) => typeof c === 'string');
+      if (back >= 0) rec[back].click();
+      return {
+        plainBack: labels.includes('← Back'), reviews: labels.includes('← Reviews'),
+        above: at((e) => e.id === 'detail-open') < back && back < inset && inset >= 0, crumbReview: rec.some((e) => e.id === 'crumb-review'), hits,
+      };
+    };
+    out({ panel: shot(false, 's1'), split: shot(true, 's1'), list: shot(false, null) });"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"panel":{"plainBack":false,"reviews":true,"above":true,"crumbReview":false,"hits":["back"]},"split":{"plainBack":false,"reviews":true,"above":true,"crumbReview":false,"hits":["back"]},"list":{"plainBack":false,"reviews":false,"above":false,"crumbReview":false,"hits":[]}}' ]
+}
+
 @test "detail: action bar omits head-moved warn while starting or when no action is on" {
   _host "$LOCK_JS
     const { renderActionBar } = await import(M + '/detail.js');

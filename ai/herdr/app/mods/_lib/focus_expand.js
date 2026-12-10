@@ -1,22 +1,39 @@
 /**
- * Deep-model expansion of the PRs-mod Focus box. Pure: argv, JSON parse, and
- * the launch/button state machine. The mod owns GPUI and the exec call.
+ * Deep-model expansion of the PRs-mod Focus box. Pure: argv, result path, JSON parse, error
+ * text and the launch/button state machine. The mod owns GPUI and the terminal that runs `pr
+ * focus`; nothing here bounds how long that takes.
  */
 
 export const FOCUS_EXPAND_FEATURE = 'focus-expand';
+// `pr focus --out FILE`: the result is written to a file a background terminal leaves behind.
+export const FOCUS_OUT_FEATURE = 'focus-out';
 
-// Above herdr's 30 s exec default so models.deep with medium thinking can finish.
-export const EXPAND_TIMEOUT_MS = 90_000;
+const OUTDATED_MESSAGE = 'Update pr on this machine to expand focus (otto-workbench sync)';
 
 function textOf(value) {
   return typeof value === 'string' ? value : '';
 }
 
-export function focusArgv(number, repoDir, text) {
-  return [
+// `out` is the absolute path `pr focus` writes its document to (a relative one would resolve
+// against the terminal's cwd); without it the document goes to stdout.
+export function focusArgv(number, repoDir, text, out = null) {
+  const argv = [
     'pr', '--repo-dir', repoDir, '--pr', String(number),
     'focus', '--focus', textOf(text).trim(), '--json',
   ];
+  if (typeof out === 'string' && out !== '') argv.push('--out', out);
+  return argv;
+}
+
+// Where one expansion request leaves its result: a directory of its own under the machine's
+// reviews root, so a remote `on` machine's file is read by the same route its review bodies are
+// (and the reviews gc collects it once stale). Null when the root is unknown or the request id
+// is not a plain token, so a caller never builds a path from a guess.
+export function focusOutPath(reviewsRoot, requestId) {
+  const root = textOf(reviewsRoot).replace(/\/+$/, '');
+  const id = String(requestId ?? '');
+  if (!root.startsWith('/') || !/^[A-Za-z0-9_-]+$/.test(id)) return null;
+  return `${root}/focus-${id}/focus.json`;
 }
 
 export function parseExpandResult(stdout) {
@@ -64,11 +81,9 @@ export function expandButtonState({
 } = {}) {
   const trimmed = textOf(rawInput).trim();
   const label = mode === 'expanded' ? 'Re-expand' : 'Expand';
-  if (!(features ?? []).includes(FOCUS_EXPAND_FEATURE)) {
-    return {
-      enabled: false, label,
-      reason: 'Update pr on this machine to expand focus (otto-workbench sync)',
-    };
+  const have = features ?? [];
+  if (!have.includes(FOCUS_EXPAND_FEATURE) || !have.includes(FOCUS_OUT_FEATURE)) {
+    return { enabled: false, label, reason: OUTDATED_MESSAGE };
   }
   if (!repoDir) {
     return { enabled: false, label, reason: 'No checkout for this repo' };
@@ -77,17 +92,29 @@ export function expandButtonState({
     return { enabled: false, label, reason: null };
   }
   if (expanding || mode === 'expanding') {
-    return { enabled: false, label: 'Expand', reason: null };
+    return { enabled: false, label: 'Expanding…', reason: null };
   }
   return { enabled: true, label, reason: null };
 }
 
+// The last non-blank line of a terminal's output: the reason a failed `pr focus` printed.
+export function lastOutputLine(output) {
+  const lines = textOf(output).split('\n').map((l) => l.trim()).filter(Boolean);
+  return lines.length ? lines[lines.length - 1] : '';
+}
+
+// `error` is {kind, message} for a read/parse failure, or {exitCode, lastLine} for a terminal
+// that ended without a result (exitCode null: it ended without one at all).
 export function expandErrorMessage(error) {
   const kind = error?.kind;
   const msg = error?.message ?? '';
-  if (kind === 'timeout') return 'Timed out expanding focus.';
-  if (kind === 'outdated' || /invalid choice: ['"]focus['"]/i.test(msg)) {
-    return 'Update pr on this machine to expand focus (otto-workbench sync).';
+  const last = textOf(error?.lastLine).trim();
+  if (kind === 'outdated' || /invalid choice: ['"]focus['"]|unrecognized arguments:.*--out/i.test(`${msg}\n${last}`)) {
+    return `${OUTDATED_MESSAGE}.`;
+  }
+  if (error != null && 'exitCode' in error) {
+    const why = error.exitCode == null ? 'ended unexpectedly' : `failed (exit ${error.exitCode})`;
+    return last ? `Expanding focus ${why}: ${last}` : `Expanding focus ${why}.`;
   }
   return msg || 'Could not expand focus.';
 }

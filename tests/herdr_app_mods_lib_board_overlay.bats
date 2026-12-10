@@ -49,16 +49,18 @@ _ov() {
   jq -e '.pendingLane.team == "review-ready" and (.pendingLane | has("mine") | not) and .reviewing == false' <<<"$output"
 }
 
-@test "overlayActionForExit fails review/rerun on non-zero or missing exit" {
+@test "overlayActionForExit fails review/rerun/force-review on non-zero or missing exit" {
   _ov '({
     ok: m.overlayActionForExit("review", 0),
     rerunOk: m.overlayActionForExit("rerun", 0),
+    forceOk: m.overlayActionForExit("force-review", 0),
+    forceFail: m.overlayActionForExit("force-review", 2),
     fail: m.overlayActionForExit("review", 1),
     missing: m.overlayActionForExit("rerun", null),
     other: m.overlayActionForExit("approve", 0),
   })'
   [ "$status" -eq 0 ]
-  jq -e '.ok=="finishUnposted" and .rerunOk=="finishUnposted" and .fail=="fail" and .missing=="fail" and .other==null' <<<"$output"
+  jq -e '.ok=="finishUnposted" and .rerunOk=="finishUnposted" and .forceOk=="finishUnposted" and .forceFail=="fail" and .fail=="fail" and .missing=="fail" and .other==null' <<<"$output"
 }
 
 @test "overlayAfter fail deletes the entry" {

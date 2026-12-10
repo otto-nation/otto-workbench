@@ -1,28 +1,23 @@
 /* Layout from workspace specs/pr-board-web/mockup.html; look from the brand's DESIGN.md. Colours: /gen/theme.css. Sizes and type: /gen/tokens.css. */
 header { padding: var(--sp-sm) var(--sp-md); gap: var(--sp-sm); }
 .brand small, .desk { display: none; }
-.filters { display: none; padding: var(--sp-sm) var(--sp-md); }
-.filters.open { display: flex; }
-.mfilters { display: inline-flex; }
-.mfstate { display: inline; font: var(--font-meta); color: var(--muted); }
+.filters { padding: var(--sp-sm) var(--sp-md); }
 .board { display: none; }
 .msections { display: flex; flex-direction: column; flex: 1; min-width: 0; overflow-y: auto; padding: 0 var(--sp-md) var(--sp-lg); gap: var(--sp-xs); }
 /* Under the board pane width a list at its minimum column plus a readable detail does not fit, so an
-   open PR fills the page and ‹ Back returns to the list. */
-body.detail-open .msections { display: none; }
+   open PR fills the page (the list and its filters hide) and ‹ Back returns to the list. */
+body.detail-open .msections, body.detail-open .filters { display: none; }
 .msec > button { width: 100%; border: 0; background: none; text-align: left; padding: var(--sp-md) var(--sp-xxs) var(--sp-xs); font: var(--font-section); color: var(--muted); display: flex; gap: var(--sp-sm); }
 .mback { display: inline-flex; flex: 1 1 100%; }
 .dhead h2 { flex: 1 1 100%; }
 .dhead .desk-btns { display: none; }
-.actions { display: none; }
-/* ceiling: phone touch target the brand has no token for; upgrade trigger: once DESIGN.md defines a touch control height, use it. */
-.mbar { display: flex; flex-wrap: wrap; gap: var(--sp-sm); padding: var(--sp-sm) var(--sp-md) calc(var(--sp-sm) + env(safe-area-inset-bottom)); border-top: 1px solid var(--border); background: var(--canvas); }
-.mbar .btn { flex: 1; height: 40px; justify-content: center; }
-.mbar .more { flex: 0 0 56px; }
-.sheet .btn { height: 40px; }
-/* the sheet opens above the bar so the ••• button that closes it stays reachable. */
-.sheet { bottom: calc(56px + env(safe-area-inset-bottom)); padding-bottom: var(--sp-md); }
-body:has(.detail.open) .toast { bottom: calc(56px + env(safe-area-inset-bottom) + var(--sp-md)); }
+/* One bar at every width. Stacked rows: Focus on its own full-width row, the buttons two to a row, the caption last.
+   A literal column would turn the 50% flex-basis into a height, so rows wrap and Focus and the caption each take a row.
+   The first enabled review action is the `btn solid` one (actions_view.js); .btn keeps the control height. */
+.actions { padding: var(--sp-sm) var(--sp-md); }
+.actions .input { flex: 1 0 100%; }
+.actions .btn { flex: 1 1 calc(50% - var(--sp-sm)); justify-content: center; }
+.actions > .meta-text { flex: 1 0 100%; }
 .output, .tabs, .scroll { margin-left: var(--sp-md); margin-right: var(--sp-md); padding-left: 0; padding-right: 0; }
 .load-strip { padding: 0 var(--sp-md) var(--sp-xs); }
 .mlist { display: flex; flex-direction: column; }

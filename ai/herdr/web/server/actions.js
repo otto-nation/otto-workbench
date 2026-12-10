@@ -2,13 +2,14 @@
  * POST /api/action: start a `pr review` run or post from the page, as the herdr-app mod's detail
  * buttons do. The request names a PR, an action id, and optional focus text; the argv, checkout and
  * machine come from the board's own record through _lib/actions.js (the one rule for what is
- * offered and why not). Focus is trimmed and attached only for review/rerun. The run starts in a
+ * offered and why not). Focus is trimmed and attached only for review/rerun/force-review. The run starts in a
  * labelled background terminal through `hc run --bg`, exactly as the mod launches it.
  *
  * Writes to GitHub (post, approve, request changes) need `confirmed: true`; without it the reply
  * is 409 `confirm_required` with the sentence the page shows. A refusal carries the rule's reason.
  */
 import { ACTION_IDS, actionsFor } from '../../app/mods/_lib/actions.js';
+import { ownRun } from '../../app/mods/_lib/history.js';
 import { hcRunArgv, parseRunReply } from '../../app/mods/_lib/launch.js';
 
 // cancel and watch drive a herdr terminal, which a browser has no pane for.
@@ -26,7 +27,7 @@ export function createActions({ board, exec }) {
     if (!pr) return { status: 404, body: { error: 'not_found' } };
     const key = keyOf(repo, number);
     const action = actionsFor({
-      repo, number, repoDir: pr.cwd ?? null, run: (pr.reviewRuns ?? [])[0]?.run ?? null,
+      repo, number, repoDir: pr.cwd ?? null, run: ownRun((pr.reviewRuns ?? []).map((r) => r.run)),
       headMoved: Boolean(pr.hasNewChangesSinceReview), batchBusy: Boolean(pr.busy) || starting.has(key),
       live: pr.reviewTerminal ?? null, features: pr.features ?? [], own: Boolean(pr.isMine), lock: pr.lock ?? null,
       focus: typeof focus === 'string' ? focus : '',

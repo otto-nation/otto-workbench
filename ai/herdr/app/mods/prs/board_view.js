@@ -1,5 +1,5 @@
 // PRs board. Scope key `prs.scope`: "this" reads the focused checkout, "all" reads every
-// open space's start folder. One fetch per repo (repoId), one listing per machine, one watch per reviews
+// open space's start folder. One fetch per repo on each machine (scope.js machineRepoKey), one listing per machine, one watch per reviews
 // root; spaces outside a repo are skipped in All spaces.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -30,7 +30,7 @@ import { FilterBar } from "./filter_bar.js";
 import { prKey } from "./_lib/launch.js";
 import { machineFeatures } from "./_lib/run_session.js";
 import { WORKBENCH_HUB } from "./_lib/workbench.js";
-import { SP, LAYOUT } from "./_lib/tokens.js";
+import { SP, LAYOUT, RADIUS } from "./_lib/tokens.js";
 import { crumbs, segment, segmented, emptyPane, pinned, pane, button, solidButton, iconButton, tag, text, type, statusText, badge, placeholder, errorLine } from "./_ui/ui.js";
 
 function ctxOf() {
@@ -57,15 +57,20 @@ function filtersOf() {
 
 // List stays mounted; an open PR is a sibling pane, not a replacement.
 // Compact rail is capped; board-width columns still share the row.
+// The detail is the window layer (DESIGN.md Elevation): a surface-filled, outline-edged,
+// rounded frame inset from the pane edge, on a list side tinted with the hover fill.
 function splitBody(list, detail, { rail = false } = {}) {
   if (!detail) return list;
-  const left = rail
+  const t = theme();
+  const left = (rail
     ? list.flex_none().max_w(railMaxW()).min_w(0).min_h(0)
-    : list.flex_1().min_w(LAYOUT.colMin).min_h(0);
+    : list.flex_1().min_w(LAYOUT.colMin).min_h(0)).bg(t.hover);
   return h_flex().flex_1().min_h(0).min_w(0)
     .child(left)
-    .child(div().flex_none().w(SP.hair).min_h(0).bg(theme().border))
-    .child(detail.flex_1().min_w(0).min_h(0));
+    .child(v_flex().flex_1().min_w(0).min_h(0).p(SP.sm)
+      .child(v_flex().id("prs-detail-frame").flex_1().min_w(0).min_h(0).overflow_hidden()
+        .bg(t.surface).border_1().border_color(t.input).rounded(RADIUS.card)
+        .child(detail.flex_1().min_w(0).min_h(0).bg(t.surface))));
 }
 
 function tabOf() {

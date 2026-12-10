@@ -1,7 +1,7 @@
 /**
  * What a PR board view draws for a board state and its UI state, decided once for the herdr-app mod
  * (prs/board_view.js, prs/board.js, prs/compact.js) and the web page (web/lib/view.js): the tab's
- * list, its lanes in the document's column order, the filter bar, facet options, chip count, the
+ * list, its lanes in the document's column order, the filter bar, facet options, the
  * Batch preset a Mine lane offers, and each lane's status: a lane whose membership needs on-demand
  * data (LANE_NEEDS) reads loading or failed until that data has landed for every repo the board shows.
  * `view` is scope.js boardState output or the web snapshot ({prs, me, repoSlugs, columns}). Pure.
@@ -100,7 +100,6 @@ export function boardModel(view, { tab = 'team', filters, scope = 'all' } = {}) 
     sections: compactSections(lanes),
     options,
     bar,
-    filterCount: bar.count,
     repoSlugs,
   };
 }

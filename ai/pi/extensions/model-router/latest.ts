@@ -28,6 +28,7 @@ interface Candidate {
 }
 
 const VERSION = "\\d+(?:[-.]\\d+)*";
+// ceiling: only a YYYYMMDD date suffix is recognised, so a 4-digit MMDD one such as grok-4-0709 parses as a version, upgrade if a provider lists an id with a 4-digit MMDD suffix.
 const DATE_SUFFIX = /[-@]\d{8}$/;
 const CLAUDE_FAMILY = new RegExp(`^(?:claude-)?(opus|sonnet|haiku|grok)(?:-(${VERSION}))?(?:-(.+))?$`);
 const GEMINI_FAMILY = new RegExp(`^gemini-(${VERSION})-(flash|pro)(?:-(.+))?$`);

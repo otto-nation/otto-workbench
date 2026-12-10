@@ -101,6 +101,67 @@ _pi_pipe() {
   [[ "$output" == *"MISE ARGS=run --quiet pi -- -p"* ]]
 }
 
+@test "a commented-out pin or task-body mention runs the plain binary" {
+  _make_repo "$REPO" .mise.toml '[tools]
+# "npm:@earendil-works/pi-coding-agent" = "1.6.1"
+
+[tasks.pi]
+run = "echo npm:@earendil-works/pi-coding-agent"'
+
+  _pi_tty "$REPO"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"PLAIN_PI"* ]]
+  [[ "$output" != *"MISE"* ]]
+}
+
+@test "a single-quoted pin key still launches through mise" {
+  _make_repo "$REPO" .mise.toml "[tools]
+'npm:@earendil-works/pi-coding-agent' = \"1.6.1\"
+
+[tasks.pi]
+run = \"true\""
+
+  _pi_tty "$REPO" hello
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"MISE ARGS=run --quiet pi -- hello IN=$REPO"* ]]
+  [[ "$output" != *"PLAIN_PI"* ]]
+}
+
+@test "a grep alias does not hide the pin or the task" {
+  _make_repo "$REPO" .mise.toml "$PINNED_WITH_TASK"
+  printf "alias grep='false'\ncd '%s'\nsource '%s/pi.zsh'\npi hello\n" "$REPO" "$SNIPPET_DIR" > "$TMPDIR/script.zsh"
+
+  PATH="${PATH_OVERRIDE:-$FAKE_BIN:$REPO_ROOT/bin:$PATH}" run python3 -c '
+import os, pty, sys
+sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))
+' zsh "$TMPDIR/script.zsh" < /dev/null
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"MISE ARGS=run --quiet pi -- hello IN=$REPO"* ]]
+  [[ "$output" != *"PLAIN_PI"* ]]
+}
+
+@test "piping stdout or stdin from a terminal runs the plain binary" {
+  _make_repo "$REPO" .mise.toml "$PINNED_WITH_TASK"
+
+  printf "cd '%s'\nsource '%s/pi.zsh'\npi -p | cat\n" "$REPO" "$SNIPPET_DIR" > "$TMPDIR/script.zsh"
+  PATH="$FAKE_BIN:$REPO_ROOT/bin:$PATH" run python3 -c '
+import os, pty, sys
+sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))
+' zsh "$TMPDIR/script.zsh" < /dev/null
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"PLAIN_PI ARGS=-p"* ]]
+  [[ "$output" != *"MISE"* ]]
+
+  printf "cd '%s'\nsource '%s/pi.zsh'\nprintf '' | pi -p\n" "$REPO" "$SNIPPET_DIR" > "$TMPDIR/script.zsh"
+  PATH="$FAKE_BIN:$REPO_ROOT/bin:$PATH" run python3 -c '
+import os, pty, sys
+sys.exit(os.waitstatus_to_exitcode(pty.spawn(sys.argv[1:])))
+' zsh "$TMPDIR/script.zsh" < /dev/null
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"PLAIN_PI ARGS=-p"* ]]
+  [[ "$output" != *"MISE"* ]]
+}
+
 @test "without a terminal the plain binary runs, so pi -p | cmd stays clean" {
   _make_repo "$REPO" .mise.toml "$PINNED_WITH_TASK"
 

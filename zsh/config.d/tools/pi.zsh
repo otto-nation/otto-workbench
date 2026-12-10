@@ -34,7 +34,7 @@
 #
 # Install:         https://github.com/earendil-works/pi
 # Docs:            docs/architecture.md § Shell (ZSH)
-# duplicate-check: ^(alias pi=|pi *\(\)|function pi|wb_launch_exec_pi *\(\))
+# duplicate-check: ^(alias pi=|pi *\(\)|function pi|wb_launch_exec_pi *\(\)|function wb_launch_exec_pi)
 # requires-cmd:    pi
 
 source "${${(%):-%x}:h}/_worktree_launch.zsh"
@@ -49,8 +49,8 @@ wb_launch_exec_pi() {
     top="$(git rev-parse --show-toplevel 2>/dev/null)" || top=""
     for cfg in "$top/.mise.toml" "$top/mise.toml"; do
       [[ -n "$top" && -f "$cfg" ]] || continue
-      if grep -q '^\[tasks\.pi\]' "$cfg" \
-        && grep -q '"npm:@earendil-works/pi-coding-agent"' "$cfg"; then
+      if command grep -q '^\[tasks\.pi\]' "$cfg" \
+        && command grep -Eq '^[[:space:]]*["'"'"']npm:@earendil-works/pi-coding-agent["'"'"'][[:space:]]*=' "$cfg"; then
         mise run --quiet pi -- "$@"
         return
       fi

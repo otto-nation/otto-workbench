@@ -44,6 +44,7 @@ from cli.registry import COMMANDS
 import core.command_contract
 import core.log
 import core.publishing
+import core.stages
 from core.exit_codes import ExitCode
 from core.trail import Trail
 import gh.budget
@@ -371,7 +372,12 @@ FIX_CONTRACT = core.command_contract.CommandContract(
 )
 
 
-def cmd_fix(argv: list[str], ctx: pr.context.ResolvedContext, **_kw) -> int:
+# The passes `pr fix` can run: review, CI and describe.
+_FIX_STAGES = 3
+
+
+def cmd_fix(argv: list[str], ctx: pr.context.ResolvedContext, *,
+            trail: Trail | None = None, **_kw) -> int:
     """Run fix passes for CI, review, and comments.
 
     Three passes in one process. Each goes through `cli.dispatch`, which is
@@ -389,6 +395,10 @@ def cmd_fix(argv: list[str], ctx: pr.context.ResolvedContext, **_kw) -> int:
         return 1
 
     exit_code = 0
+    # One stage per pass. A pass the cache says is not worth running is never
+    # started, so it takes no index. The passes run in this process, so each one's own stages print under its line
+    # and join this run's trail through the inherited root.
+    stages = core.stages.Stages(_FIX_STAGES, trail=trail)
 
     # Each pass is asked about the commit *its own child* will act on, and the
     # two are not the same under `--pr`. `ctx.head_sha` is then the PR's remote
@@ -409,15 +419,16 @@ def cmd_fix(argv: list[str], ctx: pr.context.ResolvedContext, **_kw) -> int:
         # re-derive one: without a target it resolves the worktree's current
         # branch, which is not always the one this run locked, and the two
         # then take separate locks on one checkout.
-        rc = _run_pass(
-            "review", ["--self", "--fix", "--repo-dir", str(wt)] + list(argv), ctx,
-            original_pr=_kw.get("original_pr"),
-            original_branch=_kw.get("original_branch"),
-            original_repo_dir=_kw.get("original_repo_dir"),
-            # This process already has the handler `pr` installed; see
-            # `cli.review_entry.main`.
-            install_signal_handler=False,
-        )
+        with stages.stage("Review"):
+            rc = _run_pass(
+                "review", ["--self", "--fix", "--repo-dir", str(wt)] + list(argv), ctx,
+                original_pr=_kw.get("original_pr"),
+                original_branch=_kw.get("original_branch"),
+                original_repo_dir=_kw.get("original_repo_dir"),
+                # This process already has the handler `pr` installed; see
+                # `cli.review_entry.main`.
+                install_signal_handler=False,
+            )
         if rc == pr.supersession.EXIT_SUPERSEDED:
             # Every remaining pass acts on the same branch, so a refusal that
             # says "this branch may not be worth working on" answers for all of
@@ -447,15 +458,16 @@ def cmd_fix(argv: list[str], ctx: pr.context.ResolvedContext, **_kw) -> int:
         # the work about to be done.
         core.log.info(f"Fixing {ci_fixable} CI failure(s)..." if ci_fixable > 0
                  else "Checking CI...")
-        rc = _run_pass(
-            "ci", ["--fix"] + list(argv), ctx,
-            original_pr=_kw.get("original_pr"),
-            original_branch=_kw.get("original_branch"),
-            original_repo_dir=_kw.get("original_repo_dir"),
-            # This process already has the handler `pr` installed; see
-            # `cli.ci_check.main`.
-            install_signal_handler=False,
-        )
+        with stages.stage("CI"):
+            rc = _run_pass(
+                "ci", ["--fix"] + list(argv), ctx,
+                original_pr=_kw.get("original_pr"),
+                original_branch=_kw.get("original_branch"),
+                original_repo_dir=_kw.get("original_repo_dir"),
+                # This process already has the handler `pr` installed; see
+                # `cli.ci_check.main`.
+                install_signal_handler=False,
+            )
         if rc != 0:
             exit_code = 1
 
@@ -482,10 +494,12 @@ def cmd_fix(argv: list[str], ctx: pr.context.ResolvedContext, **_kw) -> int:
     # its commits and post its replies and then draft the description alone.
     core.log.blank()
     describe_argv = ["--post"] if "--post" in argv else []
-    if _run_pass("describe", describe_argv, ctx,
-                 original_pr=_kw.get("original_pr"),
-                 original_branch=_kw.get("original_branch"),
-                 original_repo_dir=_kw.get("original_repo_dir")) != 0:
+    with stages.stage("Describe"):
+        rc = _run_pass("describe", describe_argv, ctx,
+                       original_pr=_kw.get("original_pr"),
+                       original_branch=_kw.get("original_branch"),
+                       original_repo_dir=_kw.get("original_repo_dir"))
+    if rc != 0:
         exit_code = 1
 
     return exit_code

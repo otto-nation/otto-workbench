@@ -17,6 +17,7 @@ import cli.boundary
 import cli.needs
 import core.command_contract
 import core.publishing
+import core.stages
 from core.errors import OperatorError
 from core.exit_codes import ExitCode
 from core.trail import Trail
@@ -39,6 +40,10 @@ from cli.pr_update_parser import (  # noqa: F401
 )
 
 _MERGE_ONLY = "--fork-point/--force-landed only apply to rebase"
+
+
+# The most stages an update announces: plan, rebase or merge, and push.
+_STAGES = 3
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -64,6 +69,9 @@ def main(argv: list[str] | None = None) -> int:
 
 def _execute(args, ctx: pr.context.ResolvedContext, cwd: str, trail: Trail) -> int:
     """Abort, push, resume, or gather+choose then rebase or merge."""
+    # A stage the path never reaches is never started, so it takes no index: a
+    # resumed rebase is one stage, a plan-and-rebase-and-push run is three.
+    stages = core.stages.Stages(_STAGES, trail=trail)
     if args.abort:
         target_ref = rebase.types.recorded_target_base(ctx) or args.onto or (
             rebase.target.resolve_target_ref(cwd, ctx, args.onto, trail=trail)
@@ -73,7 +81,7 @@ def _execute(args, ctx: pr.context.ResolvedContext, cwd: str, trail: Trail) -> i
         target_ref = rebase.types.recorded_target_base(ctx) or args.onto or (
             rebase.target.resolve_target_ref(cwd, ctx, args.onto, trail=trail)
         )
-        with core.publishing.run(post=True):
+        with core.publishing.run(post=True), stages.stage("Push"):
             rc = rebase.commands.cmd_push(
                 cwd, ctx, target_ref=target_ref, verify=not args.no_verify,
                 expect=args.expect, trail=trail,
@@ -92,12 +100,13 @@ def _execute(args, ctx: pr.context.ResolvedContext, cwd: str, trail: Trail) -> i
             rebase.target.resolve_target_ref(cwd, ctx, args.onto, trail=trail)
         )
         if rebasing:
-            return _run_rebase(args, ctx, cwd, trail, target_ref=target_ref)
-        return _run_merge(args, ctx, cwd, trail, target_ref=target_ref,
+            return _run_rebase(args, ctx, cwd, trail, stages, target_ref=target_ref)
+        return _run_merge(args, ctx, cwd, trail, stages, target_ref=target_ref,
                           lease_expect=None)
 
     try:
-        facts = rebase.update.gather(cwd, ctx, fetch=not args.plan, onto=args.onto)
+        with stages.stage("Plan"):
+            facts = rebase.update.gather(cwd, ctx, fetch=not args.plan, onto=args.onto)
     except OperatorError as exc:
         print(json.dumps({"status": "error", "detail": str(exc)}), flush=True)
         return _finish(int(ExitCode.FAILURE), cwd, ctx)
@@ -111,10 +120,10 @@ def _execute(args, ctx: pr.context.ResolvedContext, cwd: str, trail: Trail) -> i
         return _finish(int(ExitCode.USAGE), cwd, ctx)
     target_ref = plan.target_ref or f"origin/{plan.base}"
     if plan.action is Action.REBASE:
-        return _run_rebase(args, ctx, cwd, trail, target_ref=target_ref,
+        return _run_rebase(args, ctx, cwd, trail, stages, target_ref=target_ref,
                            snapshot=facts.snapshot,
                            remembered_tip=plan.remembered_tip)
-    return _run_merge(args, ctx, cwd, trail, target_ref=target_ref,
+    return _run_merge(args, ctx, cwd, trail, stages, target_ref=target_ref,
                       lease_expect=plan.lease_expect, snapshot=facts.snapshot)
 
 
@@ -133,34 +142,43 @@ def _mode(args) -> RunMode:
     return RunMode.REBASE_ONLY
 
 
-def _run_rebase(args, ctx, cwd, trail, *, target_ref, snapshot=None,
+def _run_rebase(args, ctx, cwd, trail, stages, *, target_ref, snapshot=None,
                 remembered_tip=None) -> int:
     mode = _mode(args)
     with core.publishing.run(post=mode.reaches_remote):
-        rc = rebase.commands.cmd_start(
-            cwd, ctx, mode, force=args.force, target_ref=target_ref,
-            fork_point=args.fork_point or "", verify=not args.no_verify,
-            snapshot=snapshot, trail=trail,
-            stop_on_conflict=args.stop_on_conflict,
-            remembered_tip=remembered_tip,
-        )
-        if (rc == 0 and mode is RunMode.PUSH and not core.publishing.held()):
-            rc = rebase.commands.cmd_push(
-                cwd, ctx, target_ref=target_ref, verify=not args.no_verify,
+        with stages.stage("Rebase"):
+            rc = rebase.commands.cmd_start(
+                cwd, ctx, mode, force=args.force, target_ref=target_ref,
+                fork_point=args.fork_point or "", verify=not args.no_verify,
                 snapshot=snapshot, trail=trail,
+                stop_on_conflict=args.stop_on_conflict,
+                remembered_tip=remembered_tip,
             )
+        if (rc == 0 and mode is RunMode.PUSH and not core.publishing.held()):
+            rc = _push_stage(args, ctx, cwd, trail, stages,
+                             target_ref=target_ref, snapshot=snapshot)
     return _finish(rc, cwd, ctx)
 
 
-def _run_merge(args, ctx, cwd, trail, *, target_ref, lease_expect,
+def _push_stage(args, ctx, cwd, trail, stages, *, target_ref, snapshot) -> int:
+    """The push that follows a rebase, announced as its own stage."""
+    with stages.stage("Push"):
+        return rebase.commands.cmd_push(
+            cwd, ctx, target_ref=target_ref, verify=not args.no_verify,
+            snapshot=snapshot, trail=trail,
+        )
+
+
+def _run_merge(args, ctx, cwd, trail, stages, *, target_ref, lease_expect,
                snapshot=None) -> int:
     mode = _mode(args)
     with core.publishing.run(post=mode.reaches_remote):
-        rc = rebase.merge.cmd_merge(
-            cwd, ctx, mode, target_ref=target_ref, lease_expect=lease_expect,
-            verify=not args.no_verify, snapshot=snapshot, trail=trail,
-            stop_on_conflict=args.stop_on_conflict,
-        )
+        with stages.stage("Merge"):
+            rc = rebase.merge.cmd_merge(
+                cwd, ctx, mode, target_ref=target_ref, lease_expect=lease_expect,
+                verify=not args.no_verify, snapshot=snapshot, trail=trail,
+                stop_on_conflict=args.stop_on_conflict,
+            )
     return _finish(rc, cwd, ctx)
 
 

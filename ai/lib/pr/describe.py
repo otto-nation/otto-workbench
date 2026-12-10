@@ -34,6 +34,7 @@ import git.client
 import core.log
 import core.pr_template
 import core.publishing
+import core.stages
 import pr.context
 import pr.follow_ups
 import pr.state
@@ -396,6 +397,10 @@ def _finish_body(revised: str, old_body: str, entries, closes: tuple[str, ...]) 
     return linked.body
 
 
+# The most stages a describe run announces: fetch, revise and write.
+_STAGES = 3
+
+
 def run_describe(
     ctx: pr.context.ResolvedContext, opts: DescribeOptions = DescribeOptions(), *,
     trail: Trail | None = None,
@@ -451,12 +456,16 @@ def run_describe(
         return 0
 
     template = core.pr_template.load(wt_path)
+    # A stage that is never reached (a hand body skips the revision, a dry run
+    # skips the write) is never started, so it takes no index.
+    stages = core.stages.Stages(_STAGES, trail=trail)
     # Reuse the projection's read when it made one, rather than asking gh for
     # the same body twice.
-    fetched = (
-        (projection.title, projection.body) if projection.fetched
-        else _fetch_pr_body(ctx.repo, ctx.pr_number)
-    )
+    if projection.fetched:
+        fetched = (projection.title, projection.body)
+    else:
+        with stages.stage("Fetch description"):
+            fetched = _fetch_pr_body(ctx.repo, ctx.pr_number)
     if fetched is None:
         if trail:
             trail.error("describe", "could not read the PR body",
@@ -476,7 +485,8 @@ def run_describe(
         # gate exists to save, so they are applied to the body as it stands.
         revised = body
     else:
-        revised = _ai_revision(ctx, wt_path, template, title, body, trail=trail)
+        with stages.stage("Revise"):
+            revised = _ai_revision(ctx, wt_path, template, title, body, trail=trail)
         if revised is None:
             return 1
 
@@ -505,7 +515,8 @@ def run_describe(
         print(revised)
         return 0
 
-    written = _write(ctx, revised, body, opts.title, template, trail=trail)
+    with stages.stage("Write"):
+        written = _write(ctx, revised, body, opts.title, template, trail=trail)
     if not written.ok:
         return 1
     # Recorded either way, with whether it reached the PR: _write returned

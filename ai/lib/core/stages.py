@@ -93,8 +93,8 @@ class Stages:
 
     For a command whose stage count depends on its flags: `total` is the most
     stages the run can announce, and each `stage(label)` takes the next index. A
-    stage the run turns out not to need announces nothing, so the numbering
-    shows a gap rather than renumbering.
+    stage the run turns out not to need is never started and is not counted, so
+    the last index a run announces can fall short of `total`.
     """
 
     def __init__(self, total: int, *, trail: Trail | None = None) -> None:

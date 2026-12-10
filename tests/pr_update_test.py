@@ -91,7 +91,7 @@ def _ctx():
 
 def _run(argv, plan=None, *, rebasing=False, merging=False):
     ctx = _ctx()
-    trail = mock.Mock()
+    trail = mock.MagicMock()
     choose = mock.Mock(return_value=plan) if plan is not None else mock.Mock()
     with mock.patch.object(pr.context, "resolve", return_value=ctx), \
          mock.patch.object(rebase.update, "gather", return_value=mock.Mock(snapshot=None)) as gather, \
@@ -209,7 +209,7 @@ def test_merge_forwards_no_verify():
 
 def test_fetch_failure_prints_error_json(capsys):
     ctx = _ctx()
-    trail = mock.Mock()
+    trail = mock.MagicMock()
     failed = CmdResult(returncode=128, stderr="could not read")
     with mock.patch.object(pr.context, "resolve", return_value=ctx), \
          mock.patch.object(git.client, "run", return_value=failed), \

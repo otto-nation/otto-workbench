@@ -4,6 +4,7 @@ import {
   type PartialTiers,
   type Tier,
 } from "../_shared/tiers.ts";
+import { resolveNamedModel, UnresolvedModelError, type ModelRef } from "./latest.ts";
 
 /**
  * Rewrite Pi `subagent` model arguments onto the workbench tiers, and the
@@ -100,21 +101,42 @@ function escapeRegExp(value: string): string {
 
 /**
  * Whether this turn asks to use TOKEN as a vendor shortcut. Hyphens stay part
- * of the token so `gemini-cli` is not `gemini`. Incidental or negated mentions
- * ("opus was too slow", "don't use opus") do not count.
+ * of the token so `gemini-cli` is not `gemini`. A leading `claude-` is dropped,
+ * and `-`, `.` and whitespace inside the token are interchangeable, so
+ * `claude-opus-5-5` matches "use opus 5.5". An optional article may follow the
+ * verb ("run an opus subagent", "using the opus"), and "<token> subagent" counts
+ * as a request. Incidental or negated mentions ("opus was too slow", "don't use
+ * an opus") do not count.
  */
 export function userNamedModel(prompt: string, token: string): boolean {
-  const trimmed = token.trim();
-  if (!trimmed) return false;
-  const t = escapeRegExp(trimmed);
-  const word = `(^|[^A-Za-z0-9_-])${t}([^A-Za-z0-9_-]|$)`;
+  const parts = token
+    .trim()
+    .replace(/^claude-/i, "")
+    .split(/[-.\s]+/)
+    .filter(Boolean);
+  if (parts.length === 0) return false;
+  // The prompt may spell the id with a `claude` prefix and a trailing version
+  // ("claude-opus-5-5", "opus 5.5") whatever form the token took.
+  const t = `(?:claude[-.\\s]+)?${parts.map(escapeRegExp).join("[-.\\s]+")}(?:[-.\\s]+\\d+(?:[-.]\\d+)*)?`;
+  const article = "(?:(?:a|an|the)\\s+)?";
+  // The trailing boundary is a lookahead so "<token> subagent" and "<token> was"
+  // can still consume the whitespace that follows the token.
+  const word = `(^|[^A-Za-z0-9_-])${t}(?=[^A-Za-z0-9_-]|$)`;
   if (!new RegExp(word, "i").test(prompt)) return false;
-  if (new RegExp(`\\b(don'?t|do not|never|not)\\s+(use\\s+)?${t}\\b`, "i").test(prompt)) return false;
+  if (new RegExp(`\\b(don'?t|do not|never|not)\\s+(use\\s+)?${article}${t}\\b`, "i").test(prompt)) return false;
   if (new RegExp(`${word}\\s+was\\b`, "i").test(prompt)) return false;
   return (
-    new RegExp(`\\b(use|using|run(?:ning)?|pass(?:ing)?|on|with)\\s+${t}\\b`, "i").test(prompt) ||
-    new RegExp(`${word}\\s+for\\b`, "i").test(prompt)
+    new RegExp(`\\b(use|using|run(?:ning)?|pass(?:ing)?|on|with)\\s+${article}${t}\\b`, "i").test(prompt) ||
+    new RegExp(`${word}\\s+(for|subagent)\\b`, "i").test(prompt)
   );
+}
+
+/** Tier entries with a provider, as the resolver's `configured` preference list. */
+function configuredRefsFrom(tiers: PartialTiers): ModelRef[] {
+  return TIERS.flatMap((tier) => {
+    const ref = tiers[tier];
+    return ref?.provider ? [{ provider: ref.provider, id: ref.id }] : [];
+  });
 }
 
 /**
@@ -124,26 +146,47 @@ export function userNamedModel(prompt: string, token: string): boolean {
  * alias's workbench tier, unless the user named the alias on this turn, or
  * the tier is unset — then inherit, so a missing `models.deep` cannot leak
  * the vendor opus shortcut.
+ *
+ * With AVAILABLE given, a model the user named resolves to the newest matching
+ * `provider/id` Pi serves, and throws `UnresolvedModelError` when none does. A
+ * bare non-alias id the user did not necessarily name is resolved the same way
+ * but stays as written when nothing matches.
  */
 export function resolveSubagentModel(
   requested: string | undefined,
   userPrompt: string,
   tiers: PartialTiers,
+  available?: readonly ModelRef[],
 ): string | undefined {
   const trimmed = requested?.trim() ?? "";
   if (!trimmed) return undefined;
   if (trimmed.includes("/")) return trimmed;
   const key = trimmed.toLowerCase();
   const tier = aliasTier(trimmed);
-  if (!tier) return trimmed;
-  if (!TIER_WORDS.has(key) && userNamedModel(userPrompt, trimmed)) return trimmed;
+  if (!tier) {
+    if (!available || TIER_WORDS.has(key)) return trimmed;
+    try {
+      return resolveNamedModel(trimmed, available, configuredRefsFrom(tiers));
+    } catch (error) {
+      if (error instanceof UnresolvedModelError) return trimmed;
+      throw error;
+    }
+  }
+  if (!TIER_WORDS.has(key) && userNamedModel(userPrompt, trimmed)) {
+    return available ? resolveNamedModel(trimmed, available, configuredRefsFrom(tiers)) : trimmed;
+  }
   const ref = tiers[tier];
   return ref ? formatTierTarget(ref) : undefined;
 }
 
-function rewriteField(target: SubagentTaskInput, userPrompt: string, tiers: PartialTiers): void {
+function rewriteField(
+  target: SubagentTaskInput,
+  userPrompt: string,
+  tiers: PartialTiers,
+  available?: readonly ModelRef[],
+): void {
   if (typeof target.model !== "string") return;
-  const next = resolveSubagentModel(target.model, userPrompt, tiers);
+  const next = resolveSubagentModel(target.model, userPrompt, tiers, available);
   if (next === undefined) {
     delete target.model;
     return;
@@ -156,10 +199,11 @@ export function rewriteSubagentInput(
   input: SubagentCallInput,
   userPrompt: string,
   tiers: PartialTiers,
+  available?: readonly ModelRef[],
 ): void {
-  rewriteField(input, userPrompt, tiers);
-  for (const task of input.tasks ?? []) rewriteField(task, userPrompt, tiers);
-  for (const step of input.chain ?? []) rewriteField(step, userPrompt, tiers);
+  rewriteField(input, userPrompt, tiers, available);
+  for (const task of input.tasks ?? []) rewriteField(task, userPrompt, tiers, available);
+  for (const step of input.chain ?? []) rewriteField(step, userPrompt, tiers, available);
 }
 
 /**
@@ -193,10 +237,11 @@ export function subagentTierGuidelines(tiers: PartialTiers): string[] {
       "resolves those names to `models.*` in config.yml. Do not pass opus, grok, gemini, " +
       "or any other hardcoded model name: those aliases are rewritten to the matching " +
       "tier unless the user named that model on this turn. A model the user named " +
-      "outright goes in as `provider/id` and is passed through; a bare id with no `/` " +
-      "that is not a tier inherits the session's provider (`workbench` under " +
-      "`workbench/auto`) and fails. When the user named no model, prefer the tier " +
-      "names. Omit `model` to inherit the session model, " +
+      "on this turn goes in bare (a family such as `opus`, a version such as `opus-5.5`, or an id): " +
+      "the workbench resolves it to the newest model Pi serves for an unversioned family, " +
+      "or exactly the named version otherwise, and blocks the call with a reason when nothing " +
+      "matches. A `provider/id` is passed through unchanged. When the user named no model, " +
+      "prefer the tier names. Omit `model` to inherit the session model, " +
       "and omit it when the session is a local model (oss-120b) so children stay on " +
       "that server.\n" +
       rows.join("\n"),

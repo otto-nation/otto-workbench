@@ -14,10 +14,11 @@ The central rule for briefing, running, concurrently running, and reviewing AI
 agents. Routing between models is the harness's job: pass a workbench tier
 (`deep`, `standard`, `light`) as `model` on the subagent tool, never opus, grok,
 gemini, or a `provider/id` of your own choosing. The exception is a model the
-user named on this turn: it goes in outright as `provider/id`, because a bare id
-with no `/` that is not a tier inherits the session's provider
-(`workbench` under `workbench/auto`) and fails. Where the user named no model,
-use the tier name. Rebase-output, fix-pass, and test specifics live with their
+user named on this turn: it goes in bare (`opus`, `opus-5.5`, an id) and the
+workbench resolves it to the newest model Pi serves for an unversioned family,
+or exactly the named version otherwise, blocking the call with a reason when
+nothing matches. A `provider/id` is passed through unchanged. Where the user
+named no model, use the tier name. Rebase-output, fix-pass, and test specifics live with their
 owners (pointers below).
 
 ## Implementation

@@ -166,8 +166,10 @@ the exemption removes the guard against a fix pass committing over them.
 for `subagent` rewrites slash-free aliases (`opus`, `grok`, `gemini`, Superpowers
 tier words) onto the matching `models.*` target unless the user named that alias
 on this turn, and `before_agent_start` replaces the vendor grok/gemini/opus
-`<rules>` with bullets that name the live tiers. `provider/id` values pass
-through. The rewrite lives in `model-router/subagent.ts`; the `config models`
+`<rules>` with bullets that name the live tiers. A model the user named on this
+turn (`opus`, `opus-5.5`, an id) resolves to the newest matching `provider/id`
+Pi serves, or exactly the named version, and blocks the call with a reason when
+none does (`model-router/latest.ts`). `provider/id` values pass through. The rewrite lives in `model-router/subagent.ts`; the `config models`
 reader is `_shared/tiers.ts`, which session-brief uses for the light tier too.
 
 ## session-brief

@@ -195,7 +195,7 @@ FOCUS_JS
   [ "$output" = '{"ran":[["terminal.kill",{"terminal":"t9"}]],"mode":"raw","runs":1}' ]
 }
 
-@test "expand: a terminal that ended for a dropped request reads and shows nothing" {
+@test "expand: a dropped request whose terminal ended reads and shows nothing" {
   _host "$FOCUS
     b.expandFocus(); await host.settle();
     b.focusReqId += 1;
@@ -217,8 +217,7 @@ FOCUS_JS
 }
 
 # renderActionBar with a Focus box in `mode`; the bar's button, its caption and the spinning glyphs.
-BAR="$(cat <<'BAR_JS'
-const { renderActionBar } = await import(M + "/detail.js");
+BAR='const { renderActionBar } = await import(M + "/detail.js");
 const { expandButtonState } = await import(M + "/_lib/focus_expand.js");
 const bar = (mode) => {
   globalThis.__gpuiRecord = [];
@@ -238,8 +237,7 @@ const bar = (mode) => {
     spinning: rec.filter((e) => e.spin === 900).length,
   };
 };
-BAR_JS
-)"
+'
 
 @test "action bar: Expanding… shows a spinning glyph and a disabled Expanding… button" {
   _host "$BAR

@@ -1,22 +1,24 @@
 """``plans`` — the plans and specs in a repository's workspace, behind one command.
 
 ```
-plans list | set | init | archive | check [flags]
+plans list | set | init | archive | sync | check [flags]
 ```
 
 `plans <command> --help` prints that command's own flags. Each command is the module named
 `cli.plans_<command>`: it keeps its own parser, exit codes and output, and this module only
 picks the one the first argument names and hands it the rest. A command's module is imported
 when it is chosen, so `plans check` — which the edit guards run on every write into a plan or
-spec — does not pay for the other four.
+spec — does not pay for the other five.
 
 - `list` reads the plans and specs and their frontmatter (`workspace.listing`).
 - `set` moves the documents naming a branch to a status and PR (`workspace.update`).
 - `init` gives documents written before the contract a frontmatter block.
 - `archive` moves finished documents into `archive/` (`workspace.archive`).
+- `sync` sets `shipped` and `in-progress` from what GitHub says about each document's branch
+  (`workspace.sync`).
 - `check` judges a document's frontmatter before it is written, for both write guards.
 
-`core.workspace_docs` owns the frontmatter contract all five read. `reference_shape` assembles
+`core.workspace_docs` owns the frontmatter contract all six read. `reference_shape` assembles
 the usage line and flag tables from each command's own parser, so a flag added to one reaches
 the registry's rendering and `docs/tools.md` with no edit here.
 
@@ -74,6 +76,11 @@ def _archive() -> ModuleType:
     return cli.plans_archive
 
 
+def _sync() -> ModuleType:
+    import cli.plans_sync
+    return cli.plans_sync
+
+
 def _check() -> ModuleType:
     import cli.plans_check
     return cli.plans_check
@@ -84,6 +91,7 @@ COMMANDS = (
     Subcommand("set", "Set the status and PR of the plans and specs naming a branch", _set),
     Subcommand("init", "Give plans and specs written before the contract a frontmatter block", _init),
     Subcommand("archive", "Move finished plans and specs into archive/", _archive),
+    Subcommand("sync", "Move plans and specs to the status their GitHub pull requests settle", _sync),
     Subcommand("check", "Judge a plan or spec's frontmatter before it is written", _check),
 )
 

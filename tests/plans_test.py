@@ -19,14 +19,14 @@ import cli.plans  # noqa: E402
 import config.workbench_config  # noqa: E402
 import core.cli_reference  # noqa: E402
 
-NAMES = ["list", "set", "init", "archive", "check"]
+NAMES = ["list", "set", "init", "archive", "sync", "check"]
 
 
 def run(*argv: str, stdin: str = "") -> subprocess.CompletedProcess[str]:
     return subprocess.run([str(BIN), *argv], input=stdin, capture_output=True, text=True, check=False)
 
 
-def test_the_table_names_the_five_commands_in_order():
+def test_the_table_names_the_six_commands_in_order():
     assert [c.name for c in cli.plans.COMMANDS] == NAMES
 
 
@@ -86,7 +86,7 @@ def test_check_does_not_import_the_other_commands():
     assert done.stdout.strip() == "", done.stderr
 
 
-def test_the_shape_has_all_five_commands_with_their_own_parsers():
+def test_the_shape_has_all_six_commands_with_their_own_parsers():
     shape = core.cli_reference.load("cli.plans:reference_shape", "plans", REPO_ROOT)
     assert [c.name for c in shape.commands] == NAMES
     assert shape.contract is None
@@ -108,8 +108,8 @@ def test_a_flag_added_to_a_commands_parser_reaches_the_usage_line_with_no_edit_h
     assert "--only-in-this-test" in core.cli_reference.usage_line(cli.plans.reference_shape())
 
 
-def test_the_registry_entry_grants_list_and_set_and_nothing_else():
+def test_the_registry_entry_grants_list_set_and_sync_and_nothing_else():
     tools = config.workbench_config.read_yaml(REPO_ROOT / "ai" / "registry.yml")["tools"]
     (entry,) = [t for t in tools if t["name"] == "plans"]
-    assert entry["permission"] == ["Bash(plans list:*)", "Bash(plans set:*)"]
+    assert entry["permission"] == ["Bash(plans list:*)", "Bash(plans set:*)", "Bash(plans sync:*)"]
     assert entry["parser"] == "cli.plans:reference_shape"

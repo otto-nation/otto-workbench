@@ -8043,6 +8043,33 @@ boundary — the agent that just ran had unrestricted bash — but a repo's gate
 one command, and accepting a shell line would invite the `&&` chain that becomes
 a second definition of green living in a YAML string.
 
+### gh/branch_prs.py
+
+The pull requests whose head is one branch, asked of GitHub's REST API.
+
+`lookup_branch(slug, branch)` makes one `GET repos/<slug>/pulls?state=all&head=<owner>:<branch>`
+call and answers with a `PullLookup`: every PR on that branch as a frozen `PullSummary`, or the
+class of failure that stopped it. Open, merged and closed-unmerged are told apart by `merged_at`,
+which is how GitHub says merged; a draft is an open PR, as everywhere else here.
+
+`gh.landed.merged_pr` is not reused because it spends GraphQL (`pr view`) and returns one PR, so it
+cannot see that a branch carries two. This one spends the REST `core` budget, one call per branch,
+and never retries: `retry=False` means a secondary throttle comes back as an answer after a single
+call, with no sleep, so a caller sweeping many branches decides whether to go on.
+
+The failure mapping is complete on purpose, because `gh api` exits 1 for every HTTP error and for a
+transport failure alike and the status survives only as `(HTTP NNN)` in stderr. A failure is never
+turned into "no pull requests": that would read as "nothing is open" and let a caller write on it.
+
+- `ANSWER`: a JSON list, however short. A full page (`PAGE_SIZE`) sets `truncated`.
+- `BAD_RESPONSE`: gh exited cleanly but the body was not a list of pull requests. The lookup failed.
+- `REPO_ERROR`: HTTP 403 (not a throttle), 404 or 422. A fact about this repository, so a caller may
+  go on to the next repository.
+- `STOP`: everything else — a latched budget, a timeout, no `gh`, no login, 401, 429, a throttle, a
+  5xx, or a failure nobody here recognises. Calling again would not help, so a caller stops.
+
+Public: `PAGE_SIZE`, `PullState`, `LookupStatus`, `PullSummary`, `PullLookup`, `lookup_branch`.
+
 ### gh/budget.py
 
 What we know about this account's GitHub API quota, and what follows from it.
@@ -9801,6 +9828,45 @@ finished work does not crowd out live work. It still counts when documents are l
 spec has been archived has a spec that exists, and an archived plan still names its spec's
 `linked_plans`.
 
+### workspace/origin.py
+
+Which GitHub repository a bare-repo container's `origin` names, without asking GitHub.
+
+`repo_target(container)` reads `git config --get remote.origin.url` in the container and answers
+with a `RepoTarget`: the `owner/name` slug when the URL is a github.com remote, else a `reason` the
+repository is skipped for. It spends no network and no GraphQL.
+
+Not `gh.client.repo_slug`, which asks GraphQL and can sleep through an eight-minute retry ladder; and
+not `gh.owner_targets.remote_owner`, which for an ssh remote it does not recognise returns the default
+host, so `git@gitlab.com:a/b.git` would read as GitHub and a lookup of that owner and name could hit
+an unrelated repository. Here the host is decided explicitly: it is `github.com` or `ssh.github.com`,
+or the URL is ssh and `ssh -G` resolves its alias to one of those. A recognised host is never resolved.
+
+GitHub Enterprise hosts are skipped (`# ceiling:` in the module).
+
+Public: `GITHUB_HOSTS`, `RepoTarget`, `repo_target`.
+
+### workspace/sync.py
+
+Move the plans and specs of one workspace to the status their pull requests settle.
+
+`sync_container(container, backup_dir)` lists the live documents of the container's workspace,
+asks GitHub once per distinct branch (`gh.branch_prs`), decides each document on its own
+(`workspace.verdict`), and either reports what it would write (`backup_dir` None: a dry run) or writes
+it through `workspace.update.update_doc`. A plan and its spec on one branch cost one call but are
+decided one document at a time, so a `parked` sibling is never dragged along.
+
+Only a document that is live (not archived), has valid frontmatter, a status of `draft`, `approved` or
+`in-progress` and a real branch is asked about; the rest make no call. An invalid document is not
+eligible and is the lister's to report.
+
+Nothing a lookup could not settle is turned into an answer. A lookup that fails leaves its documents
+undecided and counted as failed (`ChangeState.FAILED`); a failure that says the next call would fail too
+(`gh.branch_prs.LookupStatus.STOP`) leaves every remaining document undecided and sets `stopped`, so
+the caller stops asking other repositories; a repository-level error ends this repository only.
+
+Public: `ChangeState`, `DocChange`, `ContainerSync`, `sync_container`.
+
 ### workspace/update.py
 
 Move the plans and specs naming a branch to a new `status` and `pr`.
@@ -9812,7 +9878,8 @@ documents name it, the PR merges and they are `shipped`.
 
 The rewritten text is judged by `core.workspace_docs.parse` — the contract the write guards
 use — before anything is written, so an update the contract refuses (`shipped` with no `pr`)
-leaves that file untouched and says why. A
+leaves that file untouched and says why. `update_doc` does one document, reading it afresh and,
+for a caller that decided from an earlier read, refusing when the document has changed since. A
 file is replaced atomically, keeping its mode. A sentinel branch (`not-created`, `n/a`) names
 no branch and would match every draft, so it is refused rather than searched for.
 
@@ -9820,8 +9887,51 @@ A rewrite that keeps the original first copies it under the state root's `worksp
 layout `backup_dir` names, because the workspace is outside every checkout and git cannot give it back.
 Every command that replaces a document and keeps the original uses these helpers, so a backup is found the same way whichever wrote it.
 
-Public: `Edit`, `Outcome`, `Update`, `set_fields`, `validate`, `replace_text`, `BACKUP_DIRNAME`,
-`backup_stamp`, `backup_dir`, `backup_file`.
+Public: `Edit`, `Expected`, `Outcome`, `Update`, `set_fields`, `update_doc`, `validate`, `replace_text`,
+`BACKUP_DIRNAME`, `backup_stamp`, `backup_dir`, `backup_file`, `backup_bytes`.
+
+### workspace/verdict.py
+
+What GitHub's pull requests on a branch say about one plan or spec: the decision table.
+
+`decide(meta, doc_date, pulls, truncated, default_base)` is a pure function from one document's
+frontmatter and the pull requests on its branch to a `Decision`: a `Verdict`, the reason in words,
+and the `workspace.update.Edit` to write, or None when the evidence settles nothing to write.
+Everything it cannot settle is reported, never written.
+
+One merged pull request means the whole document is shipped, as `finishing-a-development-branch`
+treats it; a plan delivered across several is not representable in the frontmatter.
+
+With a recorded `pr` (`N`):
+
+| GitHub says | Verdict | Write |
+|---|---|---|
+| `N` merged into the default branch, no other PR on the branch open | shipped | `status: shipped` |
+| `N` merged but another is open, or into another base (a stacked child) | ambiguous | none |
+| `N` open | in-progress | `status: in-progress`, if it was draft or approved |
+| `N` closed unmerged | closed-unmerged | none |
+| `N` is not among the branch's PRs | conflict (ambiguous if the page was full) | none |
+
+With no `pr` recorded:
+
+| GitHub says | Verdict | Write |
+|---|---|---|
+| no PR | no-pr | none |
+| only closed-unmerged PRs | closed-unmerged | none |
+| a full page | ambiguous | none |
+| exactly one open and none merged | in-progress | `status: in-progress`, `pr` |
+| exactly one merged into the default branch and none open, merged after the document was written | shipped | `status: shipped`, `pr` |
+| that one merged PR, but the document is undated or the PR merged before it, or into another base | ambiguous | none |
+| two or more open, or open and merged, or two or more merged | ambiguous | none |
+
+"After the document was written" is `merged_at`'s date no earlier than the filename's `YYYY-MM-DD`
+prefix minus one day (`merged_at` is UTC and the filename local). A PR that merged before the
+document existed cannot be its delivery, and this stops a reused branch name from shipping a new
+plan. It is tested on `merged_at`, not `created_at`: a long-lived PR is opened long before the
+document that later describes it. An open PR is live work, so it needs no such test. A prefix that
+is not a real calendar date is undated.
+
+Public: `Verdict`, `Decision`, `decide`.
 
 ## Command entry points
 
@@ -10167,22 +10277,24 @@ Exit codes: 0 done; 1 no such session, or not running here; 2 usage.
 ``plans`` — the plans and specs in a repository's workspace, behind one command.
 
 ```
-plans list | set | init | archive | check [flags]
+plans list | set | init | archive | sync | check [flags]
 ```
 
 `plans <command> --help` prints that command's own flags. Each command is the module named
 `cli.plans_<command>`: it keeps its own parser, exit codes and output, and this module only
 picks the one the first argument names and hands it the rest. A command's module is imported
 when it is chosen, so `plans check` — which the edit guards run on every write into a plan or
-spec — does not pay for the other four.
+spec — does not pay for the other five.
 
 - `list` reads the plans and specs and their frontmatter (`workspace.listing`).
 - `set` moves the documents naming a branch to a status and PR (`workspace.update`).
 - `init` gives documents written before the contract a frontmatter block.
 - `archive` moves finished documents into `archive/` (`workspace.archive`).
+- `sync` sets `shipped` and `in-progress` from what GitHub says about each document's branch
+  (`workspace.sync`).
 - `check` judges a document's frontmatter before it is written, for both write guards.
 
-`core.workspace_docs` owns the frontmatter contract all five read. `reference_shape` assembles
+`core.workspace_docs` owns the frontmatter contract all six read. `reference_shape` assembles
 the usage line and flag tables from each command's own parser, so a flag added to one reaches
 the registry's rendering and `docs/tools.md` with no edit here.
 
@@ -10296,6 +10408,35 @@ update; that is said and is not an error.
 
 Exit codes: 0 done (including no matching document); 1 a matching document was refused; 2 usage
 error, including a sentinel `--branch` (`not-created`, `n/a`) and no `--status` or `--pr`.
+
+### cli/plans_sync.py
+
+``plans sync`` — move plans and specs to the status their pull requests settle.
+
+```
+plans sync [--repo-dir DIR | --all] [--apply] [--quiet] [--count]
+```
+
+For every live plan and spec whose status is `draft`, `approved` or `in-progress` and whose
+`branch` names a real branch, asks GitHub for the pull requests on that branch (one REST call per
+distinct branch) and writes only what the answer settles: `shipped` once the PR merged into the
+default branch, `in-progress` while one is open, the `pr` number when none was recorded. Anything the
+evidence does not settle — two PRs, a PR merged before the document existed, a PR merged into a
+stacked parent, a recorded `pr` the branch does not have — is reported and left alone, and so is a
+closed-unmerged branch: parking is a human call. `workspace.verdict` holds the decision table.
+
+Without `--apply` it is a dry run: one line per document says what it would write. With `--apply`
+each original is first copied under `<state>/workspace-backup/<repo>-<hash>/<UTC time>-<pid>/`, and
+the file is re-read just before the replace, so an edit saved during the network call survives and a
+document someone else already moved is left as they set it. A change, an ambiguity, a conflict or a
+refusal is printed on stderr even under `--quiet`, which is where the maintenance log reads it.
+`--count` prints `workspaces=W docs_updated=U docs_ambiguous=A docs_conflicts=C docs_failed=F` on
+stdout, for the maintenance wrapper; a dry run counts what it would update.
+
+Exit codes: 0 done, including documents reported as ambiguous, conflicting or invalid (they would
+otherwise make the timer warn every cycle); 1 a lookup failed, a workspace could not be read, or a
+write was refused; 2 usage error; 75 stopped early because GitHub or `gh` said the next call would
+fail too (a throttle, no login, a timeout, a server error), so a later run may finish it.
 
 ### cli/pr.py
 

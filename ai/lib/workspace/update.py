@@ -7,7 +7,8 @@ documents name it, the PR merges and they are `shipped`.
 
 The rewritten text is judged by `core.workspace_docs.parse` — the contract the write guards
 use — before anything is written, so an update the contract refuses (`shipped` with no `pr`)
-leaves that file untouched and says why. A
+leaves that file untouched and says why. `update_doc` does one document, reading it afresh and,
+for a caller that decided from an earlier read, refusing when the document has changed since. A
 file is replaced atomically, keeping its mode. A sentinel branch (`not-created`, `n/a`) names
 no branch and would match every draft, so it is refused rather than searched for.
 
@@ -15,8 +16,8 @@ A rewrite that keeps the original first copies it under the state root's `worksp
 layout `backup_dir` names, because the workspace is outside every checkout and git cannot give it back.
 Every command that replaces a document and keeps the original uses these helpers, so a backup is found the same way whichever wrote it.
 
-Public: `Edit`, `Outcome`, `Update`, `set_fields`, `validate`, `replace_text`, `BACKUP_DIRNAME`,
-`backup_stamp`, `backup_dir`, `backup_file`.
+Public: `Edit`, `Expected`, `Outcome`, `Update`, `set_fields`, `update_doc`, `validate`, `replace_text`,
+`BACKUP_DIRNAME`, `backup_stamp`, `backup_dir`, `backup_file`, `backup_bytes`.
 """
 
 # doc-group: platform
@@ -47,6 +48,15 @@ class Edit:
 
     status: core.workspace_docs.Status | None = None
     pr: int | None = None
+
+
+@dataclass(frozen=True)
+class Expected:
+    """The frontmatter a caller decided on; `pr` is the string `DocMeta` holds."""
+
+    status: core.workspace_docs.Status
+    branch: str
+    pr: str | None
 
 
 class Outcome(Enum):
@@ -80,27 +90,68 @@ def set_fields(container: Path, branch: str, edit: Edit) -> list[Update]:
     validate(branch, edit)
     listing = workspace.listing.list_container(container)
     unreadable = [Update(err.path, Outcome.REFUSED, f"cannot read: {err.message}") for err in listing.errors]
-    return unreadable + [_apply(doc, edit) for doc in listing.docs
+    return unreadable + [update_doc(Path(doc.path), doc.kind, edit) for doc in listing.docs
                          if doc.meta is not None and doc.meta.branch == branch]
 
 
-def _apply(doc: workspace.listing.Doc, edit: Edit) -> Update:
-    path = Path(doc.path)
+def update_doc(
+    path: Path,
+    kind: core.workspace_docs.Kind,
+    edit: Edit,
+    *,
+    expected: Expected | None = None,
+    backup: Path | None = None,
+) -> Update:
+    """Apply *edit* to the document at *path*, judged against what is on disk now.
+
+    The file is read here, so a caller that decided from an earlier read — over the network, say —
+    does not overwrite what changed meanwhile: the fresh text is what is rewritten, and a body edit
+    saved in between survives. With *expected* the fresh frontmatter must still be what the caller
+    decided on, else the update is refused; a document already at the target (`status` and `pr`
+    after the edit) is returned unchanged first, since someone else got there. With *backup* the
+    bytes just read are saved to `<backup>/<kind>/<name>` before the replace, so the copy is exactly
+    the version that was edited.
+    """
     try:
-        text = path.read_bytes().decode("utf-8")
+        raw = path.read_bytes()
+        text = raw.decode("utf-8")
     except (OSError, UnicodeDecodeError) as exc:
-        return Update(doc.path, Outcome.REFUSED, f"cannot read: {exc}")
+        return Update(str(path), Outcome.REFUSED, f"cannot read: {exc}")
+    parsed = core.workspace_docs.parse(kind, text)
+    if parsed.meta is None:
+        return Update(str(path), Outcome.REFUSED, "; ".join(p.message for p in parsed.problems))
+    if expected is not None and _changed_meanwhile(parsed.meta, expected, edit):
+        return Update(str(path), Outcome.REFUSED, "changed since it was read; left as it is")
     new = _rewritten(text, edit)
-    problems = core.workspace_docs.parse(doc.kind, new).problems
+    problems = core.workspace_docs.parse(kind, new).problems
     if problems:
-        return Update(doc.path, Outcome.REFUSED, "; ".join(p.message for p in problems))
+        return Update(str(path), Outcome.REFUSED, "; ".join(p.message for p in problems))
     if new == text:
-        return Update(doc.path, Outcome.UNCHANGED)
+        return Update(str(path), Outcome.UNCHANGED)
+    saved = backup / kind.value / path.name if backup is not None else None
     try:
+        if saved is not None:
+            backup_bytes(raw, saved)
         replace_text(path, new)
     except OSError as exc:
-        return Update(doc.path, Outcome.REFUSED, f"cannot write: {exc}")
-    return Update(doc.path, Outcome.UPDATED)
+        # A copy of a version that was never replaced would block a retry (exclusive create).
+        if saved is not None and not isinstance(exc, FileExistsError):
+            saved.unlink(missing_ok=True)
+        return Update(str(path), Outcome.REFUSED, f"cannot write: {exc}")
+    return Update(str(path), Outcome.UPDATED)
+
+
+def _changed_meanwhile(meta: core.workspace_docs.DocMeta, expected: Expected, edit: Edit) -> bool:
+    """Whether *meta* is neither what was *expected* nor already at the target of *edit*.
+
+    A document already at the target was moved by someone else to where this was heading, which is
+    not a conflict; the rewrite then changes nothing and the caller sees UNCHANGED.
+    """
+    target_status = edit.status if edit.status is not None else meta.status
+    target_pr = str(edit.pr) if edit.pr is not None else meta.pr
+    if (meta.status, meta.pr) == (target_status, target_pr):
+        return False
+    return (meta.status, meta.branch, meta.pr) != (expected.status, expected.branch, expected.pr)
 
 
 def _rewritten(text: str, edit: Edit) -> str:
@@ -138,8 +189,11 @@ def replace_text(path: Path, text: str) -> None:
 
 
 def backup_stamp() -> str:
-    """The UTC time, to the second, naming one run's backup directory."""
-    return datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    """`<UTC time to the second>-<pid>`, naming one run's backup directory.
+
+    The process id keeps two runs in one second apart: a backup never replaces a copy already there.
+    """
+    return f"{datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ')}-{os.getpid()}"
 
 
 def backup_dir(container: Path, stamp: str) -> Path:
@@ -158,3 +212,10 @@ def backup_file(path: Path, dest: Path) -> None:
     if dest.exists():
         raise FileExistsError(f"{dest} already exists")
     shutil.copy2(path, dest)
+
+
+def backup_bytes(data: bytes, dest: Path) -> None:
+    """Write *data* to *dest*, refusing to replace a copy already there."""
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    with open(dest, "xb") as f:
+        f.write(data)

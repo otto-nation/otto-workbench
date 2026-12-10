@@ -127,6 +127,41 @@ class TestFocusDecidesTheScope:
         assert review.collect._prior_sha_for_delta(job) == "a" * 40
 
 
+class TestFullReviewDecidesTheScope:
+    """`job.full_review` is a full review for a PR run as well as a self run."""
+
+    @staticmethod
+    def _job(monkeypatch, mode, full_review):
+        job = _delta_job(head_sha="f" * 40, prior_sha="a" * 40)
+        job.mode = mode
+        job.full_review = full_review
+        # The prior SHA resolves, so only `full_review` can turn this into a full review.
+        monkeypatch.setattr(review.collect.git.client, "out", lambda *a, **k: "commit")
+        return job
+
+    def test_a_pr_run_with_a_prior_on_an_earlier_sha_is_full_under_full_review(self, monkeypatch):
+        job = self._job(monkeypatch, review.collect.Mode.PR, True)
+        assert review.collect._prior_sha_for_delta(job) == ""
+        assert review.collect._collect_delta(job) == review.collect.DeltaScope()
+
+    def test_the_same_pr_run_is_incremental_without_it(self, monkeypatch):
+        job = self._job(monkeypatch, review.collect.Mode.PR, False)
+        assert review.collect._prior_sha_for_delta(job) == "a" * 40
+
+    def test_a_self_run_on_an_earlier_sha_is_full_under_full_review(self, monkeypatch):
+        job = self._job(monkeypatch, review.collect.Mode.SELF, True)
+        assert review.collect._prior_sha_for_delta(job) == ""
+
+    def test_a_self_run_on_an_earlier_sha_is_incremental_without_it(self, monkeypatch):
+        job = self._job(monkeypatch, review.collect.Mode.SELF, False)
+        assert review.collect._prior_sha_for_delta(job) == "a" * 40
+
+    def test_the_reason_is_logged(self, monkeypatch, capsys):
+        job = self._job(monkeypatch, review.collect.Mode.PR, True)
+        review.collect._prior_sha_for_delta(job)
+        assert "full review" in capsys.readouterr().err.lower()
+
+
 class TestCollectDeltaMode:
     """The delta surface follows the same rule as the full diff: self mode
     reaches into the working tree, PR mode stops at HEAD."""

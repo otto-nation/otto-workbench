@@ -54,6 +54,18 @@ _js() {
   [ "$output" = '{"repoSlug":"acme/box","base":"main","sha":"aaa","mine":true,"lanes":true,"pres":true,"run":"20260102T000000","posted":"comment","queue":null}' ]
 }
 
+@test "rowToPr carries my_review_state as myReviewState; null stays null" {
+  _js '
+    process.stdout.write(JSON.stringify([
+      d.rowToPr(doc.rows[0]).myReviewState,
+      d.rowToPr({ ...doc.rows[0], my_review_state: null }).myReviewState,
+      d.rowToPr({ ...doc.rows[0], my_review_state: undefined }).myReviewState,
+    ]));
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '["COMMENTED",null,null]' ]
+}
+
 @test "rowToPr passes a queue ticket through" {
   _js '
     const q = { state: "queued", entry: 9, terminal: "t1" };

@@ -15,7 +15,7 @@ export const BATCH_PHASES = [
 ];
 
 // The detail actions that run agents; posting and dismissing only talk to GitHub.
-export const RUNS_MODELS = new Set(['review', 'rerun', 'recover']);
+export const RUNS_MODELS = new Set(['review', 'rerun', 'force-review', 'recover']);
 
 // [phase, model] for each phase in *order* with a non-blank value in *values*.
 export function overrideEntries(values, order) {

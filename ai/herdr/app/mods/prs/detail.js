@@ -1,7 +1,8 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, TextView } from "gpui-base";
 import { theme } from "herdr";
-import { historyRows, listRows, runKey } from "./_lib/history.js";
+import { STARTS_REVIEW } from "./_lib/actions.js";
+import { emptyHistoryText, historyRows, listRows, runKey } from "./_lib/history.js";
 import { outputModel } from "./_lib/run_output.js";
 import { SP, LAYOUT } from "./_lib/tokens.js";
 import { prPresentation } from "./_lib/pr_status.js";
@@ -10,7 +11,7 @@ import { sessionControl } from "./workflows_view.js";
 import {
   button, solidButton, scrollInset, card, placeholder, caption, textInput,
   paneBar, pinned, copyable, selectableCode, scrollBody, pane, type, text, statusText, errorLine, dangerColor, warnColor,
-  badgeRow, statsRow, tag, crumbs, backButton,
+  badgeRow, statsRow, tag, crumbs, spinGlyph,
 } from "./_ui/ui.js";
 
 function reviewBody(id, body) {
@@ -43,7 +44,7 @@ export function renderActionBar(actions, { confirm, note, warn, starting = false
   }
   const on = actions.filter((a) => a.enabled);
   const why = actions.find((a) => !a.enabled && a.id !== "cancel" && a.id !== "watch");
-  const showFocus = Boolean(focusInput) && on.some((a) => a.id === "review" || a.id === "rerun");
+  const showFocus = Boolean(focusInput) && on.some((a) => STARTS_REVIEW.has(a.id));
   const bar = h_flex().flex_none().flex_wrap().gap(SP.sm).items_center().px(SP.lg).py(SP.md)
     .children(fixes.map((f) => button(f.id, f.label, () => onFix(f), { disabled: !f.enabled, reason: f.reason })))
     .children(on.map((a) => button(`act-${a.id}`, a.label, () => onAction(a))))
@@ -64,7 +65,8 @@ export function renderActionBar(actions, { confirm, note, warn, starting = false
               { disabled: !fe.button.enabled, reason: fe.button.reason },
             ))),
         )
-        .when(fe?.state?.mode === "expanding", (col) => col.child(caption("Expanding…")))
+        .when(fe?.state?.mode === "expanding", (col) => col.child(
+          h_flex().gap(SP.sm).items_center().child(spinGlyph("mods/prs/refresh.svg")).child(caption("Expanding…"))))
         .when(fe?.state?.mode === "error" && Boolean(fe.state.error), (col) => col.child(caption(fe.state.error, dangerColor())))
         .when(fe?.state?.mode === "expanded" && Boolean(fe.state.text), (col) => col
           // ceiling: read-only markdown preview; upgrade to a multiline editor once gpui-base exposes a multiline InputState.
@@ -82,6 +84,7 @@ export function detailOf(pr, { item = null } = {}) {
     branch: pr.branch, additions: pr.additions,
     deletions: pr.deletions, files: pr.changedFiles, changedFiles: pr.changedFiles, url: pr.url, on: pr.on ?? null,
     runs: (pr.reviewRuns ?? []).map((r) => r.run),
+    myReviewState: pr.myReviewState ?? null,
     cwd: pr.cwd ?? null, headMoved: Boolean(pr.hasNewChangesSinceReview),
     batchBusy: Boolean(pr.busy), live: pr.reviewTerminal ?? null, sha: pr.headSha ?? "",
     features: pr.features ?? [],
@@ -132,7 +135,7 @@ export function renderOutput(output, { onHide, onTab, onToggleTail, onViewReview
       type(scrollInset("output-box", selectableCode("output", lines), { maxH }), "code")));
 }
 
-export function renderDetailHeader(d, { onClose, onHub, onOpenUrl, onReview, reviewState, targetSession, copied = null, onCopy = () => {}, headerTrailing = null, onBack = () => {}, reading = false, showTrail = false }) {
+export function renderDetailHeader(d, { onClose, onHub, onOpenUrl, onReview, reviewState, targetSession, copied = null, onCopy = () => {}, headerTrailing = null, showTrail = false }) {
   const t = theme();
   const copy = Object.fromEntries(d.copy.map((f) => [f.key, f]));
   const copyOf = (key, shown) => (copy[key] ? copyable(`copy-${key}`, copy[key], shown, { copied: copied === key, onCopy }) : shown);
@@ -140,13 +143,11 @@ export function renderDetailHeader(d, { onClose, onHub, onOpenUrl, onReview, rev
   const marks = [p.ci, p.decision, ...p.detail_issues, p.review, p.busy].filter(Boolean);
   return paneBar().p(SP.lg)
     .child(h_flex().items_center().gap(SP.sm).min_w(0)
-      .when(reading && !showTrail, (e) => e.child(backButton("review-back", onBack)))
       .when(showTrail, (e) => e.child(div().flex_1().min_w(0).child(crumbs([
         { id: "crumb-hub", label: "Workbench", onClick: onHub },
         { id: "crumb-prs", label: "PRs", onClick: onClose },
-        reading ? { id: "crumb-pr", label: p.ref, onClick: onBack } : { id: "crumb-pr", label: p.ref },
-        reading ? { id: "crumb-review", label: "Review" } : null,
-      ].filter(Boolean)))))
+        { id: "crumb-pr", label: p.ref },
+      ]))))
       .when(!showTrail, (e) => e.child(div().flex_1().min_w(0)))
       .when(Boolean(headerTrailing), (e) => e.child(headerTrailing)))
     .child(h_flex().gap(SP.sm).flex_wrap().items_center()
@@ -173,6 +174,7 @@ function runCard(r, { onSelect }) {
     .on_click(() => onSelect(r.key))
     .child(h_flex().gap(SP.sm).items_center()
       .child(text("body", r.verdict || "review"))
+      .when(Boolean(r.machine), (e) => e.child(tag(r.machine)))
       .child(caption(r.when))
       .child(type(div(), "code").child(r.shortSha)))
     .child(text("body", r.findingsText))
@@ -192,7 +194,7 @@ export function renderDetail(d, {
   const batchOn = tab === "batch";
   const reading = !filesOn && !batchOn && Boolean(openKey) && rows.length > 0;
   return pane("prs-detail")
-    .child(renderDetailHeader(d, { onClose, onHub, onOpenUrl, onReview, reviewState, targetSession, copied, onCopy, headerTrailing, onBack, reading, showTrail }))
+    .child(renderDetailHeader(d, { onClose, onHub, onOpenUrl, onReview, reviewState, targetSession, copied, onCopy, headerTrailing, showTrail }))
     .child(actionBar)
     .when(Boolean(outputPanel), (e) => e.child(outputPanel))
     .when(!reading, (e) => e.child(pinned(h_flex().px(SP.lg).py(SP.md).gap(SP.sm)
@@ -204,7 +206,9 @@ export function renderDetail(d, {
     .when(batchOn, (e) => e.child(batchBody))
     .when(!filesOn && !batchOn, (e) => e.child(scrollBody().px(SP.lg).pb(SP.lg)
       .pt(SP.sm).gap(SP.sm)
-      .when(!rows.length, (x) => x.child(placeholder("No reviews yet")))
-      .when(reading, (x) => x.child(reviewInset(openKey, bodyFor(openKey))))
+      .when(!rows.length, (x) => x.child(placeholder(emptyHistoryText(d.myReviewState))))
+      .when(reading, (x) => x
+        .child(h_flex().child(button("review-back", "← Reviews", onBack)))
+        .child(reviewInset(openKey, bodyFor(openKey))))
       .when(!reading && rows.length > 0, (x) => x.children(listRows(rows, historyOpen).map((r) => runCard(r, { onSelect }))))));
 }

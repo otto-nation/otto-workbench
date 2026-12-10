@@ -10,7 +10,7 @@ teardown() { common_teardown; }
 _js() {
   run node --input-type=module -e "
     const m = await import('$REPO_ROOT/ai/herdr/app/mods/_lib/scope.js');
-    const { friendlyError, spaceTargets, spacePanes, spaceFolders, mergeStates, skippable, boardState, repoId, representatives, staleKeys, cardId, REPO_PHASES, repoPhase } = m;
+    const { friendlyError, spaceTargets, spacePanes, spaceFolders, mergeStates, skippable, boardState, repoId, representatives, staleKeys, cardId, REPO_PHASES, repoPhase, machineRepoKey } = m;
     process.stdout.write(JSON.stringify(eval($(node_body_read 1))));
   " -- "$(node_body "$1")"
 }
@@ -265,4 +265,83 @@ _js() {
   _js '({a:spaceFolders({folder:"/stale",tabs:[{id:"t1"}]},[{tab:"t1",cwd:"/live"},{tab:"t1",cwd:"/live"},{tab:"t1",cwd:null}]),b:spaceFolders({folder:"/space",tabs:[{id:"t1"}]},[{tab:"other",cwd:"/x"}]),c:spaceFolders({folder:""},null)})'
   [ "$status" -eq 0 ]
   jq -e '.a==["/live"] and .b==["/space"] and .c==[]' <<<"$output"
+}
+
+@test "representatives: one per (machine, repo): a repo open on two machines keeps both, two spaces on one machine collapse" {
+  _js 'representatives([{on:null,cwd:"/a"},{on:null,cwd:"/b"},{on:"homelab",cwd:"/a"},{on:"homelab",cwd:"/c"},{on:"other",cwd:"/d"}], () => "r")'
+  [ "$status" -eq 0 ]
+  jq -e 'length==3 and .[0].on==null and .[0].cwd=="/a" and .[1].on=="homelab" and .[1].cwd=="/a" and .[2].on=="other"' <<<"$output"
+}
+
+@test "machineRepoKey: null machine and empty machine are the same host; another machine differs" {
+  _js '[machineRepoKey(null,"r")===machineRepoKey(undefined,"r"), machineRepoKey(null,"r")===machineRepoKey("m","r"), machineRepoKey("m","r")===machineRepoKey("m","s")]'
+  [ "$status" -eq 0 ]
+  [ "$output" = "[true,false,false]" ]
+}
+
+# $1: JS for the two machines' states; prints the merged board. Each run carries a stamp; #2 is on both.
+_two_machines() {
+  _js '(() => {
+    const run = (stamp) => ({ postedEvent: null, run: { stamp, reviewed_at: "2026-01-0" + stamp + "T00:00:00Z", review_file: "/secret/" + stamp } });
+    const repo = (on, cwd) => ({ slug: "o/r", host: "github.com", on, cwd });
+    const mac = { repo: repo(null, "/mac/r"), me: "me", prs: [{ number: 1, reviewRuns: [run("1")], lanes: { team: "open" } }, { number: 2, reviewRuns: [] }] };
+    const lab = { repo: repo("homelab", "/lab/r"), me: "me", prs: [{ number: 2, reviewRuns: [run("2"), run("3")], lanes: { team: "review-ready" } }, { number: 3, reviewRuns: [run("4")] }] };
+    return '"$1"';
+  })()'
+}
+
+@test "mergeStates: one repo on two machines is one card per PR; the first machine owns it, runs from both are tagged" {
+  _two_machines 'mergeStates([mac, lab])'
+  [ "$status" -eq 0 ]
+  jq -e '.repos==1 and (.prs|map(.number)==[1,2])
+    and .prs[1].on==null and .prs[1].cwd=="/mac/r"
+    and (.prs[1].reviewRuns|map(.run.stamp)==["2","3"])
+    and (.prs[1].reviewRuns|map(.run.machine)==["homelab","homelab"])
+    and (.prs[1].reviewRuns|map(.run.elsewhere)==[true,true])
+    and (.prs[0].reviewRuns|map(.run.machine)==[null]) and (.prs[0].reviewRuns[0].run|has("elsewhere")|not)' <<<"$output"
+}
+
+@test "mergeStates: the primary's own runs come first and are not elsewhere; the card keeps the primary's lanes" {
+  _two_machines 'mergeStates([{ ...mac, prs: [{ number: 2, reviewRuns: [run("5")], lanes: { team: "open" } }] }, lab])'
+  [ "$status" -eq 0 ]
+  jq -e '(.prs|length)==1 and (.prs[0].reviewRuns|map(.run.stamp)==["5","2","3"])
+    and (.prs[0].reviewRuns|map(.run.machine)==[null,"homelab","homelab"])
+    and (.prs[0].reviewRuns|map(.run.elsewhere)==[null,true,true])
+    and .prs[0].lanes.team=="open"' <<<"$output"
+}
+
+@test "mergeStates: a PR only the primary lists keeps its runs; one only the other machine lists is not added" {
+  _two_machines 'mergeStates([mac, lab])'
+  [ "$status" -eq 0 ]
+  jq -e '(.prs|map(.number)|index(3))==null and (.prs[0].reviewRuns|length)==1' <<<"$output"
+}
+
+@test "mergeStates: a PR without review runs on the primary takes the other machine's" {
+  _two_machines 'mergeStates([{ ...mac, prs: [{ number: 2 }] }, lab])'
+  [ "$status" -eq 0 ]
+  jq -e '(.prs[0].reviewRuns|map(.run.stamp)==["2","3"])' <<<"$output"
+}
+
+@test "mergeStates: a second state on a machine the repo already has adds no runs" {
+  _two_machines 'mergeStates([mac, lab, { ...lab, repo: repo("homelab", "/lab/other") }, { ...mac, repo: repo(null, "/mac/other") }])'
+  [ "$status" -eq 0 ]
+  jq -e '.repos==1 and (.prs[1].reviewRuns|map(.run.stamp)==["2","3"])' <<<"$output"
+}
+
+@test "mergeStates: does not mutate the input runs when merging machines" {
+  _two_machines '(() => { const before = JSON.stringify([mac, lab]); mergeStates([mac, lab]); return JSON.stringify([mac, lab]) === before; })()'
+  [ "$status" -eq 0 ]
+  [ "$output" = "true" ]
+}
+
+@test "mergeStates: a state without prs on the first machine leaves the second machine as primary" {
+  _two_machines 'mergeStates([{ ...mac, prs: null }, lab]).prs.map((p) => [p.number, p.on, p.reviewRuns.map((r) => r.run.elsewhere ?? false)])'
+  [ "$status" -eq 0 ]
+  [ "$output" = '[[2,"homelab",[false,false]],[3,"homelab",[false]]]' ]
+}
+
+@test "boardState: a repo on two machines is one card and one repoStates entry; each machine's error is kept" {
+  _two_machines 'boardState([{on:null,cwd:"/mac/r"},{on:"homelab",cwd:"/lab/r"}], [mac, { ...lab, error: {kind:"exec",message:"x",command:"c"}, updatedAt: 1 }], "all")'
+  [ "$status" -eq 0 ]
+  jq -e '(.repoStates|length)==1 and (.errors|length)==1 and .errors[0].on=="homelab" and (.prs[1].reviewRuns|length)==2' <<<"$output"
 }

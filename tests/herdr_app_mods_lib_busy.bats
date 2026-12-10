@@ -72,6 +72,12 @@ _js() {
   [ "$output" = '[[7,8,13],false,{"terminal":"t13","action":"post-comment"}]' ]
 }
 
+@test "busyMap does not count a Focus expansion terminal as reviewing" {
+  _js '(()=>{const f={id:"t14",state:"live",labels:{"otto.pr":"o/n#14","otto.action":"focus"}};const b=m.busyMap(m.terminalsOf([...list, f]),"o/n");return [[...b.keys()],b.has(14)];})()'
+  [ "$status" -eq 0 ]
+  [ "$output" = '[[7,8],false]' ]
+}
+
 @test "mergePending keeps pending unless finished and does not mutate" {
   _js '(()=>{const entries=m.terminalsOf(list);const snap=JSON.stringify(entries);const busy=m.busyMap(entries,"o/n");const pending={11:"t-new",9:"t9"};const pSnap=JSON.stringify(pending);const size=busy.size;const merged=m.mergePending(busy,pending,entries);return {keys:[...merged.keys()],t11:merged.get(11),has9:merged.has(9),busySize:busy.size===size,pendingSame:JSON.stringify(pending)===pSnap,entriesSame:JSON.stringify(entries)===snap};})()'
   [ "$status" -eq 0 ]

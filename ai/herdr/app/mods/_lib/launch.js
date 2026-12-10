@@ -156,7 +156,7 @@ export function parseRunReply({ code, stdout, stderr }) {
 }
 
 const DONE = {
-  review: 'Review', rerun: 'Review', recover: 'Recovery',
+  review: 'Review', rerun: 'Review', 'force-review': 'Review', recover: 'Recovery',
   'post-draft': 'Draft post', 'post-comment': 'Post', 'post-approve': 'Approval',
   'post-request-changes': 'Request for changes',
   'publish-comment': 'Publish', 'publish-approve': 'Approval',

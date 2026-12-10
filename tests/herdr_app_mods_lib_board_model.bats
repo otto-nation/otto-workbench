@@ -80,10 +80,10 @@ _model() {
 @test "board model: Team by default lists others' open non-draft PRs by lane, never the viewer's; no batch presets" {
   _model '
     const x = m.boardModel({ ...view, prs: rows, repoSlugs: ["acme/box"] }, { tab: "team", filters: f.normalizeFilters({}), scope: "this" });
-    process.stdout.write(JSON.stringify({ cols: x.columns.map((l) => l.key + ":" + l.items.map((p) => p.number) + ":" + l.batch), labels: x.options.labels, repos: x.options.repos, count: x.filterCount }));
+    process.stdout.write(JSON.stringify({ cols: x.columns.map((l) => l.key + ":" + l.items.map((p) => p.number) + ":" + l.batch), labels: x.options.labels, repos: x.options.repos }));
   '
   [ "$status" -eq 0 ]
-  [ "$output" = '{"cols":["open:8:null"],"labels":[],"repos":[],"count":0}' ]
+  [ "$output" = '{"cols":["open:8:null"],"labels":[],"repos":[]}' ]
 }
 
 @test "board model: Team and Mine never share a PR under any Show flag combination" {

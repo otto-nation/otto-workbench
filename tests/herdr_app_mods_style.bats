@@ -118,25 +118,25 @@ teardown() {
   grep -q 'selectableCode(`step-log-' "$MODS/prs/workflows_view.js"
 }
 
-@test "back is one backButton, first in the header beside the title" {
+@test "back is one backButton, first in the header beside the title; review reading uses ← Reviews in the body" {
   grep -qF 'export function backButton(' "$MODS/_ui/ui.js"
   grep -qF 'backButton("batch-back", onBack)' "$MODS/prs/batch_page.js"
   grep -qF 'backButton("diff-back", onBack, "Files")' "$MODS/prs/files_view.js"
-  grep -qF 'backButton("review-back", onBack)' "$MODS/prs/detail.js"
+  run grep -nF 'backButton("review-back"' "$MODS/prs/detail.js"
+  [ "$status" -eq 1 ]
   run grep -nF 'button("batch-back"' "$MODS/prs/batch_page.js"
   [ "$status" -eq 1 ]
   run grep -nF 'button("diff-back"' "$MODS/prs/files_view.js"
   [ "$status" -eq 1 ]
-  run grep -nF 'button("review-back"' "$MODS/prs/detail.js"
-  [ "$status" -eq 1 ]
 }
 
-@test "pane headers use crumbs to Workbench; review reading uses Back only when the trail is hidden" {
+@test "pane headers use crumbs to Workbench; review reading adds no crumb and no header Back" {
   grep -qF 'export function crumbs(' "$MODS/_ui/ui.js"
   grep -qF 'crumb-hub' "$MODS/prs/detail.js"
-  grep -qF 'crumb-review' "$MODS/prs/detail.js"
+  run grep -nF 'crumb-review' "$MODS/prs/detail.js"
+  [ "$status" -eq 1 ]
   grep -qF 'prTrail' "$MODS/prs/board_view.js"
-  grep -qF 'backButton("review-back", onBack)' "$MODS/prs/detail.js"
+  grep -qF 'button("review-back", "← Reviews", onBack)' "$MODS/prs/detail.js"
   run grep -nF 'backButton("detail-back"' "$MODS/prs/detail.js"
   [ "$status" -eq 1 ]
 }
@@ -156,9 +156,15 @@ teardown() {
   [ "$status" -eq 1 ]
 }
 
-@test "split detail has a hair divider; crumbs show when the PR is the only view" {
-  awk '/^function splitBody/,/^}/' "$MODS/prs/board_view.js" | grep -qF 'w(SP.hair)'
-  awk '/^function splitBody/,/^}/' "$MODS/prs/board_view.js" | grep -qF 'theme().border'
+@test "split detail is a window-layer frame from theme and tokens; crumbs show when the PR is the only view" {
+  body=$(awk '/^function splitBody/,/^}/' "$MODS/prs/board_view.js")
+  for f in 'bg(t.hover)' 'bg(t.surface)' 'border_color(t.input)' 'rounded(RADIUS.card)' 'p(SP.sm)' 'border_1()'; do
+    grep -qF "$f" <<<"$body"
+  done
+  run grep -nE '#[0-9a-fA-F]{3,8}|\b(ansi[0-9]+|shadow)' <<<"$body"
+  [ "$status" -eq 1 ]
+  run grep -nF 'w(SP.hair)' <<<"$body"
+  [ "$status" -eq 1 ]
   run grep -nF 'border_l_1()' "$MODS/prs/board_view.js"
   [ "$status" -eq 1 ]
   grep -qF 'showTrail' "$MODS/prs/detail.js"

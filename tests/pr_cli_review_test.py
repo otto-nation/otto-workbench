@@ -23,6 +23,7 @@ if str(LIB_DIR) not in sys.path:
 import cli.pr  # noqa: E402
 
 import cli.registry  # noqa: E402
+import cli.review_entry  # noqa: E402
 import cli.review_modes  # noqa: E402
 import cli.schema  # noqa: E402
 import review.listing  # noqa: E402
@@ -116,6 +117,23 @@ def test_cmd_review_passes_focus_through(mock_call):
     cli.pr.cmd_review(["--focus", "x"], make_ctx(pr_number=42), bin_dir=BIN_DIR)
     cmd = mock_call.call_args[0][1]
     assert cmd[cmd.index("--focus") + 1] == "x"
+
+
+@patch("core.publishing.call_entry_point", return_value=0)
+def test_cmd_review_passes_full_review_through(mock_call):
+    cli.pr.cmd_review(
+        ["--no-post", "--force-superseded", "--full-review"],
+        make_ctx(pr_number=42), bin_dir=BIN_DIR,
+    )
+    cmd = mock_call.call_args[0][1]
+    assert "--full-review" in cmd
+    assert "--self" not in cmd
+
+
+def test_the_pr_review_reference_parser_documents_full_review():
+    flags = {s for a in cli.review_modes.reference_parser(
+        cli.review_entry.build_parser())._actions for s in a.option_strings}
+    assert "--full-review" in flags
 
 
 def test_a_value_flag_is_not_read_as_a_target():

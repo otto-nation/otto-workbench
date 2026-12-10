@@ -7,6 +7,7 @@ import { prKey, terminalCommand } from './launch.js';
 export const ACTION_IDS = [
   'review',
   'rerun',
+  'force-review',
   'recover',
   'post-draft',
   'post-comment',
@@ -23,6 +24,7 @@ export const ACTION_IDS = [
 const LABELS = {
   review: 'Review',
   rerun: 'Re-run',
+  'force-review': 'Force review',
   recover: 'Recover',
   'post-draft': 'Post draft',
   'post-comment': 'Post comment',
@@ -49,6 +51,11 @@ const POSTS = {
 const FAILED = new Set(['partial', 'error']);
 
 const FEATURE = 'review-publish';
+const FORCE_FEATURE = 'full-review';
+
+// The actions that start a review run: they take the Focus text, and their run paints the board's
+// pending lane. Every view reads this one set instead of naming the ids.
+export const STARTS_REVIEW = new Set(['review', 'rerun', 'force-review']);
 
 function confirmMessage(id, pr, sha) {
   switch (id) {
@@ -76,7 +83,7 @@ export function prArgv(id, number, repoDir, { focus, expandFocus = false } = {})
   const n = String(number);
   const text = typeof focus === 'string' ? focus.trim() : '';
   const withFocus = (argv) => {
-    if (!text || (id !== 'review' && id !== 'rerun')) return argv;
+    if (!text || !STARTS_REVIEW.has(id)) return argv;
     return expandFocus ? [...argv, '--focus', text, '--expand-focus'] : [...argv, '--focus', text];
   };
   switch (id) {
@@ -84,6 +91,10 @@ export function prArgv(id, number, repoDir, { focus, expandFocus = false } = {})
       return withFocus(['pr', 'review', '--no-post', '--pr', n, '--repo-dir', repoDir]);
     case 'rerun':
       return withFocus(['pr', 'review', '--no-post', '--force', '--pr', n, '--repo-dir', repoDir]);
+    case 'force-review':
+      return withFocus([
+        'pr', 'review', '--no-post', '--force-superseded', '--full-review', '--pr', n, '--repo-dir', repoDir,
+      ]);
     case 'recover':
       return ['pr', 'review', '--recover', '--pr', n, '--repo-dir', repoDir];
     case 'dismiss':
@@ -137,6 +148,10 @@ function prReason(id, { run, repoDir, headMoved, batchBusy, live, lock, features
   if (unknown) return unknown;
   const block = blockReason({ starting, busy: batchBusy, live, lock });
   if (block) return block;
+  // Force review runs whatever the prior review says: only the gates above and the feature stop it.
+  if (id === 'force-review') {
+    return (features ?? []).includes(FORCE_FEATURE) ? null : 'Update pr on this machine to force a review';
+  }
   if (id === 'review') {
     return run === null ? null : 'Already reviewed — use Re-run';
   }

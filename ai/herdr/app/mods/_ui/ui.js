@@ -77,20 +77,25 @@ export function dangerButton(id, label, onClick) {
     .child(label);
 }
 
-// ceiling: refresh keeps glyph.spin(900); once gpui-kit exposes reduce-motion, skip spin.
+// A turning icon: the one place a spin is drawn (the refresh button and the Focus expansion).
+// ceiling: spins unconditionally at 900 ms, following the refresh icon; gpui-kit has no
+// reduce-motion hook. Upgrade trigger: once gpui-kit exposes one, skip the spin when it is set.
+export function spinGlyph(icon) {
+  return svg(icon).size(LAYOUT.iconSize).spin(900);
+}
+
 // A square icon-only button holding an svg (tinted with the text colour). `label` is its tooltip and
 // accessible name; `spinning` turns the icon while work runs. `selected` is icon-button-selected:
 // solid fill, solid_foreground glyph, no hover fill.
 export function iconButton(id, icon, label, onClick, { disabled = false, spinning = false, selected = false } = {}) {
   const t = theme();
-  const glyph = svg(icon).size(LAYOUT.iconSize);
   return control(id, { disabled, onClick }).w(CONTROL.h)
     .border_1().border_color(t.input)
     .when(selected, (e) => e.bg(t.solid).text_color(t.solid_foreground))
     .when(!selected, (e) => e.text_color(disabled ? t.muted : t.foreground))
     .tooltip(label).accessibility_label(label)
     .when(!disabled && !selected, (e) => e.hover((s) => s.bg(t.hover)))
-    .child(spinning ? glyph.spin(900) : glyph);
+    .child(spinning ? spinGlyph(icon) : svg(icon).size(LAYOUT.iconSize));
 }
 
 // tag: a label that needs a container (PR labels, a machine name). Hairline, no fill, muted.

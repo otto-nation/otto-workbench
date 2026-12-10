@@ -23,7 +23,8 @@ SCHEMA_VERSIONS = (1,)
 # consumer must tell a newer `pr` from an older one; remove one without a
 # schema bump only when its sole consumer is retired in the same change and
 # older copies already degrade on the missing entry.
-FEATURES = ("review-publish", "batch-session", "target-session", "queue-lanes", "cache-age", "focus-expand")
+FEATURES = ("review-publish", "batch-session", "target-session", "queue-lanes", "cache-age", "focus-expand",
+            "full-review", "focus-out")
 
 
 class Phase(StrEnum):

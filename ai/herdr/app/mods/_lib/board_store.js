@@ -1,14 +1,14 @@
 /**
  * The board's pulls over many checkouts, shared by the herdr-app mod (prs/board_view.js) and the web
  * server (web/server/board.js): one cache entry per target, the tools check once per machine, the live
- * review terminals once per pull, one pull per known repo (representatives), and each target's
+ * review terminals once per pull, one pull per known repo on each machine (representatives), and each target's
  * `pr board` phases through board_pull.js pullTarget. No timers and no host API: the host chooses the
  * targets, decides when to pull, and redraws on onChange.
  */
 import { checkTools, loadTerminals } from './board_data.js';
 import { pullTarget, eachByMachine, FULL_PULL_MS } from './board_pull.js';
 export { FULL_PULL_MS };
-import { boardState, repoId, representatives, staleKeys } from './scope.js';
+import { boardState, machineRepoKey, repoId, representatives, staleKeys } from './scope.js';
 
 export const ctxKey = (c) => JSON.stringify({ on: c?.on ?? null, cwd: c?.cwd ?? null });
 
@@ -18,19 +18,19 @@ export const NO_WANT = Object.freeze({ owed: false });
 export function createBoardStore({ exec, now = Date.now }) {
   const cache = new Map();
   const repoByKey = new Map();
-  // Per repo id, the checkout key whose pull committed most recently.
+  // Per (machine, repo id) (scope.js machineRepoKey), the checkout key whose pull committed most recently.
   const latestByRepo = new Map();
   const toolsByOn = new Map();
   // Last offline→online fall-through per target.
   const fellAt = new Map();
 
   const stateOf = (c) => cache.get(ctxKey(c)) ?? {};
-  // The freshest state for ctx's repo: the checkout whose pull committed last. A second
+  // The freshest state for ctx's repo on ctx's machine: the checkout whose pull committed last. A second
   // worktree of a repo is never the representative, so its own cache entry goes stale.
   // Falls back to stateOf(ctx) when the repo is unknown or nothing for it is cached.
   const repoStateOf = (c) => {
     const id = repoByKey.get(ctxKey(c));
-    const key = id == null ? null : latestByRepo.get(id);
+    const key = id == null ? null : latestByRepo.get(machineRepoKey(c?.on, id));
     return key != null && cache.has(key) ? cache.get(key) : stateOf(c);
   };
   const begin = (key) => cache.set(key, { ...(cache.get(key) ?? {}), pulling: true });
@@ -109,7 +109,7 @@ export function createBoardStore({ exec, now = Date.now }) {
     }, (state) => {
       if (state.repo?.slug) {
         repoByKey.set(key, repoId(state.repo));
-        latestByRepo.set(repoId(state.repo), key);
+        latestByRepo.set(machineRepoKey(ctx.on, repoId(state.repo)), key);
       }
       cache.set(key, { ...state, stale: false });
       onCommit(state, ctx);

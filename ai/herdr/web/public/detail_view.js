@@ -1,7 +1,7 @@
 // The PR detail: header, review cards (History/Files toggles), a reading screen, and one file's diff.
-// Phase 2 adds the action bar, phone bar and output panel through `slots`; Phase 4 the Batch tab.
+// Phase 2 adds the action bar and output panel through `slots`; Phase 4 the Batch tab.
 import { badge, copyable, h, setChildren, status, tag, trustedMarkdown } from './dom.js';
-import { historyRows, listRows } from '../../app/mods/_lib/history.js';
+import { emptyHistoryText, historyRows, listRows } from '../../app/mods/_lib/history.js';
 import { MAX_LINES, summarize } from '../../app/mods/_lib/diff.js';
 import { prPresentation, statsText } from '../../app/mods/_lib/pr_status.js';
 import { fileMarkKind } from '../../app/mods/_lib/status.js';
@@ -43,7 +43,7 @@ function reviewBody(body) {
 function historyCards(rows, { onToggleRun }) {
   return rows.map((r) =>
     h('button', { class: 'card run', type: 'button', onclick: () => onToggleRun(r.key) },
-      h('div', { class: 'top' }, h('span', {}, r.verdict || 'review'), h('span', { class: 'meta-text' }, r.when), h('span', { class: 'code' }, r.shortSha)),
+      h('div', { class: 'top' }, h('span', {}, r.verdict || 'review'), r.machine ? tag(r.machine) : null, h('span', { class: 'meta-text' }, r.when), h('span', { class: 'code' }, r.shortSha)),
       h('div', {}, r.findingsText),
       h('div', { class: 'top' }, status(r.post.status, r.post.label), r.healthStatus ? status(r.healthStatus, r.health) : null,
         r.costText ? h('span', { class: 'meta-text' }, r.costText) : null),
@@ -51,8 +51,8 @@ function historyCards(rows, { onToggleRun }) {
 }
 
 function reviewPane(pr, state, handlers) {
-  const rows = historyRows((pr.reviewRuns ?? []).map((r) => r.run), state.now);
-  if (!rows.length) return [h('div', { class: 'none' }, 'No reviews yet')];
+  const rows = historyRows((pr.reviewRuns ?? []).map((r) => r.run), state.now, state.name);
+  if (!rows.length) return [h('div', { class: 'none' }, emptyHistoryText(pr.myReviewState))];
   if (state.openKey) {
     return [
       h('div', { class: 'row' }, h('button', { class: 'btn', onclick: handlers.onCloseReading }, '← Reviews')),
@@ -112,6 +112,5 @@ export function renderDetail(el, pr, state, handlers) {
       h('button', { class: `btn${filesOn ? ' on' : ''}`, type: 'button', onclick: () => handlers.onTab(filesOn ? 'review' : 'files') }, 'Files'),
       batchTab ? h('button', { class: `btn${batchOn ? ' on' : ''}`, type: 'button', onclick: () => handlers.onTab(batchOn ? 'review' : 'batch') }, 'Batch') : null),
     h('div', { class: 'scroll', dataset: { scroll: 'detail' } }, body),
-    state.slots?.phoneBar ?? null,
   );
 }

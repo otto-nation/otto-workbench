@@ -10,7 +10,7 @@ teardown() { common_teardown; }
 _js() {
   run node --input-type=module -e "
     const m = await import('$REPO_ROOT/ai/herdr/app/mods/_lib/history.js');
-    const { historyRows, relativeTime, formatTokens, runKey, toggleOpen, toggleHistory, primaryRun, listRows, readingKeyOf } = m;
+    const { historyRows, relativeTime, formatTokens, runKey, toggleOpen, toggleHistory, primaryRun, listRows, readingKeyOf, emptyHistoryText, ownRun, runMachine, runAt } = m;
     const now = Date.parse('2026-08-18T14:00:00Z');
     const iso = (ms) => new Date(ms).toISOString();
     const run = (over={}) => ({
@@ -136,4 +136,73 @@ _js() {
   })()'
   [ "$status" -eq 0 ]
   jq -e '.keep=="live@2026-08-18T13:00:00Z" and .stale==null and .closed==null and .empty==null and .none==null' <<<"$output"
+}
+
+@test "emptyHistoryText: none and absent say no reviews yet" {
+  _js '[emptyHistoryText(null), emptyHistoryText(undefined), emptyHistoryText("")]'
+  [ "$status" -eq 0 ]
+  jq -e '.==["No reviews yet","No reviews yet","No reviews yet"]' <<<"$output"
+}
+
+@test "emptyHistoryText: a GitHub review state says it was reviewed elsewhere, in words" {
+  _js '["APPROVED","CHANGES_REQUESTED","COMMENTED"].map(emptyHistoryText)'
+  [ "$status" -eq 0 ]
+  jq -e '.==["Reviewed on GitHub or another machine (approved)","Reviewed on GitHub or another machine (changes requested)","Reviewed on GitHub or another machine (commented)"]' <<<"$output"
+}
+
+@test "emptyHistoryText: an unknown state is not guessed at" {
+  _js 'emptyHistoryText("SOMETHING_NEW")'
+  [ "$status" -eq 0 ]
+  jq -e '.=="Reviewed on GitHub or another machine"' <<<"$output"
+}
+
+@test "ownRun: the first run read on the card's own machine; runs merged from another machine are skipped; none is null" {
+  _js '({own:ownRun([run({stamp:"a",elsewhere:true}),run({stamp:"b"}),run({stamp:"c"})]).stamp,onlyElsewhere:ownRun([run({elsewhere:true})]),empty:ownRun([]),absent:ownRun(undefined),withNull:ownRun([null,run({stamp:"d"})]).stamp})'
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"own":"b","onlyElsewhere":null,"empty":null,"absent":null,"withNull":"d"}' ]
+}
+
+@test "runKey: a run on a named machine is keyed under it; the board's own host keeps the bare key" {
+  _js '({bare:runKey(run({stamp:"s1"})),own:runKey(run({stamp:"s1",machine:null})),named:runKey(run({stamp:"s1",machine:"homelab"})),liveOwn:runKey(run({stamp:"",machine:null})),liveNamed:runKey(run({stamp:"",machine:"homelab"}))})'
+  [ "$status" -eq 0 ]
+  jq -e '.bare=="s1" and .own=="s1" and .named=="homelab:s1" and .liveOwn=="live@2026-08-18T13:00:00Z" and .liveNamed=="homelab:live@2026-08-18T13:00:00Z"' <<<"$output"
+}
+
+@test "runKey: two live runs (stamp \"\") with the same time on two machines never share a key" {
+  _js '(() => {
+    const at = {stamp:"",reviewed_at:"2026-08-18T13:00:00Z"};
+    const rows = historyRows([run({...at,machine:null}),run({...at,machine:"homelab",elsewhere:true}),run({...at,machine:"studio",elsewhere:true})], now);
+    return {keys:rows.map(r=>r.key),unique:new Set(rows.map(r=>r.key)).size,noTime:[runKey({stamp:"",machine:null}),runKey({stamp:"",machine:"homelab"})]};
+  })()'
+  [ "$status" -eq 0 ]
+  jq -e '.unique==3 and (.keys|length)==3 and .noTime[0]!=.noTime[1]' <<<"$output"
+}
+
+@test "historyRows: the machine shows only on a run from a machine other than the primary's; the board's own host is named by the caller" {
+  _js '(() => {
+    const runs = [run({stamp:"a",machine:null,reviewed_at:"2026-08-18T13:00:00Z"}),run({stamp:"b",machine:"homelab",elsewhere:true,reviewed_at:"2026-08-18T12:00:00Z"}),run({stamp:"c",machine:null,elsewhere:true,reviewed_at:"2026-08-18T11:00:00Z"}),run({stamp:"d",reviewed_at:"2026-08-18T10:00:00Z"})];
+    const by = (rows) => Object.fromEntries(rows.map(r=>[r.stamp,r.machine]));
+    return {mod:by(historyRows(runs,now)),web:by(historyRows(runs,now,"studio-box"))};
+  })()'
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"mod":{"a":"","b":"homelab","c":"this Mac","d":""},"web":{"a":"","b":"homelab","c":"studio-box","d":""}}' ]
+}
+
+@test "primaryRun: History off shows the latest row even from another machine, with its tag; ownRun still picks the card's own run" {
+  _js '(() => {
+    const runs = [run({stamp:"mine",machine:null,reviewed_at:"2026-08-18T10:00:00Z"}),run({stamp:"theirs",machine:"homelab",elsewhere:true,reviewed_at:"2026-08-18T13:00:00Z"})];
+    const rows = historyRows(runs, now);
+    const top = listRows(rows, false);
+    return {top:top.map(r=>[r.stamp,r.machine]),own:ownRun(runs).stamp};
+  })()'
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"top":[["theirs","homelab"]],"own":"mine"}' ]
+}
+
+@test "runAt: the run for (machine, stamp); one machine's stamp is never answered from another's; unknown is null" {
+  _js '(() => { const rs = [run({stamp:"s1",machine:null,review_file:"/mac/a"}),run({stamp:"s1",machine:"homelab",review_file:"/lab/a"}),run({stamp:"",machine:null,review_file:"/mac/live"}),run({stamp:"",machine:"homelab",review_file:"/lab/live"}),run({stamp:"s9",machine:"homelab",review_file:"/lab/only"})];
+    const f = (m, s) => runAt(rs, m, s)?.review_file ?? null;
+    return { own: f(null,"s1"), ownBlank: f("","s1"), ownAbsent: f(undefined,"s1"), lab: f("homelab","s1"), liveOwn: f("","" ), liveLab: f("homelab",""), onlyLab: f("homelab","s9"), onlyLabAsOwn: f("","s9"), unknown: f("studio","s1"), none: runAt(undefined,"","s1"), machineOf: [runMachine(rs[0]), runMachine(rs[1]), runMachine({}), runMachine(null), runMachine({machine:""})] }; })()'
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"own":"/mac/a","ownBlank":"/mac/a","ownAbsent":"/mac/a","lab":"/lab/a","liveOwn":"/mac/live","liveLab":"/lab/live","onlyLab":"/lab/only","onlyLabAsOwn":null,"unknown":null,"none":null,"machineOf":[null,"homelab",null,null,null]}' ]
 }

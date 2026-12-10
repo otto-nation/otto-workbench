@@ -122,6 +122,33 @@ _ro() {
   [ "$output" = '"new"' ]
 }
 
+@test "a force-review run is titled and lands its review like review and rerun" {
+  _ro '[m.outputModel({ action: "force-review" }).title, m.outputModel({
+    action: "force-review",
+    startedMs: Date.parse("2024-01-01T00:01:00.000Z"),
+    runs: [{ stamp: "new", reviewed_at: "2024-01-01T00:02:00.000Z" }],
+  }).landed?.stamp]'
+  [ "$status" -eq 0 ]
+  [ "$output" = '["Force review","new"]' ]
+}
+
+@test "a run read on another machine never lands this action's review" {
+  _ro '[m.outputModel({
+    action: "review",
+    startedMs: Date.parse("2024-01-01T00:01:00.000Z"),
+    runs: [
+      { stamp: "mine", reviewed_at: "2024-01-01T00:02:00.000Z" },
+      { stamp: "theirs", reviewed_at: "2024-01-01T00:03:00.000Z", machine: "homelab", elsewhere: true },
+    ],
+  }).landed?.stamp, m.outputModel({
+    action: "review",
+    startedMs: Date.parse("2024-01-01T00:01:00.000Z"),
+    runs: [{ stamp: "theirs", reviewed_at: "2024-01-01T00:03:00.000Z", machine: "homelab", elsewhere: true }],
+  }).landed]'
+  [ "$status" -eq 0 ]
+  [ "$output" = '["mine",null]' ]
+}
+
 @test "a run older than startedMs is not landed" {
   _ro 'm.outputModel({
     action: "review",

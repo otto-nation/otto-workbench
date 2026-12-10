@@ -383,3 +383,73 @@ _store() {
   [ "$status" -eq 0 ]
   [ "$output" = '{"before":[7],"after":[7,8,10,9],"own":[7,8,10,9],"dropped":{}}' ]
 }
+
+# Two machines each hold acme/box; the fake answers each with its own run stamp on PR #7 (the
+# fixture's first row), and homelab alone also lists a run on PR #8.
+_two_box_machines() {
+  _store '
+    const rowsFor = (stamp, extra) => doc.rows.map((r) => (r.number === 7
+      ? { ...r, review_runs: [{ ...r.review_runs[0], stamp }] }
+      : r.number === 8 && extra ? { ...r, review_runs: [{ ...r.review_runs[0], stamp: extra }] } : r));
+    const exec = fake((l, o) => {
+      if (!l.startsWith("pr:")) return null;
+      return o.on === "homelab"
+        ? docAs("acme/box", l.split(":")[1], { rows: rowsFor("LAB", "LAB8") })
+        : docAs("acme/box", l.split(":")[1], { rows: rowsFor("MAC", null) });
+    });
+    const st = s.createBoardStore({ exec });
+    const mac = { on: null, cwd: "/w/box" }, mac2 = { on: null, cwd: "/w/box2" }, lab = { on: "homelab", cwd: "/h/box" };
+    '"$1"'
+  '
+}
+
+@test "store: a repo on two machines is pulled on both and shown as one card with both machines' runs" {
+  _two_box_machines '
+    await st.pull({ targets: [mac, lab] });
+    const active = st.active([mac, lab]).map((c) => c.on);
+    const v = st.view(st.active([mac, lab]), "all");
+    const card = v.prs.find((p) => p.number === 7);
+    process.stdout.write(JSON.stringify({
+      active, pulled: calls.filter((c) => c.l === "pr:listing").length, n: v.prs.filter((p) => p.number === 7).length,
+      on: card.on, runs: card.reviewRuns.map((r) => [r.run.stamp, r.run.machine]),
+      eight: v.prs.find((p) => p.number === 8).reviewRuns.map((r) => [r.run.stamp, r.run.machine, r.run.elsewhere ?? false]),
+    }));
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"active":[null,"homelab"],"pulled":2,"n":1,"on":null,"runs":[["MAC",null],["LAB","homelab"]],"eight":[["LAB8","homelab",true]]}' ]
+}
+
+@test "store: the same repo in two spaces of one machine is still one pull per machine" {
+  _two_box_machines '
+    await st.pull({ targets: [mac, mac2, lab] });
+    const firstPulls = calls.filter((c) => c.l === "pr:listing").length;
+    const active = st.active([mac, mac2, lab]).map((c) => c.on + ":" + c.cwd);
+    const reps = st.active([mac, mac2, lab]);
+    await st.pull({ targets: reps, keep: () => reps });
+    process.stdout.write(JSON.stringify({ active, first: firstPulls, mac2: st.stateOf(mac2) }));
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"active":["null:/w/box","homelab:/h/box"],"first":3,"mac2":{}}' ]
+}
+
+@test "store: repoStateOf follows the latest checkout on its own machine, never another machine's" {
+  _two_box_machines '
+    await st.pull({ targets: [mac, lab] });
+    const lastRun = (c) => st.repoStateOf(c).prs.find((p) => p.number === 7).reviewRuns[0].run.stamp;
+    process.stdout.write(JSON.stringify([lastRun(mac), lastRun(lab)]));
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '["MAC","LAB"]' ]
+}
+
+@test "store: a repo only one machine holds shows that machine's PRs and no run tags beyond its own" {
+  _store '
+    const st = s.createBoardStore({ exec: fake((l, o) => (l.startsWith("pr:") && o.on === "homelab" ? docAs("acme/kit", l.split(":")[1]) : null)) });
+    const mac = { on: null, cwd: "/w/box" }, lab = { on: "homelab", cwd: "/h/kit" };
+    await st.pull({ targets: [mac, lab] });
+    const v = st.view(st.active([mac, lab]), "all");
+    process.stdout.write(JSON.stringify({ repos: v.repos, machines: [...new Set(v.prs.flatMap((p) => p.reviewRuns.map((r) => r.run.machine + ":" + (r.run.elsewhere ?? false))))].sort() }));
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"repos":2,"machines":["homelab:false","null:false"]}' ]
+}

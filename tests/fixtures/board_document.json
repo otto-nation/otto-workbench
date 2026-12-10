@@ -529,7 +529,9 @@
     "target-session",
     "queue-lanes",
     "cache-age",
-    "focus-expand"
+    "focus-expand",
+    "full-review",
+    "focus-out"
   ],
   "stamp": ""
 }

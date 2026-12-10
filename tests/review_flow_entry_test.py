@@ -140,6 +140,26 @@ def test_main_refuses_contradictory_flags(cr, reviews_dir, monkeypatch, argv, re
     assert cr.main(argv) == 1, reason
 
 
+@pytest.mark.parametrize("argv", [["--recover", "--full-review", "42"],
+                                  ["--self", "--recover", "--full-review"]])
+def test_main_refuses_recover_with_full_review(cr, reviews_dir, monkeypatch, capsys, argv):
+    """A full review replaces the prior run and `--recover` finishes it, on either path.
+
+    The reason is asserted, not just the exit status: the run could otherwise
+    fail for an unrelated cause further down and still read as a refusal.
+    """
+    monkeypatch.setattr(cr, "_run_self_review", MagicMock())
+    monkeypatch.setattr(cr, "_run_review", MagicMock())
+    monkeypatch.setattr(pr.context, "classify_target", lambda c: (c, None))
+    monkeypatch.setattr(pr.context, "resolve", lambda **kw: make_ctx())
+    monkeypatch.setattr(core.run_lock, "claim_for_process", lambda *a, **kw: None)
+
+    assert cr.main(argv) == 1
+    assert "--recover and --full-review are mutually exclusive" in capsys.readouterr().err
+    cr._run_self_review.assert_not_called()
+    cr._run_review.assert_not_called()
+
+
 def test_force_superseded_reaches_review_flags(cr):
     parsed = cr.build_parser().parse_args(["--self", "--force-superseded"])
     flags = cr._flags(parsed, ["--self", "--force-superseded"], "t")
@@ -152,6 +172,15 @@ def test_force_still_reaches_review_flags(cr):
     flags = cr._flags(parsed, ["--self", "--force"], "t")
     assert flags.force is True
     assert flags.force_superseded is False
+
+
+def test_full_review_reaches_review_flags_without_force(cr):
+    parser = cr.build_parser()
+    parsed = parser.parse_args(["--full-review", "42"])
+    flags = cr._flags(parsed, ["--full-review", "42"], "t")
+    assert flags.full_review is True
+    assert flags.force is False
+    assert cr._flags(parser.parse_args(["42"]), ["42"], "t").full_review is False
 
 
 # ── the exit status ──────────────────────────────────────────────────────

@@ -18,13 +18,13 @@ const auth = await import(W + "/server/auth.js");
 const TOK = "0123456789abcdef0123456789abcdef";
 const pr = { repoSlug: "acme/box", number: 3, headSha: "abc", cwd: "/w/box", on: null, title: "<b>t</b>",
   reviewRuns: [{ run: { stamp: "s1", review_file: "/r/x/review.md" } }] };
-const reads = [];
+const reads = []; const readOn = [];
 const board = { snapshot: () => ({ prs: [{ repoSlug: "acme/box", number: 3 }], version: "v1" }),
   findPr: (r, n) => (r === "acme/box" && n === 3 ? pr : null), refresh: (o) => { board.asked = o; return Promise.resolve(); },
   reviewsRootFor: () => "/r" };
 const app = createApp({ config: { token: TOK, origin: null }, board, hub: createHub({ every: () => 0, stopEvery: () => {} }),
   files: { files: async () => ({ ok: true, files: [{ path: "a.js", page: 1, hasPatch: true }] }), patch: async (p, path) => ({ ok: true, patch: "@@ " + path }) },
-  readTextFile: async (path) => { reads.push(path); return "# body"; },
+  readTextFile: async (path, o) => { reads.push(path); readOn.push(o?.on ?? null); return "# body " + path; },
   statics: await loadStatics(new URL("file://" + W + "/../")), version: "v1",
   pages: { index: "<html>board</html>", login: (m) => "<form>login " + m + "</form>", loginCss: "body{}", themeCss: ":root{}", tokensCss: ":root{}" },
   sleep: async () => {} });
@@ -108,7 +108,23 @@ const call = async (path, init = {}) => { const r = await app.fetch(new Request(
         const e = await g('/api/review?repo=acme/..&number=3&stamp=s1'); const f = await g('/api/review?repo=acme/box&number=3x&stamp=s1');
         out([a.s, JSON.parse(a.b), reads, b.s, c.s, d.s, e.s, f.s]);"
   [ "$status" -eq 0 ]
-  [ "$output" = '[200,{"ok":true,"text":"# body"},["/r/x/review.md"],404,404,400,400,400]' ]
+  [ "$output" = '[200,{"ok":true,"text":"# body /r/x/review.md"},["/r/x/review.md"],404,404,400,400,400]' ]
+}
+
+@test "app: a review is read by (machine, stamp): one stamp on two machines is two files; an unknown machine is 404, never a neighbour's file" {
+  _web "$APP pr.reviewRuns = [
+          { run: { stamp: 's1', machine: null, review_file: '/r/x/review.md' } },
+          { run: { stamp: 's1', machine: 'homelab', elsewhere: true, review_file: '/h/x/review.md' } },
+          { run: { stamp: '', machine: null, review_file: '/r/live/review.md' } },
+          { run: { stamp: '', machine: 'homelab', elsewhere: true, review_file: '/h/live/review.md' } },
+          { run: { stamp: 's9', machine: 'homelab', elsewhere: true, review_file: '/h/only/review.md' } }];
+        const g = async (qs) => { const r = await call('/api/review?repo=acme/box&number=3&' + qs, { headers: cookie }); return r.s === 200 ? JSON.parse(r.b).text : r.s; };
+        const got = [await g('stamp=s1'), await g('stamp=s1&machine='), await g('stamp=s1&machine=homelab'),
+          await g('stamp='), await g('stamp=&machine=homelab'), await g('stamp=s9&machine=homelab')];
+        const refused = [await g('stamp=s1&machine=studio'), await g('stamp=s9'), await g('stamp=s9&machine='), await g('stamp=s1&machine=%2Fr'), await g('stamp=zz&machine=homelab')];
+        out({ got, refused, readOn, reads: reads.length });"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"got":["# body /r/x/review.md","# body /r/x/review.md","# body /h/x/review.md","# body /r/live/review.md","# body /h/live/review.md","# body /h/only/review.md"],"refused":[404,404,404,404,404],"readOn":[null,null,"homelab",null,"homelab","homelab"],"reads":6}' ]
 }
 
 @test "app: files and a patch for a board PR; a patch path outside the list is 404" {

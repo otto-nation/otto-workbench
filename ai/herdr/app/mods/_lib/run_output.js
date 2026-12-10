@@ -8,11 +8,12 @@ import { durationText } from './batch.js';
 import { historyRows } from './history.js';
 import { tailLines } from './output.js';
 
-const REVIEW_ACTIONS = new Set(['review', 'rerun', 'recover']);
+const REVIEW_ACTIONS = new Set(['review', 'rerun', 'force-review', 'recover']);
 
 const TITLE = Object.freeze({
   review: 'Review',
   rerun: 'Re-run',
+  'force-review': 'Force review',
   recover: 'Recover',
   'post-draft': 'Post draft',
   'post-comment': 'Post comment',
@@ -54,13 +55,15 @@ function statusOf(terminal) {
   return terminal.exitCode === 0 ? 'pass' : 'fail';
 }
 
+// The review this action produced: read on the card's own machine, where the action ran. A run another
+// machine's checkout holds (`elsewhere`) is not this action's, however recent.
 function landedRun(action, runs, startedMs) {
   if (!REVIEW_ACTIONS.has(action) || !Number.isFinite(startedMs)) return null;
   let best = null;
   let bestAt = -Infinity;
   for (const run of runs ?? []) {
     const at = Date.parse(run?.reviewed_at);
-    if (Number.isNaN(at) || at < startedMs) continue;
+    if (run?.elsewhere || Number.isNaN(at) || at < startedMs) continue;
     if (at >= bestAt) {
       bestAt = at;
       best = run;

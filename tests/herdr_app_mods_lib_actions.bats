@@ -20,7 +20,7 @@ _js() {
     const ctx = (over) => Object.assign({
       repo: 'o/n', number: 7, repoDir: '/w', run: null,
       headMoved: false, batchBusy: false, live: null, finished: null,
-      features: ['review-publish'],
+      features: ['review-publish', 'full-review'],
     }, over);
     const done = (over) => Object.assign({
       status: 'completed', head_sha: 'abc1234deadbeef', post: null,
@@ -35,7 +35,7 @@ _js() {
 @test "exact argv per id for N=7 D=/w" {
   _js 'm.ACTION_IDS.map(id => m.prArgv(id, 7, "/w"))'
   [ "$status" -eq 0 ]
-  [ "$output" = '[["pr","review","--no-post","--pr","7","--repo-dir","/w"],["pr","review","--no-post","--force","--pr","7","--repo-dir","/w"],["pr","review","--recover","--pr","7","--repo-dir","/w"],["pr","review","--post","--pr","7","--repo-dir","/w"],["pr","review","--post","--publish","comment","--pr","7","--repo-dir","/w"],["pr","review","--post","--publish","approve","--pr","7","--repo-dir","/w"],["pr","review","--post","--publish","request_changes","--pr","7","--repo-dir","/w"],["pr","review","--publish","comment","--pr","7","--repo-dir","/w"],["pr","review","--publish","approve","--pr","7","--repo-dir","/w"],["pr","review","--publish","request_changes","--pr","7","--repo-dir","/w"],["pr","review","--dismiss","--pr","7","--repo-dir","/w"],null,null]' ]
+  [ "$output" = '[["pr","review","--no-post","--pr","7","--repo-dir","/w"],["pr","review","--no-post","--force","--pr","7","--repo-dir","/w"],["pr","review","--no-post","--force-superseded","--full-review","--pr","7","--repo-dir","/w"],["pr","review","--recover","--pr","7","--repo-dir","/w"],["pr","review","--post","--pr","7","--repo-dir","/w"],["pr","review","--post","--publish","comment","--pr","7","--repo-dir","/w"],["pr","review","--post","--publish","approve","--pr","7","--repo-dir","/w"],["pr","review","--post","--publish","request_changes","--pr","7","--repo-dir","/w"],["pr","review","--publish","comment","--pr","7","--repo-dir","/w"],["pr","review","--publish","approve","--pr","7","--repo-dir","/w"],["pr","review","--publish","request_changes","--pr","7","--repo-dir","/w"],["pr","review","--dismiss","--pr","7","--repo-dir","/w"],null,null]' ]
 }
 
 @test "no bare 7 unless preceded by --pr" {
@@ -71,43 +71,43 @@ _js() {
 @test "run undefined disables all pr actions with Review state unknown" {
   _js 'prs({run:undefined}).map(a => [a.enabled, a.reason])'
   [ "$status" -eq 0 ]
-  [ "$output" = '[[false,"Review state unknown"],[false,"Review state unknown"],[false,"Review state unknown"],[false,"Review state unknown"],[false,"Review state unknown"],[false,"Review state unknown"],[false,"Review state unknown"],[false,"Review state unknown"],[false,"Review state unknown"],[false,"Review state unknown"],[false,"Review state unknown"]]' ]
+  [ "$output" = '[[false,"Review state unknown"],[false,"Review state unknown"],[false,"Review state unknown"],[false,"Review state unknown"],[false,"Review state unknown"],[false,"Review state unknown"],[false,"Review state unknown"],[false,"Review state unknown"],[false,"Review state unknown"],[false,"Review state unknown"],[false,"Review state unknown"],[false,"Review state unknown"]]' ]
 }
 
 @test "missing repoDir disables all pr actions with No checkout for this repo" {
   _js 'prs({repoDir:null,run:done()}).map(a => [a.enabled, a.reason])'
   [ "$status" -eq 0 ]
-  [ "$output" = '[[false,"No checkout for this repo"],[false,"No checkout for this repo"],[false,"No checkout for this repo"],[false,"No checkout for this repo"],[false,"No checkout for this repo"],[false,"No checkout for this repo"],[false,"No checkout for this repo"],[false,"No checkout for this repo"],[false,"No checkout for this repo"],[false,"No checkout for this repo"],[false,"No checkout for this repo"]]' ]
+  [ "$output" = '[[false,"No checkout for this repo"],[false,"No checkout for this repo"],[false,"No checkout for this repo"],[false,"No checkout for this repo"],[false,"No checkout for this repo"],[false,"No checkout for this repo"],[false,"No checkout for this repo"],[false,"No checkout for this repo"],[false,"No checkout for this repo"],[false,"No checkout for this repo"],[false,"No checkout for this repo"],[false,"No checkout for this repo"]]' ]
 }
 
 @test "no run enables only review" {
   _js 'ids({})'
   [ "$status" -eq 0 ]
-  [ "$output" = '["review"]' ]
+  [ "$output" = '["review","force-review"]' ]
 }
 
 @test "unposted with features enables rerun, post-draft, three posts, dismiss" {
   _js 'ids({run:done()})'
   [ "$status" -eq 0 ]
-  [ "$output" = '["rerun","post-draft","post-comment","post-approve","post-request-changes","dismiss"]' ]
+  [ "$output" = '["rerun","force-review","post-draft","post-comment","post-approve","post-request-changes","dismiss"]' ]
 }
 
 @test "pending enables rerun and the three publish actions" {
   _js 'ids({run:done({post:{event:"pending"}})})'
   [ "$status" -eq 0 ]
-  [ "$output" = '["rerun","publish-comment","publish-approve","publish-request-changes"]' ]
+  [ "$output" = '["rerun","force-review","publish-comment","publish-approve","publish-request-changes"]' ]
 }
 
 @test "pending with headMoved enables only rerun" {
   _js 'ids({run:done({post:{event:"pending"}}),headMoved:true})'
   [ "$status" -eq 0 ]
-  [ "$output" = '["rerun"]' ]
+  [ "$output" = '["rerun","force-review"]' ]
 }
 
 @test "headMoved turns posts off and leaves rerun on" {
   _js 'ids({run:done(),headMoved:true})'
   [ "$status" -eq 0 ]
-  [ "$output" = '["rerun","dismiss"]' ]
+  [ "$output" = '["rerun","force-review","dismiss"]' ]
 }
 
 @test "actionBarWarn is silent when the head has not moved" {
@@ -143,7 +143,7 @@ _js() {
 @test "published comment/approve and dismissed enable only rerun" {
   _js '[posted("comment"),posted("approve"),posted("dismissed")]'
   [ "$status" -eq 0 ]
-  [ "$output" = '[["rerun"],["rerun"],["rerun"]]' ]
+  [ "$output" = '[["rerun","force-review"],["rerun","force-review"],["rerun","force-review"]]' ]
 }
 
 @test "no review-publish feature disables post and publish with the update reason" {
@@ -155,7 +155,7 @@ _js() {
 @test "partial and error enable recover and turn posts off" {
   _js '[ids({run:done({status:"partial"})}),ids({run:done({status:"error"})})]'
   [ "$status" -eq 0 ]
-  [ "$output" = '[["rerun","recover","dismiss"],["rerun","recover","dismiss"]]' ]
+  [ "$output" = '[["rerun","force-review","recover","dismiss"],["rerun","force-review","recover","dismiss"]]' ]
 }
 
 @test "batchBusy disables all pr actions and cancel with Started by pr batch" {
@@ -173,7 +173,7 @@ _js() {
 @test "finished only enables watch; cancel stays off" {
   _js '[ids({finished:"t9"}),m.actionsFor(ctx({finished:"t9"})).find(a => a.id === "cancel").reason,m.actionsFor(ctx({finished:"t9"})).find(a => a.id === "watch").show]'
   [ "$status" -eq 0 ]
-  [ "$output" = '[["review","watch"],"Nothing running","t9"]' ]
+  [ "$output" = '[["review","force-review","watch"],"Nothing running","t9"]' ]
 }
 
 @test "confirm messages and events per post id" {
@@ -203,5 +203,41 @@ _js() {
 @test "actionsFor follows ACTION_IDS order" {
   _js '[m.ACTION_IDS,m.actionsFor(ctx()).map(a => a.id)]'
   [ "$status" -eq 0 ]
-  [ "$output" = '[["review","rerun","recover","post-draft","post-comment","post-approve","post-request-changes","publish-comment","publish-approve","publish-request-changes","dismiss","cancel","watch"],["review","rerun","recover","post-draft","post-comment","post-approve","post-request-changes","publish-comment","publish-approve","publish-request-changes","dismiss","cancel","watch"]]' ]
+  [ "$output" = '[["review","rerun","force-review","recover","post-draft","post-comment","post-approve","post-request-changes","publish-comment","publish-approve","publish-request-changes","dismiss","cancel","watch"],["review","rerun","force-review","recover","post-draft","post-comment","post-approve","post-request-changes","publish-comment","publish-approve","publish-request-changes","dismiss","cancel","watch"]]' ]
+}
+
+@test "force-review argv is review --no-post --force-superseded --full-review, with the review focus rules" {
+  _js '[m.prArgv("force-review",7,"/w"),m.prArgv("force-review",7,"/w",{focus:"  auth  "}),m.prArgv("force-review",7,"/w",{focus:"auth",expandFocus:true}),m.prArgv("force-review",7,"/w",{focus:"  ",expandFocus:true})]'
+  [ "$status" -eq 0 ]
+  [ "$output" = '[["pr","review","--no-post","--force-superseded","--full-review","--pr","7","--repo-dir","/w"],["pr","review","--no-post","--force-superseded","--full-review","--pr","7","--repo-dir","/w","--focus","auth"],["pr","review","--no-post","--force-superseded","--full-review","--pr","7","--repo-dir","/w","--focus","auth","--expand-focus"],["pr","review","--no-post","--force-superseded","--full-review","--pr","7","--repo-dir","/w"]]' ]
+}
+
+@test "rerun argv is unchanged by force-review: still --force and no --full-review" {
+  _js 'm.prArgv("rerun",7,"/w")'
+  [ "$status" -eq 0 ]
+  [ "$output" = '["pr","review","--no-post","--force","--pr","7","--repo-dir","/w"]' ]
+}
+
+@test "force-review is labelled and offered with no run, after a review, and when already reviewed" {
+  _js '[m.actionsFor(ctx()).find(a => a.id==="force-review").label, ids({}), ids({run:done()}), ids({run:done({post:{event:"pending"}}),headMoved:true})]'
+  [ "$status" -eq 0 ]
+  [ "$output" = '["Force review",["review","force-review"],["rerun","force-review","post-draft","post-comment","post-approve","post-request-changes","dismiss"],["rerun","force-review"]]' ]
+}
+
+@test "force-review is blocked only by block reason, unknown state and a missing checkout" {
+  _js 'Object.fromEntries([["live",{live:"t1",run:done()}],["batch",{batchBusy:true,run:done()}],["lock",{lock:"Locked · Pi session",run:done()}],["starting",{starting:true}],["unknown",{run:undefined}],["bare",{repoDir:null,run:done()}],["failed",{run:done({status:"error"})}]].map(([k,o]) => { const a = m.actionsFor(ctx(o)).find(x => x.id==="force-review"); return [k,[a.enabled,a.reason]]; }))'
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"live":[false,"A review or batch is running on this PR"],"batch":[false,"A review or batch is running on this PR"],"lock":[false,"Locked · Pi session"],"starting":[false,"A batch is starting"],"unknown":[false,"Review state unknown"],"bare":[false,"No checkout for this repo"],"failed":[true,null]}' ]
+}
+
+@test "force-review needs the full-review feature, and says to update pr" {
+  _js '[features => m.actionsFor(ctx({run:done(),features})).find(a => a.id==="force-review")].map(f => [f([]),f(["review-publish"]),f(["full-review"])].map(a => [a.enabled,a.reason]))[0]'
+  [ "$status" -eq 0 ]
+  [ "$output" = '[[false,"Update pr on this machine to force a review"],[false,"Update pr on this machine to force a review"],[true,null]]' ]
+}
+
+@test "force-review is offered on your own PR and carries no confirm" {
+  _js '(()=>{const a=m.actionsFor(ctx({own:true,run:done()})).find(x => x.id==="force-review");return [a.enabled,"confirm" in a];})()'
+  [ "$status" -eq 0 ]
+  [ "$output" = '[true,false]' ]
 }

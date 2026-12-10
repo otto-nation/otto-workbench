@@ -94,6 +94,25 @@ LANE_EXEMPT='/prs/batch_page.js:|/web/public/batch_page.js:'
   grep -q 'wantFor(v).owed' "$WEB/server/main.js"
 }
 
+@test "parity: the empty-history wording lives in _lib/history.js; both views call emptyHistoryText" {
+  run grep -nE 'No reviews yet|Reviewed on GitHub' "${VIEWS[@]}"
+  [ "$status" -eq 1 ]
+  grep -q 'emptyHistoryText' "$MODS/prs/detail.js"
+  grep -q 'emptyHistoryText' "$WEB/public/detail_view.js"
+  grep -q 'No reviews yet' "$MODS/_lib/history.js"
+}
+
+@test "parity: the board host's name is one constant in _lib/scope.js; views pass or default it, never spell it" {
+  run grep -nE "[\"']this Mac[\"']" "${VIEWS[@]}"
+  [ "$status" -eq 1 ]
+  grep -qF "OWN_HOST = 'this Mac'" "$MODS/_lib/scope.js"
+  grep -qF "from './scope.js'" "$MODS/_lib/history.js"
+  grep -qF 'state.name' "$WEB/public/detail_view.js"
+  grep -qF 'name: S.snap?.name' "$WEB/public/app.js"
+  grep -qF 'tag(r.machine)' "$MODS/prs/detail.js"
+  grep -qF 'tag(r.machine)' "$WEB/public/detail_view.js"
+}
+
 @test "parity: no view decides owed from the tab name itself" {
   # `.mine.` is 'mine' or "mine" in either quote; a line comparing a tab to it and naming owed fails.
   run grep -nE 'owed.*==+ *.mine.|.mine. *==+.*owed' "${VIEWS[@]}"

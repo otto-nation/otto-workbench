@@ -89,6 +89,9 @@ class ReviewFlags:
     recover: bool = False
     force: bool = False
     force_superseded: bool = False
+    # Review the whole PR and ignore the prior round, which `--force` does not:
+    # on a PR run `--force` stays incremental. A self-review reads `force` too.
+    full_review: bool = False
     fix: bool = False
     may_publish: bool = False
     no_post: bool = False
@@ -153,7 +156,10 @@ def run_pr_review(
         force_prompts = True
     else:
         recover_sha = ""
-        has_pipeline_state = (review_dir / FILENAME_PIPELINE_STATE).is_file()
+        # A full review replaces the prior run rather than finishing it, so the
+        # state it left is not resumed — `resolve_prior_review` drops it.
+        has_pipeline_state = (
+            not flags.full_review and (review_dir / FILENAME_PIPELINE_STATE).is_file())
 
     if has_pipeline_state and review_file.exists():
         review.recover.should_auto_recover(repo, pr_number, review_file)
@@ -270,6 +276,7 @@ def run_pr_review(
             disprove=flags.disprove, generated=flags.generated,
             recover_sha=recover_sha, focus=flags.focus,
             expand_focus=flags.expand_focus,
+            full_review=flags.full_review,
         )
         wall_ms = review.invoke.run(request)
 
@@ -310,8 +317,9 @@ def _interrupted_pass(review_dir: Path, wt_path: str, flags: ReviewFlags,
             "not resuming; a normal review will run instead")
         return False
     # `--force` still stashes (the leftovers would otherwise look like author
-    # edits) but runs a forced review rather than resuming the stopped pass.
-    if flags.force:
+    # edits) but runs a forced review rather than resuming the stopped pass;
+    # a full review replaces the prior run in the same way.
+    if flags.force or flags.full_review:
         return False
     return bool(flags.fix and (set_aside or not stopped.leftovers))
 
@@ -361,6 +369,8 @@ def run_self_review(
     )
 
     resume_fix = _interrupted_pass(review_dir, wt_path, flags, trail)
+    # `--force` implies a full review on a self-review.
+    full_review = flags.force or flags.full_review
 
     if flags.recover:
         recover_sha = review.recover.resolve_recover_sha(review_dir, recover_head_sha)
@@ -369,7 +379,8 @@ def run_self_review(
         recover_sha = ""
         # A resumed pass finishes the review already on disk, so it is not
         # archived as a prior (`resolve_prior_review`'s `resume`).
-        has_pipeline_state = resume_fix or (review_dir / FILENAME_PIPELINE_STATE).is_file()
+        has_pipeline_state = not full_review and (
+            resume_fix or (review_dir / FILENAME_PIPELINE_STATE).is_file())
     prior_review_path = resolve_prior_review(review_file, session_log, has_pipeline_state)
 
     issue = review.issue.resolve_issue_context(
@@ -403,7 +414,7 @@ def run_self_review(
         recover_sha=recover_sha, fix_pass=flags.fix, focus=flags.focus,
         expand_focus=flags.expand_focus,
         may_publish=flags.may_publish,
-        full_review=flags.force,
+        full_review=full_review,
         resume_fix=resume_fix,
     )
 

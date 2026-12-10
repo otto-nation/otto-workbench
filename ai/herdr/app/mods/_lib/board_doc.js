@@ -27,6 +27,7 @@ export function rowToPr(row) {
     additions: row.additions, deletions: row.deletions, changedFiles: row.changed_files,
     hydrated: row.hydrated, busy: row.busy, lock: row.lock ?? null, isMine: row.is_mine,
     hasNewChangesSinceReview: row.has_new_changes_since_review,
+    myReviewState: row.my_review_state ?? null,
     reviewRuns: (row.review_runs ?? []).map((run) => ({ postedEvent: run.posted_event ?? null, run })),
     lanes: row.lanes, issues: row.issues, presentation: row.presentation,
     queue: row.queue ?? null,

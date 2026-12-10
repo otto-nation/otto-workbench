@@ -9,6 +9,7 @@ import pytest
 from conftest import make_ctx
 
 import cli.pr_focus
+import core.serde
 import gh.client
 import review.collect
 import review.focus_expand
@@ -144,6 +145,125 @@ def test_expand_error_exits_1_with_empty_stdout(monkeypatch, capsys):
     captured = capsys.readouterr()
     assert captured.out == ""
     assert "nope" in captured.err
+
+
+def _pr_view_ok(monkeypatch):
+    monkeypatch.setattr(
+        gh.client, "pr_view",
+        lambda *a, **k: {"title": "t", "body": "", "files": []},
+    )
+
+
+def test_out_writes_the_document_to_the_file_and_nothing_to_stdout(monkeypatch, tmp_path, capsys):
+    _stub_expand(monkeypatch)
+    _pr_view_ok(monkeypatch)
+    out = tmp_path / "reviews" / "focus-1.json"
+    code = cli.pr_focus.cmd_focus(
+        ["--json", "--focus", "auth", "--out", str(out)], make_ctx(),
+    )
+    assert code == 0
+    captured = capsys.readouterr()
+    assert captured.out == ""
+    assert json.loads(out.read_text()) == {
+        "schema": 1,
+        "focus": "Auth races\nCheck both stores.",
+        "model": "claude-opus-4-5",
+    }
+    assert [p.name for p in out.parent.iterdir()] == ["focus-1.json"]
+
+
+def test_out_is_replaced_atomically_through_a_sibling_temp(monkeypatch, tmp_path):
+    _stub_expand(monkeypatch)
+    _pr_view_ok(monkeypatch)
+    out = tmp_path / "focus.json"
+    out.write_text("stale")
+    seen = {}
+    real = core.serde.replace_file
+
+    def spy(tmp, path):
+        seen["tmp"] = tmp
+        seen["path"] = path
+        seen["tmp_body"] = tmp.read_text()
+        seen["target_before"] = path.read_text()
+        real(tmp, path)
+
+    monkeypatch.setattr(core.serde, "replace_file", spy)
+    code = cli.pr_focus.cmd_focus(["--json", "--focus", "auth", "--out", str(out)], make_ctx())
+    assert code == 0
+    assert seen["path"] == out
+    assert seen["tmp"].parent == out.parent and seen["tmp"] != out
+    assert json.loads(seen["tmp_body"])["schema"] == 1
+    assert seen["target_before"] == "stale"
+    assert json.loads(out.read_text())["focus"].startswith("Auth races")
+
+
+def test_out_failure_writes_nothing_and_exits_1_with_the_reason(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr("agent.backend.preflight", lambda *a, **k: True)
+    monkeypatch.setattr("agent.phases.reject_removed_provider_env", lambda: None)
+    _pr_view_ok(monkeypatch)
+    monkeypatch.setattr(
+        review.focus_expand, "expand_focus_text",
+        lambda *a, **k: (_ for _ in ()).throw(FocusExpandError("nope")),
+    )
+    out = tmp_path / "focus.json"
+    code = cli.pr_focus.cmd_focus(
+        ["--json", "--focus", "auth", "--out", str(out)], make_ctx(),
+    )
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.out == ""
+    assert "nope" in captured.err
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_out_failure_leaves_an_existing_file_untouched(monkeypatch, tmp_path):
+    _stub_expand(monkeypatch)
+    _pr_view_ok(monkeypatch)
+    out = tmp_path / "focus.json"
+    out.write_text("previous")
+
+    def boom(tmp, path):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(core.serde, "replace_file", boom)
+    code = cli.pr_focus.cmd_focus(["--json", "--focus", "auth", "--out", str(out)], make_ctx())
+    assert code == 1
+    assert out.read_text() == "previous"
+    assert [p.name for p in tmp_path.iterdir()] == ["focus.json"]
+
+
+def test_unwritable_out_exits_1_with_the_reason_on_stderr(monkeypatch, tmp_path, capsys):
+    _stub_expand(monkeypatch)
+    _pr_view_ok(monkeypatch)
+    blocker = tmp_path / "file"
+    blocker.write_text("x")
+    code = cli.pr_focus.cmd_focus(
+        ["--json", "--focus", "auth", "--out", str(blocker / "focus.json")], make_ctx(),
+    )
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.out == ""
+    assert "--out" in captured.err
+    assert [p.name for p in tmp_path.iterdir()] == ["file"]
+
+
+def test_out_without_json_exits_2(tmp_path, capsys):
+    code = cli.pr_focus.cmd_focus(["--focus", "auth", "--out", str(tmp_path / "f.json")], make_ctx())
+    assert code == EXIT_USAGE
+    assert "needs --json" in capsys.readouterr().err
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.parametrize("blank", ["", "   "])
+def test_blank_out_exits_2_before_any_model_call(monkeypatch, capsys, blank):
+    seen = _stub_expand(monkeypatch)
+    _pr_view_ok(monkeypatch)
+    code = cli.pr_focus.cmd_focus(["--json", "--focus", "auth", "--out", blank], make_ctx())
+    captured = capsys.readouterr()
+    assert code == EXIT_USAGE
+    assert captured.out == ""
+    assert "--out" in captured.err
+    assert "text" not in seen, "the model was called before --out was checked"
 
 
 def test_focus_file_is_accepted(monkeypatch, tmp_path, capsys):

@@ -7,24 +7,24 @@ import { renderDetail, renderActionBar, renderOutput, detailOf } from "./detail.
 import { renderBatchTab } from "./workflows_view.js";
 import { renderFileList, renderDiff } from "./files_view.js";
 import { MONO, LAYOUT } from "./_lib/tokens.js";
-import { actionBarWarn, actionsFor, prArgv } from "./_lib/actions.js";
+import { actionBarWarn, actionsFor, prArgv, STARTS_REVIEW } from "./_lib/actions.js";
 import {
-  EXPAND_TIMEOUT_MS, expandButtonState, expandErrorMessage, focusArgv,
+  expandButtonState, expandErrorMessage, focusArgv, focusOutPath, lastOutputLine,
   initialFocusState, onFocusInputChange, parseExpandResult, resolveLaunchFocus,
 } from "./_lib/focus_expand.js";
 import { overlayAfter, overlayActionForExit } from "./_lib/board_overlay.js";
 import { fixesFor } from "./_lib/pr_fixes.js";
-import { readReview, loadFilesIncremental, loadPatch, toolCall, invoke } from "./_lib/board_data.js";
+import { readReview, loadFilesIncremental, loadPatch, toolCall } from "./_lib/board_data.js";
 import { patchRows, summarize } from "./_lib/diff.js";
 import { COPIED_MS } from "./_lib/pr_link.js";
 import { switchArgv, parseSwitch, openForReviewState, spaceFor } from "./_lib/worktree.js";
-import { hcRunArgv, parseRunReply, outcomeText } from "./_lib/launch.js";
+import { hcRunArgv, parseRunReply, outcomeText, terminalCommand } from "./_lib/launch.js";
 import { REVIEW_PHASES, RUNS_MODELS, withPhaseModels } from "./_lib/model_overrides.js";
 import { ModelPicker, fetchChoices } from "./model_picker.js";
 import { actionLabel, writesGitHub } from "./_lib/batch.js";
 import { getArgv, terminalsOf } from "./_lib/busy.js";
 import { statsText } from "./_lib/pr_status.js";
-import { runKey, readingKeyOf, historyRows, toggleHistory } from "./_lib/history.js";
+import { runKey, readingKeyOf, historyRows, toggleHistory, ownRun, runMachine } from "./_lib/history.js";
 
 function overlayPr(d) {
   return { repoSlug: d.repoSlug ?? d.repo, number: d.number };
@@ -61,10 +61,9 @@ export default class PrsBoard extends Board {
     this.focusInput = InputState.new({ placeholder: "Focus" });
     this.focusState = initialFocusState();
     this.focusReqId = 0;
-    this.focusInput.on("change", () => {
-      this.focusState = onFocusInputChange(this.focusState, this.focusInput.value());
-      this.acx.notify();
-    });
+    // The Focus expansion in flight: its request id and, once hc has started it, its terminal.
+    this.expansion = null;
+    this.focusInput.on("change", () => this.onFocusChange());
     this.onDetailSwitch = (pr) => {
       const prev = this.detail;
       if (prev && (prev.repo !== pr.repoSlug || prev.number !== pr.number)) {
@@ -90,8 +89,8 @@ export default class PrsBoard extends Board {
     this.opening = false;
     this.copied = null;
     this.focusInput?.set_value("");
+    this.cancelExpansion();
     this.focusState = initialFocusState();
-    this.focusReqId += 1;
     this.models.reset();
   }
 
@@ -100,7 +99,7 @@ export default class PrsBoard extends Board {
   }
 
   cacheKey(run) {
-    return `${this.detail.on ?? ""}\0${run.review_file ?? ""}\0${runKey(run)}`;
+    return `${runMachine(run) ?? ""}\0${run.review_file ?? ""}\0${runKey(run)}`;
   }
 
   bodyFor(key) {
@@ -139,7 +138,7 @@ export default class PrsBoard extends Board {
     this.acx.spawn(async (cx) => {
       let result;
       try {
-        result = await readReview(readTextFile, run.review_file, this.detail.on, exec, { timer: cx.timer });
+        result = await readReview(readTextFile, run.review_file, runMachine(run), exec, { timer: cx.timer });
       } catch (err) {
         result = { ok: false, error: { kind: "failed", message: String(err?.message ?? err) } };
       }
@@ -161,7 +160,7 @@ export default class PrsBoard extends Board {
     const d = this.detail;
     const { focus, expandFocus } = this.launchFocus();
     return actionsFor({
-      repo: d.repo, number: d.number, repoDir: d.cwd, run: (d.runs ?? [])[0] ?? null,
+      repo: d.repo, number: d.number, repoDir: d.cwd, run: ownRun(d.runs),
       headMoved: d.headMoved, batchBusy: d.batchBusy || this.launching, live: this.launching ? null : (this.live ?? d.live),
       starting: this.launcher.starting && Boolean(this.selectedPr) && this.launcher.involvesPr(this.selectedPr),
       finished: this.finishedId, features: d.features, own: d.own, lock: d.lock,
@@ -169,6 +168,35 @@ export default class PrsBoard extends Board {
     });
   }
 
+  // Editing the Focus text makes an expansion in flight (and one shown) belong to other text.
+  onFocusChange() {
+    const next = onFocusInputChange(this.focusState, this.focusInput.value());
+    if (next !== this.focusState) this.cancelExpansion();
+    this.focusState = next;
+    this.acx.notify();
+  }
+
+  // Drops the expansion in flight, if any: its terminal is killed and whatever it produces is
+  // ignored (the request id no longer matches). The spinner state goes back to the raw text.
+  cancelExpansion() {
+    const ex = this.expansion;
+    this.expansion = null;
+    this.focusReqId += 1;
+    if (this.focusState?.mode === "expanding") {
+      this.focusState = { ...initialFocusState(), source: this.focusState.source };
+    }
+    if (ex?.terminal) this.killExpansion(ex.terminal);
+  }
+
+  killExpansion(terminal) {
+    this.watching.delete(terminal);
+    const { name, args } = terminalCommand("terminal.kill", terminal);
+    run(name, args);
+  }
+
+  // `pr focus` runs in a background terminal with no deadline (the model may take minutes) and
+  // writes its result to a file; the terminal is followed to its end and the file read only
+  // after it exited 0. The spinner state is set before anything is started.
   expandFocus() {
     const d = this.detail;
     if (!d) return;
@@ -178,37 +206,71 @@ export default class PrsBoard extends Board {
       mode: this.focusState.mode,
     });
     if (!button.enabled) return;
+    this.cancelExpansion();
     const reqId = ++this.focusReqId;
+    this.expansion = { reqId, terminal: null };
     this.focusState = { mode: "expanding", source: text, text: null, model: null, error: null };
     this.acx.notify();
-    this.acx.spawn(async () => {
-      const argv = focusArgv(d.number, d.cwd, text);
-      const [cmd, ...args] = argv;
-      const ran = await invoke(exec, { cwd: d.cwd, on: d.on }, cmd, args, { timeout: EXPAND_TIMEOUT_MS });
-      if (reqId !== this.focusReqId) return;
-      if ((this.focusInput?.value?.() ?? "").trim() !== text) return;
-      if (this.detail?.repo !== d.repo || this.detail?.number !== d.number) return;
-      if (!ran.ok) {
-        this.focusState = {
-          mode: "error", source: text, text: null, model: null,
-          error: expandErrorMessage(ran.error),
-        };
-        this.acx.notify();
+    this.acx.spawn(async (cx) => {
+      const fail = (error) => {
+        this.expansion = null;
+        this.focusState = { mode: "error", source: text, text: null, model: null, error: expandErrorMessage(error) };
+        cx.notify();
+      };
+      // A token no earlier session shares, so a file left behind is never this request's.
+      const out = focusOutPath(this.store.reviewsRoot(d.on ?? null), `${Date.now().toString(36)}-${reqId}`);
+      if (!out) return fail({ kind: "failed", message: "Could not expand focus: this machine's reviews folder is not known yet." });
+      let res;
+      try {
+        const argv = hcRunArgv({
+          repo: d.repo, number: d.number, action: "focus", cwd: d.cwd, on: d.on,
+          argv: focusArgv(d.number, d.cwd, text, out),
+        });
+        res = parseRunReply(await exec("hc", argv, {}));
+      } catch (err) {
+        res = { ok: false, error: { kind: "failed", message: String(err?.message ?? err) } };
+      }
+      if (reqId !== this.focusReqId) {
+        // Dropped while hc was starting it: nothing else knows the terminal, so stop it here.
+        if (res.ok) this.killExpansion(res.terminal);
         return;
       }
-      const parsed = parseExpandResult(ran.stdout);
-      if (!parsed.ok) {
-        this.focusState = {
-          mode: "error", source: text, text: null, model: null,
-          error: expandErrorMessage(parsed.error),
-        };
-      } else {
-        this.focusState = {
-          mode: "expanded", source: text, text: parsed.focus, model: parsed.model, error: null,
-        };
-      }
-      this.acx.notify();
+      if (!res.ok) return fail(res.error);
+      this.expansion.terminal = res.terminal;
+      this.watching.add(res.terminal);
+      this.watch(cx, res.terminal, d, {
+        onEnd: (entry, cx2) => this.settleExpansion({ reqId, text, out, d, terminal: res.terminal, entry }, cx2),
+      });
     });
+  }
+
+  async settleExpansion({ reqId, text, out, d, terminal, entry }, cx) {
+    this.watching.delete(terminal);
+    if (reqId !== this.focusReqId) return;
+    const exitCode = entry?.exitCode ?? null;
+    let next;
+    if (exitCode !== 0) {
+      let lastLine = "";
+      try {
+        const ran = await exec("hc", ["read", terminal, "--lines", "5"], {});
+        if (ran.code === 0) lastLine = lastOutputLine(ran.stdout);
+      } catch { /* the exit code alone still says it failed */ }
+      next = { error: { exitCode, lastLine } };
+    } else {
+      const read = await readReview(readTextFile, out, d.on, exec, { timer: cx.timer });
+      if (!read.ok) next = { error: read.error };
+      else if (read.text == null) next = { error: { kind: "failed", message: "Expanding focus produced no result." } };
+      else {
+        const parsed = parseExpandResult(read.text);
+        next = parsed.ok ? { parsed } : { error: parsed.error };
+      }
+    }
+    if (reqId !== this.focusReqId) return;
+    this.expansion = null;
+    this.focusState = next.parsed
+      ? { mode: "expanded", source: text, text: next.parsed.focus, model: next.parsed.model, error: null }
+      : { mode: "error", source: text, text: null, model: null, error: expandErrorMessage(next.error) };
+    cx.notify();
   }
 
   useOriginalFocus() {
@@ -242,13 +304,16 @@ export default class PrsBoard extends Board {
     const d = this.detail;
     const cwd = action.cwd ?? d.cwd;
     const on = "on" in action ? action.on : d.on;
+    // A review expands the Focus itself: an expansion still running would leave a terminal behind and
+    // its late result would overwrite the state this launch resolves from.
+    if (STARTS_REVIEW.has(action.id)) this.cancelExpansion();
     this.launching = true;
     this.note = null;
     this.acx.spawn(async (cx) => {
       let res;
       try {
         const { focus, expandFocus } = this.launchFocus();
-        const rawArgv = (action.id === "review" || action.id === "rerun")
+        const rawArgv = STARTS_REVIEW.has(action.id)
           ? prArgv(action.id, d.number, cwd, { focus, expandFocus })
           : action.argv;
         const argv = hcRunArgv({
@@ -280,7 +345,7 @@ export default class PrsBoard extends Board {
           this.watching.add(res.terminal);
           this.watch(cx, res.terminal, d);
         }
-        if (action.id === "review" || action.id === "rerun") {
+        if (STARTS_REVIEW.has(action.id)) {
           overlayAfter({ overlay: this.overlay, action: "start", pr: overlayPr(d) });
         }
         // listingOnly reconciles the overlay once the document lane catches up.
@@ -317,6 +382,11 @@ export default class PrsBoard extends Board {
     this.launch(action, this.acx);
   }
 
+  closeDetail(cx) {
+    this.cancelExpansion();
+    super.closeDetail(cx);
+  }
+
   openTerminal() {
     const d = this.detail;
     const hit = this.workflows.ownerOf(this.workflows.openKey);
@@ -342,7 +412,9 @@ export default class PrsBoard extends Board {
 
   // Until the terminal leaves "live", look again every 3 s: bounded by the run, and only while
   // this window is open. The chain is tied to the terminal it was started for.
-  watch(cx, id, pr) {
+  // `onEnd(entry, cx)` replaces `finish` for a terminal that is not a PR action (the Focus
+  // expansion): it ends the same way, but never reads the board.
+  watch(cx, id, pr, { onEnd = null } = {}) {
     cx.timer.after(3000, async (cx) => {
       if (!this.watching.has(id)) return;
       let entry = null;
@@ -353,10 +425,11 @@ export default class PrsBoard extends Board {
       if (this.output?.terminal === id) this.readOutput(id);
       if (entry?.state === "live") {
         // A cache re-read, no GitHub call: the lane follows the run's queued → running step.
-        this.refresh(cx, { listingOnly: true });
-        this.watch(cx, id, pr);
+        if (!onEnd) this.refresh(cx, { listingOnly: true });
+        this.watch(cx, id, pr, { onEnd });
         return;
       }
+      if (onEnd) return onEnd(entry, cx);
       this.finish(id, entry, pr, cx);
     });
   }

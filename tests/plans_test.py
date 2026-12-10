@@ -7,7 +7,6 @@ import sys
 from pathlib import Path
 
 import pytest
-import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LIB_DIR = REPO_ROOT / "ai" / "lib"
@@ -17,6 +16,7 @@ if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
 import cli.plans  # noqa: E402
+import config.workbench_config  # noqa: E402
 import core.cli_reference  # noqa: E402
 
 NAMES = ["list", "set", "init", "archive", "check"]
@@ -109,7 +109,7 @@ def test_a_flag_added_to_a_commands_parser_reaches_the_usage_line_with_no_edit_h
 
 
 def test_the_registry_entry_grants_list_and_set_and_nothing_else():
-    tools = yaml.safe_load((REPO_ROOT / "ai" / "registry.yml").read_text())["tools"]
+    tools = config.workbench_config.read_yaml(REPO_ROOT / "ai" / "registry.yml")["tools"]
     (entry,) = [t for t in tools if t["name"] == "plans"]
     assert entry["permission"] == ["Bash(plans list:*)", "Bash(plans set:*)"]
     assert entry["parser"] == "cli.plans:reference_shape"

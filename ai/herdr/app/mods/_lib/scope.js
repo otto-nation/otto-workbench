@@ -105,7 +105,7 @@ function taggedRuns(runs, machine, elsewhere) {
 
 // Merge per-target states into one PR list: one card per (repo, number) (two spaces on one repo count
 // once), each PR tagged with its repo slug, plus repoSlugs in first-seen order (one per distinct
-// repoId, even when that repo has no PRs). The first state of a repo is its primary: it owns the card
+// repoId, even when that repo has no PRs). The primary state of a repo (board host first, then machine name) is its primary: it owns the card
 // (checkout, actions, lane). The same repo read on another machine adds that machine's review runs to
 // the primary's cards it also lists; a card only that machine lists is not added. A second state on
 // a machine the repo already has is ignored.
@@ -116,8 +116,16 @@ export function mergeStates(states) {
   let me = '';
   let slug = null;
   let columns = null;
-  for (const st of states) {
-    if (!st?.repo || !st.prs) continue;
+  // Deterministic primary: the board's own host (null) first, then by machine name, whatever the
+  // discovery or load order was.
+  const ordered = (states ?? []).filter((st) => st?.repo && st.prs).sort((a, b) => {
+    const ma = machineOfState(a), mb = machineOfState(b);
+    if (ma === mb) return 0;
+    if (ma === null) return -1;
+    if (mb === null) return 1;
+    return ma < mb ? -1 : 1;
+  });
+  for (const st of ordered) {
     columns = columns ?? (st.columns?.length ? st.columns : null);
     const id = repoId(st.repo);
     const machine = machineOfState(st);

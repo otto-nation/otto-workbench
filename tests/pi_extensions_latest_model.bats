@@ -158,6 +158,21 @@ _resolve() {
   [ "$output" = 'ERR:"opus" is ambiguous between providers alpha, beta: alpha/claude-opus-5-5, beta/claude-opus-5-5. Pass provider/id.' ]
 }
 
+@test "a family name resolves whatever its case" {
+  local requested
+  for requested in Opus OPUS-5.5 Claude-Opus-5-5; do
+    run _resolve "$requested" '[{"provider":"p","id":"claude-opus-4-9"},{"provider":"p","id":"claude-opus-5-5"}]'
+    [ "$status" -eq 0 ]
+    [ "$output" = "p/claude-opus-5-5" ]
+  done
+}
+
+@test "an exact id in another case returns the registry casing" {
+  run _resolve GEMINI-4-NEON '[{"provider":"google-vertex","id":"gemini-4-neon"}]'
+  [ "$status" -eq 0 ]
+  [ "$output" = "google-vertex/gemini-4-neon" ]
+}
+
 @test "empty available throws" {
   run _resolve opus '[]'
   [ "$status" -eq 3 ]

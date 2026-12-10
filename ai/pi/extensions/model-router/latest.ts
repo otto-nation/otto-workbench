@@ -163,10 +163,14 @@ export function resolveNamedModel(
     throw new UnresolvedModelError(`No models are available to resolve "${name}". ${UNRESOLVED_HINT}`);
   }
 
-  const exact = candidates.filter((candidate) => candidate.model.id === name || label(candidate.model) === name);
+  // Names are matched case-insensitively; the result keeps the registry's casing.
+  const lower = name.toLowerCase();
+  const exact = candidates.filter(
+    (candidate) => candidate.model.id.toLowerCase() === lower || label(candidate.model).toLowerCase() === lower,
+  );
   if (exact.length > 0) return pickBest(name, preferConfigured(exact, configured));
 
-  const family = FAMILY_NAME.exec(name);
+  const family = FAMILY_NAME.exec(lower);
   if (!family) return resolveConfiguredFamily(name, candidates, configured);
   const wanted = family[2] === undefined ? undefined : toVersion(family[2]);
   const matches = candidates.filter(

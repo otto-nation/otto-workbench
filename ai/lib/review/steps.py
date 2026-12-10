@@ -18,9 +18,11 @@ file is `review.outcome`'s.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from enum import IntEnum
 from pathlib import Path
 
 import core.log
+import core.stages
 import review.phase_runs
 from agent.diagnosis import Diagnosis, DiagnosisKind
 from agent.registry import PHASES, SCAN_PHASES, phase_skip_argv
@@ -76,6 +78,25 @@ from review.verify import apply_disprove
 from core.text import plural
 
 DISPROVE_MIN_FINDINGS = 3
+
+
+class ReviewStage(IntEnum):
+    """The stages a multi-phase review announces, in the order the pipeline runs them.
+
+    The value is the stage's position in `[n/total]`. A stage a run skips is
+    never announced, so a run may show a gap in the numbering, which reads
+    as what it is: a phase that did not run.
+    """
+
+    SCAN = 1
+    GROUPS = 2
+    MERGE = 3
+    SYNTHESIS = 4
+    DISPROVE = 5
+
+
+def _stage(job: ReviewJob, stage: ReviewStage, label: str):
+    return core.stages.stage(label, stage.value, len(ReviewStage), trail=job.trail)
 
 # Dispositions synthesis may copy. Anything else would re-open if shown as
 # group JSON, so it is held out of the prompt and restored afterwards.
@@ -260,11 +281,13 @@ def _run_holistic_phase(
     label = PHASES[phase].label
     output = phase_output_path(job.review_file, phase)
     if state.scanned and _has_output(output):
-        core.log.info(f"Phase 1: {label} skipped (exists)")
+        core.log.info(f"{label} skipped (exists)")
         review.phase_runs.record(job, phase, ran=True, reason="exists")
         return reuse_scan(phase, output, phase_log_path(job.review_file, phase))
 
-    result = run_phase(job, phase, f"Phase 1/{group_count}: {label}...")
+    # The stage line is the announcement, so the runner is given none.
+    with _stage(job, ReviewStage.SCAN, label):
+        result = run_phase(job, phase, "")
     review.phase_runs.record(job, phase, ran=True)
     state.done.add(phase)
     _write_pipeline_state(job, state)
@@ -276,10 +299,11 @@ def _run_group_phase(
     holistic_content: str, max_parallel: int,
     skip_groups: "dict[int, GroupSkip]", state: PipelineState,
 ) -> GroupPhaseResult:
-    group_outputs, failed_groups = _phase_group_reviews(
-        groups, job, group_count, holistic_content, max_parallel,
-        skip_groups=skip_groups, pipeline_state=state,
-    )
+    with _stage(job, ReviewStage.GROUPS, PHASES[Phase.GROUP].label):
+        group_outputs, failed_groups = _phase_group_reviews(
+            groups, job, group_count, holistic_content, max_parallel,
+            skip_groups=skip_groups, pipeline_state=state,
+        )
 
     cost = 0.0
     new_group_indices = [
@@ -400,10 +424,11 @@ def _run_synthesis_or_fallback(
         _inject_failures_and_status(job.review_file, state)
         return PhaseResult()
 
-    result = _phase_synthesis(
-        job, holistic_content, group_count, merged,
-        skipped_groups=n_skipped,
-    )
+    with _stage(job, ReviewStage.SYNTHESIS, PHASES[Phase.SYNTHESIS].label):
+        result = _phase_synthesis(
+            job, holistic_content, group_count, merged,
+            skipped_groups=n_skipped,
+        )
     review.phase_runs.record(
         job, Phase.SYNTHESIS, ran=True,
         reason="mechanical fallback" if result.diagnosis is not None else "",
@@ -487,7 +512,7 @@ def _phase_synthesis(
         return PhaseResult.of(
             synthesis_log, diagnosis=Diagnosis(DiagnosisKind.MECHANICAL_FALLBACK),
         )
-    core.log.info(f"Phase 4: Synthesis ({max_turns} turns)...")
+    core.log.dim(f"up to {max_turns} turns")
     core.log.blank()
 
     # `rc` tracks the latest attempt so the fallback warning below reports the
@@ -647,12 +672,13 @@ def _phase_disprove(job: ReviewJob, record: ReviewRecord) -> DisproveRun:
     # The gate reads the record rendered with its evidence: the findings it
     # challenges, their locations, and the code each one quotes. Disprove judges
     # truth, not where to look, so the non-finding sections are omitted.
-    result = run_phase(job, Phase.DISPROVE,
-                       f"{label} — challenging {ms_count} must-fix/should-fix findings...",
-                       review_content=render_body(
-                           record, evidence=True,
-                           omit=NON_FINDING_SECTIONS,
-                       ))
+    with _stage(job, ReviewStage.DISPROVE, label):
+        result = run_phase(job, Phase.DISPROVE,
+                           f"challenging {ms_count} must-fix/should-fix findings...",
+                           review_content=render_body(
+                               record, evidence=True,
+                               omit=NON_FINDING_SECTIONS,
+                           ))
     review.phase_runs.record(job, Phase.DISPROVE, ran=True)
     if result.artifact is None:
         return DisproveRun(result, record)
@@ -734,7 +760,6 @@ def _phase_merge(
     *,
     declinable: frozenset[str],
 ) -> Merged:
-    core.log.info("Phase 3: Merging findings...")
     ingested = _ingest_group_outputs(
         group_outputs, failed_groups, group_names, declinable,
     )
@@ -772,7 +797,8 @@ def _merge_round(
     *merge_kwargs* go to `_phase_merge` untouched, so a merge that grows a
     keyword does not have to grow this signature as well.
     """
-    merged = _phase_merge(group_outputs, failed_groups, group_names, **merge_kwargs)
+    with _stage(job, ReviewStage.MERGE, "Merge"):
+        merged = _phase_merge(group_outputs, failed_groups, group_names, **merge_kwargs)
     if not _is_incremental(job):
         return merged
     return _without_out_of_delta_nits(merged, job)

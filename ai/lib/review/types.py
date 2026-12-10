@@ -33,6 +33,7 @@ from agent.types import EFFORT_PRESETS
 from gh.types import PRContext, PRMetadata
 from core.phases import Effort, Mode, Phase
 from core.project_context import ARCHITECTURE_FILE, PRIVATE_ARCHITECTURE_FILE
+from core.trail import Trail
 from pr.domains import ReviewStatus
 from pr.state import now_iso
 
@@ -844,6 +845,10 @@ class ReviewJob:
     # one-group hand-off. Orchestrate reads these to emit the trail event.
     phase_runs: list[PhaseRun] = field(default_factory=list)
     pipeline_run: Pipeline | None = None
+    # The run's trail, set by orchestrate so a stage the pipeline announces is
+    # also recorded in it. None where no trail exists (a unit test, a recovery
+    # tool), and a stage then only prints.
+    trail: Trail | None = None
 
     @functools.cached_property
     def config(self) -> config.workbench_config.WorkbenchConfig:

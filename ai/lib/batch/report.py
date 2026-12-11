@@ -20,7 +20,8 @@ change for it; poll.
 `items[].stages` is `{step: {name, index, total}}`, the stage each *running* step is in
 (`batch.step_stages`). It is optional and additive, so `schema_version` does not move:
 a consumer that does not know it ignores it, a step with no open stage has no entry, and
-a run whose trail was pruned has none. The `pr` side ships first.
+a run whose trail was pruned has none. `status --full --stages` carries the same reading as a
+top-level `stages` (item key -> step -> stage), opt-in because it parses the trail on every call.
 
 `exit_hint` is what `run`/`--continue` exit with for the run as it stands: 0 once
 it is `done` or `cancelled`, 1 when it stopped without settling (interrupted —
@@ -102,8 +103,14 @@ def _item_view(item: Item, stages: Mapping[str, Mapping[str, OpenStage]] | None 
             "steps": {r.step.value: (seen.steps[r.step] if seen else r.status).value
                       for r in item.steps}}
     if stages is not None and stages.get(item.key):
-        view["stages"] = {step: found.to_dict() for step, found in stages[item.key].items()}
+        view["stages"] = stages_view(stages)[item.key]
     return view
+
+
+def stages_view(stages: Mapping[str, Mapping[str, OpenStage]]) -> dict[str, dict[str, dict]]:
+    """*stages* (`batch.step_stages.current`) as JSON: item key -> step -> `{name, index, total}`."""
+    return {key: {step: found.to_dict() for step, found in steps.items()}
+            for key, steps in stages.items()}
 
 
 def build(run: Run, *, active: bool,

@@ -4888,7 +4888,8 @@ change for it; poll.
 `items[].stages` is `{step: {name, index, total}}`, the stage each *running* step is in
 (`batch.step_stages`). It is optional and additive, so `schema_version` does not move:
 a consumer that does not know it ignores it, a step with no open stage has no entry, and
-a run whose trail was pruned has none. The `pr` side ships first.
+a run whose trail was pruned has none. `status --full --stages` carries the same reading as a
+top-level `stages` (item key -> step -> stage), opt-in because it parses the trail on every call.
 
 `exit_hint` is what `run`/`--continue` exit with for the run as it stands: 0 once
 it is `done` or `cancelled`, 1 when it stopped without settling (interrupted —
@@ -10642,7 +10643,7 @@ binary to discover the tool; it imports `cli.schema.tool_schema` directly.
     pr batch run    --checkout DIR … [opts]    start a run; NDJSON events on stdout
     pr batch watch  --once [--checkout DIR]    one poll; submit ready, page new holds
     pr batch cancel [RUN_ID] [--kill]          stop the run; a recorded cancel is final
-    pr batch status [RUN_ID] [--full] [--offline]   the run report (JSON)
+    pr batch status [RUN_ID] [--full [--stages]] [--offline]   the run report (JSON)
     pr batch report [RUN_ID] [--offline] [--format json|md]         per-PR session commands
 
 Omitting RUN_ID on cancel picks this checkout's newest unfinished covering run, else its newest covering, and refuses when none covers this repo or more than one unfinished run does. status/report fall back to the newest run on the machine and say so on stderr.

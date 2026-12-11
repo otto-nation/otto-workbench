@@ -9946,12 +9946,13 @@ Public: `GRACE_DAYS`, `STALE_DAYS`, `Disposition`, `Topic`, `Sweep`, `Victim`, `
 
 ### workspace/prototypes.py
 
-Prototypes in a repository's workspace: rounds, the grounding contract, and garbage collection.
+Prototypes in a repository's workspace: rounds, the grounding contract, and deletion of a round.
 
 A prototype is a folder of plain web files at `<workspace>/prototypes/<topic>/v<N>/`. Each round is a whole
 prototype; a new round starts as a copy of the last one and earlier rounds are never overwritten
 (`new_round`). The workspace sits at the repository's container, outside every checkout, so prototypes
-never reach a pull request and `gc` can delete a stale round without touching any branch.
+never reach a pull request and `remove` can delete a round without touching any branch. Which rounds
+a cleanup may delete is `workspace.prototype_sweep`, not this module.
 
 A round is *grounded*: `grounding.md` lists what the prototype copied from the real product (styling
 tokens, components, data shapes, the capabilities a control relies on) and what it proposes that

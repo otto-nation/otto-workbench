@@ -172,19 +172,13 @@ def test_match_unmarkered_pairs_closest_within_tolerance_by_cwd():
     assert pi_sessions.live.match_unmarkered(procs, cwds, [("/f1", h1), ("/f2", h2)]) == {"/f1": 10, "/f2": 20}
 
 
-def test_match_unmarkered_skips_ambiguous_candidates_in_same_cwd():
-    t0 = 1_800_000_000.0
-    h1 = Header(id="s1", cwd="/w/a", timestamp="2027-01-15T08:00:00.000Z")
-    h2 = Header(id="s2", cwd="/w/a", timestamp="2027-01-15T08:00:10.000Z")
-    two_procs = {
+    h_close = Header(id="s3", cwd="/w/a", timestamp="2027-01-15T08:00:10.000Z")
+    close_procs = {
         10: pi_sessions.live.Proc(pid=10, rss_kb=1024, started=t0 + 1),
         20: pi_sessions.live.Proc(pid=20, rss_kb=1024, started=t0 + 11),
     }
-    cwds = {10: "/w/a", 20: "/w/a"}
-    assert pi_sessions.live.match_unmarkered(two_procs, cwds, [("/f1", h1), ("/f2", h2)]) == {}
-    assert pi_sessions.live.match_unmarkered(two_procs, cwds, [("/f1", h1)]) == {}
-    one_proc = {10: pi_sessions.live.Proc(pid=10, rss_kb=1024, started=t0 + 1)}
-    assert pi_sessions.live.match_unmarkered(one_proc, {10: "/w/a"}, [("/f1", h1), ("/f2", h2)]) == {}
+    assert pi_sessions.live.match_unmarkered(
+        close_procs, cwds, [("/f2", h_close), ("/f1", h1)]) == {"/f1": 10, "/f2": 20}
 
 
 def test_match_unmarkered_skips_resumed_or_different_cwd():

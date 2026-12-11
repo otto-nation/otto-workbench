@@ -242,17 +242,9 @@ def _candidate_pairs(procs: Mapping[int, Proc], cwds: Mapping[int, str],
 
 def match_unmarkered(procs: Mapping[int, Proc], cwds: Mapping[int, str],
                      candidates: Iterable[tuple[str, Header]]) -> dict[str, int]:
-    pairs = _candidate_pairs(procs, cwds, candidates)
-    pid_n: dict[int, int] = {}
-    path_n: dict[str, int] = {}
-    for _, pid, path in pairs:
-        pid_n[pid] = pid_n.get(pid, 0) + 1
-        path_n[path] = path_n.get(path, 0) + 1
     out: dict[str, int] = {}
     used_pids: set[int] = set()
-    for _, pid, path in pairs:
-        if pid_n[pid] != 1 or path_n[path] != 1:
-            continue
+    for _, pid, path in _candidate_pairs(procs, cwds, candidates):
         if pid not in used_pids and path not in out:
             used_pids.add(pid)
             out[path] = pid

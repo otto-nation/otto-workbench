@@ -597,6 +597,14 @@ _UNSTATED_REASON = {
     FixOutcome.DECLINED: "agent declined without giving a reason",
 }
 
+# Shared ItemOutcome/CommentItem fields the *recorded outcome* owns over the entry.
+# Everything else shared (anchor, evidence, summary, read/commit SHA, decided_at,
+# outcome = bucket key, settled_by) is the entry's.
+_RECORDED_FIELDS = (
+    "verified", "verify_detail", "handoff", "escalation",
+    "escalation_note", "plan_path",
+)
+
 
 @dataclass
 class TrackingResult:
@@ -644,6 +652,10 @@ class TrackingResult:
         synthesised with an `ic-`/`rb-` prefix and a thread's is GitHub's, but
         the two answers were free to disagree and only the prefix was stopping
         them.
+
+        The gate's verdict (`verified`, `verify_detail`) travels with the
+        recorded outcome, not the triage entry — a drop here publishes as if
+        the gate never ran.
         """
         fixable_by_id = {t.id: t for t in fixable}
         items_by_id = {it.id: it for it in (fixable_items or [])}
@@ -660,10 +672,7 @@ class TrackingResult:
                 dataclass_replace(
                     source,
                     reason=reason or source.reason,
-                    handoff=recorded.handoff,
-                    escalation=recorded.escalation,
-                    escalation_note=recorded.escalation_note,
-                    plan_path=recorded.plan_path,
+                    **{f: getattr(recorded, f) for f in _RECORDED_FIELDS},
                 ),
                 item=is_item,
             )

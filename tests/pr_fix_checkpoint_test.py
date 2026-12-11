@@ -553,6 +553,9 @@ class TestFoldAndLoad:
         item = next(o for o in summary.fix.items if o.id == "t1")
         assert item.outcome is FixOutcome.FIXED
         assert item.reason != "raw"
+        assert item.verified is False
+        assert item.verify_detail == (
+            "the repo's checks are red with this pass's changes in the tree")
 
     def test_agent_running_without_head_before_is_unreadable(self, tmp_path):
         ctx = make_ctx(target_dir=tmp_path)

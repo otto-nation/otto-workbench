@@ -476,6 +476,27 @@ class TrailEvent:
 _emit_lock = threading.Lock()
 
 
+class SpanOutcome:
+    """A verdict a span's body records without raising.
+
+    A span ends `failed` when its body raises. A body that finishes and returns
+    a non-zero status has not raised, so it hands `Trail.span` one of these and
+    marks it: `outcome.result(rc)` records the failure when *rc* is non-zero and
+    gives *rc* back, so `rc = outcome.result(run())` reads as the call it wraps.
+    """
+
+    def __init__(self) -> None:
+        self.failed = False
+
+    def fail(self) -> None:
+        self.failed = True
+
+    def result(self, code: int) -> int:
+        if code != 0:
+            self.fail()
+        return code
+
+
 class Trail:
     def __init__(
         self,
@@ -713,13 +734,16 @@ class Trail:
         self._emit(self._make_event(Level.DEBUG, EventType.ACTION, action, detail, data=data))
 
     @contextmanager
-    def span(self, name: str, *, data: dict | None = None):
+    def span(self, name: str, *, data: dict | None = None,
+             outcome: SpanOutcome | None = None):
         """Record the start and end of *name*, with its duration on the end.
 
         *data* rides on both events, so a reader holding only the end can say
         what the span was. A body that raises marks the end event
         ``failed: true`` and re-raises: the end is written either way, and
-        without the mark a failed span reads like one that finished.
+        without the mark a failed span reads like one that finished. A body that
+        finishes but did not succeed marks the *outcome* it passed in, and the
+        end carries the same ``failed: true``.
         """
         start_ns = time.monotonic_ns()
         self._emit(self._make_event(Level.INFO, EventType.SPAN_START, name, "", span=name, data=data))
@@ -731,6 +755,7 @@ class Trail:
             raise
         finally:
             elapsed_ms = (time.monotonic_ns() - start_ns) // NS_PER_MS
+            failed = failed or (outcome is not None and outcome.failed)
             end_data = {**(data or {}), "failed": True} if failed else data
             self._emit(self._make_event(
                 Level.INFO, EventType.SPAN_END, name, "",
@@ -794,9 +819,10 @@ def tdecision(trail: Trail | None, action: str, detail: str, **kwargs) -> None:
         trail.decision(action, detail, **kwargs)
 
 
-def tspan(trail: Trail | None, name: str, *, data: dict | None = None):
+def tspan(trail: Trail | None, name: str, *, data: dict | None = None,
+          outcome: SpanOutcome | None = None):
     """The trail's span, or a no-op context manager when there is no trail."""
-    return trail.span(name, data=data) if trail else nullcontext()
+    return trail.span(name, data=data, outcome=outcome) if trail else nullcontext()
 
 
 def billed_to(trail: Trail | None) -> dict[str, str | None]:

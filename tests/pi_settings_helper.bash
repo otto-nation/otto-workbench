@@ -6,6 +6,7 @@
 # The pin stays in each suite's own setup() because validate-tmpdir-isolation
 # reads it there.
 pi_settings_setup() {
+  unset __MISE_DIFF
   AGENT_DIR="$TMPDIR/pi/agent"
   # Read by the suites that load this helper, not by anything in it.
   # shellcheck disable=SC2034
@@ -76,6 +77,15 @@ SCRIPT
 _run_step() {
   bash -c '
     set -e
+    LIB_SRC_DIR="$1/lib"
+    # lib/config.sh is what the step asks for its models; it checks only that
+    # the config constants are loaded, and reads nothing from this one.
+    WORKBENCH_DIR="$1"
+    WORKBENCH_CONFIG_HEADER="# test"
+    _test_compaction="${COMPACTION_RECORD_FILE:-}"
+    . "$1/lib/constants.sh"
+    . "$1/lib/setup.sh"
+    [[ -n "$_test_compaction" ]] && COMPACTION_RECORD_FILE="$_test_compaction"
     success() { echo "OK $*"; }
     warn()    { echo "WARN $*"; }
     err()     { echo "ERR $*"; }
@@ -84,15 +94,41 @@ _run_step() {
     PI_SETTINGS_FILE="$2/settings.json"
     PI_SETTINGS_SRC="$3"
     PI_SYNC_SETTINGS_JQ="$1/ai/pi/sync-settings.jq"
-    LIB_SRC_DIR="$1/lib"
-    # lib/config.sh is what the step asks for its models; it checks only that
-    # the config constants are loaded, and reads nothing from this one.
-    WORKBENCH_DIR="$1"
-    WORKBENCH_CONFIG_HEADER="# test"
     . "$1/lib/config.sh"
     . "$5"
     "$4"
   ' _ "$REPO_ROOT" "$AGENT_DIR" "$TEMPLATE" "${1:-step_pi_settings}" "$PI_STEPS"
+}
+
+# _real_bin CMD — the binary CMD actually runs: the first non-shim on PATH, else
+# what mise names behind its shim. Linking a mise shim instead would break once
+# PATH is narrowed, since a shim with no global version only works by falling
+# back to a system binary later on PATH.
+_real_bin() {
+  local candidate
+  while IFS= read -r candidate; do
+    [[ "$candidate" == */mise/shims/* ]] || { printf '%s\n' "$candidate"; return 0; }
+  done < <(type -ap "$1")
+  mise which "$1"
+}
+
+# _unbacked_pi_shim — a mise pi shim with no backing version, and PATH
+# narrowed so _cmd_runnable cannot fall through to a host binary.
+_unbacked_pi_shim() {
+  mkdir -p "$TMPDIR/home/.local/share/mise/shims"
+  printf '#!/bin/sh\necho SHIM_RAN >> "%s"\nexit 1\n' "$TMPDIR/shim-ran" \
+    > "$TMPDIR/home/.local/share/mise/shims/pi"
+  chmod +x "$TMPDIR/home/.local/share/mise/shims/pi"
+  export HOME="$TMPDIR/home"
+  export MISE_DATA_DIR="$TMPDIR/home/.local/share/mise"
+  # Drop the suite's stub pi so _cmd_runnable does not treat it as the
+  # non-shim fallback a working system binary would be. Narrow PATH so a
+  # developer-shell mise cannot `mise which pi` the host binary either.
+  rm -f "$BIN/pi"
+  ln -sf "$BASH" "$BIN/bash"
+  ln -sf "$(_real_bin jq)" "$BIN/jq"
+  ln -sf "$(_real_bin python3)" "$BIN/python3"
+  PATH="$TMPDIR/home/.local/share/mise/shims:$BIN:/usr/bin:/bin"
 }
 
 # _hide_pi — take pi off PATH and leave every other tool where it was.
@@ -101,6 +137,7 @@ _run_step() {
 # its tool by searching PATH, so a shim relinked into a narrowed PATH can no
 # longer find the binary it stands in for and fails in place of the tool.
 _hide_pi() {
+  unset __MISE_DIFF
   rm -f "$BIN/pi"
   local dir kept="" entries
   IFS=: read -ra entries <<< "$PATH"

@@ -1,17 +1,20 @@
-"""``plans check`` — judge a plan or spec's frontmatter before it is written.
+"""``plans check`` — judge a plan or spec's filename and frontmatter before it is written.
 
 ```
 plans check --workspace DIR --path FILE < content
 ```
 
-Reads the content a Write is about to put at FILE from stdin. FILE is judged only when it
-is a `.md` directly inside `DIR/plans`, `DIR/specs` or their `archive/` (`core.workspace_docs.kind_of`);
-anything else is none of this command's business and passes. Both write guards call it
-with the workspace `resolve-workspace` printed, so neither restates the contract.
+Reads the content a Write is about to put at FILE from stdin. Every path inside `DIR` is
+checked (`core.workspace_docs.in_workspace`): a `.md` directly inside `DIR/plans`, `DIR/specs`
+or their `archive/` (`core.workspace_docs.kind_of`) must have a valid `<slug>.md` filename and
+valid frontmatter; any other path inside `DIR` (PR bodies, comment replies, scratch files) is
+refused and directed to `/tmp/workbench/`. Anything outside `DIR` is none of this command's
+business and passes. Both write guards call it with the workspace `resolve-workspace` printed,
+so neither restates the contract.
 
 Exit codes:
-  0  FILE is not a plan or spec, or its frontmatter is valid
-  4  refused: stderr names each problem and shows a valid block
+  0  FILE is outside the workspace, or is a valid plan or spec
+  4  refused: stderr names each problem and shows a valid block (or `/tmp/workbench/` for non-doc files)
   2  usage error (argparse's code); a guard must not read this as a refusal
 """
 
@@ -22,6 +25,7 @@ from __future__ import annotations
 import argparse
 import os
 import sys
+from pathlib import PurePosixPath
 
 import core.version
 import core.workspace_docs
@@ -33,24 +37,27 @@ EXAMPLE = """\
 ---
 status: draft
 branch: not-created
-spec: 2026-01-01-x-design.md
+created: 2026-01-01
+spec: topic.md
 pr: 123
 ---"""
 
 # Shown beside EXAMPLE, never inside it: the block is meant to be copied, and the parser
 # reads a trailing comment as part of the value.
 VOCABULARY = """\
+filename: <slug>.md (lowercase kebab-case; no date prefix, no -plan/-spec/-design suffix)
 status: draft | approved | in-progress | shipped | parked | superseded
-branch: a branch name, not-created, or n/a
-spec: plans only, optional
-pr: optional; required once status is shipped"""
+branch: one or more comma-separated branch names, not-created, or n/a
+created: YYYY-MM-DD (updated is derived from the file's mtime)
+spec: plans only, optional (<slug>.md)
+pr: optional (one or more comma-separated PR numbers); required once status is shipped"""
 
 
 def build_parser() -> argparse.ArgumentParser:
     """The plans check parser, for `main` and prose-ref validation."""
     parser = argparse.ArgumentParser(
         prog=SCRIPT,
-        description="Judge the frontmatter of a plan or spec read from stdin.",
+        description="Judge the filename and frontmatter of a plan or spec read from stdin.",
     )
     parser.add_argument("-V", "--version", action="store_true", help="print version and exit")
     parser.add_argument("--workspace", help="the repository's workspace directory (resolve-workspace)")
@@ -61,15 +68,26 @@ def build_parser() -> argparse.ArgumentParser:
 def refusal(
     path: str, kind: core.workspace_docs.Kind, problems: tuple[core.workspace_docs.Problem, ...],
 ) -> str:
-    """The message a refused write is answered with."""
-    lines = [f"{path} is a {kind.name.lower()}, and its frontmatter does not meet the contract:"]
+    """The message a refused plan or spec write is answered with."""
+    lines = [f"{path} is a {kind.name.lower()}, and its filename or frontmatter does not meet the contract:"]
     lines.extend(f"  - {p.field}: {p.message}" for p in problems)
     lines.append("")
-    lines.append("Open the file with a block like this:")
+    lines.append("Name the file `<slug>.md` and open it with a block like this:")
     lines.append(EXAMPLE)
     lines.append("")
     lines.append(VOCABULARY)
     return "\n".join(lines)
+
+
+def non_doc_refusal(path: str, workspace: str) -> str:
+    """The message a write into the workspace outside plans/<slug>.md and specs/<slug>.md receives."""
+    return (
+        f"{path} is inside the repository's workspace ({workspace}), which holds only "
+        "plans (`plans/<slug>.md`) and specs (`specs/<slug>.md`). "
+        "PR descriptions, review replies, issue bodies, patches and scratch files belong under "
+        f"`{core.workspace_docs.TMP_SCRATCH_DIR}/` (for example `{core.workspace_docs.TMP_SCRATCH_DIR}/pr-body.md` "
+        f"or `{core.workspace_docs.TMP_SCRATCH_DIR}/reply.md`), never in the workspace."
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -85,10 +103,15 @@ def main(argv: list[str] | None = None) -> int:
     # follows symlinks even past a directory that does not exist yet, so the
     # first spec in a fresh specs/ is judged by the same path as the tenth.
     path = os.path.realpath(args.path)
-    kind = core.workspace_docs.kind_of(path, os.path.realpath(args.workspace))
+    workspace = os.path.realpath(args.workspace)
+    kind = core.workspace_docs.kind_of(path, workspace)
     if kind is None:
+        if core.workspace_docs.in_workspace(path, workspace):
+            print(non_doc_refusal(path, workspace), file=sys.stderr)
+            return ExitCode.REFUSED
         return ExitCode.OK
-    parsed = core.workspace_docs.parse(kind, sys.stdin.buffer.read().decode("utf-8", errors="replace"))
+    content = sys.stdin.buffer.read().decode("utf-8", errors="replace")
+    parsed = core.workspace_docs.parse(kind, content, name=PurePosixPath(path).name)
     if parsed.ok:
         return ExitCode.OK
     print(refusal(path, kind, parsed.problems), file=sys.stderr)

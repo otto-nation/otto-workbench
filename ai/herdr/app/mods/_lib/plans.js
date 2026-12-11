@@ -90,6 +90,12 @@ function progressText(plan) {
   return total > 0 ? `${plan.tasks.done} of ${total} tasks` : '';
 }
 
+function formatPrs(pr) {
+  if (pr == null || pr === '') return null;
+  const parts = String(pr).split(',').map((s) => s.trim()).filter(Boolean);
+  return parts.length > 0 ? parts.map((p) => `#${p}`).join(', ') : null;
+}
+
 export function rowModel(item, nowMs) {
   const primary = item.plan ?? item.spec;
   const status = primary.status ?? null;
@@ -107,7 +113,7 @@ export function rowModel(item, nowMs) {
     finished: FINISHED.includes(status),
     progress: progressText(item.plan),
     branch: hasBranch(primary) ? primary.branch : null,
-    pr: primary.pr != null ? `#${primary.pr}` : null,
+    pr: formatPrs(primary.pr),
     date: primary.date ?? '',
     updated: known ? `updated ${durationText((nowMs - updatedMs) / 1000)} ago` : '',
     problems: problemsOf(item),

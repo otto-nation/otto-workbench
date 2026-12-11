@@ -99,9 +99,9 @@ def _one(path: Path, apply: bool) -> Result:
         text = path.read_bytes().decode("utf-8", errors="replace")
     except OSError as exc:
         return refused(f"cannot read: {exc}")
-    parsed = core.workspace_docs.parse(kind, text)
+    parsed = core.workspace_docs.parse(kind, text, name=path.name)
     if parsed.meta is None or not parsed.ok:
-        return refused("frontmatter does not meet the contract; fix it first (plans check)")
+        return refused("frontmatter or filename does not meet the contract; fix it first (plans check)")
     status = parsed.meta.status
     if status not in core.workspace_docs.ARCHIVABLE:
         allowed = ", ".join(sorted(s.value for s in core.workspace_docs.ARCHIVABLE))

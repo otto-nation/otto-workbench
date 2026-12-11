@@ -41,8 +41,8 @@ def container(_container: Path, tmp_path, monkeypatch) -> Path:
 
 
 def doc(container: Path, kind: str, name: str, status: str, branch: str = BRANCH, pr: str | None = None,
-        body: str = "# Title\n\nBody.\n", folder: str = "") -> Path:
-    fields = [f"status: {status}", f"branch: {branch}"] + ([f"pr: {pr}"] if pr else [])
+        created: str = "2026-12-08", body: str = "# Title\n\nBody.\n", folder: str = "") -> Path:
+    fields = [f"status: {status}", f"branch: {branch}", f"created: {created}"] + ([f"pr: {pr}"] if pr else [])
     path = container / "workspace" / kind / folder / name
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("---\n" + "\n".join(fields) + "\n---\n\n" + body)
@@ -97,7 +97,7 @@ def backups(tmp_path: Path) -> list[Path]:
 # ── Dry run and apply ────────────────────────────────────────────────────────
 
 def test_a_dry_run_writes_nothing_and_creates_no_backup_directory(container, github, tmp_path, capsys):
-    plan = doc(container, "plans", "2026-12-08-p.md", "in-progress", pr="7")
+    plan = doc(container, "plans", "p.md", "in-progress", pr="7")
     before = plan.read_text()
     github.answer(BRANCH, merged(7))
 
@@ -110,30 +110,30 @@ def test_a_dry_run_writes_nothing_and_creates_no_backup_directory(container, git
 
 
 def test_apply_ships_a_merged_document_and_the_backup_holds_the_original_bytes(container, github, tmp_path):
-    plan = doc(container, "plans", "2026-12-08-p.md", "in-progress", pr="7")
+    plan = doc(container, "plans", "p.md", "in-progress", pr="7")
     original = plan.read_bytes()
     github.answer(BRANCH, merged(7))
 
     code = run(container, "--apply")
 
     assert code == 0
-    assert plan.read_text().startswith("---\nstatus: shipped\nbranch: isaac/feat/x\npr: 7\n---\n")
+    assert plan.read_text().startswith("---\nstatus: shipped\nbranch: isaac/feat/x\ncreated: 2026-12-08\npr: 7\n---\n")
     (saved,) = backups(tmp_path)
     assert saved.read_bytes() == original
     assert saved.parent.name == "plans" and saved.name == plan.name
 
 
 def test_one_open_pr_and_no_recorded_pr_sets_in_progress_and_the_number(container, github):
-    plan = doc(container, "plans", "2026-12-08-p.md", "draft")
+    plan = doc(container, "plans", "p.md", "draft")
     github.answer(BRANCH, opened(11))
 
     run(container, "--apply")
 
-    assert plan.read_text().startswith("---\nstatus: in-progress\nbranch: isaac/feat/x\npr: 11\n---\n")
+    assert plan.read_text().startswith("---\nstatus: in-progress\nbranch: isaac/feat/x\ncreated: 2026-12-08\npr: 11\n---\n")
 
 
 def test_a_second_run_finds_the_file_already_at_the_target_and_changes_nothing(container, github, tmp_path):
-    plan = doc(container, "plans", "2026-12-08-p.md", "in-progress", pr="7")
+    plan = doc(container, "plans", "p.md", "in-progress", pr="7")
     github.answer(BRANCH, merged(7))
     run(container, "--apply")
     shipped = plan.read_text()
@@ -156,7 +156,7 @@ def test_a_second_run_finds_the_file_already_at_the_target_and_changes_nothing(c
 ])
 def test_a_document_that_is_not_eligible_makes_no_call(container, github, status, branch, folder):
     pr = "5" if status == "shipped" else None
-    doc(container, "plans", "2026-12-08-p.md", status, branch=branch, pr=pr, folder=folder)
+    doc(container, "plans", "p.md", status, branch=branch, pr=pr, folder=folder)
 
     run(container, "--apply")
 
@@ -164,8 +164,8 @@ def test_a_document_that_is_not_eligible_makes_no_call(container, github, status
 
 
 def test_a_document_with_invalid_frontmatter_makes_no_call(container, github):
-    path = container / "workspace" / "plans" / "2026-12-08-bad.md"
-    path.write_text("---\nstatus: shipped\nbranch: isaac/feat/x\n---\n\n# T\n")
+    path = container / "workspace" / "plans" / "bad.md"
+    path.write_text("---\nstatus: shipped\nbranch: isaac/feat/x\ncreated: 2026-12-08\n---\n\n# T\n")
 
     run(container, "--apply")
 
@@ -173,9 +173,9 @@ def test_a_document_with_invalid_frontmatter_makes_no_call(container, github):
 
 
 def test_a_plan_and_its_spec_on_one_branch_cost_one_call_and_each_is_decided_alone(container, github):
-    plan = doc(container, "plans", "2026-12-08-p.md", "in-progress", pr="7")
-    spec = doc(container, "specs", "2026-12-08-p-design.md", "parked", pr=None)
-    spec_two = doc(container, "specs", "2026-12-08-q-design.md", "draft")
+    plan = doc(container, "plans", "p.md", "in-progress", pr="7")
+    spec = doc(container, "specs", "p.md", "parked", pr=None)
+    spec_two = doc(container, "specs", "q.md", "draft")
     github.answer(BRANCH, merged(7))
 
     run(container, "--apply")
@@ -192,7 +192,7 @@ def test_a_plan_and_its_spec_on_one_branch_cost_one_call_and_each_is_decided_alo
     [merged(7, base="isaac/feat/parent")],
 ])
 def test_an_ambiguous_answer_leaves_the_file_untouched_and_exits_zero(container, github, capsys, pulls):
-    plan = doc(container, "plans", "2026-12-08-p.md", "in-progress", pr="7")
+    plan = doc(container, "plans", "p.md", "in-progress", pr="7")
     before = plan.read_text()
     github.answer(BRANCH, *pulls)
 
@@ -204,7 +204,7 @@ def test_an_ambiguous_answer_leaves_the_file_untouched_and_exits_zero(container,
 
 
 def test_two_open_pull_requests_and_no_recorded_pr_is_ambiguous_and_untouched(container, github, capsys):
-    plan = doc(container, "plans", "2026-12-08-p.md", "draft")
+    plan = doc(container, "plans", "p.md", "draft")
     before = plan.read_text()
     github.answer(BRANCH, opened(1), opened(2))
 
@@ -216,8 +216,48 @@ def test_two_open_pull_requests_and_no_recorded_pr_is_ambiguous_and_untouched(co
 
 # ── Exit codes ───────────────────────────────────────────────────────────────
 
+def test_multi_branch_sync_ships_only_when_every_branch_merged_and_fails_on_partial_lookup_error(
+        container, github, capsys):
+    plan = doc(container, "plans", "p.md", "in-progress", branch="feat/a, feat/b", pr="7, 8")
+    github.answer("feat/a", PullSummary(7, PullState.MERGED, "feat/a", "main",
+                                        "2026-12-01T10:00:00Z", "2026-12-09T12:00:00Z"))
+    github.answer("feat/b", PullSummary(8, PullState.MERGED, "feat/b", "main",
+                                        "2026-12-01T10:00:00Z", "2026-12-09T12:00:00Z"))
+
+    assert run(container, "--apply") == 0
+    assert "status: shipped" in plan.read_text()
+
+    plan = doc(container, "plans", "q.md", "in-progress", branch="feat/c, feat/d")
+    github.answer("feat/c", PullSummary(9, PullState.MERGED, "feat/c", "main",
+                                        "2026-12-01T10:00:00Z", "2026-12-09T12:00:00Z"))
+    github.answer("feat/d")
+    before = plan.read_text()
+    assert run(container, "--apply") == 0
+    assert plan.read_text() == before
+
+    open_plan = doc(container, "plans", "r.md", "in-progress", branch="feat/e, feat/f")
+    github.answer("feat/e", PullSummary(10, PullState.MERGED, "feat/e", "main",
+                                        "2026-12-01T10:00:00Z", "2026-12-09T12:00:00Z"))
+    github.answer("feat/f", PullSummary(11, PullState.OPEN, "feat/f", "main",
+                                        "2026-12-01T10:00:00Z", None))
+    before_open = open_plan.read_text()
+    assert run(container, "--apply") == 0
+    assert open_plan.read_text() == before_open
+
+    fail_plan = doc(container, "plans", "s.md", "in-progress", branch="feat/g, feat/h")
+    github.answer("feat/g", PullSummary(12, PullState.MERGED, "feat/g", "main",
+                                        "2026-12-01T10:00:00Z", "2026-12-09T12:00:00Z"))
+    github.fail("feat/h", LookupStatus.BAD_RESPONSE)
+    before_fail = fail_plan.read_text()
+    code = run(container, "--apply", "--count")
+    out = capsys.readouterr()
+    assert code == 1
+    assert fail_plan.read_text() == before_fail
+    assert "docs_failed=1" in out.out
+
+
 def test_a_recorded_pr_the_branch_does_not_have_is_a_conflict_and_exits_zero(container, github, capsys):
-    doc(container, "plans", "2026-12-08-p.md", "in-progress", pr="7")
+    doc(container, "plans", "p.md", "in-progress", pr="7")
     github.answer(BRANCH, merged(9))
 
     assert run(container, "--apply", "--count") == 0
@@ -226,7 +266,7 @@ def test_a_recorded_pr_the_branch_does_not_have_is_a_conflict_and_exits_zero(con
 
 
 def test_a_failed_lookup_exits_one_writes_nothing_and_is_never_no_pr(container, github, capsys):
-    plan = doc(container, "plans", "2026-12-08-p.md", "in-progress", pr="7")
+    plan = doc(container, "plans", "p.md", "in-progress", pr="7")
     before = plan.read_text()
     github.fail(BRANCH, LookupStatus.BAD_RESPONSE)
 
@@ -239,8 +279,8 @@ def test_a_failed_lookup_exits_one_writes_nothing_and_is_never_no_pr(container, 
 
 
 def test_a_repo_level_error_ends_that_repository_and_exits_one(container, github):
-    doc(container, "plans", "2026-12-08-a.md", "draft", branch="isaac/feat/a")
-    doc(container, "plans", "2026-12-08-b.md", "draft", branch="isaac/feat/b")
+    doc(container, "plans", "a.md", "draft", branch="isaac/feat/a")
+    doc(container, "plans", "b.md", "draft", branch="isaac/feat/b")
     github.fail("isaac/feat/a", LookupStatus.REPO_ERROR)
 
     assert run(container, "--apply") == 1
@@ -249,8 +289,8 @@ def test_a_repo_level_error_ends_that_repository_and_exits_one(container, github
 
 
 def test_a_stop_ends_the_run_before_the_second_document_and_exits_75(container, github, capsys):
-    first = doc(container, "plans", "2026-12-08-a.md", "in-progress", branch="isaac/feat/a", pr="1")
-    doc(container, "plans", "2026-12-08-b.md", "in-progress", branch="isaac/feat/b", pr="2")
+    first = doc(container, "plans", "a.md", "in-progress", branch="isaac/feat/a", pr="1")
+    doc(container, "plans", "b.md", "in-progress", branch="isaac/feat/b", pr="2")
     github.fail("isaac/feat/a", LookupStatus.STOP, "rate limited")
     github.answer("isaac/feat/b", merged(2))
 
@@ -266,7 +306,7 @@ def test_a_stop_ends_the_run_before_the_second_document_and_exits_75(container, 
 # ── The write path ───────────────────────────────────────────────────────────
 
 def test_a_body_edit_saved_during_the_call_survives_the_write(container, github):
-    plan = doc(container, "plans", "2026-12-08-p.md", "in-progress", pr="7")
+    plan = doc(container, "plans", "p.md", "in-progress", pr="7")
     github.answer(BRANCH, merged(7))
     github.during[BRANCH] = lambda: plan.write_text(plan.read_text() + "\nA line added meanwhile.\n")
 
@@ -277,7 +317,7 @@ def test_a_body_edit_saved_during_the_call_survives_the_write(container, github)
 
 
 def test_a_status_changed_to_parked_during_the_call_is_refused_and_exits_one(container, github, capsys):
-    plan = doc(container, "plans", "2026-12-08-p.md", "in-progress", pr="7")
+    plan = doc(container, "plans", "p.md", "in-progress", pr="7")
     github.answer(BRANCH, merged(7))
     github.during[BRANCH] = lambda: plan.write_text(plan.read_text().replace("in-progress", "parked"))
 
@@ -290,7 +330,7 @@ def test_a_status_changed_to_parked_during_the_call_is_refused_and_exits_one(con
 
 @pytest.mark.parametrize("damage", [lambda t: "", lambda t: t.replace("\n---\n", "\n", 1)])
 def test_a_file_truncated_or_unclosed_during_the_call_is_refused_without_crashing(container, github, damage):
-    plan = doc(container, "plans", "2026-12-08-p.md", "in-progress", pr="7")
+    plan = doc(container, "plans", "p.md", "in-progress", pr="7")
     github.answer(BRANCH, merged(7))
     damaged: list[str] = []
 
@@ -305,7 +345,7 @@ def test_a_file_truncated_or_unclosed_during_the_call_is_refused_without_crashin
 
 
 def test_a_concurrent_invalid_status_edit_is_refused_and_not_clobbered(container, github):
-    plan = doc(container, "plans", "2026-12-08-p.md", "in-progress", pr="7")
+    plan = doc(container, "plans", "p.md", "in-progress", pr="7")
     github.answer(BRANCH, merged(7))
     github.during[BRANCH] = lambda: plan.write_text(plan.read_text().replace("in-progress", "bogus"))
 
@@ -314,7 +354,7 @@ def test_a_concurrent_invalid_status_edit_is_refused_and_not_clobbered(container
 
 
 def test_a_status_set_to_the_target_during_the_call_is_returned_unchanged(container, github, tmp_path):
-    plan = doc(container, "plans", "2026-12-08-p.md", "in-progress", pr="7")
+    plan = doc(container, "plans", "p.md", "in-progress", pr="7")
     github.answer(BRANCH, merged(7))
     github.during[BRANCH] = lambda: plan.write_text(plan.read_text().replace("in-progress", "shipped"))
 
@@ -324,7 +364,7 @@ def test_a_status_set_to_the_target_during_the_call_is_returned_unchanged(contai
 
 
 def test_update_doc_without_expected_rewrites_what_is_on_disk_and_makes_no_backup(container, tmp_path):
-    plan = doc(container, "plans", "2026-12-08-p.md", "draft")
+    plan = doc(container, "plans", "p.md", "draft")
 
     result = workspace.update.update_doc(
         plan, core.workspace_docs.Kind.PLAN, workspace.update.Edit(status=core.workspace_docs.Status.IN_PROGRESS))
@@ -338,7 +378,7 @@ def test_update_doc_without_expected_rewrites_what_is_on_disk_and_makes_no_backu
 
 def test_a_local_path_origin_is_skipped_without_a_call_and_exits_zero(container, github, capsys):
     git("remote", "set-url", "origin", "/some/where/else.git", cwd=container)
-    doc(container, "plans", "2026-12-08-p.md", "draft")
+    doc(container, "plans", "p.md", "draft")
 
     assert run(container, "--apply") == 0
 
@@ -347,14 +387,14 @@ def test_a_local_path_origin_is_skipped_without_a_call_and_exits_zero(container,
 
 
 def test_sync_is_one_more_subcommand_of_plans(container, github):
-    doc(container, "plans", "2026-12-08-p.md", "draft")
+    doc(container, "plans", "p.md", "draft")
     github.answer(BRANCH, opened(3))
 
     assert cli.plans.main(["sync", "--repo-dir", str(container / "main"), "--count"]) == 0
 
 
 def test_failed_replace_leaves_no_backup_so_a_retry_can_save_one(container, tmp_path, monkeypatch):
-    path = doc(container, "plans", "2026-12-01-x.md", "draft")
+    path = doc(container, "plans", "x.md", "draft")
     backup = tmp_path / "bk"
     kind = core.workspace_docs.Kind.PLAN
     edit = workspace.update.Edit(status=core.workspace_docs.Status.IN_PROGRESS)

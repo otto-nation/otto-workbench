@@ -2,7 +2,7 @@
 # Tests for the sync steps that keep the pi host and its package clones in
 # step: step_update_pi moves the host, step_pi_verify reports what survived.
 #
-# step_install_pi is gated on `command -v pi`, so it installs a machine that
+# step_install_pi is gated on whether a pi runs, so it installs a machine that
 # has no pi and says "already installed" to every machine that does. Nothing
 # else touched the host: a pi installed once stayed at that release while
 # step_pi_packages pulled the clones beside it up to upstream main every sync.
@@ -24,6 +24,7 @@ bats_require_minimum_version 1.5.0
 setup() {
   load 'test_helper'
   common_setup
+  unset __MISE_DIFF
   BIN="$TMPDIR/bin"
   mkdir -p "$BIN"
   ARGV="$TMPDIR/pi-argv"
@@ -52,19 +53,32 @@ _hide_pi() {
   PATH="$BIN:/usr/bin:/bin"
 }
 
+_unbacked_shim() {
+  mkdir -p "$TMPDIR/home/.local/share/mise/shims"
+  printf '#!/bin/sh\necho SHIM_RAN >> "%s"\nexit 1\n' "$TMPDIR/shim-ran" \
+    > "$TMPDIR/home/.local/share/mise/shims/pi"
+  chmod +x "$TMPDIR/home/.local/share/mise/shims/pi"
+  export HOME="$TMPDIR/home"
+  export MISE_DATA_DIR="$TMPDIR/home/.local/share/mise"
+  ln -sf "$BASH" "$BIN/bash"
+  PATH="$TMPDIR/home/.local/share/mise/shims:$BIN:/usr/bin:/bin"
+}
+
 # _run_step — runs step_update_pi with the ui helpers stubbed, in its own bash
 # so the step's own warn() does not displace bats'.
 _run_step() {
   bash -c '
     set -e
+    LIB_SRC_DIR="$1/lib"
+    WORKBENCH_DIR="$1"
+    WORKBENCH_CONFIG_HEADER="# test"
+    . "$1/lib/constants.sh"
+    . "$1/lib/setup.sh"
     success() { echo "OK $*"; }
     warn()    { echo "WARN $*"; }
     err()     { echo "ERR $*"; }
     info()    { echo "INFO $*"; }
     skip()    { echo "SKIP $*"; }
-    LIB_SRC_DIR="$1/lib"
-    WORKBENCH_DIR="$1"
-    WORKBENCH_CONFIG_HEADER="# test"
     . "$1/lib/config.sh"
     . "$2"
     step_update_pi
@@ -173,12 +187,16 @@ SCRIPT
 _run_verify() {
   bash -c '
     set -e
+    LIB_SRC_DIR="$1/lib"
+    WORKBENCH_DIR="$1"
+    WORKBENCH_CONFIG_HEADER="# test"
+    . "$1/lib/constants.sh"
+    . "$1/lib/setup.sh"
     success() { echo "OK $*"; }
     warn()    { echo "WARN $*"; }
     err()     { echo "ERR $*"; }
     info()    { echo "INFO $*"; }
     skip()    { echo "SKIP $*"; }
-    LIB_SRC_DIR="$1/lib"
     . "$1/lib/env.sh"
     . "$2"
     BIN_SRC_DIR="$3/bin"
@@ -229,6 +247,27 @@ _run_verify() {
   run _run_verify
   [ "$status" -eq 0 ]
   [[ "$output" == *"WARN pi not found in PATH"* ]]
+}
+
+@test "an unbacked mise shim skips the host update" {
+  _unbacked_shim
+  [ -x "$BIN/bash" ]
+  run _run_step
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"WARN pi not found in PATH"* ]]
+  [ ! -f "$ARGV" ]
+  [ ! -e "$TMPDIR/shim-ran" ]
+}
+
+@test "an unbacked mise shim skips verification" {
+  _unbacked_shim
+  [ -x "$BIN/bash" ]
+  _stub_validator 0
+  run _run_verify
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"WARN pi not found in PATH"* ]]
+  [ ! -e "$TMPDIR/shim-ran" ]
+  [[ "$output" != *"stub validator:"* ]]
 }
 
 @test "verification runs after both updates in sync_pi" {
@@ -289,14 +328,16 @@ SCRIPT
 _run_from() {
   bash -c '
     set -e
+    LIB_SRC_DIR="$1/lib"
+    WORKBENCH_DIR="$1"
+    WORKBENCH_CONFIG_HEADER="# test"
+    . "$1/lib/constants.sh"
+    . "$1/lib/setup.sh"
     success() { echo "OK $*"; }
     warn()    { echo "WARN $*"; }
     err()     { echo "ERR $*"; }
     info()    { echo "INFO $*"; }
     skip()    { echo "SKIP $*"; }
-    LIB_SRC_DIR="$1/lib"
-    WORKBENCH_DIR="$1"
-    WORKBENCH_CONFIG_HEADER="# test"
     . "$1/lib/config.sh"
     . "$2"
     BIN_SRC_DIR="$3/bin"

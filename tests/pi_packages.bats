@@ -17,6 +17,7 @@ bats_require_minimum_version 1.5.0
 setup() {
   load 'test_helper'
   common_setup
+  unset __MISE_DIFF
   BIN="$TMPDIR/bin"
   mkdir -p "$BIN"
   ARGV="$TMPDIR/pi-argv"
@@ -48,14 +49,16 @@ _hide_pi() {
 _run_step() {
   bash -c '
     set -e
+    LIB_SRC_DIR="$1/lib"
+    WORKBENCH_DIR="$1"
+    WORKBENCH_CONFIG_HEADER="# test"
+    . "$1/lib/constants.sh"
+    . "$1/lib/setup.sh"
     success() { echo "OK $*"; }
     warn()    { echo "WARN $*"; }
     err()     { echo "ERR $*"; }
     info()    { echo "INFO $*"; }
     skip()    { echo "SKIP $*"; }
-    LIB_SRC_DIR="$1/lib"
-    WORKBENCH_DIR="$1"
-    WORKBENCH_CONFIG_HEADER="# test"
     . "$1/lib/config.sh"
     . "$1/ai/pi/steps.sh"
     step_pi_packages
@@ -138,4 +141,19 @@ _run_step() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"WARN pi not found in PATH"* ]]
   [ ! -f "$ARGV" ]
+}
+
+@test "an unbacked mise shim skips the package refresh" {
+  mkdir -p "$TMPDIR/home/.local/share/mise/shims"
+  printf '#!/bin/sh\necho SHIM_RAN >> "%s"\nexit 1\n' "$TMPDIR/shim-ran" \
+    > "$TMPDIR/home/.local/share/mise/shims/pi"
+  chmod +x "$TMPDIR/home/.local/share/mise/shims/pi"
+  ln -sf "$BASH" "$BIN/bash"
+  [ -x "$BIN/bash" ]
+  HOME="$TMPDIR/home" MISE_DATA_DIR="$TMPDIR/home/.local/share/mise" \
+    PATH="$TMPDIR/home/.local/share/mise/shims:$BIN:/usr/bin:/bin" run _run_step
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"WARN pi not found in PATH"* ]]
+  [ ! -f "$ARGV" ]
+  [ ! -e "$TMPDIR/shim-ran" ]
 }

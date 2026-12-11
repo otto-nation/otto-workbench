@@ -96,12 +96,12 @@ def test_the_shipped_and_in_progress_statuses_are_never_proposed():
 
 
 def test_a_spec_line_names_a_spec_only_when_exactly_one_named_file_exists():
-    specs = frozenset({"a-design.md", "b-design.md"})
+    specs = frozenset({"a.md", "b.md"})
 
     def spec(line: str, kind: Kind = Kind.PLAN):
         return propose(kind, f"# T\n\n{line}\n", specs).spec
 
-    assert spec("**Spec:** `workspace/specs/a-design.md` (§ 3)") == "a-design.md"
+    assert spec("**Spec:** `workspace/specs/a-design.md` (§ 3)") == "a.md"
     assert spec("**Spec:** a-design.md and b-design.md") is None
     assert spec("**Spec:** missing.md") is None
     assert spec("**Spec:** this document's Design section") is None
@@ -123,15 +123,17 @@ def test_a_dry_run_reports_each_document_and_writes_nothing(container):
     assert plan.read_bytes() == before
 
 
-def test_applying_prepends_a_valid_block_and_keeps_the_body_byte_for_byte(container, tmp_path):
+def test_applying_prepends_a_valid_block_renames_and_keeps_the_body_byte_for_byte(container, tmp_path):
     plan = write(container, "plans", "2026-01-01-p.md", LEGACY)
     backup = tmp_path / "bk"
 
     (result,) = workspace.init.init_container(container, backup)
 
     assert result.outcome is Outcome.ADDED
-    assert plan.read_text() == "---\nstatus: draft\nbranch: n/a\n---\n\n" + LEGACY
-    assert core.workspace_docs.parse(Kind.PLAN, plan.read_text()).ok
+    renamed = container / "workspace" / "plans" / "p.md"
+    assert not plan.exists() and renamed.exists()
+    assert renamed.read_text() == "---\nstatus: draft\nbranch: n/a\ncreated: 2026-01-01\n---\n\n" + LEGACY
+    assert core.workspace_docs.parse(Kind.PLAN, renamed.read_text(), name="p.md").ok
     assert (backup / "plans" / "2026-01-01-p.md").read_text() == LEGACY
 
 
@@ -144,7 +146,7 @@ def test_a_second_run_finds_nothing_to_do(container, tmp_path):
 
 
 def test_a_document_with_a_block_is_left_alone_whether_the_block_is_valid_or_not(container, tmp_path):
-    valid = write(container, "plans", "valid.md", "---\nstatus: approved\nbranch: n/a\n---\n\n# T\n")
+    valid = write(container, "plans", "valid.md", "---\nstatus: approved\nbranch: n/a\ncreated: 2026-01-01\n---\n\n# T\n")
     broken = write(container, "plans", "broken.md", "---\nstatus: nonsense\n---\n\n# T\n")
     before = (valid.read_bytes(), broken.read_bytes())
 
@@ -153,28 +155,114 @@ def test_a_document_with_a_block_is_left_alone_whether_the_block_is_valid_or_not
     assert (valid.read_bytes(), broken.read_bytes()) == before
 
 
+def test_a_document_with_a_block_missing_created_and_with_a_legacy_filename_is_upgraded(container, tmp_path):
+    plan = write(container, "plans", "2026-01-05-topic-plan.md",
+                 "---\nstatus: approved\nbranch: isaac/feat/x\nspec: 2026-01-04-topic-design.md\n---\n\n# T\n")
+    spec = write(container, "specs", "2026-01-04-topic-design.md",
+                 "---\nstatus: approved\nbranch: isaac/feat/x\n---\n\n# S\n")
+
+    results = workspace.init.init_container(container, tmp_path / "bk")
+
+    assert len(results) == 2 and all(r.outcome is Outcome.ADDED for r in results)
+    assert not plan.exists() and not spec.exists()
+    new_plan = container / "workspace" / "plans" / "topic.md"
+    new_spec = container / "workspace" / "specs" / "topic.md"
+    assert new_plan.read_text() == (
+        "---\nstatus: approved\nbranch: isaac/feat/x\ncreated: 2026-01-05\nspec: topic.md\n---\n\n# T\n"
+    )
+    assert new_spec.read_text() == (
+        "---\nstatus: approved\nbranch: isaac/feat/x\ncreated: 2026-01-04\n---\n\n# S\n"
+    )
+
+
+def test_rename_collision_is_refused_rather_than_silently_skipped(container, tmp_path):
+    live = write(container, "plans", "topic.md",
+                 "---\nstatus: approved\nbranch: n/a\ncreated: 2026-01-01\n---\n\n# Live\n")
+    sibling = write(container, "plans", "topic-plan.md",
+                    "---\nstatus: approved\nbranch: n/a\ncreated: 2026-01-02\n---\n\n# Sibling\n")
+    first = write(container, "plans", "2026-01-01-same.md", LEGACY)
+    second = write(container, "plans", "2026-01-02-same.md", LEGACY)
+
+    results = workspace.init.init_container(container, tmp_path / "bk")
+    refused = {Path(r.path).name: r for r in results if r.outcome is Outcome.REFUSED}
+    assert "topic-plan.md" in refused and not refused["topic-plan.md"].retryable
+    assert "2026-01-02-same.md" in refused and not refused["2026-01-02-same.md"].retryable
+    assert live.read_text().startswith("---\nstatus: approved")
+    assert sibling.exists() and sibling.read_text() == (
+        "---\nstatus: approved\nbranch: n/a\ncreated: 2026-01-02\n---\n\n# Sibling\n")
+    assert (container / "workspace" / "plans" / "same.md").exists()
+    assert first.exists() is False
+    again = workspace.init.init_container(container, tmp_path / "bk2")
+    assert all(r.outcome is Outcome.REFUSED for r in again if Path(r.path).name in refused)
+
+
+def test_spec_is_not_rewritten_when_target_spec_is_missing_or_collided(container, tmp_path):
+    write(container, "specs", "alpha.md",
+          "---\nstatus: approved\nbranch: n/a\ncreated: 2026-01-01\n---\n\n# Winner\n")
+    collided = write(container, "specs", "2026-01-02-alpha-design.md",
+                     "---\nstatus: approved\nbranch: n/a\n---\n\n# Collided\n")
+    missing = write(container, "plans", "2026-01-03-missing-plan.md",
+                    "---\nstatus: approved\nbranch: n/a\nspec: 2026-01-04-gone-design.md\n---\n\n# M\n")
+    referring = write(container, "plans", "2026-01-03-ref-plan.md",
+                      "---\nstatus: approved\nbranch: n/a\nspec: 2026-01-02-alpha-design.md\n---\n\n# R\n")
+
+    results = workspace.init.init_container(container, tmp_path / "bk")
+    texts = missing.read_text() + referring.read_text() + collided.read_text()
+    assert "spec: gone.md" not in texts and "spec: alpha.md\n" not in referring.read_text()
+    assert "spec: 2026-01-04-gone-design.md\n" in missing.read_text()
+    assert "spec: 2026-01-02-alpha-design.md\n" in referring.read_text()
+    assert collided.exists()
+    assert all(r.outcome is not Outcome.ADDED or "spec: alpha.md" not in Path(r.path).read_text()
+               for r in results if r.kind is Kind.PLAN)
+
+
+def test_legacy_rename_refuses_and_preserves_concurrently_created_dest(container, tmp_path, monkeypatch):
+    plan = write(container, "plans", "2026-01-01-p.md", LEGACY)
+    dest = container / "workspace" / "plans" / "p.md"
+    real = workspace.update.backup_file
+
+    def sneak(path, saved):
+        dest.write_text("# concurrent\n")
+        return real(path, saved)
+
+    monkeypatch.setattr(workspace.update, "backup_file", sneak)
+    (result,) = workspace.init.init_container(container, tmp_path / "bk")
+
+    assert result.outcome is Outcome.REFUSED and result.retryable
+    assert dest.read_text() == "# concurrent\n"
+    assert plan.read_text() == LEGACY
+    assert not (tmp_path / "bk" / "plans" / "2026-01-01-p.md").exists()
+
+
 def test_a_plan_naming_an_existing_spec_gets_the_spec_and_both_list_as_valid(container, tmp_path):
     write(container, "plans", "2026-01-01-p.md", "# P\n\n**Spec:** `2026-01-01-p-design.md`\n")
     write(container, "specs", "2026-01-01-p-design.md", "# S\n\nStatus: approved\n")
 
     workspace.init.init_container(container, tmp_path / "bk")
 
-    docs = {d.name: d for d in workspace.listing.list_container(container).docs}
+    docs = {(d.kind, d.name): d for d in workspace.listing.list_container(container).docs}
     assert all(not d.problems for d in docs.values())
-    assert docs["2026-01-01-p.md"].spec_exists is True
-    assert docs["2026-01-01-p-design.md"].linked_plans == ("2026-01-01-p.md",)
-    assert docs["2026-01-01-p-design.md"].meta.status is Status.APPROVED
+    assert docs[(Kind.PLAN, "p.md")].spec_exists is True
+    assert docs[(Kind.PLAN, "p.md")].meta.spec == "p.md"
+    assert docs[(Kind.SPEC, "p.md")].linked_plans == ("p.md",)
+    assert docs[(Kind.SPEC, "p.md")].meta.status is Status.APPROVED
 
 
 def test_crlf_endings_and_a_byte_order_mark_are_kept(container, tmp_path):
-    crlf = write(container, "plans", "crlf.md", "# T\r\n\r\nStatus: draft\r\n")
-    bom = write(container, "plans", "bom.md", "\ufeff# T\n")
+    crlf = write(container, "plans", "2026-01-01-crlf.md", "# T\r\n\r\nStatus: draft\r\n")
+    bom = write(container, "plans", "2026-01-01-bom.md", "\ufeff# T\n")
 
     workspace.init.init_container(container, tmp_path / "bk")
 
-    assert crlf.read_bytes() == b"---\r\nstatus: draft\r\nbranch: n/a\r\n---\r\n\r\n# T\r\n\r\nStatus: draft\r\n"
-    assert bom.read_bytes() == "\ufeff---\nstatus: parked\nbranch: n/a\n---\n\n# T\n".encode("utf-8")
-    assert core.workspace_docs.parse(Kind.PLAN, bom.read_text(encoding="utf-8")).ok
+    new_crlf = container / "workspace" / "plans" / "crlf.md"
+    new_bom = container / "workspace" / "plans" / "bom.md"
+    assert new_crlf.read_bytes() == (
+        b"---\r\nstatus: draft\r\nbranch: n/a\r\ncreated: 2026-01-01\r\n---\r\n\r\n# T\r\n\r\nStatus: draft\r\n"
+    )
+    assert new_bom.read_bytes() == (
+        "\ufeff---\nstatus: parked\nbranch: n/a\ncreated: 2026-01-01\n---\n\n# T\n".encode("utf-8")
+    )
+    assert core.workspace_docs.parse(Kind.PLAN, new_bom.read_text(encoding="utf-8"), name="bom.md").ok
 
 
 def test_a_file_that_is_not_utf8_is_refused_and_left_as_it_was(container, tmp_path):
@@ -221,7 +309,8 @@ def test_apply_writes_and_saves_the_originals_under_the_state_root(container, tm
     out = run_cli(container, tmp_path, "--apply")
 
     assert out.returncode == 0, out.stderr
-    assert plan.read_text().startswith("---\nstatus: draft\nbranch: n/a\n---\n")
+    renamed = container / "workspace" / "plans" / "p.md"
+    assert not plan.exists() and renamed.read_text().startswith("---\nstatus: draft\nbranch: n/a\ncreated: 2026-01-01\n---\n")
     (saved,) = (tmp_path / "state" / "workspace-backup").glob("proj-*/*/plans/2026-01-01-p.md")
     assert saved.read_text() == LEGACY
     assert "originals saved under" in out.stdout
@@ -275,7 +364,7 @@ def test_quiet_prints_one_summary_line_and_nothing_when_there_is_nothing_to_do(c
     first = run_cli(container, tmp_path, "--apply", "--quiet")
     second = run_cli(container, tmp_path, "--apply", "--quiet")
 
-    assert first.stdout.strip() == "plans init: 2 without frontmatter given a block"
+    assert first.stdout.strip() == "plans init: 2 upgraded"
     assert (second.returncode, second.stdout, second.stderr) == (0, "", "")
 
 
@@ -295,7 +384,7 @@ def test_an_ordinary_clone_has_no_workspace_and_is_not_an_error(tmp_path):
 
     out = subprocess.run([str(BIN), "init", "--repo-dir", str(clone)], capture_output=True, text=True, env=GIT_ENV)
 
-    assert (out.returncode, out.stdout.strip()) == (0, "plans init: no plan or spec lacks frontmatter")
+    assert (out.returncode, out.stdout.strip()) == (0, "plans init: no plan or spec needs upgrading")
 
 
 def test_usage_errors_exit_two_and_version_prints(tmp_path):

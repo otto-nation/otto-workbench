@@ -96,13 +96,14 @@ _repo_root="$(cd "$(dirname "$_SELF")/../../.." && pwd)"
 # ai/pi/extensions/workspace-guard calls too.
 #
 # The `case` is only a cheap pre-filter in front of two git calls; which files are
-# plans or specs is decided by `plans check`, not by this pattern.
+# plans or specs (and which workspace writes are disallowed scratch files) is
+# decided by `plans check`, not by this pattern.
 _check_workspace_doc() {
   local tool ws rc=0 msg
   tool=$(jq -r '.tool_name // empty' <<<"$payload" 2>/dev/null) || return 0
   [[ "$tool" == "Write" ]] || return 0
   case "$_abs" in
-    */plans/*.md|*/specs/*.md) ;;
+    */workspace/*|*/plans/*.md|*/specs/*.md) ;;
     *) return 0 ;;
   esac
   ws=$("$_repo_root/bin/resolve-workspace" "$parent" 2>/dev/null) || return 0

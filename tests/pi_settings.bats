@@ -32,18 +32,6 @@ _write_live_packages() {
 #
 # python3 for the same reason as jq: the step reads its models through
 # lib/config_cli.py, and the system one may be older than the code it runs.
-# _real_bin CMD — the binary CMD actually runs: the first non-shim on PATH, else
-# what mise names behind its shim. Linking a mise shim instead would break once
-# PATH is narrowed, since a shim with no global version only works by falling
-# back to a system binary later on PATH.
-_real_bin() {
-  local candidate
-  while IFS= read -r candidate; do
-    [[ "$candidate" == */mise/shims/* ]] || { printf '%s\n' "$candidate"; return 0; }
-  done < <(type -ap "$1")
-  mise which "$1"
-}
-
 _hide_gh() {
   ln -sf "$(_real_bin jq)" "$BIN/jq"
   ln -sf "$(_real_bin python3)" "$BIN/python3"
@@ -473,4 +461,17 @@ _write_template_without_model() {
   run _run_step
   [ "$status" -eq 0 ]
   [[ "$output" != *"Pi has no default model"* ]]
+}
+
+@test "no defaultModel with an unbacked mise shim is silent" {
+  _write_template_without_model
+  _stub_gh 'echo "{}"'
+  _unbacked_pi_shim
+  [ -x "$BIN/bash" ]
+  [ -x "$BIN/jq" ]
+  [ -x "$BIN/python3" ]
+  run _run_step
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"Pi has no default model"* ]]
+  [ ! -e "$TMPDIR/shim-ran" ]
 }

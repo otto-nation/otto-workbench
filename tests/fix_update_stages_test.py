@@ -36,6 +36,15 @@ def _stage_starts():
             if e.get("event_type") == "span_start" and "stage" in (e.get("data") or {})}
 
 
+def _stage_ends():
+    """Each stage span's end: did it carry `failed`."""
+    root = core.workbench_paths.trail_dir()
+    events = [json.loads(ln) for p in sorted(root.glob("*.jsonl"))
+              for ln in p.read_text().splitlines() if ln.strip()]
+    return {e["span"]: bool(e["data"].get("failed")) for e in events
+            if e.get("event_type") == "span_end" and "stage" in (e.get("data") or {})}
+
+
 def _fix_state(**review):
     state = pr.state.new_state("repo", "branch", pr_number=1, head_sha="a",
                                worktree_root="/wt")
@@ -92,6 +101,31 @@ class TestFixStages:
             raise AssertionError("the pass's error was swallowed")
         assert "✗ [1/3] Review failed" in capsys.readouterr().err
 
+    @patch("core.publishing.call_entry_point", return_value=1)
+    @patch("pr.state.load_state")
+    def test_a_pass_that_returns_non_zero_is_the_failed_stage(self, mock_load, _call, capsys):
+        mock_load.return_value = _fix_state(finding_counts={"M": 1})
+        trail = Trail.start(script="test", context={})
+        assert _cmd_fix([], make_ctx(head_sha="abc123"), trail=trail) == 1
+        trail.finish()
+        err = capsys.readouterr().err
+        assert "✗ [1/3] Review failed" in err
+        assert "✗ [2/3] CI failed" in err
+        assert "✗ [3/3] Describe failed" in err
+        assert " done" not in err
+        assert _stage_ends() == {"Review": True, "CI": True, "Describe": True}
+
+    @patch("core.publishing.call_entry_point", return_value=0)
+    @patch("pr.state.load_state")
+    def test_a_pass_that_succeeds_ends_its_span_without_the_failed_mark(
+            self, mock_load, _call, capsys):
+        mock_load.return_value = _fix_state(finding_counts={"M": 1})
+        trail = Trail.start(script="test", context={})
+        assert _cmd_fix([], make_ctx(head_sha="abc123"), trail=trail) == 0
+        trail.finish()
+        assert "failed" not in capsys.readouterr().err
+        assert _stage_ends() == {"Review": False, "CI": False, "Describe": False}
+
 
 
 class TestDescribeStages:
@@ -134,7 +168,7 @@ class TestDescribeStages:
 
 
 class TestUpdateStages:
-    def _run(self, argv, action, *, trail=None):
+    def _run(self, argv, action, *, trail=None, start_rc=0, merge_rc=0, push_rc=0):
         from unittest import mock
         import cli.pr_update
         import core.publishing
@@ -155,9 +189,9 @@ class TestUpdateStages:
              mock.patch.object(rebase.inspect, "rebase_in_progress", return_value=False), \
              mock.patch.object(rebase.inspect, "merge_in_progress", return_value=False), \
              mock.patch.object(rebase.types, "recorded_target_base", return_value="o/m"), \
-             mock.patch.object(rebase.commands, "cmd_start", return_value=0), \
-             mock.patch.object(rebase.commands, "cmd_push", return_value=0), \
-             mock.patch.object(rebase.merge, "cmd_merge", return_value=0), \
+             mock.patch.object(rebase.commands, "cmd_start", return_value=start_rc), \
+             mock.patch.object(rebase.commands, "cmd_push", return_value=push_rc), \
+             mock.patch.object(rebase.merge, "cmd_merge", return_value=merge_rc), \
              mock.patch.object(core.publishing, "held", return_value=False), \
              mock.patch("core.publishing.run"), \
              mock.patch.object(cli.pr_update.Trail, "start",
@@ -190,3 +224,24 @@ class TestUpdateStages:
             "Rebase": {"index": 2, "total": 3},
             "Push": {"index": 3, "total": 3},
         }
+
+    def test_a_rebase_that_stops_is_the_failed_stage_and_never_pushes(self, capsys):
+        from rebase.update import Action
+        assert self._run([], Action.REBASE, start_rc=3) == 3
+        err = capsys.readouterr().err
+        assert "✗ [2/3] Rebase failed" in err
+        assert _positions(err) == ["1/3 Plan…", "2/3 Rebase…"]
+
+    def test_a_merge_that_stops_is_the_failed_stage(self, capsys):
+        from rebase.update import Action
+        assert self._run([], Action.MERGE, merge_rc=3) == 3
+        assert "✗ [2/3] Merge failed" in capsys.readouterr().err
+
+    def test_a_refused_push_after_a_rebase_is_the_failed_stage(self, capsys):
+        from rebase.update import Action
+        assert self._run([], Action.REBASE, push_rc=4) == 4
+        assert "✗ [3/3] Push failed" in capsys.readouterr().err
+
+    def test_a_refused_push_only_run_is_the_failed_stage(self, capsys):
+        assert self._run(["--push-only"], None, push_rc=4) == 4
+        assert "✗ [1/3] Push failed" in capsys.readouterr().err

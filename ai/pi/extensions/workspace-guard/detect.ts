@@ -120,7 +120,7 @@ const CHECK_TIMEOUT_MS = 10_000;
  */
 export function workspaceDocRefusal(path: string, content: string): string | null {
   const abs = resolve(path);
-  if (!/\/(plans|specs)\/(archive\/)?[^/]+\.md$/.test(abs)) return null;
+  if (!/\/(workspace\/|(plans|specs)\/(archive\/)?[^/]+\.md$)/.test(abs)) return null;
 
   const dir = nearestExistingDir(abs);
   const workspace = workspaceFor(dir);

@@ -6,17 +6,18 @@ plans init [--repo-dir DIR | --all] [--apply] [--quiet]
 
 Finds every plan and spec in the workspace of the repository `DIR` belongs to (default: the current
 directory) or, with `--all`, of every repository registered on this machine, that does not open with
-a frontmatter block, and prepends one: a `status` read from the document's own `Status:` line when it
-says `draft`, `approved`, `accepted`, `superseded` or `parked` (anything else, or no line, is `parked`),
-`branch: n/a`, and for a plan the `spec` its `Spec:` line names when that spec exists. A document in
-`plans/archive/` or `specs/archive/` is included, and there a `draft` or `approved` it claims for itself is
-`parked` instead: an archived document is not live work. `workspace.legacy` decides the values and `workspace.init` writes them.
+a frontmatter block, lacks `created:`, or has a legacy filename, and upgrades it: a missing block is
+prepended (`status` from the document's own `Status:` line when it says `draft`, `approved`, `accepted`,
+`superseded` or `parked` — anything else, or no line, is `parked` — `branch: n/a`, `created`, and for a
+plan the `spec` its `Spec:` line names when that spec exists); an existing block gets `created:` inserted
+and a legacy filename is renamed. A document in `plans/archive/` or `specs/archive/` is included, and
+there a `draft` or `approved` it claims for itself is `parked` instead: an archived document is not live
+work. `workspace.legacy` decides the values and `workspace.init` writes them.
 
 Without `--apply` it is a dry run: one line per document says what it would add and why, and nothing
 is written. With `--apply` each original is first copied under
-`<state>/workspace-backup/<repo>-<hash>/<UTC timestamp>/`, then replaced; a document that already has a
-block, valid or not, is never touched. `--quiet` prints only refusals and one summary line, and
-nothing at all when there is nothing to do.
+`<state>/workspace-backup/<repo>-<hash>/<UTC timestamp>/`, then replaced. `--quiet` prints only refusals
+and one summary line, and nothing at all when there is nothing to do.
 
 Exit codes: 0 done (including nothing to do); 1 a document was refused for its content; 2 usage error;
 75 a document could not be read, backed up or written (a later run may get past it).
@@ -84,7 +85,7 @@ def _line(result: workspace.init.Result) -> str:
 def _summary(results: list[workspace.init.Result], apply: bool, backups: list[Path]) -> list[str]:
     done = [r for r in results if r.proposal is not None and r.outcome is not workspace.init.Outcome.REFUSED]
     by = Counter((r.proposal.status.value, r.proposal.basis.value) for r in done if r.proposal)
-    lines = [f"{SCRIPT}: {len(done)} without frontmatter" + (" given a block" if apply else " would be given one")]
+    lines = [f"{SCRIPT}: {len(done)} upgraded" if apply else f"{SCRIPT}: {len(done)} would be upgraded"]
     lines += [f"  {count:>4}  {status:<10}  {basis}" for (status, basis), count in sorted(by.items())]
     paired = sum(1 for r in done if r.proposal and r.proposal.spec)
     if paired:
@@ -131,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
         lines = _summary(results, args.apply, backups)
         print("\n".join(lines[:1] if args.quiet else lines))
     elif not args.quiet:
-        print(f"{SCRIPT}: no plan or spec lacks frontmatter")
+        print(f"{SCRIPT}: no plan or spec needs upgrading")
     if any(r.retryable for r in refused):
         return ExitCode.TEMPFAIL
     return ExitCode.FAILURE if refused else ExitCode.OK

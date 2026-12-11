@@ -15,6 +15,15 @@ form, and `core.log` already drops colour off a TTY and under `NO_COLOR`.
 `label` is the phase's own (`PHASES[phase].label`) so a stage has one name
 wherever it is scheduled, logged or reported.
 
+A stage ends `failed` when its body raises, and also when a body that returned a
+status instead of raising records it: `with stage(...) as st: rc = st.result(run())`.
+The same verdict is on the span's end event, so `otto-log show <invocation>`
+replays it. `Stages` numbers a command's stages in the order they start, so a
+stage the run does not need takes no index and the last index can fall short of
+`total`. `pr batch status` serves the stage each running step is in, read back
+with `open_stage` (`batch.step_stages`). Colour is dropped off a TTY and when
+`NO_COLOR` is set to a non-empty value.
+
 ceiling: stdlib lines, no progress library. Upgrade trigger: live TTY redraw is
 wanted, in which case adopt `rich` behind `stage` and keep `stage_line` for the
 replay. The span fields (name, duration, `data`) are named so an OpenTelemetry
@@ -33,7 +42,7 @@ from enum import StrEnum
 
 import core.log
 import core.suite_watch
-from core.trail import NS_PER_MS, EventType, Trail, tspan
+from core.trail import NS_PER_MS, EventType, SpanOutcome, Trail, tspan
 
 # The key a stage's index and total ride under in a span's `data`.
 STAGE_KEY = "stage"
@@ -69,23 +78,31 @@ def stage_line(
 @contextmanager
 def stage(
     label: str, index: int, total: int, *, trail: Trail | None = None,
-) -> Iterator[None]:
+) -> Iterator[SpanOutcome]:
     """Announce a stage, run the body inside its span, then report the outcome.
 
     A body that raises is reported `failed` and re-raises: the stage never
-    swallows an error, it only says which stage it happened in.
+    swallows an error, it only says which stage it happened in. A body that
+    finishes with a non-zero status has not raised, so it takes the yielded
+    outcome and wraps the call: `with stage(...) as st: rc = st.result(run())`
+    reports `failed` for a non-zero `rc` and `done` for zero, and the trail's end
+    event carries the same verdict.
     """
     core.log.info(stage_line(label, index, total, StageState.RUNNING))
     start_ns = time.monotonic_ns()
     data = {STAGE_KEY: {"index": index, "total": total}}
+    outcome = SpanOutcome()
     try:
-        with tspan(trail, label, data=data):
-            yield
+        with tspan(trail, label, data=data, outcome=outcome):
+            yield outcome
     except BaseException:
         elapsed_ms = (time.monotonic_ns() - start_ns) // NS_PER_MS
         core.log.error(stage_line(label, index, total, StageState.FAILED, elapsed_ms))
         raise
     elapsed_ms = (time.monotonic_ns() - start_ns) // NS_PER_MS
+    if outcome.failed:
+        core.log.error(stage_line(label, index, total, StageState.FAILED, elapsed_ms))
+        return
     core.log.ok(stage_line(label, index, total, StageState.DONE, elapsed_ms))
 
 
@@ -153,5 +170,6 @@ class Stages:
         self._started = 0
 
     def stage(self, label: str):
+        """The next stage, as a context manager yielding its `SpanOutcome`."""
         self._started += 1
         return stage(label, self._started, self._total, trail=self._trail)

@@ -65,9 +65,9 @@ def test_version_names_plans():
 
 
 def test_a_command_receives_the_rest_of_the_arguments_and_its_own_exit_code():
-    ok = run("check", "--workspace", "/repo/workspace", "--path", "/repo/workspace/plans/2026-01-01-x.md",
-             stdin="---\nstatus: draft\nbranch: n/a\n---\n\n# T\n")
-    refused = run("check", "--workspace", "/repo/workspace", "--path", "/repo/workspace/plans/2026-01-01-x.md",
+    ok = run("check", "--workspace", "/repo/workspace", "--path", "/repo/workspace/plans/x.md",
+             stdin="---\nstatus: draft\nbranch: n/a\ncreated: 2026-01-01\n---\n\n# T\n")
+    refused = run("check", "--workspace", "/repo/workspace", "--path", "/repo/workspace/plans/x.md",
                   stdin="# no frontmatter\n")
     assert (ok.returncode, ok.stderr) == (0, "")
     assert refused.returncode == 4

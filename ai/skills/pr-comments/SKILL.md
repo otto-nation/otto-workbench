@@ -476,7 +476,7 @@ the PR author's name.
 If the user wants changes to a reply first, edit and post it manually (below),
 then run `--finish --post` for the rest.
 
-For manual replies to `needs_human` threads, write the body to a file, show it to
+For manual replies to `needs_human` threads, write the body to a file under `/tmp/workbench/` (never in `<container>/workspace`), show it to
 the user, and publish it with `--reply --post`:
 
 ```bash

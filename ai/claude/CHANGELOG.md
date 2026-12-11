@@ -1,5 +1,52 @@
 # Changelog
 
+## [3.0.0](https://github.com/otto-nation/otto-workbench/compare/otto-ai-tools-v2.0.0...otto-ai-tools-v3.0.0) (2026-12-11)
+
+
+### ⚠ BREAKING CHANGES
+
+* **workspace:** the commands workspace-list, workspace-doc-set, workspace-doc-init, workspace-doc-archive and workspace-doc-check no longer exist; use plans list, plans set, plans init, plans archive and plans check with the same flags. A Plans panel loaded before otto-workbench sync reports the machine as outdated until it reloads.
+* **mcp:** the single MCP tool `pr` (command enum) is replaced by one `pr_<subcommand>` tool per subcommand; clients calling `pr` must switch
+* **pr:** remove the pr rebase subcommand and the pr-rebase script; use pr update (with --fix, --push-only, --abort) instead.
+
+### Features
+
+* **agents:** implement architecture discovery and narrative storage ([#2148](https://github.com/otto-nation/otto-workbench/issues/2148)) ([17394d8](https://github.com/otto-nation/otto-workbench/commit/17394d884ecf0ebe4ea02c8a98f44289e4aceecc))
+* **ai:** add a standup skill for org-wide PR inventory ([#2185](https://github.com/otto-nation/otto-workbench/issues/2185)) ([ca69fa8](https://github.com/otto-nation/otto-workbench/commit/ca69fa8de2d270c7f6b72e4b8ee24858996bb4c4))
+* **ai:** add session-postmortem skill ([#2201](https://github.com/otto-nation/otto-workbench/issues/2201)) ([d19863f](https://github.com/otto-nation/otto-workbench/commit/d19863fc227d79243e069223b72084799c2d22b6))
+* **ai:** prototype skill and mocks command for workspace mocks ([#2341](https://github.com/otto-nation/otto-workbench/issues/2341)) ([274a6f6](https://github.com/otto-nation/otto-workbench/commit/274a6f697657659e2cdfea13cb30a5192596f5fe))
+* **architecture:** support private and committed modes ([#2256](https://github.com/otto-nation/otto-workbench/issues/2256)) ([4b44ce8](https://github.com/otto-nation/otto-workbench/commit/4b44ce85ab43c6b7b280103e285be6e62ac4f130))
+* block foreground pr/review in interactive sessions ([#2317](https://github.com/otto-nation/otto-workbench/issues/2317)) ([8b70d80](https://github.com/otto-nation/otto-workbench/commit/8b70d8093c102dc263fd4ab4547589fc8ecf7a3f))
+* **claude:** block a Stop that offers a PR instead of opening it ([#2196](https://github.com/otto-nation/otto-workbench/issues/2196)) ([176b768](https://github.com/otto-nation/otto-workbench/commit/176b7684c3d83be46023f0a2577ad1775aa495dc))
+* **host-load:** diagnose loaded herdr hosts from host-health ([#2209](https://github.com/otto-nation/otto-workbench/issues/2209)) ([d00ce72](https://github.com/otto-nation/otto-workbench/commit/d00ce72ad204369ff3f9522f1522eeb66f7cc526))
+* **mcp:** one tool per pr subcommand with its own flags ([#2311](https://github.com/otto-nation/otto-workbench/issues/2311)) ([e7bd114](https://github.com/otto-nation/otto-workbench/commit/e7bd1140b864d4a63b6875478ff241915b9f6961))
+* **pi-sessions:** add pi session briefs and the herdr Sessions panel ([#2131](https://github.com/otto-nation/otto-workbench/issues/2131)) ([26f2860](https://github.com/otto-nation/otto-workbench/commit/26f2860ebdacd704aababe5d14e9afad0d9a87e4))
+* **plans:** enforce &lt;slug&gt;.md naming, created date, and multi-PR support ([#2339](https://github.com/otto-nation/otto-workbench/issues/2339)) ([1612a76](https://github.com/otto-nation/otto-workbench/commit/1612a76cbec1abd030baa17cb0bf370e785ea42b))
+* **pr:** fold pr rebase into pr update ([#2285](https://github.com/otto-nation/otto-workbench/issues/2285)) ([f3708af](https://github.com/otto-nation/otto-workbench/commit/f3708afdb86c09932052bca912614ebc028ec149))
+* **queue:** dedupe agent launches, light board, scoped create slots ([#2306](https://github.com/otto-nation/otto-workbench/issues/2306)) ([77320f8](https://github.com/otto-nation/otto-workbench/commit/77320f847e78b76c2b5015132611a0881af10e8a)), closes [#1999](https://github.com/otto-nation/otto-workbench/issues/1999) [#2292](https://github.com/otto-nation/otto-workbench/issues/2292)
+* **skills:** choose rebase vs merge-main when updating a branch ([#2238](https://github.com/otto-nation/otto-workbench/issues/2238)) ([7169cdb](https://github.com/otto-nation/otto-workbench/commit/7169cdbfacaed89fb37cf070a47d391e4b431fdc))
+* **workspace:** archive/ is part of the plan and spec contract ([#2313](https://github.com/otto-nation/otto-workbench/issues/2313)) ([e7040ee](https://github.com/otto-nation/otto-workbench/commit/e7040ee7c06ef3f664597ed03792de8c7e0c6316))
+* **workspace:** frontmatter contract for plans and specs ([#2269](https://github.com/otto-nation/otto-workbench/issues/2269)) ([36e19fa](https://github.com/otto-nation/otto-workbench/commit/36e19fa5a8cc2cafc453449274652b11ce67f582))
+* **workspace:** give legacy plans and specs frontmatter, with a migration ([#2309](https://github.com/otto-nation/otto-workbench/issues/2309)) ([d2465b9](https://github.com/otto-nation/otto-workbench/commit/d2465b906d217e8c0ab9c99b896c08ea07b22192))
+* **workspace:** one plans command replaces the workspace commands ([#2320](https://github.com/otto-nation/otto-workbench/issues/2320)) ([b24cd95](https://github.com/otto-nation/otto-workbench/commit/b24cd95e2d125b9f995a35854da601a0169da15a))
+* **workspace:** workspace-doc-set moves a branch's plan and spec to a new status and PR ([#2277](https://github.com/otto-nation/otto-workbench/issues/2277)) ([7b40444](https://github.com/otto-nation/otto-workbench/commit/7b4044428f254ef295efdb1a360e3f894ab81f48))
+* **workspace:** workspace-list reads plans and specs with metadata ([#2270](https://github.com/otto-nation/otto-workbench/issues/2270)) ([b249d90](https://github.com/otto-nation/otto-workbench/commit/b249d906ff31e682eaf905ae736f62814f4acab5))
+
+
+### Bug Fixes
+
+* **ai:** write retro and promote reports to the data root ([#2212](https://github.com/otto-nation/otto-workbench/issues/2212)) ([7810301](https://github.com/otto-nation/otto-workbench/commit/7810301e4bd53452f8d321328639f38494c12f28))
+* **claude:** enable the superpowers plugin the rules say is installed ([#2300](https://github.com/otto-nation/otto-workbench/issues/2300)) ([8467eb0](https://github.com/otto-nation/otto-workbench/commit/8467eb06dcd49674f088d8827560bd983b51654b))
+* **claude:** merge enabledPlugins per plugin on sync ([#2304](https://github.com/otto-nation/otto-workbench/issues/2304)) ([3133297](https://github.com/otto-nation/otto-workbench/commit/31332972f636b4abc38dffbbaad338444b1ca15d))
+* **memory:** key authored memory by hosted origin ([#2204](https://github.com/otto-nation/otto-workbench/issues/2204)) ([eba0071](https://github.com/otto-nation/otto-workbench/commit/eba0071c516a44a44d153b7e9042d48676b469cc))
+
+
+### Code Refactoring
+
+* **ai:** move agent protocols to ai/agents ([#2182](https://github.com/otto-nation/otto-workbench/issues/2182)) ([6071c5e](https://github.com/otto-nation/otto-workbench/commit/6071c5e8242faace2d2d2d71e0169a712263b339))
+* **ai:** rename mocks to prototypes; prototypes frontmatter field ([#2343](https://github.com/otto-nation/otto-workbench/issues/2343)) ([d050aba](https://github.com/otto-nation/otto-workbench/commit/d050aba9418d150aa08875173f32bdbf8aee967a))
+* **rules:** load procedural rules on demand as skills ([#2174](https://github.com/otto-nation/otto-workbench/issues/2174)) ([da38b5e](https://github.com/otto-nation/otto-workbench/commit/da38b5ecb1840a083181cca76face362c4868b62))
+
 ## [2.0.0](https://github.com/otto-nation/otto-workbench/compare/otto-ai-tools-v1.42.0...otto-ai-tools-v2.0.0) (2026-11-17)
 
 

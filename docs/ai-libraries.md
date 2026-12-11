@@ -4357,13 +4357,20 @@ moved is what makes supersession visible, but on its own it describes every
 long-lived branch, and acting on it would fire on the healthy case.
 
 It is a preflight, not an investigation — the symbol scan stops at the first ten
-definitions and only the first two flagged symbols are searched for on GitHub, so
-a clean branch costs two local git commands and no network call at all. The
-verdict is cached in the state file against the HEAD *and* base SHAs it was
-computed from, so the next command on the same branch reuses it rather than
-repeating the search; a moved base invalidates it just as a moved HEAD does,
-because there is nothing to re-add until the default branch deletes it — a
-branch whose own HEAD never moves becomes superseded the moment `main` does.
+definitions and only the first two flagged symbols are searched for on GitHub.
+A clean branch is answered from the three-dot diff plus per-path blob and
+history reads; a whole-tree `git grep` runs only for symbols that used to live
+in the path they are being added to. The verdict is cached in the state file
+against the HEAD *and* base SHAs it was computed from, so the next command on
+the same branch reuses it rather than repeating the search; a moved base
+invalidates it just as a moved HEAD does. An incomplete run — a timed-out or
+failed git command — is not cached, so a transient error cannot hold publishing
+on the next invocation.
+
+A timeout or git error is never a domain answer. `git grep` exits 0 on a match,
+1 on no match, and anything else (`>= 2`, timeout 124, a signal) means the
+check did not finish; that degrades to "no re-add signal" with a warning,
+never to "symbol absent".
 
 This module answers the question; it does not decide what to do about it. The
 two are separated because the callers legitimately differ. `pr comments` has
@@ -7686,13 +7693,13 @@ actually predicts the right answer is **what bounds the cost**:
 | Tier | For | Why |
 |---|---|---|
 | `QUICK` | A session hook reading one file | Should answer instantly; a breach is a wedged process, never real work. |
-| `LOCAL` | Flat-cost local reads — `rev-parse`, `merge-base`, `log`, `grep`, `diff`, a `yq` parse | Scales with neither history nor tree size in any way that approaches the bound. |
+| `LOCAL` | Flat-cost local reads — `rev-parse`, `merge-base`, `log`, `diff`, a `yq` parse | Scales with neither history nor tree size in any way that approaches the bound. |
 | `NETWORK` | One round trip — a single `gh api` call, a tracker CLI, an HTTP request | Bounded by latency, not payload, so a breach means the far end stopped answering. |
 | `LAUNCH` | Starting a heavyweight local process — a Node program that loads its extensions before it answers (`pi --list-models`, `pi --version`), or a short script that starts several interpreters (`mise hook-env` restore) | Flat cost, but the cost is process start-up, which a loaded machine stretches several-fold; a breach still means a hang. |
 | `TRANSFER` | Data-proportional over a socket — `fetch`, `gh api --paginate` | As large as the history or the result set, but a socket can stall in a way waiting will not fix. |
 | `REFRESH` | A package or self-update that downloads and installs (`pi update`) | Bounded to catch a stall, not to size the work — git fetch and npm install can hang on a dead socket. |
 | `SYNC` | A whole `otto-workbench sync` run by an unattended scheduler | The sum of the bounded refreshes it contains, so a healthy sync is never cut short and a hung one still ends. |
-| `UNBOUNDED` | `worktree add`, `commit`, `push`, `rebase`, `checkout`, `stash`, `add`, `status`, `merge` | A bound would be wrong, not merely large. |
+| `UNBOUNDED` | `worktree add`, `commit`, `push`, `rebase`, `checkout`, `stash`, `add`, `status`, `merge`, `grep` | A bound would be wrong, not merely large. |
 
 For QUICK, LOCAL, NETWORK and LAUNCH the cost is the same whatever the
 repository holds, so a breach means something is genuinely wrong — a hang, a
@@ -8600,7 +8607,7 @@ used once belongs at its call site, spelled out with `run`.
 |---|---|
 | `run(*args, cwd=, config=, input_text=)` | The full `CmdResult`. Never raises on a non-zero exit — `diff --quiet`, `cat-file -e` and `rev-parse --verify` all answer a question with theirs. `input_text` is the child's stdin (`git update-ref --stdin`). |
 | `out(*args, default="")` | Stripped stdout, or `default` when git exited non-zero. |
-| `ok(*args)` | Whether git exited cleanly, for the subcommands that answer a question that way. |
+| `ok(*args)` | Whether git exited zero. Callers that need a 3-way exit (`grep` 0/1 vs timeout/`>= 2`, `merge-base` 0/1 vs error) must use `run` and read `returncode` — `ok` collapses every non-zero into `False`. |
 | `lines(*args)` | Stdout split into non-empty lines. |
 | `same_commit(a, b, cwd=)` | Whether two strings name one commit (full vs abbrev included). |
 | `worktree_blob(path, cwd=)` | The object id a working-tree path hashes to, or "" if absent. |
@@ -8615,12 +8622,12 @@ since a site free to pick eight is a site free to disagree with the rest.
 
 There is no `timeout` parameter. The bound follows from the subcommand the same
 way `core.quotePath` does — `fetch` takes `TRANSFER`, the subcommands that write
-the tree or run somebody's hooks run `UNBOUNDED`, and everything else is a
-flat-cost metadata read at `LOCAL` — so the knowledge lives with the client that
-owns it rather than at every call site, one of which used to pass a number of
-its own. Where a single subcommand spans both classes the second argv word
-decides: `checkout --theirs <file>` and `stash drop` are named exceptions to the
-tier their subcommand otherwise takes.
+the tree, scan it (`grep`, `status`), or run somebody's hooks run `UNBOUNDED`,
+and everything else is a flat-cost metadata read at `LOCAL` — so the knowledge
+lives with the client that owns it rather than at every call site, one of which
+used to pass a number of its own. Where a single subcommand spans both classes
+the second argv word decides: `checkout --theirs <file>` and `stash drop` are
+named exceptions to the tier their subcommand otherwise takes.
 
 `config={"key": "value"}` becomes `-c key=value` ahead of the subcommand.
 `diff`, `ls-files` and `status` get `core.quotePath=false` by default: git
@@ -8656,11 +8663,13 @@ loudly.
 `out` returning `default` on a non-zero exit is the one place here that
 discards a failure, and it is deliberate: it is what the wrappers it replaces
 already did, because most of these reads are questions with a reasonable
-"don't know" answer. When the exit code or stderr matters — and for a write it
-always does — call `run` and read the `CmdResult`. A yes/no read whose caller
-gates destructive or discarding work on the answer belongs in that second group
-too: through `out` its "don't know" is spelled the same way as its "no", which
-is how `is_dirty` used to report a killed `status` as a clean tree.
+"don't know" answer. `ok` is the same collapse on a boolean: a `grep` timeout
+and a genuine no-match both read as `False`. When the exit code or stderr
+matters — and for a write it always does — call `run` and read the `CmdResult`.
+A yes/no read whose caller gates destructive or discarding work on the answer
+belongs in that second group too: through `out` its "don't know" is spelled the
+same way as its "no", which is how `is_dirty` used to report a killed `status`
+as a clean tree.
 
 Writes are not modelled beyond `run`. Committing and pushing gets an owner of
 its own, with the publishing gate over it, rather than a convenience wrapper

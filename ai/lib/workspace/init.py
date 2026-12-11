@@ -170,6 +170,14 @@ def _upgrade_existing_block(
     return bom + "".join(lines), proposal
 
 
+def _collision_result(doc: workspace.listing.Doc, current_name: str, target_name: str) -> Result | None:
+    if core.workspace_docs.check_name(current_name) is None or target_name != current_name:
+        return None
+    wanted, _ = core.workspace_docs.normalize_name(current_name)
+    return Result(doc.repo, doc.kind, doc.path, Outcome.REFUSED, None,
+                  f"cannot rename: {wanted} is already taken", False)
+
+
 def _one(doc: workspace.listing.Doc, target_name: str, specs: frozenset[str],
          spec_targets: dict[str, str], backup_dir: Path | None) -> Result | None:
     path = Path(doc.path)
@@ -186,14 +194,8 @@ def _one(doc: workspace.listing.Doc, target_name: str, specs: frozenset[str],
     text = raw.decode("utf-8", errors="replace")
     created = _created_for(path.name, doc.mtime)
     lacks = core.workspace_docs.lacks_frontmatter(text)
-    def _collision() -> Result | None:
-        if core.workspace_docs.check_name(path.name) is None or target_name != path.name:
-            return None
-        wanted, _ = core.workspace_docs.normalize_name(path.name)
-        return Result(doc.repo, doc.kind, doc.path, Outcome.REFUSED, None,
-                      f"cannot rename: {wanted} is already taken", False)
     if not lacks and core.workspace_docs.parse(doc.kind, text, name=path.name).ok and target_name == path.name:
-        return _collision()
+        return _collision_result(doc, path.name, target_name)
     proposal: workspace.legacy.Proposal | None = None
     if lacks:
         proposal = workspace.legacy.propose(doc.kind, text, specs, doc.archived)
@@ -210,15 +212,13 @@ def _one(doc: workspace.listing.Doc, target_name: str, specs: frozenset[str],
             return None
         new, proposal = upgraded
         if new == original and target_name == path.name:
-            return _collision()
+            return _collision_result(doc, path.name, target_name)
     problems = core.workspace_docs.parse(doc.kind, new, name=target_name).problems
     if problems:
-        if not lacks:
-            if core.workspace_docs.check_name(path.name) is not None:
-                return Result(doc.repo, doc.kind, doc.path, Outcome.REFUSED, proposal,
-                              "; ".join(p.message for p in problems), False)
+        if not lacks and core.workspace_docs.check_name(path.name) is None:
             return None
-        return result(Outcome.REFUSED, proposal, "; ".join(p.message for p in problems))
+        return Result(doc.repo, doc.kind, doc.path, Outcome.REFUSED, proposal,
+                      "; ".join(p.message for p in problems), False)
     if backup_dir is None:
         return result(Outcome.WOULD_ADD, proposal)
     home = backup_dir / doc.kind.value

@@ -50,7 +50,7 @@ _run_migration() {
   _run_migration "$CONTAINER/main"
 
   [ "$status" -eq 0 ]
-  [[ "$output" == "INFO plans init: 1 without frontmatter given a block" ]]
+  [[ "$output" == "INFO plans init: 1 upgraded" ]]
   [ "$(head -5 "$CONTAINER/workspace/plans/archive/old.md")" = $'---\nstatus: parked\nbranch: n/a\ncreated: 2026-01-01\n---' ]
   saved=("$STATE"/workspace-backup/container-*/*/plans/archive/2026-01-01-old.md)
   [ "$(cat "${saved[0]}")" = $'# Old\n\nStatus: approved' ]

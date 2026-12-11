@@ -32,8 +32,9 @@ def closed(number: int) -> PullSummary:
     return PullSummary(number, PullState.CLOSED, BRANCH, "main", "2026-12-01T10:00:00Z", None)
 
 
-def meta(status: Status = Status.DRAFT, pr: str | None = None, created: str = DAY) -> DocMeta:
-    return DocMeta(status=status, branch=BRANCH, created=created, pr=pr)
+def meta(status: Status = Status.DRAFT, pr: str | None = None, created: str = DAY,
+         branch: str = BRANCH) -> DocMeta:
+    return DocMeta(status=status, branch=branch, created=created, pr=pr)
 
 
 def ruling(pulls, *, status=Status.DRAFT, pr=None, date=DAY, truncated=False):
@@ -148,3 +149,20 @@ def test_two_or_more_open_or_merged_pull_requests_are_ambiguous(pulls):
 
 def test_a_full_page_with_no_recorded_pr_is_ambiguous_even_for_one_open_pr():
     assert ruling([opened(1)], truncated=True).verdict is Verdict.AMBIGUOUS
+
+
+def test_multi_branch_document_does_not_ship_until_every_branch_has_a_merged_pr():
+    branches = "feat/a, feat/b"
+    a = PullSummary(7, PullState.MERGED, "feat/a", "main", "2026-12-01T10:00:00Z", "2026-12-09" + NOON)
+    b = PullSummary(8, PullState.MERGED, "feat/b", "main", "2026-12-01T10:00:00Z", "2026-12-09" + NOON)
+    closed_b = PullSummary(8, PullState.CLOSED, "feat/b", "main", "2026-12-01T10:00:00Z", None)
+    one_recorded = decide(meta(Status.IN_PROGRESS, pr="7", branch=branches), DAY, (a,), False, "main")
+    assert (one_recorded.verdict, one_recorded.edit) == (Verdict.AMBIGUOUS, None)
+    closed_second = decide(meta(Status.IN_PROGRESS, pr="7", branch=branches), DAY, (a, closed_b), False, "main")
+    assert (closed_second.verdict, closed_second.edit) == (Verdict.AMBIGUOUS, None)
+    one_unrecorded = decide(meta(Status.DRAFT, branch=branches), DAY, (a,), False, "main")
+    assert (one_unrecorded.verdict, one_unrecorded.edit) == (Verdict.AMBIGUOUS, None)
+    both = decide(meta(Status.IN_PROGRESS, pr="7, 8", branch=branches), DAY, (a, b), False, "main")
+    assert both.verdict is Verdict.SHIPPED
+    both_unrecorded = decide(meta(Status.DRAFT, branch=branches), DAY, (a, b), False, "main")
+    assert both_unrecorded.verdict is Verdict.SHIPPED

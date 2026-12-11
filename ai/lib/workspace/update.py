@@ -189,6 +189,16 @@ def _rewritten(text: str, edit: Edit, meta: core.workspace_docs.DocMeta) -> str:
     return "".join(lines)
 
 
+def _link_and_unlink(tmp_path: Path, path: Path, dest: Path) -> None:
+    os.link(tmp_path, dest)
+    tmp_path.unlink()
+    try:
+        path.unlink()
+    except OSError:
+        dest.unlink()
+        raise
+
+
 def replace_text(path: Path, text: str, dest: Path | None = None, mtime: int | float | None = None) -> None:
     """Write *text* over *path* (or *dest*) through a sibling temp file, keeping the file's mode."""
     dest = path if dest is None else dest
@@ -201,13 +211,7 @@ def replace_text(path: Path, text: str, dest: Path | None = None, mtime: int | f
         if mtime is not None:
             os.utime(tmp, (mtime, mtime))
         if dest != path:
-            os.link(tmp, dest)
-            tmp_path.unlink()
-            try:
-                path.unlink()
-            except OSError:
-                dest.unlink()
-                raise
+            _link_and_unlink(tmp_path, path, dest)
         else:
             core.serde.replace_file(tmp_path, path)
     except BaseException:

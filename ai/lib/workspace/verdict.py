@@ -91,6 +91,13 @@ def _ship(pull: PullSummary, pr: int | None) -> Decision:
                     workspace.update.Edit(status=Status.SHIPPED, pr=pr))
 
 
+def _all_branches_covered(meta: core.workspace_docs.DocMeta, pulls: list[PullSummary]) -> bool:
+    if len(meta.branches) <= 1:
+        return True
+    covered = {p.head_ref for p in pulls}
+    return all(b in covered for b in meta.branches)
+
+
 def _recorded(meta: core.workspace_docs.DocMeta, numbers: list[int], pulls: tuple[PullSummary, ...],
               truncated: bool, default_base: str) -> Decision:
     by_number = {p.number: p for p in pulls}
@@ -119,10 +126,8 @@ def _recorded(meta: core.workspace_docs.DocMeta, numbers: list[int], pulls: tupl
         return Decision(Verdict.AMBIGUOUS, f"#{wrong_base.number} merged into {wrong_base.base_ref}, not {default_base}")
     if others:
         return Decision(Verdict.AMBIGUOUS, f"#{mine[0].number} merged but #{others[0]} is open on the branch")
-    if len(meta.branches) > 1:
-        covered = {p.head_ref for p in mine}
-        if any(b not in covered for b in meta.branches):
-            return Decision(Verdict.AMBIGUOUS, "not every listed branch has a merged PR")
+    if not _all_branches_covered(meta, mine):
+        return Decision(Verdict.AMBIGUOUS, "not every listed branch has a merged PR")
     if len(mine) == 1:
         return _ship(mine[0], None)
     label = ", ".join(f"#{p.number}" for p in mine)
@@ -154,14 +159,11 @@ def _unrecorded(meta: core.workspace_docs.DocMeta, pulls: tuple[PullSummary, ...
         return Decision(Verdict.IN_PROGRESS, f"#{opened[0].number} is open",
                         workspace.update.Edit(status=Status.IN_PROGRESS, pr=opened[0].number))
     if len(merged) == 1 and not opened:
-        if len(meta.branches) > 1:
-            covered = {p.head_ref for p in merged}
-            if any(b not in covered for b in meta.branches):
-                return Decision(Verdict.AMBIGUOUS, "not every listed branch has a merged PR")
+        if not _all_branches_covered(meta, merged):
+            return Decision(Verdict.AMBIGUOUS, "not every listed branch has a merged PR")
         return _ship_unrecorded(merged[0], doc_date, default_base)
     if not opened and merged and len(meta.branches) > 1:
-        covered = {p.head_ref for p in merged}
-        if any(b not in covered for b in meta.branches):
+        if not _all_branches_covered(meta, merged):
             return Decision(Verdict.AMBIGUOUS, "not every listed branch has a merged PR")
         label = ", ".join(f"#{p.number}" for p in merged)
         prs = ", ".join(str(p.number) for p in merged)

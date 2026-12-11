@@ -86,8 +86,10 @@ def _line(row: pi_sessions.listing.SessionRow) -> str:
 
 def _list(args: argparse.Namespace) -> int:
     now = time.time()
-    rows = pi_sessions.listing.list_sessions(_root(), now=now, since_days=args.since,
-                                             live=pi_sessions.live.running(now), include_all=args.all)
+    root = _root()
+    rows = pi_sessions.listing.list_sessions(root, now=now, since_days=args.since,
+                                             live=pi_sessions.live.running(now, root=root),
+                                             include_all=args.all)
     rows += pi_sessions.listing.list_claude(_claude_root(), now=now, since_days=args.since,
                                             live=pi_sessions.claude.running(_claude_root(), now),
                                             include_all=args.all)
@@ -104,7 +106,8 @@ def _list(args: argparse.Namespace) -> int:
 
 def _show(args: argparse.Namespace) -> int:
     now = time.time()
-    row = (pi_sessions.listing.show(_root(), args.id, live=pi_sessions.live.running(now))
+    root = _root()
+    row = (pi_sessions.listing.show(root, args.id, live=pi_sessions.live.running(now, root=root))
            or pi_sessions.listing.show_claude(_claude_root(), args.id,
                                               live=pi_sessions.claude.running(_claude_root(), now)))
     if row is None:
@@ -145,9 +148,10 @@ def _live(args: argparse.Namespace) -> int:
 
 
 def _close(args: argparse.Namespace) -> int:
-    path = pi_sessions.session_file.find_session(_root(), args.id)
-    marker = pi_sessions.live.marker_for(str(path)) if path else None
-    if marker is not None and pi_sessions.live.close(marker):
+    root = _root()
+    path = pi_sessions.session_file.find_session(root, args.id)
+    alive = pi_sessions.live.running(time.time(), root=root).get(str(path)) if path else None
+    if alive is not None and pi_sessions.live.close(alive.pid):
         return 0
     if not pi_sessions.claude.close(_claude_root(), args.id):
         print(f"{SCRIPT}: {args.id} is not running here", file=sys.stderr)

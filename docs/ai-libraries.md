@@ -9092,21 +9092,24 @@ it is live, titled by a person, or recent and titled (every recent one with
 
 ### pi_sessions/live.py
 
-Which pi sessions are running here: markers the session-brief extension writes, read back.
+Which pi sessions are running here: markers from session-brief and unmarkered process matching.
 
 A marker is ``<state>/pi-sessions/live/<pid>.json`` holding a ``Marker``: the
 pid, session id and file, cwd, herdr terminal, and when it started.
 ``record(pid, session_file, header, env)`` writes it and, in a herdr terminal
 (``HC_TERMINAL_ID``), labels that terminal ``otto.session=<id>`` — the label the
 herdr mods find a live session's terminal by. ``clear(pid)`` removes it;
-``markers()`` lists them by pid; ``marker_for(session_file)`` finds one.
-``state(marker, now)`` asks ``ps`` for the pid's RSS and command name and returns
-a ``Live`` — RSS in MB, idle seconds as *now* minus the session file's mtime
-(pi appends every message), the terminal — or None when the pid is gone or is
-not ``pi``. ``running(now)`` is every live marker keyed by session file.
+``markers()`` lists them by pid. ``pi_processes()`` reads every running ``pi``
+from one ``ps`` call; ``proc_cwds(pids)`` reads their working directories from
+``/proc`` or one ``lsof`` call; ``match_unmarkered(procs, cwds, candidates)``
+pairs an unmarkered ``pi`` (started before ``session-brief`` loaded) with a
+session file in the same cwd started within ``PROC_MATCH_S`` seconds.
+``running(now, root=)`` returns every live session keyed by session file as a
+``Live`` — RSS in MB, idle seconds as *now* minus the session file's mtime, the
+terminal, and ``marked`` (False when matched without a marker).
 ``Live.close_candidate`` is idle over ``CLOSE_IDLE_S`` (16 h) and RSS over
-``CLOSE_RSS_MB`` (200 MB). ``close(marker)`` sends SIGTERM to a live pi, whose
-session_shutdown handlers run before it exits; the session file stays.
+``CLOSE_RSS_MB`` (200 MB). ``close(pid)`` sends SIGTERM to a live pi after
+re-checking its command name; the session file stays.
 
 ### pi_sessions/repo.py
 

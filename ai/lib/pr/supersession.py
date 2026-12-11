@@ -324,6 +324,39 @@ def _last_touch_in_base(
     return lines[0] if lines else ""
 
 
+def _blob_at(
+    cache: dict[str, str | None], wt_path: Path, base: str, path: str,
+) -> str | None:
+    """`<base>:<path>` contents, cached. None if the path is missing there."""
+    if path not in cache:
+        cache[path] = git.client.blob(base, path, cwd=wt_path)
+    return cache[path]
+
+
+def _skip_missing_path(
+    cache: dict[str, bool | None],
+    blob: str | None,
+    wt_path: Path,
+    base: str,
+    path: str,
+    trail: Trail | None,
+) -> bool | None:
+    """True when `path` never existed on `base`; None if that check failed.
+
+    A missing blob is either a brand-new file (skip) or a deletion (keep).
+    A present blob is never skipped here — the caller already handled
+    "symbol still in the blob".
+    """
+    if blob is not None:
+        return False
+    if path not in cache:
+        cache[path] = _path_existed_in_base(wt_path, base, path, trail)
+    existed = cache[path]
+    if existed is None:
+        return None
+    return not existed
+
+
 def _find_removed_from_path(
     wt_path: Path,
     base: str,
@@ -340,24 +373,17 @@ def _find_removed_from_path(
     suspects: list[_RemovedCandidate] = []
     complete = True
     for symbol in candidates:
-        if symbol.path not in blob_cache:
-            blob_cache[symbol.path] = git.client.blob(
-                base, symbol.path, cwd=wt_path,
-            )
-        blob = blob_cache[symbol.path]
+        blob = _blob_at(blob_cache, wt_path, base, symbol.path)
         if blob is not None and symbol.name in blob:
             continue
-        if blob is None:
-            if symbol.path not in existed_cache:
-                existed_cache[symbol.path] = _path_existed_in_base(
-                    wt_path, base, symbol.path, trail,
-                )
-            existed = existed_cache[symbol.path]
-            if existed is None:
-                complete = False
-                continue
-            if not existed:
-                continue
+        skip = _skip_missing_path(
+            existed_cache, blob, wt_path, base, symbol.path, trail,
+        )
+        if skip is None:
+            complete = False
+            continue
+        if skip:
+            continue
         removed_in = _last_touch_in_base(
             wt_path, base, symbol.name, symbol.path, trail,
         )

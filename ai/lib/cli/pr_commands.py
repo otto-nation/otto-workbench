@@ -419,8 +419,8 @@ def cmd_fix(argv: list[str], ctx: pr.context.ResolvedContext, *,
         # re-derive one: without a target it resolves the worktree's current
         # branch, which is not always the one this run locked, and the two
         # then take separate locks on one checkout.
-        with stages.stage("Review"):
-            rc = _run_pass(
+        with stages.stage("Review") as st:
+            rc = st.result(_run_pass(
                 "review", ["--self", "--fix", "--repo-dir", str(wt)] + list(argv), ctx,
                 original_pr=_kw.get("original_pr"),
                 original_branch=_kw.get("original_branch"),
@@ -428,7 +428,7 @@ def cmd_fix(argv: list[str], ctx: pr.context.ResolvedContext, *,
                 # This process already has the handler `pr` installed; see
                 # `cli.review_entry.main`.
                 install_signal_handler=False,
-            )
+            ))
         if rc == pr.supersession.EXIT_SUPERSEDED:
             # Every remaining pass acts on the same branch, so a refusal that
             # says "this branch may not be worth working on" answers for all of
@@ -458,8 +458,8 @@ def cmd_fix(argv: list[str], ctx: pr.context.ResolvedContext, *,
         # the work about to be done.
         core.log.info(f"Fixing {ci_fixable} CI failure(s)..." if ci_fixable > 0
                  else "Checking CI...")
-        with stages.stage("CI"):
-            rc = _run_pass(
+        with stages.stage("CI") as st:
+            rc = st.result(_run_pass(
                 "ci", ["--fix"] + list(argv), ctx,
                 original_pr=_kw.get("original_pr"),
                 original_branch=_kw.get("original_branch"),
@@ -467,7 +467,7 @@ def cmd_fix(argv: list[str], ctx: pr.context.ResolvedContext, *,
                 # This process already has the handler `pr` installed; see
                 # `cli.ci_check.main`.
                 install_signal_handler=False,
-            )
+            ))
         if rc != 0:
             exit_code = 1
 
@@ -494,11 +494,11 @@ def cmd_fix(argv: list[str], ctx: pr.context.ResolvedContext, *,
     # its commits and post its replies and then draft the description alone.
     core.log.blank()
     describe_argv = ["--post"] if "--post" in argv else []
-    with stages.stage("Describe"):
-        rc = _run_pass("describe", describe_argv, ctx,
-                       original_pr=_kw.get("original_pr"),
-                       original_branch=_kw.get("original_branch"),
-                       original_repo_dir=_kw.get("original_repo_dir"))
+    with stages.stage("Describe") as st:
+        rc = st.result(_run_pass("describe", describe_argv, ctx,
+                                 original_pr=_kw.get("original_pr"),
+                                 original_branch=_kw.get("original_branch"),
+                                 original_repo_dir=_kw.get("original_repo_dir")))
     if rc != 0:
         exit_code = 1
 

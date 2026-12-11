@@ -84,6 +84,34 @@ def test_an_item_that_is_not_busy_stays_as_recorded_while_a_step_runs():
     assert live.status is ItemStatus.NEEDS_SESSION
 
 
+def _two_step_item(**kw):
+    steps = [StepRecord(Step.CI), StepRecord(Step.REVIEW, StepStatus.SKIPPED)]
+    return _item([Job(Step.CI, 5)], steps=steps, **kw)
+
+
+def test_an_item_whose_wanted_steps_are_all_done_is_done():
+    live = _live(_two_step_item(), {5: EntryState.DONE})
+    assert live.steps == {Step.CI: StepStatus.DONE, Step.REVIEW: StepStatus.SKIPPED}
+    assert live.status is ItemStatus.DONE
+
+
+def test_an_item_with_a_wanted_step_not_yet_done_is_not_done():
+    steps = [StepRecord(Step.CI), StepRecord(Step.REVIEW)]
+    live = _live(_item([Job(Step.CI, 5)], steps=steps), {5: EntryState.DONE})
+    assert live.status is ItemStatus.QUEUED
+    assert _live(_two_step_item(), {5: EntryState.FAILED}).status is ItemStatus.QUEUED
+
+
+def test_an_item_holding_a_finding_is_not_done_when_its_steps_are():
+    item = _two_step_item()
+    item.findings = [batch.model.Finding(batch.model.FindingReason.CONFLICT_HANDWRITTEN, "rebase")]
+    assert _live(item, {5: EntryState.DONE}).status is ItemStatus.QUEUED
+
+
+def test_an_item_with_no_steps_is_not_done():
+    assert _live(_item([], steps=[]), {}).status is ItemStatus.QUEUED
+
+
 def test_a_run_saved_before_schema_3_is_left_as_recorded():
     run = _run(_item([Job(Step.CI, 5)]), schema_version=2)
     assert batch.live_status.current(run, {5: EntryState.RUNNING}) == {}

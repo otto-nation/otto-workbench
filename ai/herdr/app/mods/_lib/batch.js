@@ -1,8 +1,10 @@
 /**
  * `pr batch status --full --offline` JSON (`cli.pr_batch_views.cmd_status`).
  *
- * Document: {schema_version, active, run_dir, run}. Items live at run.items.
- * Identity is item.key ("owner/name#N"); state is item.status (ItemStatus).
+ * Document: {schema_version, active, run_dir, run, live}. Items live at run.items.
+ * Identity is item.key ("owner/name#N"); state is item.status (ItemStatus), shown
+ * as live[key].status when `live` has the item (what the queue says; a schema-3
+ * run's recorded statuses never leave pending/queued).
  * item.pr in this document is the int; the non-full report puts the key string
  * on item.pr.
  * No run: CLI prints "pr batch: no batch runs yet" (not JSON).

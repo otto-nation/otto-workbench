@@ -4746,9 +4746,11 @@ view built from the run and the queue's states for its jobs, passed in as
 
 A step maps from the state of its newest job: RUNNING and DONE and FAILED as
 they read, CANCELLED and TEMPFAIL as `interrupted`, QUEUED or no job as the
-status the run recorded. An item is `running` while any of its steps is, and
-otherwise keeps its recorded status. A run saved before schema 3 is left as
-recorded, since its own scheduler wrote those statuses.
+status the run recorded. An item still queued or waiting on the run's record
+is `running` while any of its steps is, and `done` once every step it wanted is
+done and it holds no finding; any other item keeps its recorded status. A run
+saved before schema 3 is left as recorded, since its own scheduler wrote those
+statuses.
 
 ### batch/model.py
 

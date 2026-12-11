@@ -12,9 +12,11 @@ view built from the run and the queue's states for its jobs, passed in as
 
 A step maps from the state of its newest job: RUNNING and DONE and FAILED as
 they read, CANCELLED and TEMPFAIL as `interrupted`, QUEUED or no job as the
-status the run recorded. An item is `running` while any of its steps is, and
-otherwise keeps its recorded status. A run saved before schema 3 is left as
-recorded, since its own scheduler wrote those statuses.
+status the run recorded. An item still queued or waiting on the run's record
+is `running` while any of its steps is, and `done` once every step it wanted is
+done and it holds no finding; any other item keeps its recorded status. A run
+saved before schema 3 is left as recorded, since its own scheduler wrote those
+statuses.
 """
 
 # doc-group: batch
@@ -51,10 +53,22 @@ class LiveItem:
 
 
 def _newest_state(item: Item, step: Step, states: Mapping[int, EntryState]) -> EntryState | None:
-    for job in reversed(item.jobs):
-        if job.step is step:
-            return states.get(job.entry_id)
-    return None
+    job = item.newest_job(step)
+    return states.get(job.entry_id) if job else None
+
+
+def _settled(item: Item, steps: Mapping[Step, StepStatus]) -> bool:
+    """True when every step the run wanted is done and nothing is left to answer."""
+    wanted = [status for status in steps.values() if status is not StepStatus.SKIPPED]
+    return bool(wanted) and all(s is StepStatus.DONE for s in wanted) and not item.findings
+
+
+def _item_status(item: Item, steps: Mapping[Step, StepStatus]) -> ItemStatus:
+    if item.status not in BUSY_ITEM:
+        return item.status
+    if StepStatus.RUNNING in steps.values():
+        return ItemStatus.RUNNING
+    return ItemStatus.DONE if _settled(item, steps) else item.status
 
 
 def _item_view(item: Item, states: Mapping[int, EntryState]) -> LiveItem:
@@ -62,8 +76,7 @@ def _item_view(item: Item, states: Mapping[int, EntryState]) -> LiveItem:
     for rec in item.steps:
         state = _newest_state(item, rec.step, states)
         steps[rec.step] = _STEP_FOR_ENTRY.get(state, rec.status)
-    running = StepStatus.RUNNING in steps.values() and item.status in BUSY_ITEM
-    return LiveItem(ItemStatus.RUNNING if running else item.status, steps)
+    return LiveItem(_item_status(item, steps), steps)
 
 
 def current(run: Run, states: Mapping[int, EntryState]) -> dict[str, LiveItem]:

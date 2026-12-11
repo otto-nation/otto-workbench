@@ -89,6 +89,7 @@ _parse() {
   [ "$status" -eq 0 ]
   jq -e '.items[0].status == "queued" and .items[0].steps.ci.status == "pending"' <<<"$output"
   _parse parseRunDoc '{"run":{"id":"r","items":[{"key":"o/r#1","status":"queued","steps":[{"step":"ci","status":"pending"}]}]},"live":[]}'
+  [ "$status" -eq 0 ]
   jq -e '.items[0].status == "queued" and .items[0].steps.ci.status == "pending"' <<<"$output"
 }
 

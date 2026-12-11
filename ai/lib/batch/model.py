@@ -325,6 +325,13 @@ class Item:
     def has(self, step: Step) -> bool:
         return any(rec.step is step for rec in self.steps)
 
+    def newest_job(self, step: Step) -> Job | None:
+        """The most recently submitted otto-queue job for *step*, or None if none was."""
+        for job in reversed(self.jobs):
+            if job.step is step:
+                return job
+        return None
+
     @property
     def terminal(self) -> bool:
         return self.status in TERMINAL_ITEM

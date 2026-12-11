@@ -223,6 +223,24 @@ def test_gather_merged_search_omits_additions(monkeypatch):
     assert "additions" not in _json_fields(merged[0]).split(",")
 
 
+def test_gather_merged_search_filters_by_merged_at_and_sorts_by_updated(monkeypatch):
+    """An old-created PR merged this week falls off an unfiltered top-50 search."""
+    seen: list[tuple] = []
+
+    def fake_json_out(*args, **_kw):
+        seen.append(args)
+        return []
+
+    monkeypatch.setattr(gh.client, "json_out", fake_json_out)
+    gather("acme", "ada", 7, now=_NOW)
+    [merged] = [a for a in seen if a[:2] == ("search", "prs") and "--merged" in a]
+    assert "--merged-at" in merged
+    assert merged[merged.index("--merged-at") + 1] == ">=2026-11-16T00:00:00Z"
+    assert "--sort" in merged
+    assert merged[merged.index("--sort") + 1] == "updated"
+
+
+
 def test_main_fails_when_open_search_fails(monkeypatch, capsys):
     def fake_json_out(*args, **_kw):
         if args[:2] == ("search", "prs"):

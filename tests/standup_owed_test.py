@@ -383,3 +383,22 @@ def test_gather_state_is_read_for_the_prs_own_branch(monkeypatch):
     rows = _owed_rows(monkeypatch, _review_node())
     assert [r["owed"] for r in rows] == [
         "1 unanswered review body, 1 unanswered PR comment"]
+
+
+def test_gather_held_summary_keeps_seen_review_body_owed(monkeypatch):
+    import pr.state
+    import pr.target
+    from pr.comments_fix import FixSummary
+    from pr.fix import FixOutcome, FixRecord, ItemOutcome
+    state = pr.state.new_state("acme/r", "b", 1, "h", "/wt")
+    state.comments.seen_review_body_comments = {11: ""}
+    state.comments.seen_issue_comments = {21: ""}
+    state.fix = FixSummary(
+        fix=FixRecord(items=[ItemOutcome(id="rb-11-0", outcome=FixOutcome.FIXED)]),
+        summary_deferred=True,
+    )
+    key = pr.target.repo_key_for_slug("acme/r")
+    pr.state.save_state(pr.target.target_dir(key, "b"), state)
+    rows = _owed_rows(monkeypatch, _review_node())
+    assert [r["owed"] for r in rows] == ["1 unanswered review body"]
+

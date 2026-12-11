@@ -3028,10 +3028,11 @@ someone else that carry text and are neither pending, dismissed, minimized,
 nor a bot's (`PRData.review_body_comments`); and PR comments from someone else
 that are not a bot's (`PRData.non_self_issue_comments`). The two top-level
 kinds are then filtered through the seen record a successful triage writes
-(`CommentsSummary.seen_*`), keyed on comment id *and* edit stamp. A review body
-is also answered when GitHub shows it so (`answered_review_body_ids`): a reply
-the viewer published, or a later approval from the same reviewer — read off the
-PR itself, so another machine's answer counts.
+(`CommentsSummary.seen_*`), keyed on comment id *and* edit stamp, once any
+items triage decomposed from them are settled and their summary is published. A
+review body is also answered when GitHub shows it so (`answered_review_body_ids`):
+a reply the viewer published, or a later approval from the same reviewer — read
+off the PR itself, so another machine's answer counts.
 
 `pr comments` flags what triage may skip with `mark_seen`; `pr batch` and
 standup both call `comments_need` over a search node so they cannot disagree

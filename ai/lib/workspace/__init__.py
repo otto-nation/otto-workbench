@@ -1,1 +1,1 @@
-"""Layer 4 — the plans and specs in a repository's workspace: listing, editing and syncing to GitHub. May import: core, config, git, gh."""
+"""Layer 4 — the plans, specs and prototype mocks in a repository's workspace: listing, editing, syncing to GitHub and mock rounds. May import: core, config, git, gh."""

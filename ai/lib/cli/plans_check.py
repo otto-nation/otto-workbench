@@ -7,8 +7,9 @@ plans check --workspace DIR --path FILE < content
 Reads the content a Write is about to put at FILE from stdin. Every path inside `DIR` is
 checked (`core.workspace_docs.in_workspace`): a `.md` directly inside `DIR/plans`, `DIR/specs`
 or their `archive/` (`core.workspace_docs.kind_of`) must have a valid `<slug>.md` filename and
-valid frontmatter; any other path inside `DIR` (PR bodies, comment replies, scratch files) is
-refused and directed to `/tmp/workbench/`. Anything outside `DIR` is none of this command's
+valid frontmatter; a path inside `DIR/mocks` must be `<topic>/v<N>/<file>` and its content is not
+judged (prototype mocks are plain web files); any other path inside `DIR` (PR bodies, comment
+replies, scratch files) is refused and directed to `/tmp/workbench/`. Anything outside `DIR` is none of this command's
 business and passes. Both write guards call it with the workspace `resolve-workspace` printed,
 so neither restates the contract.
 
@@ -83,11 +84,21 @@ def non_doc_refusal(path: str, workspace: str) -> str:
     """The message a write into the workspace outside plans/<slug>.md and specs/<slug>.md receives."""
     return (
         f"{path} is inside the repository's workspace ({workspace}), which holds only "
-        "plans (`plans/<slug>.md`) and specs (`specs/<slug>.md`). "
+        "plans (`plans/<slug>.md`), specs (`specs/<slug>.md`) and prototype mocks "
+        f"(`{core.workspace_docs.MOCKS_DIRNAME}/<topic>/v<N>/<file>`, made with `mocks new`). "
         "PR descriptions, review replies, issue bodies, patches and scratch files belong under "
         f"`{core.workspace_docs.TMP_SCRATCH_DIR}/` (for example `{core.workspace_docs.TMP_SCRATCH_DIR}/pr-body.md` "
         f"or `{core.workspace_docs.TMP_SCRATCH_DIR}/reply.md`), never in the workspace."
     )
+
+
+def _mock_verdict(path: str, workspace: str) -> int:
+    """Allow a file at `mocks/<topic>/v<N>/<file>`; refuse any other path under `mocks/`."""
+    problem = core.workspace_docs.mock_path(path, workspace)
+    if problem is None:
+        return ExitCode.OK
+    print(f"{path}: {problem.message}. Make a round with `mocks new <topic>`.", file=sys.stderr)
+    return ExitCode.REFUSED
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -104,13 +115,18 @@ def main(argv: list[str] | None = None) -> int:
     # first spec in a fresh specs/ is judged by the same path as the tenth.
     path = os.path.realpath(args.path)
     workspace = os.path.realpath(args.workspace)
+    # Read the content before judging the path, whichever way the verdict goes. A guard pipes the
+    # content in through `jq`; a verdict that returned first closed the pipe under the writer, and
+    # `jq: error: writing output failed: Broken pipe` reached the refusal message on a loaded machine.
+    content = sys.stdin.buffer.read().decode("utf-8", errors="replace")
     kind = core.workspace_docs.kind_of(path, workspace)
     if kind is None:
+        if core.workspace_docs.in_mocks(path, workspace):
+            return _mock_verdict(path, workspace)
         if core.workspace_docs.in_workspace(path, workspace):
             print(non_doc_refusal(path, workspace), file=sys.stderr)
             return ExitCode.REFUSED
         return ExitCode.OK
-    content = sys.stdin.buffer.read().decode("utf-8", errors="replace")
     parsed = core.workspace_docs.parse(kind, content, name=PurePosixPath(path).name)
     if parsed.ok:
         return ExitCode.OK

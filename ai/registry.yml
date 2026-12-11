@@ -141,6 +141,14 @@ tools:
     description: "The plans and specs in a repository's workspace — list them with their frontmatter status, branch and PR, move the documents naming a branch to a status and PR, give older ones a frontmatter block, archive finished ones, bring their status up to date from GitHub, and judge a document before it is written"
     when_to_use: "Reading what plans and specs exist and where each stands (`plans list --all --json`, read by the Plans herdr panel); recording that a PR opened or merged (`plans set --branch B --status in-progress --pr N`, `plans set --branch B --status shipped`); setting `shipped` and `in-progress` from what GitHub says about each document's branch (`plans sync`, a dry run until `--apply`; the maintenance timer runs it); moving finished documents into archive/ (`plans archive --finished`, a dry run until `--apply`). `plans init` and `plans check` are run by a migration and by the write guards"
 
+  - name: mocks
+    parser: cli.mocks:reference_shape
+    permission: ["Bash(mocks new:*)", "Bash(mocks list:*)", "Bash(mocks serve:*)"]
+    visibility: full
+    usage_mode: help
+    description: "Prototype mocks in a repository's workspace — make the next round of a topic, list the rounds, show one in a browser or on the host's tailnet address when it has none, and delete stale rounds"
+    when_to_use: "Making or showing a UI or service prototype: `mocks new <topic>` makes the next round and prints its folder; `mocks serve <topic>` opens it in a browser, or on a host with no browser serves it on the tailnet address and prints the URL (run it as a background job; it stops after `--ttl` hours) and refuses a round whose grounding.md does not say what was copied from the product; `mocks gc` deletes rounds untouched for 30 days (a dry run until `--apply`)"
+
   - name: standup
     parser: cli.standup:build_parser
     permission: true

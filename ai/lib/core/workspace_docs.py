@@ -22,10 +22,13 @@ only, no filesystem. `derive` reads what a document says about itself outside it
 its first heading and its checkbox counts — so a lister shows them without storing a second copy
 that could disagree.
 
+The workspace also holds prototype mocks, `mocks/<topic>/v<N>/...` — whole folders of plain web files,
+not documents, so they carry no frontmatter. `mock_path` judges only where such a file may sit.
+
 Public: `Kind`, `Status`, `DocMeta`, `Problem`, `Parsed`, `Tasks`, `Derived`, `WORKSPACE_DIRNAME`,
-`ARCHIVE_DIRNAME`, `TMP_SCRATCH_DIR`, `ARCHIVABLE`, `FRONTMATTER_DELIMITER`, `NOT_CREATED`,
-`NOT_APPLICABLE`, `parse`, `check_name`, `normalize_name`, `kind_of`, `is_archived`,
-`in_workspace`, `derive`, `lacks_frontmatter`.
+`ARCHIVE_DIRNAME`, `MOCKS_DIRNAME`, `TMP_SCRATCH_DIR`, `ARCHIVABLE`, `FRONTMATTER_DELIMITER`,
+`NOT_CREATED`, `NOT_APPLICABLE`, `parse`, `check_name`, `normalize_name`, `kind_of`, `is_archived`,
+`in_workspace`, `in_mocks`, `is_slug`, `mock_path`, `round_number`, `derive`, `lacks_frontmatter`.
 """
 
 # doc-group: platform
@@ -43,6 +46,8 @@ from pathlib import PurePosixPath
 WORKSPACE_DIRNAME = "workspace"
 # The directory under plans/ and specs/ that holds finished documents.
 ARCHIVE_DIRNAME = "archive"
+# The directory under the workspace that holds prototype mocks, one `<topic>/v<N>/` folder per round.
+MOCKS_DIRNAME = "mocks"
 # Where PR bodies, comment replies, issue descriptions and scratch files belong instead of the workspace.
 TMP_SCRATCH_DIR = "/tmp/workbench"
 FRONTMATTER_DELIMITER = "---"
@@ -56,6 +61,7 @@ _DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 _DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})-(.+)$")
 _PARTIAL_DATE_PREFIX_RE = re.compile(r"^\d{4}-\d{2}-(.+)$")
 _SLUG_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+_ROUND_RE = re.compile(r"v([1-9][0-9]*)")
 _REDUNDANT_SUFFIX_RE = re.compile(r"-(plan|spec|design)$")
 _TASK_RE = re.compile(r"\s*[-*] \[([ xX])\](?:\s|$)")
 _FENCE_RE = re.compile(r"\s{0,3}(`{3,}|~{3,})(.*)$")
@@ -159,6 +165,39 @@ def in_workspace(path: str, workspace: str) -> bool:
     target = PurePosixPath(path)
     root = PurePosixPath(workspace)
     return target != root and root in target.parents
+
+
+def is_slug(name: str) -> bool:
+    """Whether *name* is lowercase kebab-case: `a-z`, `0-9` and single hyphens."""
+    return _SLUG_RE.fullmatch(name) is not None
+
+
+def round_number(name: str) -> int | None:
+    """The N of a mock round directory named `v<N>`, or None when *name* is not one."""
+    match = _ROUND_RE.fullmatch(name)
+    return int(match.group(1)) if match else None
+
+
+def in_mocks(path: str, workspace: str) -> bool:
+    """Whether *path* lies inside `<workspace>/mocks/`."""
+    return PurePosixPath(workspace) / MOCKS_DIRNAME in PurePosixPath(path).parents
+
+
+def mock_path(path: str, workspace: str) -> Problem | None:
+    """Judge a path under `<workspace>/mocks/`; None when it is `<topic>/v<N>/<file...>`.
+
+    Only the shape is judged: the topic is a slug, the round is `v<N>`, and a file sits inside it.
+    A path outside `<workspace>/mocks/` is not this function's business and is also None.
+    """
+    if not in_mocks(path, workspace):
+        return None
+    root = PurePosixPath(workspace) / MOCKS_DIRNAME
+    target = PurePosixPath(path)
+    parts = target.relative_to(root).parts
+    shape = f"{MOCKS_DIRNAME}/<topic>/v<N>/<file>"
+    if len(parts) < 3 or not is_slug(parts[0]) or round_number(parts[1]) is None:
+        return Problem("path", f"a mock file lives at {shape}: a kebab-case topic, a round named v1, v2, ..., then the file")
+    return None
 
 
 def check_name(name: str, field: str = "filename") -> Problem | None:

@@ -3028,16 +3028,23 @@ someone else that carry text and are neither pending, dismissed, minimized,
 nor a bot's (`PRData.review_body_comments`); and PR comments from someone else
 that are not a bot's (`PRData.non_self_issue_comments`). The two top-level
 kinds are then filtered through the seen record a successful triage writes
-(`CommentsSummary.seen_*`), keyed on comment id *and* edit stamp. A review body
-is also answered when GitHub shows it so (`answered_review_body_ids`): a reply
-the viewer published, or a later approval from the same reviewer — read off the
-PR itself, so another machine's answer counts.
+(`CommentsSummary.seen_*`), keyed on comment id *and* edit stamp, once any
+items triage decomposed from them are settled and their summary is published. A
+review body is also answered when GitHub shows it so (`answered_review_body_ids`):
+a reply the viewer published, or a later approval from the same reviewer — read
+off the PR itself, so another machine's answer counts.
 
 `pr comments` flags what triage may skip with `mark_seen`; `pr batch` and
 standup both call `comments_need` over a search node so they cannot disagree
 with `pr comments` about what is owed. Both read seen-ness through `is_seen`,
 so the planner cannot skip a review body that `pr comments` would decompose,
 nor plan a step for one it would drop.
+
+The default `comments_need` contract matches `pr comments` triage: locally
+settled threads stay settled even when `replies_pending`, and seen top-level
+comments stay seen even when `summary_deferred` or an item is unsettled.
+`require_published=True` (standup) additionally treats unpublished closeout
+and unsettled decomposed items as still owed.
 
 ### pr/permalinks.py
 

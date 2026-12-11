@@ -7,16 +7,23 @@ someone else that carry text and are neither pending, dismissed, minimized,
 nor a bot's (`PRData.review_body_comments`); and PR comments from someone else
 that are not a bot's (`PRData.non_self_issue_comments`). The two top-level
 kinds are then filtered through the seen record a successful triage writes
-(`CommentsSummary.seen_*`), keyed on comment id *and* edit stamp. A review body
-is also answered when GitHub shows it so (`answered_review_body_ids`): a reply
-the viewer published, or a later approval from the same reviewer — read off the
-PR itself, so another machine's answer counts.
+(`CommentsSummary.seen_*`), keyed on comment id *and* edit stamp, once any
+items triage decomposed from them are settled and their summary is published. A
+review body is also answered when GitHub shows it so (`answered_review_body_ids`):
+a reply the viewer published, or a later approval from the same reviewer — read
+off the PR itself, so another machine's answer counts.
 
 `pr comments` flags what triage may skip with `mark_seen`; `pr batch` and
 standup both call `comments_need` over a search node so they cannot disagree
 with `pr comments` about what is owed. Both read seen-ness through `is_seen`,
 so the planner cannot skip a review body that `pr comments` would decompose,
 nor plan a step for one it would drop.
+
+The default `comments_need` contract matches `pr comments` triage: locally
+settled threads stay settled even when `replies_pending`, and seen top-level
+comments stay seen even when `summary_deferred` or an item is unsettled.
+`require_published=True` (standup) additionally treats unpublished closeout
+and unsettled decomposed items as still owed.
 """
 
 # doc-group: publishing
@@ -308,12 +315,15 @@ def comments_need(
     *,
     include_bot_threads: bool = True,
     bot_logins: Collection[str] | None = None,
+    require_published: bool = False,
 ) -> OwedFeedback:
     """Whether `pr comments` would find feedback to answer on *node*'s PR.
 
     The answer is `owed_feedback`, read over a search node's threads, newest
     reviews and PR comments — the same subset `pr batch` plans from — so the
     planner, standup and `pr comments` cannot disagree about what is owed.
+    Default (`require_published=False`) matches triage; `require_published=True`
+    also owes unpublished closeout and unsettled top-level items.
     """
     data = PRData(
         viewer_login=viewer, head_sha=node.get("headRefOid", ""),
@@ -322,10 +332,59 @@ def comments_need(
         reviews=(node.get("reviews") or {}).get("nodes") or [],
         issue_comments=(node.get("comments") or {}).get("nodes") or [],
     )
+    settled = (
+        set()
+        if require_published and state is not None and state.fix.replies_pending
+        else _settled_from(state, data.review_threads, viewer)
+    )
     return owed_feedback(
-        data, _settled_from(state, data.review_threads, viewer),
-        state.comments if state is not None else None,
+        data, settled,
+        _seen_from(state, require_published=require_published),
         include_bot_threads=include_bot_threads, bot_logins=bot_logins,
+    )
+
+
+def _seen_from(
+    state: "PRState | None", *, require_published: bool = False,
+) -> "CommentsSummary | None":
+    """The top-level comments *state* has both seen and settled."""
+    if state is None or not require_published:
+        return None if state is None else state.comments
+    import dataclasses
+    import pr.permalinks
+    import pr.settlement
+    from pr.thread_models import CommentSourceKind
+    # ceiling: summary_deferred is PR-wide across accumulated FixRecord rounds,
+    # so a later round's deferred summary temporarily over-reports already-
+    # published earlier-round top-level comments as owed when require_published.
+    # Upgrade trigger: once ItemOutcome tracks per-item publication, scope
+    # held to items not yet published.
+    held = state.fix.summary_deferred
+    owed_reviews: set[int] = set()
+    owed_comments: set[int] = set()
+    for item in state.fix.fix.items:
+        if not held and item.outcome not in pr.settlement.UNSETTLED_OUTCOMES:
+            continue
+        source = pr.permalinks.comment_item_source(item)
+        if not source.id.isdigit():
+            continue
+        cid = int(source.id)
+        if source.type is CommentSourceKind.REVIEW_BODY:
+            owed_reviews.add(cid)
+        elif source.type is CommentSourceKind.ISSUE_COMMENT:
+            owed_comments.add(cid)
+    if not owed_reviews and not owed_comments:
+        return state.comments
+    return dataclasses.replace(
+        state.comments,
+        seen_review_body_comments={
+            k: v for k, v in state.comments.seen_review_body_comments.items()
+            if k not in owed_reviews
+        },
+        seen_issue_comments={
+            k: v for k, v in state.comments.seen_issue_comments.items()
+            if k not in owed_comments
+        },
     )
 
 

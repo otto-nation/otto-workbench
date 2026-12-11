@@ -542,6 +542,7 @@ def _feedback_by_pr(org: str) -> dict[tuple[str, int], _PrFeedback]:
         owed = pr.owed_feedback.comments_need(
             node, viewer, _local_state(repo, node.get("headRefName")),
             include_bot_threads=False, bot_logins=configured,
+            require_published=True,
         )
         bots = _node_bot_logins(node) | configured
         if owed.owed or bots:
@@ -665,7 +666,9 @@ def _merged_items(org: str, author: str, since: datetime) -> list[dict[str, Any]
             "--owner", org,
             "--author", author,
             "--merged",
-            "--limit", "50",
+            "--merged-at", f">={_iso_utc(since)}",
+            "--sort", "updated",
+            "--limit", "100",
             "--json", _SEARCH_MERGED_JSON,
             default=None,
         ),
@@ -677,6 +680,12 @@ def _merged_items(org: str, author: str, since: datetime) -> list[dict[str, Any]
         if row is not None:
             rows.append(row)
     return rows
+
+
+def _iso_utc(stamp: datetime) -> str:
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    return stamp.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _merged_row(hit: object, since: datetime) -> dict[str, Any] | None:

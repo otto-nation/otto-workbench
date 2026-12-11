@@ -9,10 +9,13 @@ herdr mods find a live session's terminal by. ``clear(pid)`` removes it;
 from one ``ps`` call; ``proc_cwds(pids)`` reads their working directories from
 ``/proc`` or one ``lsof`` call; ``match_unmarkered(procs, cwds, candidates)``
 pairs an unmarkered ``pi`` (started before ``session-brief`` loaded) with a
-session file in the same cwd started within ``PROC_MATCH_S`` seconds.
+session file in the same cwd whose header timestamp is within ``PROC_MATCH_S``
+seconds after process start (and at most 1 s before, for ``ps`` truncation);
+an ambiguous pair (two processes or two files in the same window) is left unmatched.
 ``running(now, root=)`` returns every live session keyed by session file as a
 ``Live`` — RSS in MB, idle seconds as *now* minus the session file's mtime, the
-terminal, and ``marked`` (False when matched without a marker).
+terminal, and ``marked`` (False when matched without a marker). A marked pid that
+is still alive is excluded from that fallback even before its session file exists.
 ``Live.close_candidate`` is idle over ``CLOSE_IDLE_S`` (16 h) and RSS over
 ``CLOSE_RSS_MB`` (200 MB). ``close(pid)`` sends SIGTERM to a live pi after
 re-checking its command name; the session file stays.
@@ -225,6 +228,13 @@ def _epoch(ts: str) -> float | None:
         return None
 
 
+def _within_start_window(started: float, header_ts: float) -> float | None:
+    # ps lstart truncates to whole seconds, so header_ts can trail by up to 1 s
+    # on a fast boot, and never precedes the process start beyond that.
+    delta = header_ts - started
+    return abs(delta) if -1.0 <= delta <= PROC_MATCH_S else None
+
+
 def _candidate_pairs(procs: Mapping[int, Proc], cwds: Mapping[int, str],
                      candidates: Iterable[tuple[str, Header]]) -> list[tuple[float, int, str]]:
     proc_real = {pid: os.path.realpath(cwd) for pid, cwd in cwds.items() if pid in procs}
@@ -234,7 +244,7 @@ def _candidate_pairs(procs: Mapping[int, Proc], cwds: Mapping[int, str],
         (delta, pid, path)
         for path, want_cwd, header_ts in timed
         for pid, cwd in proc_real.items()
-        if cwd == want_cwd and (delta := abs(procs[pid].started - header_ts)) <= PROC_MATCH_S
+        if cwd == want_cwd and (delta := _within_start_window(procs[pid].started, header_ts)) is not None
     ]
     pairs.sort()
     return pairs
@@ -242,13 +252,15 @@ def _candidate_pairs(procs: Mapping[int, Proc], cwds: Mapping[int, str],
 
 def match_unmarkered(procs: Mapping[int, Proc], cwds: Mapping[int, str],
                      candidates: Iterable[tuple[str, Header]]) -> dict[str, int]:
-    out: dict[str, int] = {}
-    used_pids: set[int] = set()
-    for _, pid, path in _candidate_pairs(procs, cwds, candidates):
-        if pid not in used_pids and path not in out:
-            used_pids.add(pid)
-            out[path] = pid
-    return out
+    pairs = _candidate_pairs(procs, cwds, candidates)
+    by_pid: dict[int, int] = {}
+    by_path: dict[str, int] = {}
+    for _, pid, path in pairs:
+        by_pid[pid] = by_pid.get(pid, 0) + 1
+        by_path[path] = by_path.get(path, 0) + 1
+    # Refuse ambiguous matches: two loose processes in the same cwd and window
+    # would risk attaching Close (SIGTERM) to the wrong pi.
+    return {path: pid for _, pid, path in pairs if by_pid[pid] == 1 and by_path[path] == 1}
 
 
 def _mtime(path: str | Path) -> float | None:
@@ -258,9 +270,9 @@ def _mtime(path: str | Path) -> float | None:
         return None
 
 
-def _marked_live(procs: Mapping[int, Proc], now: float) -> dict[str, Live]:
+def _marked_live(marks: Iterable[Marker], procs: Mapping[int, Proc], now: float) -> dict[str, Live]:
     out: dict[str, Live] = {}
-    for marker in markers():
+    for marker in marks:
         proc = procs.get(marker.pid)
         mtime = _mtime(marker.session_file) if proc is not None else None
         if proc is None or mtime is None:
@@ -289,8 +301,11 @@ def _loose_candidates(root: Path, exclude: Mapping[str, Live],
 def running(now: float, *, root: Path | None = None,
             run: Callable = subprocess.run) -> dict[str, Live]:
     procs = pi_processes(run=run)
-    out = _marked_live(procs, now)
-    used = {live.pid for live in out.values()}
+    marks = markers()
+    out = _marked_live(marks, procs, now)
+    # Exclude every alive marked pid, even before its session file flushes to
+    # disk, so an idle fresh pi cannot be heuristic-matched to another file.
+    used = {m.pid for m in marks if m.pid in procs}
     loose = {pid: proc for pid, proc in procs.items() if pid not in used}
     if root is None or not loose:
         return out

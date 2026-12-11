@@ -1,20 +1,19 @@
 """The session list: which pi sessions to show and what each row says.
 
-``list_sessions(root, now=, since_days=, live=, include_all=)`` lists session
-files under *root* active (by mtime) in the last *since_days* days that carry a
-brief, a name or a live process — every one of them with *include_all* — plus
+``list_sessions(root, now=, since_days=, live=, include_all=)`` lists every
+session file under *root* active (by mtime) in the last *since_days* days, plus
 any older session that is live (*live*, keyed by session file, from
 ``pi_sessions.live.running``) or named by a person (a name other than the auto
-title its last brief recorded), newest first. ``show(root, key, live=)``
-is one session by id or path, whatever its age. A ``SessionRow`` carries the
-header, ``first_prompt``, the tail's name and brief (``title_set``, ``tldr``,
-``worktrees``, ``prs``, ``spend``) and the ``Live`` facts; ``to_json()`` is the row
-``pi-sessions list --json`` prints. ``harness`` says which tool owns the session
-(``pi`` or ``claude``). ``list_claude(root, now=, since_days=, live=, include_all=)``
-and ``show_claude(root, key, live=)`` are the same two reads over Claude Code's
-transcripts (``pi_sessions.claude``): a Claude row has no brief, so it is listed when
-it is live, titled by a person, or recent and titled (every recent one with
-*include_all*).
+title its last brief recorded), newest first. *include_all* is accepted for the
+CLI flag and does not change the pi set (automated pi runs do not persist a
+file). ``show(root, key, live=)`` is one session by id or path, whatever its age.
+A ``SessionRow`` carries the header, ``first_prompt``, the tail's name and brief
+(``title_set``, ``tldr``, ``worktrees``, ``prs``, ``spend``) and the ``Live`` facts;
+``to_json()`` is the row ``pi-sessions list --json`` prints. ``harness`` says which
+tool owns the session (``pi`` or ``claude``). ``list_claude`` / ``show_claude`` are
+the same two reads over Claude Code's transcripts (``pi_sessions.claude``): a
+Claude row has no brief; recent interactive ones (``entrypoint`` is ``cli`` or
+omitted) list by default, and *include_all* adds automated ``sdk-cli`` transcripts.
 """
 
 # ceiling: every listing stats every session file and tail-reads the ones in the
@@ -120,7 +119,7 @@ def list_sessions(root: Path, *, now: float, since_days: int, live: Mapping[str,
         alive = live.get(str(path))
         recent = mtime >= cutoff
         tail = read_tail(path) if recent or alive else read_tail(path, limit=OLD_TAIL_LIMIT)
-        wanted = alive is not None or _named(tail) or (recent and (include_all or tail.brief is not None))
+        wanted = alive is not None or _named(tail) or recent
         if not wanted:
             continue
         row = _row(path, mtime, tail, alive)
@@ -141,34 +140,45 @@ def show(root: Path, key: str, *, live: Mapping[str, Live]) -> SessionRow | None
     return _row(path, mtime, read_tail(path), live.get(str(path)))
 
 
-def _claude_row(path: Path, mtime: float, titles: pi_sessions.claude.Titles, live: Live | None) -> SessionRow | None:
-    header = pi_sessions.claude.read_header(path)
-    if header is None:
-        return None
+def _claude_row(path: Path, mtime: float, titles: pi_sessions.claude.Titles, live: Live | None,
+                head: pi_sessions.claude.Head) -> SessionRow:
+    header = head.header
     return SessionRow(
         id=header.id, file=str(path), cwd=header.cwd, started=header.timestamp,
         last_active=_iso(mtime), name=titles.custom, title_set=titles.ai, tldr="",
         worktrees=(), prs=(), live=live, spend=(), harness="claude",
-        repo=repo_of(header.cwd))
+        first_prompt=head.first_prompt, repo=repo_of(header.cwd))
+
+
+def _claude_listed(path: Path, *, cutoff: float, live: Mapping[str, Live],
+                   include_all: bool) -> tuple[float, SessionRow] | None:
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return None
+    alive = live.get(str(path))
+    recent = mtime >= cutoff
+    if not (alive or recent):
+        titles = pi_sessions.claude.read_titles(path, limit=pi_sessions.claude.OLD_TITLE_LIMIT)
+        if titles.custom is None:
+            return None
+    else:
+        titles = pi_sessions.claude.read_titles(path, limit=pi_sessions.claude.TITLE_LIMIT)
+    head = pi_sessions.claude.read_head(path)
+    if head is None:
+        return None
+    wanted = alive is not None or titles.custom is not None or (recent and (include_all or head.interactive))
+    if not wanted:
+        return None
+    return mtime, _claude_row(path, mtime, titles, alive, head)
 
 
 def list_claude(root: Path, *, now: float, since_days: int, live: Mapping[str, Live],
                 include_all: bool = False) -> list[SessionRow]:
     cutoff = now - since_days * DAY_S
-    found: list[tuple[float, SessionRow]] = []
-    for path in pi_sessions.claude.transcripts(root):
-        try:
-            mtime = path.stat().st_mtime
-        except OSError:
-            continue
-        alive = live.get(str(path))
-        recent = mtime >= cutoff
-        titles = pi_sessions.claude.read_titles(
-            path, limit=pi_sessions.claude.TITLE_LIMIT if recent or alive else pi_sessions.claude.OLD_TITLE_LIMIT)
-        wanted = alive is not None or titles.custom is not None or (recent and (include_all or titles.ai is not None))
-        row = _claude_row(path, mtime, titles, alive) if wanted else None
-        if row is not None:
-            found.append((mtime, row))
+    found = [pair for path in pi_sessions.claude.transcripts(root)
+             if (pair := _claude_listed(path, cutoff=cutoff, live=live,
+                                        include_all=include_all)) is not None]
     found.sort(key=lambda pair: pair[0], reverse=True)
     return [row for _, row in found]
 
@@ -181,4 +191,7 @@ def show_claude(root: Path, key: str, *, live: Mapping[str, Live]) -> SessionRow
         mtime = path.stat().st_mtime
     except OSError:
         return None
-    return _claude_row(path, mtime, pi_sessions.claude.read_titles(path), live.get(str(path)))
+    head = pi_sessions.claude.read_head(path)
+    if head is None:
+        return None
+    return _claude_row(path, mtime, pi_sessions.claude.read_titles(path), live.get(str(path)), head)

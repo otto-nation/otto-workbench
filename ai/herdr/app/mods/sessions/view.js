@@ -96,8 +96,8 @@ function renderMachinePage(props) {
     .children((page.groups ?? []).map((group) => renderFolder(group, props)))
     .child(h_flex().gap(SP.sm).items_center()
       .child(button(`sessions-older-${page.key || "local"}`, "Show older", () => props.onOlder(page.key)))
-      .child(button(`sessions-all-${page.key || "local"}`, page.all ? "Briefed only" : "Show all", () => props.onAll(page.key)))
-      .child(caption(`last ${page.since} days${page.all ? " · every session" : ""}`)));
+      .child(button(`sessions-all-${page.key || "local"}`, page.all ? "Hide automated" : "Show automated", () => props.onAll(page.key)))
+      .child(caption(`last ${page.since} days${page.all ? " · including automated" : ""}`)));
 }
 
 export function renderSessions(props) {

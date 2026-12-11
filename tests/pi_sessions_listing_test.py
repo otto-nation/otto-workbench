@@ -35,10 +35,9 @@ def test_recent_briefed_sessions_are_listed_newest_first(tmp_path):
     assert _ids(pi_sessions.listing.list_sessions(tmp_path, now=NOW, since_days=9, live={})) == ["new", "old"]
 
 
-def test_a_recent_session_with_no_brief_name_or_process_is_left_out_unless_all(tmp_path):
+def test_a_recent_session_is_listed_even_without_a_brief(tmp_path):
     _session(tmp_path, "bare", age_days=1, entries=())
-    assert pi_sessions.listing.list_sessions(tmp_path, now=NOW, since_days=9, live={}) == []
-    assert _ids(pi_sessions.listing.list_sessions(tmp_path, now=NOW, since_days=9, live={}, include_all=True)) == ["bare"]
+    assert _ids(pi_sessions.listing.list_sessions(tmp_path, now=NOW, since_days=9, live={})) == ["bare"]
 
 
 def test_an_unnamed_session_older_than_the_window_is_left_out(tmp_path):

@@ -9050,11 +9050,13 @@ Claude Code sessions, read into the same rows as pi's: transcripts, titles and l
 
 A transcript is ``<root>/projects/<cwd-slug>/<session-id>.jsonl`` (``claude_root(env)``
 is ``$CLAUDE_CONFIG_DIR`` when set and non-empty, else ``~/.claude``). It carries no
-brief: the id is the file name, the cwd is the first entry that names one
-(``read_header(path)``), and the title is the latest ``custom-title`` entry (a name
-a person chose) else the latest ``ai-title`` (``read_titles(path, limit=)`` returns a
-``Titles``). ``transcripts(root)`` lists them sorted; ``find_transcript(root, key)``
-takes an absolute path or a session id.
+brief: the id is the file name, and ``read_head(path)`` returns a ``Head`` — the cwd
+and start from the first entry that names a cwd, ``first_prompt`` from the first real
+user message, and ``interactive`` when ``entrypoint`` is ``cli`` or omitted (``sdk-cli``
+is a headless / cron run). A person-chosen ``custom-title`` still wins as the name
+(``read_titles``); Claude no longer writes ``ai-title`` on current transcripts.
+``transcripts(root)`` lists them sorted; ``find_transcript(root, key)`` takes an
+absolute path or a session id.
 
 A running Claude Code records itself in ``<root>/sessions/<pid>.json`` (pid, session
 id, cwd). ``running(root, now)`` reads those back into ``Live`` facts keyed by
@@ -9085,21 +9087,20 @@ session file and returns ``Facts``. ``pr_from_board_row`` reads a cached
 
 The session list: which pi sessions to show and what each row says.
 
-``list_sessions(root, now=, since_days=, live=, include_all=)`` lists session
-files under *root* active (by mtime) in the last *since_days* days that carry a
-brief, a name or a live process — every one of them with *include_all* — plus
+``list_sessions(root, now=, since_days=, live=, include_all=)`` lists every
+session file under *root* active (by mtime) in the last *since_days* days, plus
 any older session that is live (*live*, keyed by session file, from
 ``pi_sessions.live.running``) or named by a person (a name other than the auto
-title its last brief recorded), newest first. ``show(root, key, live=)``
-is one session by id or path, whatever its age. A ``SessionRow`` carries the
-header, ``first_prompt``, the tail's name and brief (``title_set``, ``tldr``,
-``worktrees``, ``prs``, ``spend``) and the ``Live`` facts; ``to_json()`` is the row
-``pi-sessions list --json`` prints. ``harness`` says which tool owns the session
-(``pi`` or ``claude``). ``list_claude(root, now=, since_days=, live=, include_all=)``
-and ``show_claude(root, key, live=)`` are the same two reads over Claude Code's
-transcripts (``pi_sessions.claude``): a Claude row has no brief, so it is listed when
-it is live, titled by a person, or recent and titled (every recent one with
-*include_all*).
+title its last brief recorded), newest first. *include_all* is accepted for the
+CLI flag and does not change the pi set (automated pi runs do not persist a
+file). ``show(root, key, live=)`` is one session by id or path, whatever its age.
+A ``SessionRow`` carries the header, ``first_prompt``, the tail's name and brief
+(``title_set``, ``tldr``, ``worktrees``, ``prs``, ``spend``) and the ``Live`` facts;
+``to_json()`` is the row ``pi-sessions list --json`` prints. ``harness`` says which
+tool owns the session (``pi`` or ``claude``). ``list_claude`` / ``show_claude`` are
+the same two reads over Claude Code's transcripts (``pi_sessions.claude``): a
+Claude row has no brief; recent interactive ones (``entrypoint`` is ``cli`` or
+omitted) list by default, and *include_all* adds automated ``sdk-cli`` transcripts.
 
 ### pi_sessions/live.py
 
@@ -9114,10 +9115,13 @@ herdr mods find a live session's terminal by. ``clear(pid)`` removes it;
 from one ``ps`` call; ``proc_cwds(pids)`` reads their working directories from
 ``/proc`` or one ``lsof`` call; ``match_unmarkered(procs, cwds, candidates)``
 pairs an unmarkered ``pi`` (started before ``session-brief`` loaded) with a
-session file in the same cwd started within ``PROC_MATCH_S`` seconds.
+session file in the same cwd whose header timestamp is within ``PROC_MATCH_S``
+seconds after process start (and at most 1 s before, for ``ps`` truncation);
+an ambiguous pair (two processes or two files in the same window) is left unmatched.
 ``running(now, root=)`` returns every live session keyed by session file as a
 ``Live`` — RSS in MB, idle seconds as *now* minus the session file's mtime, the
-terminal, and ``marked`` (False when matched without a marker).
+terminal, and ``marked`` (False when matched without a marker). A marked pid that
+is still alive is excluded from that fallback even before its session file exists.
 ``Live.close_candidate`` is idle over ``CLOSE_IDLE_S`` (16 h) and RSS over
 ``CLOSE_RSS_MB`` (200 MB). ``close(pid)`` sends SIGTERM to a live pi after
 re-checking its command name; the session file stays.
@@ -10291,19 +10295,22 @@ Usage:
   pi-sessions list [--since DAYS] [--all] [--json]
   pi-sessions show ID [--json]
   pi-sessions facts SESSION_FILE [--json]
-  pi-sessions live --pid PID (--session-file FILE | --clear)
+  pi-sessions live --pid PID (--session-file FILE [--session-id ID] [--cwd DIR] | --clear)
   pi-sessions close ID
 
-``list`` prints sessions active in the last DAYS days (default 9) that carry a
-brief, a name or a live process (``--all``: every one in the window), plus older
-named and live ones (``pi_sessions.listing``); ``--json`` prints ``{"schema": 1,
-"since_days", "now", "sessions": [row…]}``. ``show`` prints one row. ``facts``
-prints ``{"worktrees", "prs"}`` for one session file: its worktrees
-(``pi_sessions.facts``) and its PRs — open PRs on each worktree's branch from the
-cached ``pr board`` listing (``board.cache``, no GitHub call) merged with those
-its ``pr`` / ``gh pr`` commands named. ``live`` records or clears a pi process's
-live marker (``pi_sessions.live``); the session-brief Pi extension calls it.
-``close`` sends SIGTERM to the session's live pi or Claude Code; the file stays.
+``list`` prints interactive sessions active in the last DAYS days (default 9) —
+every pi session file, and every Claude Code transcript whose ``entrypoint`` is
+``cli`` or omitted — plus older named and live ones (``pi_sessions.listing``);
+``--all`` adds automated Claude transcripts (``entrypoint: sdk-cli``). ``--json``
+prints ``{"schema": 1, "since_days", "now", "sessions": [row…]}``. ``show`` prints
+one row. ``facts`` prints ``{"worktrees", "prs"}`` for one session file: its
+worktrees (``pi_sessions.facts``) and its PRs — open PRs on each worktree's branch
+from the cached ``pr board`` listing (``board.cache``, no GitHub call) merged with
+those its ``pr`` / ``gh pr`` commands named. ``live`` records or clears a pi process's
+live marker (``pi_sessions.live``); the session-brief Pi extension calls it, passing
+``--session-id`` and ``--cwd`` because a new session file is not flushed until the
+first message. ``close`` sends SIGTERM to the session's live pi or Claude Code; the
+file stays.
 
 Claude Code sessions (``pi_sessions.claude``) list beside pi's with ``harness: "claude"``
 on the row and no brief; ``list`` and ``show`` read both, newest first, and ``close`` finds

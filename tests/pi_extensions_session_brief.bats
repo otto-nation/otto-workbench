@@ -105,11 +105,11 @@ _detect() {
 @test "argv: python3 runs the checkout's ai/bin/pi-sessions for facts, live and clear" {
   _detect '
     const rest = (a) => a.slice(1);
-    out([rest(m.factsArgv("/s/f.jsonl")), rest(m.liveArgv(7, "/s/f.jsonl")), rest(m.clearArgv(7)),
+    out([rest(m.factsArgv("/s/f.jsonl")), rest(m.liveArgv(7, "/s/f.jsonl", "s1", "/w/a")), rest(m.clearArgv(7)),
       m.factsArgv("x")[0].endsWith("/ai/bin/pi-sessions")]);
   '
   [ "$status" -eq 0 ]
-  [ "$output" = '[["facts","/s/f.jsonl","--json"],["live","--pid","7","--session-file","/s/f.jsonl"],["live","--clear","--pid","7"],true]' ]
+  [ "$output" = '[["facts","/s/f.jsonl","--json"],["live","--pid","7","--session-file","/s/f.jsonl","--session-id","s1","--cwd","/w/a"],["live","--clear","--pid","7"],true]' ]
 }
 
 @test "argv: PI_SESSIONS names a file that exists in this checkout" {
@@ -177,7 +177,7 @@ _wired() {
     out([f.calls.execs.map((e) => [e.command].concat(e.args.slice(1))), g.calls.execs.length]);
   '
   [ "$status" -eq 0 ]
-  [ "$output" = '[[["python3","live","--pid","4242","--session-file","/s/x_s1.jsonl"]],0]' ]
+  [ "$output" = '[[["python3","live","--pid","4242","--session-file","/s/x_s1.jsonl","--session-id","s1","--cwd","/w/a"]],0]' ]
 }
 
 @test "wire: agent_settled arms a 2-minute timer that input cancels" {

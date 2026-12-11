@@ -70,6 +70,16 @@ def test_read_head_finds_prompt_after_large_system_message(tmp_path):
     assert pi_sessions.session_file.read_head(path).first_prompt == "after big system"
 
 
+def test_read_head_strips_a_leading_skill_wrapper(tmp_path):
+    body = "<skill name=\"pr-comments\" location=\"/x\">\n# Git\n</skill>\n\nisaac/ENG-7812/generate_agents"
+    path = _write(tmp_path / "d" / "x_s1.jsonl", [HEADER, _user_msg(body)])
+    assert pi_sessions.session_file.read_head(path).first_prompt == "isaac/ENG-7812/generate_agents"
+
+    empty = _write(tmp_path / "d" / "y_s1.jsonl",
+                   [HEADER, _user_msg("<skill name=\"standup\" location=\"/x\">dump</skill>")])
+    assert pi_sessions.session_file.read_head(empty).first_prompt == ""
+
+
 def test_read_head_collapses_whitespace_and_truncates_to_prompt_chars(tmp_path):
     messy = "  hello \n\t  world  " + ("abcd " * 50)
     path = _write(tmp_path / "d" / "x_s1.jsonl", [HEADER, _user_msg(messy)])

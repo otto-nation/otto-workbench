@@ -37,7 +37,10 @@ export function fakePi({ entries = [], name, mode = 'tui', file = '/s/x_s1.jsonl
         return control.reply;
       },
     },
-    sessionManager: { getBranch: () => entries, getEntries: () => entries, getSessionFile: () => file },
+    sessionManager: {
+      getBranch: () => entries, getEntries: () => entries, getSessionFile: () => file,
+      getSessionId: () => 's1', getCwd: () => '/w/a',
+    },
   };
   const deps = {
     env: {},

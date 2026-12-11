@@ -200,11 +200,12 @@ are left alone (`shouldBrief`).
   through `pi.setSessionName()` only when the session is unnamed or still carries
   the title this extension last set (`title_set`); a name a person chose is never
   touched, and the TL;DR always refreshes.
-- **Live marker.** `session_start` runs `pi-sessions live --pid … --session-file …`
-  (marker under `<state>/pi-sessions/live/`, and `otto.session=<id>` on the herdr
-  terminal); `session_shutdown` clears it. `pi-sessions list` reads RSS and idle
-  for live sessions through it, and finds a pi started before the extension by cwd
-  and start time.
+- **Live marker.** `session_start` runs `pi-sessions live --pid … --session-file …
+  --session-id … --cwd …` (marker under `<state>/pi-sessions/live/`, and
+  `otto.session=<id>` on the herdr terminal). A new pi session file is not flushed
+  until the first message, so the id and cwd are passed explicitly; `session_shutdown`
+  clears the marker. `pi-sessions list` reads RSS and idle for live sessions through
+  it, and finds a pi started before the extension by cwd and start time.
 
 `detect.ts` imports node built-ins only; `wire.ts` holds the handlers with SDK
 types only, so `tests/pi_extensions_session_brief.bats` drives them with a

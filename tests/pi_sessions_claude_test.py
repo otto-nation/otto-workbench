@@ -14,10 +14,13 @@ NOW = 1_800_000_000
 CWD = "/w/a"
 
 
-def _transcript(root, sid, *, age_days=0, entries=()):
+def _transcript(root, sid, *, age_days=0, entries=(), entrypoint="cli", user_text=None):
     path = root / "projects" / "-w-a" / f"{sid}.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
-    lead = [{"type": "mode", "sessionId": sid}, {"type": "user", "cwd": CWD, "timestamp": "2026-11-01T00:00:00.000Z"}]
+    user = {"type": "user", "cwd": CWD, "timestamp": "2026-11-01T00:00:00.000Z", "entrypoint": entrypoint}
+    if user_text is not None:
+        user["message"] = {"role": "user", "content": user_text}
+    lead = [{"type": "mode", "sessionId": sid, "entrypoint": entrypoint}, user]
     path.write_text("".join(json.dumps(e) + "\n" for e in [*lead, *entries]))
     mtime = NOW - age_days * DAY
     os.utime(path, (mtime, mtime))
@@ -75,11 +78,43 @@ def test_pi_rows_say_pi(tmp_path):
     assert pi_sessions.listing.SessionRow.__dataclass_fields__["harness"].default == "pi"
 
 
-def test_an_untitled_transcript_is_left_out_unless_all(tmp_path):
-    _transcript(tmp_path, "bare", age_days=1)
+def test_an_untitled_sdk_cli_transcript_is_left_out_unless_all(tmp_path):
+    _transcript(tmp_path, "bare", age_days=1, entrypoint="sdk-cli",
+                user_text="<command-message>wiki-capture</command-message>")
     assert pi_sessions.listing.list_claude(tmp_path, now=NOW, since_days=9, live={}) == []
     rows = pi_sessions.listing.list_claude(tmp_path, now=NOW, since_days=9, live={}, include_all=True)
     assert [r.id for r in rows] == ["bare"]
+
+
+def test_a_recent_cli_transcript_is_listed_with_its_first_prompt(tmp_path):
+    _transcript(tmp_path, "abc", age_days=1, user_text="fix the login race")
+    row = pi_sessions.listing.list_claude(tmp_path, now=NOW, since_days=9, live={})[0]
+    assert (row.id, row.first_prompt, row.harness) == ("abc", "fix the login race", "claude")
+
+
+def test_read_head_skips_a_giant_line_and_still_finds_the_cwd(tmp_path):
+    path = tmp_path / "projects" / "-w-a" / "abc.jsonl"
+    path.parent.mkdir(parents=True)
+    giant = json.dumps({"type": "file-history-snapshot", "blob": "x" * (2 * 1024 * 1024)})
+    user = json.dumps({"type": "user", "cwd": CWD, "timestamp": "t", "entrypoint": "cli",
+                       "message": {"role": "user", "content": "hello"}})
+    path.write_text(giant + "\n" + user + "\n")
+    head = pi_sessions.claude.read_head(path)
+    assert head is not None
+    assert (head.header.cwd, head.first_prompt, head.interactive) == (CWD, "hello", True)
+
+
+def test_read_head_strips_pasted_content_and_skips_meta_commands(tmp_path):
+    entries = [
+        {"type": "user", "isMeta": True, "cwd": CWD, "message": {"role": "user", "content": "skill dump"}},
+        {"type": "user", "message": {"role": "user", "content": "<command-message>wiki-capture</command-message>"}},
+        {"type": "user", "message": {"role": "user",
+                                      "content": "<pasted_content id=\"a\"> fix the cache\n</pasted_content>"}},
+    ]
+    path = _transcript(tmp_path, "abc", entries=entries, user_text=None)
+    head = pi_sessions.claude.read_head(path)
+    assert head is not None
+    assert head.first_prompt == "fix the cache"
 
 
 def test_an_old_titled_transcript_is_left_out_but_a_named_or_live_one_stays(tmp_path):

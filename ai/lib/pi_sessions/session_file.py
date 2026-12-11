@@ -106,6 +106,15 @@ def _text_part(item: object) -> str:
     return text if isinstance(text, str) else ""
 
 
+def _strip_skill_wrapper(raw: str) -> str:
+    if not raw.startswith("<skill "):
+        return raw
+    end = raw.find("</skill>")
+    if end < 0:
+        return raw
+    return raw[end + len("</skill>"):].lstrip()
+
+
 def _prompt_text(content: object) -> str:
     if isinstance(content, str):
         raw = content
@@ -113,7 +122,7 @@ def _prompt_text(content: object) -> str:
         raw = " ".join(part for item in content if (part := _text_part(item)))
     else:
         return ""
-    collapsed = " ".join(raw.split())
+    collapsed = " ".join(_strip_skill_wrapper(raw).split())
     if len(collapsed) <= PROMPT_CHARS:
         return collapsed
     return collapsed[: PROMPT_CHARS - 1].rstrip() + "…"

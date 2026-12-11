@@ -148,6 +148,8 @@ _run_step() {
   printf '#!/bin/sh\necho SHIM_RAN >> "%s"\nexit 1\n' "$TMPDIR/shim-ran" \
     > "$TMPDIR/home/.local/share/mise/shims/pi"
   chmod +x "$TMPDIR/home/.local/share/mise/shims/pi"
+  ln -sf "$BASH" "$BIN/bash"
+  [ -x "$BIN/bash" ]
   HOME="$TMPDIR/home" MISE_DATA_DIR="$TMPDIR/home/.local/share/mise" \
     PATH="$TMPDIR/home/.local/share/mise/shims:$BIN:/usr/bin:/bin" run _run_step
   [ "$status" -eq 0 ]

@@ -84,6 +84,9 @@ _vertex_default() {
 @test "an unbacked mise shim is skipped rather than asked for its catalog" {
   _vertex_default not-a-real-model
   _unbacked_pi_shim
+  [ -x "$BIN/bash" ]
+  [ -x "$BIN/jq" ]
+  [ -x "$BIN/python3" ]
 
   run _run_step step_pi_models
   [ "$status" -eq 0 ]

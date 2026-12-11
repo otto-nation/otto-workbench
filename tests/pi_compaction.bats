@@ -183,6 +183,9 @@ SCRIPT
   _seed_config 'context:' '  compact_at: 200000'
   _write_live '{}'
   _unbacked_pi_shim
+  [ -x "$BIN/bash" ]
+  [ -x "$BIN/jq" ]
+  [ -x "$BIN/python3" ]
 
   run _run_step step_pi_compaction
   [ "$status" -eq 0 ]

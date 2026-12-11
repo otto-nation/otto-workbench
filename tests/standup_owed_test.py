@@ -401,4 +401,3 @@ def test_gather_held_summary_keeps_seen_review_body_owed(monkeypatch):
     pr.state.save_state(pr.target.target_dir(key, "b"), state)
     rows = _owed_rows(monkeypatch, _review_node())
     assert [r["owed"] for r in rows] == ["1 unanswered review body"]
-

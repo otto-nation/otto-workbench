@@ -240,7 +240,6 @@ def test_gather_merged_search_filters_by_merged_at_and_sorts_by_updated(monkeypa
     assert merged[merged.index("--sort") + 1] == "updated"
 
 
-
 def test_main_fails_when_open_search_fails(monkeypatch, capsys):
     def fake_json_out(*args, **_kw):
         if args[:2] == ("search", "prs"):

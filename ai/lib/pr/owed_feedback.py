@@ -332,40 +332,16 @@ def comments_need(
         reviews=(node.get("reviews") or {}).get("nodes") or [],
         issue_comments=(node.get("comments") or {}).get("nodes") or [],
     )
+    settled = (
+        set()
+        if require_published and state is not None and state.fix.replies_pending
+        else _settled_from(state, data.review_threads, viewer)
+    )
     return owed_feedback(
-        data, _settled_from(
-            state, data.review_threads, viewer,
-            require_published=require_published),
+        data, settled,
         _seen_from(state, require_published=require_published),
         include_bot_threads=include_bot_threads, bot_logins=bot_logins,
     )
-
-
-def _unsettled_source_ids(state: "PRState") -> tuple[set[int], set[int]]:
-    """Top-level review-body and issue-comment ids whose items are still owed."""
-    import pr.permalinks
-    import pr.settlement
-    from pr.thread_models import CommentSourceKind
-    # ceiling: summary_deferred is PR-wide across accumulated FixRecord rounds,
-    # so a later round's deferred summary temporarily over-reports already-
-    # published earlier-round top-level comments as owed when require_published.
-    # Upgrade: track per-item publication on ItemOutcome, or surface
-    # closeout_debt() separately in standup.
-    held = state.fix.summary_deferred
-    reviews: set[int] = set()
-    comments: set[int] = set()
-    for item in state.fix.fix.items:
-        if not held and item.outcome not in pr.settlement.UNSETTLED_OUTCOMES:
-            continue
-        source = pr.permalinks.comment_item_source(item)
-        if not source.id.isdigit():
-            continue
-        cid = int(source.id)
-        if source.type is CommentSourceKind.REVIEW_BODY:
-            reviews.add(cid)
-        elif source.type is CommentSourceKind.ISSUE_COMMENT:
-            comments.add(cid)
-    return reviews, comments
 
 
 def _seen_from(
@@ -375,7 +351,28 @@ def _seen_from(
     if state is None or not require_published:
         return None if state is None else state.comments
     import dataclasses
-    owed_reviews, owed_comments = _unsettled_source_ids(state)
+    import pr.permalinks
+    import pr.settlement
+    from pr.thread_models import CommentSourceKind
+    # ceiling: summary_deferred is PR-wide across accumulated FixRecord rounds,
+    # so a later round's deferred summary temporarily over-reports already-
+    # published earlier-round top-level comments as owed when require_published.
+    # Upgrade trigger: once ItemOutcome tracks per-item publication, scope
+    # held to items not yet published.
+    held = state.fix.summary_deferred
+    owed_reviews: set[int] = set()
+    owed_comments: set[int] = set()
+    for item in state.fix.fix.items:
+        if not held and item.outcome not in pr.settlement.UNSETTLED_OUTCOMES:
+            continue
+        source = pr.permalinks.comment_item_source(item)
+        if not source.id.isdigit():
+            continue
+        cid = int(source.id)
+        if source.type is CommentSourceKind.REVIEW_BODY:
+            owed_reviews.add(cid)
+        elif source.type is CommentSourceKind.ISSUE_COMMENT:
+            owed_comments.add(cid)
     if not owed_reviews and not owed_comments:
         return state.comments
     return dataclasses.replace(
@@ -393,10 +390,9 @@ def _seen_from(
 
 def _settled_from(
     state: "PRState | None", threads: list[dict], viewer: str,
-    *, require_published: bool = False,
 ) -> set[str]:
     """The threads *state* settles, by the rule `pr comments` triages on."""
-    if state is None or (require_published and state.fix.replies_pending):
+    if state is None:
         return set()
     # Imported here: pr.settlement imports pr.state, which imports domains,
     # which imports this module.

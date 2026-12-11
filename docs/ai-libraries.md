@@ -3040,6 +3040,12 @@ with `pr comments` about what is owed. Both read seen-ness through `is_seen`,
 so the planner cannot skip a review body that `pr comments` would decompose,
 nor plan a step for one it would drop.
 
+The default `comments_need` contract matches `pr comments` triage: locally
+settled threads stay settled even when `replies_pending`, and seen top-level
+comments stay seen even when `summary_deferred` or an item is unsettled.
+`require_published=True` (standup) additionally treats unpublished closeout
+and unsettled decomposed items as still owed.
+
 ### pr/permalinks.py
 
 Links back to the code a review comment is about, pinned so they keep pointing.

@@ -398,7 +398,6 @@ def test_comments_need_keeps_seen_issue_comment_owed_when_item_unsettled():
     assert owed == OwedFeedback(issue_comments=1)
 
 
-# passes-at-base: settled items with a published summary still clear the seen review body
 def test_comments_need_clears_seen_review_body_once_items_settled_and_published():
     import pr.state
     from pr.comments_fix import FixSummary
@@ -432,6 +431,7 @@ def test_comments_need_keeps_settled_thread_owed_while_replies_pending():
     assert owed == OwedFeedback(threads=1)
 
 
+# passes-at-base: default comments_need preserves pre-change triage semantics
 def test_comments_need_default_ignores_pending_closeout_and_unsettled_items():
     import pr.state
     from pr.comments_fix import FixSummary

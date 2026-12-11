@@ -114,6 +114,8 @@ outside every checkout: a mock is never committed and never reaches a pull reque
 checkout. The write guards accept a file only at that shape; make the folder with
 `mocks new`.
 
+- When the mock belongs to a plan or spec, add `mocks: <topic>` to that document's frontmatter
+  so the design and its prototype find each other (`plans list --json` reports it).
 - `mocks list` names every round. `mocks gc` lists rounds nothing has written to for 30
   days, and `mocks gc --apply` deletes them.
 

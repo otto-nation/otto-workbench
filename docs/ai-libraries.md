@@ -10496,9 +10496,9 @@ unless `--archived` is given; a plan still finds a spec that has been archived. 
 
 `--json` prints `{"schema": 1, "docs": [...], "errors": [...]}`. A doc is `repo`, `kind`
 (`plan` | `spec`), `name`, `path`, `mtime`, `archived`, `date`, `title`, `tasks` (`done`, `total`),
-`status`, `branch`, `spec`, `pr`, `worktree` (the checkout on `branch`, or null), `spec_exists`
+`status`, `branch`, `spec`, `pr`, `mocks` (the mock topics, a list), `worktree` (the checkout on `branch`, or null), `spec_exists`
 (plans), `linked_plans` (specs) and `problems`. A doc whose frontmatter is invalid lists with
-its `problems` and null `status`/`branch`/`spec`/`pr`. Without `--json` it prints one line per doc.
+its `problems` and null `status`/`branch`/`spec`/`pr` and an empty `mocks`. Without `--json` it prints one line per doc.
 
 Exit codes: 0 listed (possibly nothing, and possibly with `errors`); 2 usage error.
 

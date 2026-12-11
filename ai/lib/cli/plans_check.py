@@ -41,6 +41,7 @@ branch: not-created
 created: 2026-01-01
 spec: topic.md
 pr: 123
+mocks: loan-screen
 ---"""
 
 # Shown beside EXAMPLE, never inside it: the block is meant to be copied, and the parser
@@ -51,7 +52,8 @@ status: draft | approved | in-progress | shipped | parked | superseded
 branch: one or more comma-separated branch names, not-created, or n/a
 created: YYYY-MM-DD (updated is derived from the file's mtime)
 spec: plans only, optional (<slug>.md)
-pr: optional (one or more comma-separated PR numbers); required once status is shipped"""
+pr: optional (one or more comma-separated PR numbers); required once status is shipped
+mocks: optional (one or more comma-separated topics under <workspace>/mocks/, made with `mocks new`)"""
 
 
 def build_parser() -> argparse.ArgumentParser:

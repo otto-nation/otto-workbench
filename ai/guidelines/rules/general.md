@@ -126,7 +126,8 @@ superpowers templates do not write — add it. `status` is one of `draft`, `appr
 `in-progress`, `shipped`, `parked`, `superseded`; `branch` is one or more
 comma-separated branch names, `not-created` (no branch yet) or `n/a`, and is always
 present so its absence never has to be interpreted; `created` is `YYYY-MM-DD` (updated
-is derived from the file's `mtime`). A plan may add `spec: <slug>.md`; `pr` is one or
+is derived from the file's `mtime`). A plan may add `spec: <slug>.md`; either kind may add `mocks: <topic>` (comma-separated)
+naming the prototype under `mocks/` that its design is drawn from; `pr` is one or
 more comma-separated PR numbers (required once `status` is `shipped`), and
 `not-created` is not valid once `status` is `in-progress` or `shipped`. Keep it true:
 set `in-progress` and the branch when you cut it; the PR number is set when the PR

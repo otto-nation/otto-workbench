@@ -54,7 +54,7 @@ FRONTMATTER_DELIMITER = "---"
 NOT_CREATED = "not-created"
 NOT_APPLICABLE = "n/a"
 
-_KEYS = ("status", "branch", "created", "spec", "pr")
+_KEYS = ("status", "branch", "created", "spec", "pr", "mocks")
 _PR_RE = re.compile(r"[1-9][0-9]*")
 _BRANCH_TOKEN_RE = re.compile(r"[^\s,]+")
 _DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -98,6 +98,8 @@ class DocMeta:
     created: str
     spec: str | None = None
     pr: str | None = None
+    # Comma-separated topics under `<workspace>/mocks/` that prototype this document's design.
+    mocks: str | None = None
 
     @property
     def has_branch(self) -> bool:
@@ -110,6 +112,13 @@ class DocMeta:
         if not self.has_branch:
             return ()
         return tuple(part.strip() for part in self.branch.split(",") if part.strip())
+
+    @property
+    def mock_topics(self) -> tuple[str, ...]:
+        """The mock topics `mocks` names, in order; empty when `mocks` is None."""
+        if self.mocks is None:
+            return ()
+        return tuple(part.strip() for part in self.mocks.split(",") if part.strip())
 
     @property
     def prs(self) -> tuple[str, ...]:
@@ -335,12 +344,13 @@ def parse(kind: Kind, text: str, name: str | None = None) -> Parsed:
     created = _created(fields, problems)
     spec = _spec(fields, kind, problems)
     pr = _pr(fields, status, problems)
+    mocks = _mocks(fields, problems)
     for key in fields:
         if key not in _KEYS:
             problems.append(Problem(key, f"unknown key '{key}'; expected one of {', '.join(_KEYS)}"))
     if problems or status is None or branch is None or created is None:
         return Parsed(None, tuple(problems))
-    return Parsed(DocMeta(status, branch, created, spec, pr), ())
+    return Parsed(DocMeta(status, branch, created, spec, pr, mocks), ())
 
 
 def lacks_frontmatter(text: str) -> bool:
@@ -443,6 +453,20 @@ def _spec(fields: dict[str, str], kind: Kind, problems: list[Problem]) -> str | 
         problems.append(problem)
         return None
     return raw
+
+
+def _mocks(fields: dict[str, str], problems: list[Problem]) -> str | None:
+    raw = fields.get("mocks")
+    if raw is None:
+        return None
+    parts = [part.strip() for part in raw.split(",")]
+    if any(not is_slug(part) for part in parts):
+        problems.append(Problem("mocks", f"mocks '{raw}' must be one or more comma-separated kebab-case mock topics"))
+        return None
+    if len(set(parts)) != len(parts):
+        problems.append(Problem("mocks", f"mocks '{raw}' lists the same topic twice"))
+        return None
+    return ", ".join(parts)
 
 
 def _pr(fields: dict[str, str], status: Status | None, problems: list[Problem]) -> str | None:

@@ -346,6 +346,26 @@ class TestTheListing:
             agent.pi_models.forget_catalogue()
         assert bounds == [core.timeouts.LAUNCH]
 
+    def test_a_listing_refuses_project_trust(self, monkeypatch):
+        import core.proc
+        from conftest import _REAL_CATALOGUE_TEXT
+
+        ran = []
+
+        def run(cmd, **_kw):
+            ran.append(list(cmd))
+            return core.proc.CmdResult(returncode=0, stdout=LISTING)
+
+        monkeypatch.setattr(core.proc, "run", run)
+        agent.pi_models.forget_catalogue()
+        try:
+            _REAL_CATALOGUE_TEXT(PI)
+        finally:
+            agent.pi_models.forget_catalogue()
+        assert ran
+        assert "--no-approve" in ran[0]
+        assert "--approve" not in ran[0]
+
     @staticmethod
     def _assert_timed_out(catalogue_text):
         with pytest.raises(agent.pi_models.CatalogueUnreadable) as caught:

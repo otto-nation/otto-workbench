@@ -111,8 +111,10 @@ export function wire(pi: ExtensionAPI, deps: Deps): void {
     cancel();
     if (!shouldBrief(ctx.mode)) return;
     const file = ctx.sessionManager.getSessionFile();
+    const sessionId = ctx.sessionManager.getSessionId?.();
+    const cwd = ctx.sessionManager.getCwd?.() ?? ctx.cwd;
     // Unawaited: the marker is for the Sessions panel, and startup must not wait on Python.
-    if (file) void piSessions(liveArgv(deps.pid, file), LIVE_TIMEOUT_MS);
+    if (file) void piSessions(liveArgv(deps.pid, file, sessionId, cwd), LIVE_TIMEOUT_MS);
   });
 
   pi.on("input", async () => {

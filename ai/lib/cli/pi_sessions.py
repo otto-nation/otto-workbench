@@ -4,19 +4,22 @@ Usage:
   pi-sessions list [--since DAYS] [--all] [--json]
   pi-sessions show ID [--json]
   pi-sessions facts SESSION_FILE [--json]
-  pi-sessions live --pid PID (--session-file FILE | --clear)
+  pi-sessions live --pid PID (--session-file FILE [--session-id ID] [--cwd DIR] | --clear)
   pi-sessions close ID
 
-``list`` prints sessions active in the last DAYS days (default 9) that carry a
-brief, a name or a live process (``--all``: every one in the window), plus older
-named and live ones (``pi_sessions.listing``); ``--json`` prints ``{"schema": 1,
-"since_days", "now", "sessions": [row…]}``. ``show`` prints one row. ``facts``
-prints ``{"worktrees", "prs"}`` for one session file: its worktrees
-(``pi_sessions.facts``) and its PRs — open PRs on each worktree's branch from the
-cached ``pr board`` listing (``board.cache``, no GitHub call) merged with those
-its ``pr`` / ``gh pr`` commands named. ``live`` records or clears a pi process's
-live marker (``pi_sessions.live``); the session-brief Pi extension calls it.
-``close`` sends SIGTERM to the session's live pi or Claude Code; the file stays.
+``list`` prints interactive sessions active in the last DAYS days (default 9) —
+every pi session file, and every Claude Code transcript whose ``entrypoint`` is
+``cli`` or omitted — plus older named and live ones (``pi_sessions.listing``);
+``--all`` adds automated Claude transcripts (``entrypoint: sdk-cli``). ``--json``
+prints ``{"schema": 1, "since_days", "now", "sessions": [row…]}``. ``show`` prints
+one row. ``facts`` prints ``{"worktrees", "prs"}`` for one session file: its
+worktrees (``pi_sessions.facts``) and its PRs — open PRs on each worktree's branch
+from the cached ``pr board`` listing (``board.cache``, no GitHub call) merged with
+those its ``pr`` / ``gh pr`` commands named. ``live`` records or clears a pi process's
+live marker (``pi_sessions.live``); the session-brief Pi extension calls it, passing
+``--session-id`` and ``--cwd`` because a new session file is not flushed until the
+first message. ``close`` sends SIGTERM to the session's live pi or Claude Code; the
+file stays.
 
 Claude Code sessions (``pi_sessions.claude``) list beside pi's with ``harness: "claude"``
 on the row and no brief; ``list`` and ``show`` read both, newest first, and ``close`` finds
@@ -51,10 +54,10 @@ SCHEMA = 1
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog=SCRIPT, description="List pi sessions with their briefs, and act on live ones.")
     sub = parser.add_subparsers(dest="command", required=True)
-    lister = sub.add_parser("list", help="recent briefed, named and live sessions")
+    lister = sub.add_parser("list", help="recent interactive sessions")
     lister.add_argument("--since", type=int, default=pi_sessions.listing.DEFAULT_SINCE_DAYS, metavar="DAYS",
                         help="window in days (default %(default)s)")
-    lister.add_argument("--all", action="store_true", help="every session in the window, briefed or not")
+    lister.add_argument("--all", action="store_true", help="include automated Claude transcripts")
     lister.add_argument("--json", action="store_true")
     shower = sub.add_parser("show", help="one session by id or path")
     shower.add_argument("id")
@@ -65,6 +68,8 @@ def build_parser() -> argparse.ArgumentParser:
     liver = sub.add_parser("live", help="record or clear a pi process's live marker")
     liver.add_argument("--pid", type=int, required=True)
     liver.add_argument("--session-file")
+    liver.add_argument("--session-id")
+    liver.add_argument("--cwd", default="")
     liver.add_argument("--clear", action="store_true")
     closer = sub.add_parser("close", help="end a live session's pi process; the file stays")
     closer.add_argument("id")
@@ -81,7 +86,7 @@ def _claude_root() -> Path:
 
 def _line(row: pi_sessions.listing.SessionRow) -> str:
     state = "live" if row.live else "closed"
-    return f"{row.id}  {row.last_active}  {state}  {row.name or row.title_set or ''}"
+    return f"{row.id}  {row.last_active}  {state}  {row.name or row.title_set or row.first_prompt or ''}"
 
 
 def _list(args: argparse.Namespace) -> int:
@@ -131,6 +136,26 @@ def _facts(args: argparse.Namespace) -> int:
     return 0
 
 
+def _session_id_from_name(path: Path) -> str:
+    _, sep, sid = path.stem.partition("_")
+    return sid if sep and sid else ""
+
+
+def _live_header(path: Path, session_id: str | None, cwd: str) -> pi_sessions.session_file.Header | None:
+    header = pi_sessions.session_file.read_header(path)
+    if header is not None:
+        return header
+    # A new pi session does not flush its .jsonl until the first message, so
+    # session_start hands over the id (or we read it from <ts>_<id>.jsonl).
+    # An existing file that is not a session is a refusal, not a name fallback.
+    if path.exists():
+        return None
+    sid = session_id or _session_id_from_name(path)
+    if not sid:
+        return None
+    return pi_sessions.session_file.Header(id=sid, cwd=cwd, timestamp="")
+
+
 def _live(args: argparse.Namespace) -> int:
     if args.clear:
         pi_sessions.live.clear(args.pid)
@@ -139,7 +164,7 @@ def _live(args: argparse.Namespace) -> int:
         print(f"{SCRIPT}: live needs --session-file or --clear", file=sys.stderr)
         return 2
     path = Path(args.session_file)
-    header = pi_sessions.session_file.read_header(path)
+    header = _live_header(path, args.session_id, args.cwd)
     if header is None:
         print(f"{SCRIPT}: {path} is not a pi session file", file=sys.stderr)
         return 1

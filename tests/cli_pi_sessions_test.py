@@ -50,16 +50,14 @@ def test_list_json_prints_schema_window_and_sessions(tmp_path, monkeypatch, caps
     assert [s["id"] for s in doc["sessions"]] == ["s1"]
 
 
-def test_list_defaults_to_nine_days_and_all_adds_unbriefed(tmp_path, monkeypatch, capsys):
+def test_list_defaults_to_nine_days_and_includes_unbriefed_pi(tmp_path, monkeypatch, capsys):
     _env(tmp_path, monkeypatch)
     user = {"type": "message", "message": {"role": "user", "content": "check the cache"}}
     _session(tmp_path, sid="bare", entries=(user,))
     assert cli.pi_sessions.main(["list", "--json"]) == 0
     doc = json.loads(capsys.readouterr().out)
-    assert (doc["since_days"], doc["sessions"]) == (9, [])
-    assert cli.pi_sessions.main(["list", "--json", "--all"]) == 0
-    listed = json.loads(capsys.readouterr().out)["sessions"]
-    assert [(s["id"], s["first_prompt"]) for s in listed] == [("bare", "check the cache")]
+    assert doc["since_days"] == 9
+    assert [(s["id"], s["first_prompt"]) for s in doc["sessions"]] == [("bare", "check the cache")]
     assert cli.pi_sessions.main(["show", "bare", "--json"]) == 0
     shown = json.loads(capsys.readouterr().out)
     assert (shown["id"], shown["first_prompt"]) == ("bare", "check the cache")
@@ -99,6 +97,26 @@ def test_live_without_a_session_file_or_clear_is_a_usage_error(tmp_path, monkeyp
     _env(tmp_path, monkeypatch)
     assert cli.pi_sessions.main(["live", "--pid", "1"]) == 2
     assert "live needs --session-file or --clear" in capsys.readouterr().err
+
+
+def test_live_refuses_an_existing_file_that_is_not_a_session(tmp_path, monkeypatch, capsys):
+    _env(tmp_path, monkeypatch)
+    path = tmp_path / "sessions" / "--w-a--" / "2026-11-17T00-00-00-000Z_s1.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('{"type":"message"}\n')
+    assert cli.pi_sessions.main(["live", "--pid", "77", "--session-file", str(path), "--session-id", "s1"]) == 1
+    assert "is not a pi session file" in capsys.readouterr().err
+    assert pi_sessions.live.markers() == []
+
+
+def test_live_records_before_the_session_file_exists(tmp_path, monkeypatch):
+    _env(tmp_path, monkeypatch)
+    path = tmp_path / "sessions" / "--w-a--" / "2026-11-17T00-00-00-000Z_s1.jsonl"
+    assert cli.pi_sessions.main([
+        "live", "--pid", "77", "--session-file", str(path), "--session-id", "s1", "--cwd", "/w/a",
+    ]) == 0
+    assert [m.pid for m in pi_sessions.live.markers()] == [77]
+    assert not path.exists()
 
 
 def test_close_a_session_that_is_not_live_exits_1(tmp_path, monkeypatch, capsys):

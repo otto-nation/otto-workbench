@@ -191,8 +191,11 @@ export function factsArgv(file: string): string[] {
   return [PI_SESSIONS, "facts", file, "--json"];
 }
 
-export function liveArgv(pid: number, file: string): string[] {
-  return [PI_SESSIONS, "live", "--pid", String(pid), "--session-file", file];
+export function liveArgv(pid: number, file: string, sessionId?: string, cwd?: string): string[] {
+  const argv = [PI_SESSIONS, "live", "--pid", String(pid), "--session-file", file];
+  if (sessionId) argv.push("--session-id", sessionId);
+  if (cwd) argv.push("--cwd", cwd);
+  return argv;
 }
 
 export function clearArgv(pid: number): string[] {

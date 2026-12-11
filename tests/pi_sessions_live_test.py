@@ -172,13 +172,41 @@ def test_match_unmarkered_pairs_closest_within_tolerance_by_cwd():
     assert pi_sessions.live.match_unmarkered(procs, cwds, [("/f1", h1), ("/f2", h2)]) == {"/f1": 10, "/f2": 20}
 
 
+
+
+
+def test_match_unmarkered_refuses_overlapping_same_cwd_pairs():
+    t0 = 1_800_000_000.0
+    h1 = Header(id="s1", cwd="/w/a", timestamp="2027-01-15T08:00:00.000Z")
     h_close = Header(id="s3", cwd="/w/a", timestamp="2027-01-15T08:00:10.000Z")
     close_procs = {
         10: pi_sessions.live.Proc(pid=10, rss_kb=1024, started=t0 + 1),
         20: pi_sessions.live.Proc(pid=20, rss_kb=1024, started=t0 + 11),
     }
+    cwds = {10: "/w/a", 20: "/w/a"}
     assert pi_sessions.live.match_unmarkered(
-        close_procs, cwds, [("/f2", h_close), ("/f1", h1)]) == {"/f1": 10, "/f2": 20}
+        close_procs, cwds, [("/f2", h_close), ("/f1", h1)]) == {}
+
+
+def test_running_does_not_heuristic_match_a_marked_pid_before_its_file_exists(tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKBENCH_STATE_DIR", str(tmp_path / "state"))
+    t0 = 1_800_000_000.0
+    root = tmp_path / "sessions"
+    missing = root / "--w-a--" / "1_s1.jsonl"
+    f_loose = root / "--w-a--" / "2_s2.jsonl"
+    f_loose.parent.mkdir(parents=True, exist_ok=True)
+    f_loose.write_text('{"type":"session","id":"s2","cwd":"/w/a","timestamp":"2027-01-15T08:00:00.000Z"}\n')
+    os.utime(f_loose, (t0, t0))
+    pi_sessions.live.record(7, missing, H, {}, run=_Ps())
+    monkeypatch.setattr(pi_sessions.live, "pi_processes", lambda **_: {
+        7: pi_sessions.live.Proc(pid=7, rss_kb=204800, started=t0),
+        8: pi_sessions.live.Proc(pid=8, rss_kb=102400, started=t0 + 1),
+    })
+    monkeypatch.setattr(pi_sessions.live, "proc_cwds", lambda pids, **_: {7: "/w/a", 8: "/w/a"})
+    got = pi_sessions.live.running(now=t0 + 60, root=root)
+    assert str(missing) not in got
+    assert [live.pid for live in got.values()] == [8]
+    assert got[str(f_loose)].marked is False
 
 
 def test_match_unmarkered_skips_resumed_or_different_cwd():

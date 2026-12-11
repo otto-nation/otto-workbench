@@ -164,9 +164,9 @@ mock the thing that was fixed, the gate is told to report `not verified` rather
 than pass it. A gate that could not record its answers (a refused or malformed
 checklist edit) leaves the item as claimed, unverified — it does not demote.
 
-`--no-verify` skips the gate. Everything then publishes as unverified, which is
-honest but weaker — reach for it when the gate cannot run at all, not to save a
-minute.
+`--no-verify` skips the gate. There is no hedge and fixed threads are still
+resolved, the same as before the gate existed — reach for it when the gate
+cannot run at all, not to save a minute.
 
 A PR with more fixable items than one agent pass can afford is split into
 batches, each run as its own invocation with its own turn and dollar budget.

@@ -8,8 +8,9 @@ real tracking file and reads it back — good evidence about the format, and non
 at all about the join, since every entry there is well-formed by construction.
 
 What is covered here is the join's own rules: which side an id resolves to, what
-happens to an id neither side knows, and which verdicts get a reason invented
-for them when the agent gave none.
+happens to an id neither side knows, which verdicts get a reason invented
+for them when the agent gave none, and which fields the recorded outcome
+overwrites on the entry.
 """
 
 import dataclasses
@@ -23,14 +24,14 @@ if str(LIB_DIR) not in sys.path:
 
 import pytest  # noqa: E402
 
-from pr.fix import FixOutcome, ItemOutcome  # noqa: E402
+from pr.fix import Escalation, FixOutcome, Handoff, ItemOutcome, SettledBy  # noqa: E402
 from pr.comments_state import ThreadState  # noqa: E402
 from pr.thread_models import (  # noqa: E402
     Classification, ClassificationResult, CommentItem, CommentSourceKind,
     Complexity, Disposition,
     ReplyOutcome, ReportThread, TrackingResult, TriageStats, Verification,
     Vocabulary,
-    _coerce_vocab, triage_result_from_dict,
+    _RECORDED_FIELDS, _coerce_vocab, triage_result_from_dict,
 )
 
 
@@ -39,8 +40,8 @@ def _entry(eid, **kw):
                        summary=f"{eid} summary", **kw)
 
 
-def _recorded(eid, outcome, reason=""):
-    return ItemOutcome(id=eid, outcome=outcome, reason=reason)
+def _recorded(eid, outcome, reason="", **kw):
+    return ItemOutcome(id=eid, outcome=outcome, reason=reason, **kw)
 
 
 class TestFromOutcomesResolvesTheEntry:
@@ -126,6 +127,92 @@ class TestFromOutcomesFillsTheUnstatedReason:
         source = _entry("t1")
         TrackingResult.from_outcomes([_recorded("t1", FixOutcome.DEFERRED)], [source])
         assert source.reason == ""
+
+
+class TestFromOutcomesCarriesTheVerdict:
+    """The gate's verified/verify_detail must survive onto the entry."""
+
+    @pytest.mark.parametrize("verified,detail", [
+        (False, "refused 1×"),
+        (True, "suite green"),
+    ])
+    @pytest.mark.parametrize("eid,as_item", [("t1", False), ("ic-1", True)])
+    @pytest.mark.parametrize("outcome", [
+        FixOutcome.FIXED, FixOutcome.DECLINED, FixOutcome.NEEDS_HUMAN,
+    ])
+    def test_the_gate_s_verdict_lands_on_the_entry(
+        self, verified, detail, eid, as_item, outcome,
+    ):
+        recorded = _recorded(eid, outcome, verified=verified, verify_detail=detail)
+        if as_item:
+            result = TrackingResult.from_outcomes(
+                [recorded], [], fixable_items=[_entry(eid)])
+            entry = result.bucket(outcome, item=True)[0]
+        else:
+            result = TrackingResult.from_outcomes([recorded], [_entry(eid)])
+            entry = result.bucket(outcome)[0]
+        assert entry.verified is verified
+        assert entry.verify_detail == detail
+
+    def test_each_shared_field_comes_from_its_owner(self):
+        entry_owned = {
+            "commit_sha", "decided_at", "evidence_file", "evidence_line",
+            "file", "id", "line", "outcome", "read_sha", "settled_by", "summary",
+        }
+        shared = (
+            {f.name for f in dataclasses.fields(CommentItem)}
+            & {f.name for f in dataclasses.fields(ItemOutcome)}
+        )
+        assert shared == set(_RECORDED_FIELDS) | {"reason"} | entry_owned
+
+        source = CommentItem(
+            id="t1",
+            file="f.go",
+            line=3,
+            reviewer="kgn",
+            summary="entry summary",
+            reason="entry reason",
+            evidence_file="entry.go",
+            evidence_line=1,
+            commit_sha="entrysha",
+            read_sha="entryread",
+            outcome=FixOutcome.DEFERRED,
+            settled_by=SettledBy.OPERATOR,
+            verified=True,
+            verify_detail="entry detail",
+            decided_at="entry-time",
+            handoff=Handoff.PLAN_FAILED,
+            escalation=Escalation.FALSIFIED,
+            escalation_note="entry note",
+            plan_path="/tmp/entry.json",
+        )
+        recorded = ItemOutcome(
+            id="t1",
+            outcome=FixOutcome.FIXED,
+            summary="recorded summary",
+            reason="recorded reason",
+            file="recorded.go",
+            line=9,
+            commit_sha="recsha",
+            read_sha="recread",
+            evidence_file="recorded.go",
+            evidence_line=2,
+            verified=False,
+            verify_detail="gate detail",
+            decided_at="recorded-time",
+            handoff=Handoff.PLAN_NEEDS_HUMAN,
+            escalation=Escalation.CONFIRMED,
+            escalation_note="recorded note",
+            plan_path="/tmp/recorded.json",
+            settled_by=SettledBy.PASS,
+        )
+        entry = TrackingResult.from_outcomes([recorded], [source]).bucket(
+            FixOutcome.FIXED)[0]
+        for name in _RECORDED_FIELDS:
+            assert getattr(entry, name) == getattr(recorded, name), name
+        assert entry.reason == "recorded reason"
+        for name in entry_owned:
+            assert getattr(entry, name) == getattr(source, name), name
 
 
 class TestReportThreadFromNode:

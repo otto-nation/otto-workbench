@@ -78,6 +78,34 @@ class TestWhatTheRoundPersistsAndReports:
             tracking or TrackingResult(),
         )
 
+    def test_the_gate_s_verdict_reaches_the_state_file(self, tmp_path):
+        tracking = TrackingResult.from_outcomes(
+            [ItemOutcome(
+                id="t1", outcome=FixOutcome.FIXED,
+                verified=False, verify_detail="refused 1×",
+            )],
+            [self._entry()],
+        )
+        state = self._state(tmp_path, tracking=tracking, fixable=[self._entry()])
+        item = next(o for o in state.fix.items if o.id == "t1")
+        assert item.verified is False
+        assert item.verify_detail == "refused 1×"
+
+        tracking_item = TrackingResult.from_outcomes(
+            [ItemOutcome(
+                id="ic-1", outcome=FixOutcome.FIXED,
+                verified=False, verify_detail="refused 1×",
+            )],
+            [],
+            fixable_items=[self._entry("ic-1")],
+        )
+        state_item = self._state(
+            tmp_path, tracking=tracking_item, fixable_items=[self._entry("ic-1")],
+        )
+        item = next(o for o in state_item.fix.items if o.id == "ic-1")
+        assert item.verified is False
+        assert item.verify_detail == "refused 1×"
+
     def test_the_reviewer_behind_each_entry_is_recorded(self, tmp_path):
         """`ItemOutcome` carries no login, so the map beside it is the only record.
 

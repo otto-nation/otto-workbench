@@ -30,7 +30,7 @@ Complete catalog of workbench scripts, installed tools, and shell aliases. Gener
 | `wiki` | Mechanical operations over a compiled knowledge base — status, lint, signals, archive, source hashes, index, browsing link, snapshots |
 | `resolve-architecture` | Locate a repo's architecture.md (committed .agents/architecture.md or private <container>/architecture.md), or print the target path for a chosen mode |
 | `plans` | The plans and specs in a repository's workspace — list them with their frontmatter status, branch and PR, move the documents naming a branch to a status and PR, give older ones a frontmatter block, archive finished ones, bring their status up to date from GitHub, and judge a document before it is written |
-| `mocks` | Prototype mocks in a repository's workspace — make the next round of a topic, list the rounds, show one in a browser or on the host's tailnet address when it has none, and delete stale rounds |
+| `prototype` | Prototypes in a repository's workspace — make the next round of a topic, list the rounds, show one in a browser or on the host's tailnet address when it has none, and delete stale rounds |
 | `standup` | JSON inventory of the current user's PRs in one GitHub org, including unaddressed review comments |
 | `workbench-reference` | Reference card — lists all workbench skills, agents, and reuse modes |
 | `ci-check` | Fetch CI run data, classify failures, and output status dashboard |
@@ -743,49 +743,6 @@ Agent machines belong in this window only. Adding them is owned by homelab
 (`scripts/setup-herdr-untrusted-window.sh`). Edit appearance in the main
 window; sync copies it here.
 
-### `mocks`
-
-Prototype mocks in a repository's workspace — see ai/lib/cli/mocks.py.
-
-`mocks new | list | serve | gc`; `mocks <command> --help` prints that command's flags.
-
-**`mocks new`** — Make the next round of a topic
-
-| Flag | Description |
-|------|-------------|
-| `-V`, `--version` | print version and exit. |
-| `<topic>` | kebab-case topic name. |
-| `--from` `<vn>` | start from this round instead of the latest. |
-| `--repo-dir` `<repo-dir>` | a checkout of the repository (default: the current directory). |
-
-**`mocks list`** — List the rounds of every topic
-
-| Flag | Description |
-|------|-------------|
-| `-V`, `--version` | print version and exit. |
-| `--repo-dir` `<repo-dir>` | a checkout of the repository (default: the current directory). |
-
-**`mocks serve`** — Show a round in a browser, or on the tailnet when there is none
-
-| Flag | Description |
-|------|-------------|
-| `-V`, `--version` | print version and exit. |
-| `<topic>` | topic name. |
-| `[<vn>]` | round (default: the latest). |
-| `--via` `<auto\|open\|tailnet>` | open: local browser; tailnet: serve on the tailnet address; auto: by whether a browser exists. Default: `auto`. |
-| `--ttl` `<hours>` | tailnet only: stop serving after this long (default: 4). |
-| `--repo-dir` `<repo-dir>` | a checkout of the repository (default: the current directory). |
-
-**`mocks gc`** — Delete rounds nothing has written to for a while
-
-| Flag | Description |
-|------|-------------|
-| `-V`, `--version` | print version and exit. |
-| `--age` `<days>` | delete rounds untouched for this many days (default: 30). |
-| `--repo-dir` `<repo-dir>` | a checkout of the repository (default: the current directory). Not with `--all`. |
-| `--all` | every repository registered on this machine. Not with `--repo-dir`. |
-| `--apply` | delete the rounds (default: a dry run). |
-
 ### `otto-log`
 
 Query the unified trail root and AI usage across otto-workbench scripts.
@@ -1398,6 +1355,49 @@ Backed-Up Memories (`ai/memory` in the workbench), and Workbench Artifacts
 | `-V`, `--version` | print version and exit. |
 | `--home` `<dir>` | home directory override (for testing; default: `$HOME`). |
 | `--workbench` `<dir>` | workbench directory (default: $OTTO_WORKBENCH, else the checkout this runs from). |
+
+### `prototype`
+
+Prototypes in a repository's workspace — see ai/lib/cli/prototype.py.
+
+`prototype new | list | serve | gc`; `prototype <command> --help` prints that command's flags.
+
+**`prototype new`** — Make the next round of a topic
+
+| Flag | Description |
+|------|-------------|
+| `-V`, `--version` | print version and exit. |
+| `<topic>` | kebab-case topic name. |
+| `--from` `<vn>` | start from this round instead of the latest. |
+| `--repo-dir` `<repo-dir>` | a checkout of the repository (default: the current directory). |
+
+**`prototype list`** — List the rounds of every topic
+
+| Flag | Description |
+|------|-------------|
+| `-V`, `--version` | print version and exit. |
+| `--repo-dir` `<repo-dir>` | a checkout of the repository (default: the current directory). |
+
+**`prototype serve`** — Show a round in a browser, or on the tailnet when there is none
+
+| Flag | Description |
+|------|-------------|
+| `-V`, `--version` | print version and exit. |
+| `<topic>` | topic name. |
+| `[<vn>]` | round (default: the latest). |
+| `--via` `<auto\|open\|tailnet>` | open: local browser; tailnet: serve on the tailnet address; auto: by whether a browser exists. Default: `auto`. |
+| `--ttl` `<hours>` | tailnet only: stop serving after this long (default: 4). |
+| `--repo-dir` `<repo-dir>` | a checkout of the repository (default: the current directory). |
+
+**`prototype gc`** — Delete rounds nothing has written to for a while
+
+| Flag | Description |
+|------|-------------|
+| `-V`, `--version` | print version and exit. |
+| `--age` `<days>` | delete rounds untouched for this many days (default: 30). |
+| `--repo-dir` `<repo-dir>` | a checkout of the repository (default: the current directory). Not with `--all`. |
+| `--all` | every repository registered on this machine. Not with `--repo-dir`. |
+| `--apply` | delete the rounds (default: a dry run). |
 
 ### `resolve-architecture`
 

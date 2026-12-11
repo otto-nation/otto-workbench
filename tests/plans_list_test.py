@@ -100,6 +100,17 @@ def test_a_valid_plan_lists_its_frontmatter_and_derived_fields(container):
     assert plan["worktree"] == str(container / "feat-wt")
     assert plan["spec"] == "thing.md" and plan["spec_exists"] is True
     assert plan["problems"] == [] and isinstance(plan["mtime"], int)
+    assert plan["prototypes"] == []
+
+
+def test_a_documents_prototype_topics_are_listed(container):
+    put(container, "plans/m.md", block("draft", "n/a", "prototypes: loan-screen, card-flow") + "\n# M\n")
+    put(container, "plans/bad.md", "---\nstatus: nope\n---\n")
+
+    docs = {d.name: d.to_json() for d in workspace.listing.list_repos([container / "main"]).docs}
+
+    assert docs["m.md"]["prototypes"] == ["loan-screen", "card-flow"]
+    assert docs["bad.md"]["prototypes"] == []
 
 
 def test_listed_keeps_a_plan_and_spec_that_share_a_slug(container):

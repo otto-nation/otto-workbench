@@ -228,3 +228,22 @@ def test_is_archived_is_only_true_for_a_document_in_an_archive_directory(path, e
 
 def test_only_work_that_is_no_longer_live_may_be_archived():
     assert ARCHIVABLE == {Status.SHIPPED, Status.SUPERSEDED, Status.PARKED}
+
+
+@pytest.mark.parametrize("kind", [Kind.PLAN, Kind.SPEC])
+def test_prototypes_names_one_or_more_topics_on_either_kind(kind):
+    parsed = parse(kind, doc("status: draft", "branch: n/a", "prototypes: loan-screen,  card-flow"))
+    assert parsed.ok
+    assert parsed.meta.prototypes == "loan-screen, card-flow"
+    assert parsed.meta.prototype_topics == ("loan-screen", "card-flow")
+
+
+def test_a_document_with_no_prototypes_has_no_topics():
+    parsed = parse(Kind.PLAN, doc("status: draft", "branch: n/a"))
+    assert (parsed.meta.prototypes, parsed.meta.prototype_topics) == (None, ())
+
+
+@pytest.mark.parametrize("value", ["Loan_Screen", "loan screen", "loan-screen,", "a, a", "prototypes/loan-screen", ""])
+def test_a_malformed_prototypes_value_is_refused(value):
+    parsed = parse(Kind.PLAN, doc("status: draft", "branch: n/a", f"prototypes: {value}"))
+    assert fields(parsed) == ["prototypes"]

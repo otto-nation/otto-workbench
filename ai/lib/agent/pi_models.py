@@ -250,6 +250,9 @@ def catalogue_text(pi: tuple[str, ...]) -> str:
     Only the argv is taken, not the spawn's environment: the listing runs in
     this process's environment, and the one variable a direct release spawn
     adds (``PI_MANAGED_INSTALL_ROOT``) governs pi's self-update, not its models.
+    ``BARE_FLAGS`` travel with ``--list-models`` so the listing refuses project
+    trust the same way a spawn does; without them, a worktree's ``.pi/`` can
+    hide a provider the spawn would still serve.
     """
     failed = _unreadable.get(pi)
     if failed is not None and _now() - failed[0] < UNREADABLE_RETRY_SECONDS:
@@ -264,7 +267,7 @@ def catalogue_text(pi: tuple[str, ...]) -> str:
 @functools.cache
 def _listing(pi: tuple[str, ...]) -> str:
     """One `pi --list-models` run; raises rather than return anything that is not a listing."""
-    argv = [*pi, "--list-models"]
+    argv = [*pi, "--list-models", *agent.pi_binary.BARE_FLAGS]
     try:
         result = core.proc.run(argv, timeout=core.timeouts.LAUNCH)
     except OSError as exc:

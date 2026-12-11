@@ -131,6 +131,12 @@ _pi_guard() {
   run -2 _pi_guard "$CONTAINER/workspace/plans/sub/x.md" "$NO_FRONTMATTER"
   run -2 _pi_guard "$CONTAINER/workspace/plans/notes.txt" "$NO_FRONTMATTER"
   run -0 _pi_guard "$CONTAINER/feat/plans/x.md" "$NO_FRONTMATTER"
+  mkdir -p "$CONTAINER/feat/x/workspace"
+  # Absolute path contains /workspace/ (Claude */workspace/*, Pi /workspace/)
+  # but is a worktree file, not the container workspace, and not worktree-relative
+  # workspace/* (that is the checkout-location guard, not this suite).
+  run -0 _pi_guard "$CONTAINER/feat/x/workspace/notes.md" "$NO_FRONTMATTER"
+  run -0 _claude_guard Write "$CONTAINER/feat/x/workspace/notes.md" "$NO_FRONTMATTER"
 }
 
 # ─── Content and path shapes both halves must read alike ────────────────────

@@ -91,11 +91,23 @@ def test_a_pr_is_added_to_the_plan_and_the_spec_naming_the_branch(container):
 def test_a_multi_branch_document_matches_each_branch_and_appends_new_prs(container):
     spec = write(container, "specs", "s.md", "status: approved", "branch: feat/a, feat/b", "pr: 7")
 
-    updates = workspace.update.set_fields(container, "feat/b", Edit(status=Status.IN_PROGRESS, pr=9))
+    updates = workspace.update.set_fields(container, "feat/b",
+                                          Edit(status=Status.IN_PROGRESS, pr=9, append_pr=True))
 
     assert len(updates) == 1 and updates[0].outcome is Outcome.UPDATED
     assert "pr: 7, 9\n" in spec.read_text()
     assert "status: in-progress\n" in spec.read_text()
+
+
+def test_set_fields_honours_append_pr_false_on_multi_branch_document(container):
+    spec = write(container, "specs", "s.md", "status: approved", "branch: feat/a, feat/b", "pr: 7")
+
+    workspace.update.set_fields(container, "feat/b", Edit(pr=9, append_pr=False))
+    assert "pr: 9\n" in spec.read_text() and "pr: 7, 9\n" not in spec.read_text()
+
+    spec.write_text("---\nstatus: approved\nbranch: feat/a, feat/b\ncreated: 2026-01-01\npr: 7\n---\n\n# T\n")
+    workspace.update.set_fields(container, "feat/b", Edit(pr=9, append_pr=True))
+    assert "pr: 7, 9\n" in spec.read_text()
 
 
 def test_status_and_pr_replace_the_lines_in_place_and_nothing_else_moves(container):

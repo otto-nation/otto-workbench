@@ -1,22 +1,24 @@
-"""What GitHub's pull requests on a branch say about one plan or spec: the decision table.
+"""What GitHub's pull requests on a document's branches say about one plan or spec: the decision table.
 
 `decide(meta, doc_date, pulls, truncated, default_base)` is a pure function from one document's
-frontmatter and the pull requests on its branch to a `Decision`: a `Verdict`, the reason in words,
+frontmatter and the pull requests on its branches to a `Decision`: a `Verdict`, the reason in words,
 and the `workspace.update.Edit` to write, or None when the evidence settles nothing to write.
 Everything it cannot settle is reported, never written.
 
-One merged pull request means the whole document is shipped, as `finishing-a-development-branch`
-treats it; a plan delivered across several is not representable in the frontmatter.
+A document ships once every recorded PR is merged into the default branch and every listed branch is
+covered by a merged PR's `head_ref`. It stays `in-progress` while any recorded PR is open.
+`closed-unmerged` if any recorded PR closed unmerged. `ambiguous` when another PR is open on a
+branch or any listed branch still lacks a merged PR.
 
-With a recorded `pr` (`N`):
+With a recorded `pr` (`N`, or several):
 
 | GitHub says | Verdict | Write |
 |---|---|---|
-| `N` merged into the default branch, no other PR on the branch open | shipped | `status: shipped` |
-| `N` merged but another is open, or into another base (a stacked child) | ambiguous | none |
-| `N` open | in-progress | `status: in-progress`, if it was draft or approved |
-| `N` closed unmerged | closed-unmerged | none |
-| `N` is not among the branch's PRs | conflict (ambiguous if the page was full) | none |
+| every recorded PR merged into the default branch, every listed branch covered, no other PR open | shipped | `status: shipped` |
+| recorded PRs merged but another is open, or into another base, or a listed branch lacks a merged PR | ambiguous | none |
+| any recorded PR open | in-progress | `status: in-progress`, if it was draft or approved |
+| any recorded PR closed unmerged | closed-unmerged | none |
+| a recorded PR is not among the branches' PRs | conflict (ambiguous if the page was full) | none |
 
 With no `pr` recorded:
 
@@ -27,15 +29,16 @@ With no `pr` recorded:
 | a full page | ambiguous | none |
 | exactly one open and none merged | in-progress | `status: in-progress`, `pr` |
 | exactly one merged into the default branch and none open, merged after the document was written | shipped | `status: shipped`, `pr` |
+| several merged covering every listed branch, none open | shipped | `status: shipped`, `pr` |
 | that one merged PR, but the document is undated or the PR merged before it, or into another base | ambiguous | none |
-| two or more open, or open and merged, or two or more merged | ambiguous | none |
+| two or more open, or open and merged, or two or more merged that do not cover every listed branch | ambiguous | none |
 
-"After the document was written" is `merged_at`'s date no earlier than the filename's `YYYY-MM-DD`
-prefix minus one day (`merged_at` is UTC and the filename local). A PR that merged before the
-document existed cannot be its delivery, and this stops a reused branch name from shipping a new
-plan. It is tested on `merged_at`, not `created_at`: a long-lived PR is opened long before the
-document that later describes it. An open PR is live work, so it needs no such test. A prefix that
-is not a real calendar date is undated.
+"After the document was written" is `merged_at`'s date no earlier than `doc_date` (`DocMeta.created`,
+or the legacy filename date when absent) minus one day (`merged_at` is UTC and the filename local).
+A PR that merged before the document existed cannot be its delivery, and this stops a reused branch
+name from shipping a new plan. It is tested on `merged_at`, not `created_at`: a long-lived PR is
+opened long before the document that later describes it. An open PR is live work, so it needs no
+such test. A prefix that is not a real calendar date is undated.
 
 Public: `Verdict`, `Decision`, `decide`.
 """
@@ -116,6 +119,10 @@ def _recorded(meta: core.workspace_docs.DocMeta, numbers: list[int], pulls: tupl
         return Decision(Verdict.AMBIGUOUS, f"#{wrong_base.number} merged into {wrong_base.base_ref}, not {default_base}")
     if others:
         return Decision(Verdict.AMBIGUOUS, f"#{mine[0].number} merged but #{others[0]} is open on the branch")
+    if len(meta.branches) > 1:
+        covered = {p.head_ref for p in mine}
+        if any(b not in covered for b in meta.branches):
+            return Decision(Verdict.AMBIGUOUS, "not every listed branch has a merged PR")
     if len(mine) == 1:
         return _ship(mine[0], None)
     label = ", ".join(f"#{p.number}" for p in mine)
@@ -133,8 +140,8 @@ def _ship_unrecorded(pull: PullSummary, doc_date: str | None, default_base: str)
     return _ship(pull, pull.number)
 
 
-def _unrecorded(pulls: tuple[PullSummary, ...], truncated: bool, doc_date: str | None,
-                default_base: str) -> Decision:
+def _unrecorded(meta: core.workspace_docs.DocMeta, pulls: tuple[PullSummary, ...], truncated: bool,
+                doc_date: str | None, default_base: str) -> Decision:
     if not pulls:
         return Decision(Verdict.NO_PR, "no pull request on the branch")
     opened = [p for p in pulls if p.state is PullState.OPEN]
@@ -147,7 +154,19 @@ def _unrecorded(pulls: tuple[PullSummary, ...], truncated: bool, doc_date: str |
         return Decision(Verdict.IN_PROGRESS, f"#{opened[0].number} is open",
                         workspace.update.Edit(status=Status.IN_PROGRESS, pr=opened[0].number))
     if len(merged) == 1 and not opened:
+        if len(meta.branches) > 1:
+            covered = {p.head_ref for p in merged}
+            if any(b not in covered for b in meta.branches):
+                return Decision(Verdict.AMBIGUOUS, "not every listed branch has a merged PR")
         return _ship_unrecorded(merged[0], doc_date, default_base)
+    if not opened and merged and len(meta.branches) > 1:
+        covered = {p.head_ref for p in merged}
+        if any(b not in covered for b in meta.branches):
+            return Decision(Verdict.AMBIGUOUS, "not every listed branch has a merged PR")
+        label = ", ".join(f"#{p.number}" for p in merged)
+        prs = ", ".join(str(p.number) for p in merged)
+        return Decision(Verdict.SHIPPED, f"{label} merged",
+                        workspace.update.Edit(status=Status.SHIPPED, pr=prs))
     return Decision(Verdict.AMBIGUOUS, f"{len(opened)} open and {len(merged)} merged pull requests on the branch")
 
 
@@ -160,4 +179,4 @@ def decide(meta: core.workspace_docs.DocMeta, doc_date: str | None, pulls: tuple
     """
     if meta.pr is not None:
         return _recorded(meta, [int(p) for p in meta.prs], pulls, truncated, default_base)
-    return _unrecorded(pulls, truncated, doc_date, default_base)
+    return _unrecorded(meta, pulls, truncated, doc_date, default_base)

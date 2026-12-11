@@ -78,10 +78,10 @@ def put(container: Path, rel: str, text: str) -> Path:
     return path
 
 
-def listed(container: Path) -> dict[str, dict]:
+def listed(container: Path) -> dict[tuple[str, str], dict]:
     result = workspace.listing.list_repos([container / "main"])
     assert not result.errors
-    return {d.name: d.to_json() for d in result.docs}
+    return {(d.kind.name.lower(), d.name): d.to_json() for d in result.docs}
 
 
 def test_a_valid_plan_lists_its_frontmatter_and_derived_fields(container):
@@ -102,11 +102,21 @@ def test_a_valid_plan_lists_its_frontmatter_and_derived_fields(container):
     assert plan["problems"] == [] and isinstance(plan["mtime"], int)
 
 
+def test_listed_keeps_a_plan_and_spec_that_share_a_slug(container):
+    put(container, "plans/thing.md", block("draft", "n/a") + "\n# Plan\n")
+    put(container, "specs/thing.md", block("approved", "n/a") + "\n# Spec\n")
+
+    docs = listed(container)
+
+    assert docs[("plan", "thing.md")]["kind"] == "plan"
+    assert docs[("spec", "thing.md")]["kind"] == "spec"
+
+
 def test_a_multi_branch_plan_resolves_its_worktree_from_whichever_branch_is_checked_out(container):
     put(container, "plans/multi.md",
         block("in-progress", "other-branch, feat", "pr: 7, 8") + "\n# Multi\n")
 
-    plan = listed(container)["multi.md"]
+    plan = listed(container)[("plan", "multi.md")]
 
     assert plan["branch"] == "other-branch, feat"
     assert plan["pr"] == "7, 8"
@@ -119,7 +129,7 @@ def test_a_spec_lists_the_plans_that_name_it(container):
     put(container, "plans/a.md", block("draft", "n/a", "spec: s.md") + "\n# A\n")
     put(container, "plans/c.md", block("draft", "n/a") + "\n# C\n")
 
-    spec = listed(container)["s.md"]
+    spec = listed(container)[("spec", "s.md")]
 
     assert spec["linked_plans"] == ["a.md", "b.md"]
     assert spec["spec_exists"] is None
@@ -128,14 +138,14 @@ def test_a_spec_lists_the_plans_that_name_it(container):
 def test_a_plan_naming_a_missing_spec_says_so(container):
     put(container, "plans/a.md", block("draft", "n/a", "spec: gone.md") + "\n# A\n")
 
-    assert listed(container)["a.md"]["spec_exists"] is False
+    assert listed(container)[("plan", "a.md")]["spec_exists"] is False
 
 
 @pytest.mark.parametrize("branch", ["not-created", "n/a", "no-such-branch"])
 def test_a_branch_without_a_worktree_has_none(container, branch):
     put(container, "plans/a.md", block("draft", branch) + "\n# A\n")
 
-    assert listed(container)["a.md"]["worktree"] is None
+    assert listed(container)[("plan", "a.md")]["worktree"] is None
 
 
 def test_a_document_with_bad_frontmatter_is_listed_with_its_problems(container):
@@ -144,11 +154,11 @@ def test_a_document_with_bad_frontmatter_is_listed_with_its_problems(container):
 
     docs = listed(container)
 
-    assert docs["bad.md"]["status"] is None
-    assert [p["field"] for p in docs["bad.md"]["problems"]] == ["frontmatter"]
-    assert docs["bad.md"]["title"] == "No block"
-    assert [p["field"] for p in docs["worse.md"]["problems"]] == ["status"]
-    assert docs["worse.md"]["branch"] is None
+    assert docs[("plan", "bad.md")]["status"] is None
+    assert [p["field"] for p in docs[("plan", "bad.md")]["problems"]] == ["frontmatter"]
+    assert docs[("plan", "bad.md")]["title"] == "No block"
+    assert [p["field"] for p in docs[("plan", "worse.md")]["problems"]] == ["status"]
+    assert docs[("plan", "worse.md")]["branch"] is None
 
 
 def test_only_plans_and_specs_directly_in_the_workspace_are_read(container):
@@ -159,7 +169,7 @@ def test_only_plans_and_specs_directly_in_the_workspace_are_read(container):
     put(container, "plans/sub/x.md", "# x\n")
     put(container, "plans/a.md", block("draft", "n/a") + "\n# A\n")
 
-    assert list(listed(container)) == ["a.md"]
+    assert list(listed(container)) == [("plan", "a.md")]
 
 
 def test_documents_are_ordered_by_kind_then_name(container):

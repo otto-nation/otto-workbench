@@ -175,6 +175,65 @@ def test_a_document_with_a_block_missing_created_and_with_a_legacy_filename_is_u
     )
 
 
+def test_rename_collision_is_refused_rather_than_silently_skipped(container, tmp_path):
+    live = write(container, "plans", "topic.md",
+                 "---\nstatus: approved\nbranch: n/a\ncreated: 2026-01-01\n---\n\n# Live\n")
+    sibling = write(container, "plans", "topic-plan.md",
+                    "---\nstatus: approved\nbranch: n/a\ncreated: 2026-01-02\n---\n\n# Sibling\n")
+    first = write(container, "plans", "2026-01-01-same.md", LEGACY)
+    second = write(container, "plans", "2026-01-02-same.md", LEGACY)
+
+    results = workspace.init.init_container(container, tmp_path / "bk")
+    refused = {Path(r.path).name: r for r in results if r.outcome is Outcome.REFUSED}
+    assert "topic-plan.md" in refused and not refused["topic-plan.md"].retryable
+    assert "2026-01-02-same.md" in refused and not refused["2026-01-02-same.md"].retryable
+    assert live.read_text().startswith("---\nstatus: approved")
+    assert sibling.exists() and sibling.read_text() == (
+        "---\nstatus: approved\nbranch: n/a\ncreated: 2026-01-02\n---\n\n# Sibling\n")
+    assert (container / "workspace" / "plans" / "same.md").exists()
+    assert first.exists() is False
+    again = workspace.init.init_container(container, tmp_path / "bk2")
+    assert all(r.outcome is Outcome.REFUSED for r in again if Path(r.path).name in refused)
+
+
+def test_spec_is_not_rewritten_when_target_spec_is_missing_or_collided(container, tmp_path):
+    write(container, "specs", "alpha.md",
+          "---\nstatus: approved\nbranch: n/a\ncreated: 2026-01-01\n---\n\n# Winner\n")
+    collided = write(container, "specs", "2026-01-02-alpha-design.md",
+                     "---\nstatus: approved\nbranch: n/a\n---\n\n# Collided\n")
+    missing = write(container, "plans", "2026-01-03-missing-plan.md",
+                    "---\nstatus: approved\nbranch: n/a\nspec: 2026-01-04-gone-design.md\n---\n\n# M\n")
+    referring = write(container, "plans", "2026-01-03-ref-plan.md",
+                      "---\nstatus: approved\nbranch: n/a\nspec: 2026-01-02-alpha-design.md\n---\n\n# R\n")
+
+    results = workspace.init.init_container(container, tmp_path / "bk")
+    texts = missing.read_text() + referring.read_text() + collided.read_text()
+    assert "spec: gone.md" not in texts and "spec: alpha.md\n" not in referring.read_text()
+    assert "spec: 2026-01-04-gone-design.md\n" in missing.read_text()
+    assert "spec: 2026-01-02-alpha-design.md\n" in referring.read_text()
+    assert collided.exists()
+    assert all(r.outcome is not Outcome.ADDED or "spec: alpha.md" not in Path(r.path).read_text()
+               for r in results if r.kind is Kind.PLAN)
+
+
+def test_legacy_rename_refuses_and_preserves_concurrently_created_dest(container, tmp_path, monkeypatch):
+    plan = write(container, "plans", "2026-01-01-p.md", LEGACY)
+    dest = container / "workspace" / "plans" / "p.md"
+    real = workspace.update.backup_file
+
+    def sneak(path, saved):
+        dest.write_text("# concurrent\n")
+        return real(path, saved)
+
+    monkeypatch.setattr(workspace.update, "backup_file", sneak)
+    (result,) = workspace.init.init_container(container, tmp_path / "bk")
+
+    assert result.outcome is Outcome.REFUSED and result.retryable
+    assert dest.read_text() == "# concurrent\n"
+    assert plan.read_text() == LEGACY
+    assert not (tmp_path / "bk" / "plans" / "2026-01-01-p.md").exists()
+
+
 def test_a_plan_naming_an_existing_spec_gets_the_spec_and_both_list_as_valid(container, tmp_path):
     write(container, "plans", "2026-01-01-p.md", "# P\n\n**Spec:** `2026-01-01-p-design.md`\n")
     write(container, "specs", "2026-01-01-p-design.md", "# S\n\nStatus: approved\n")
@@ -305,7 +364,7 @@ def test_quiet_prints_one_summary_line_and_nothing_when_there_is_nothing_to_do(c
     first = run_cli(container, tmp_path, "--apply", "--quiet")
     second = run_cli(container, tmp_path, "--apply", "--quiet")
 
-    assert first.stdout.strip() == "plans init: 2 without frontmatter given a block"
+    assert first.stdout.strip() == "plans init: 2 upgraded"
     assert (second.returncode, second.stdout, second.stderr) == (0, "", "")
 
 
@@ -325,7 +384,7 @@ def test_an_ordinary_clone_has_no_workspace_and_is_not_an_error(tmp_path):
 
     out = subprocess.run([str(BIN), "init", "--repo-dir", str(clone)], capture_output=True, text=True, env=GIT_ENV)
 
-    assert (out.returncode, out.stdout.strip()) == (0, "plans init: no plan or spec lacks frontmatter")
+    assert (out.returncode, out.stdout.strip()) == (0, "plans init: no plan or spec needs upgrading")
 
 
 def test_usage_errors_exit_two_and_version_prints(tmp_path):

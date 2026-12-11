@@ -9893,7 +9893,7 @@ Public: `ChangeState`, `DocChange`, `ContainerSync`, `sync_container`.
 Move the plans and specs naming a branch to a new `status` and `pr`.
 
 `set_fields(container, branch, edit)` finds every plan and spec in the container's workspace
-whose frontmatter `branch` is *branch* and rewrites its `status` and `pr` lines, leaving every
+whose frontmatter `branch` list includes *branch* and rewrites its `status` and `pr` lines, leaving every
 other line as it was. This is how a document's state follows its work: the PR opens and the
 documents name it, the PR merges and they are `shipped`.
 
@@ -9913,25 +9913,27 @@ Public: `Edit`, `Expected`, `Outcome`, `Update`, `set_fields`, `update_doc`, `va
 
 ### workspace/verdict.py
 
-What GitHub's pull requests on a branch say about one plan or spec: the decision table.
+What GitHub's pull requests on a document's branches say about one plan or spec: the decision table.
 
 `decide(meta, doc_date, pulls, truncated, default_base)` is a pure function from one document's
-frontmatter and the pull requests on its branch to a `Decision`: a `Verdict`, the reason in words,
+frontmatter and the pull requests on its branches to a `Decision`: a `Verdict`, the reason in words,
 and the `workspace.update.Edit` to write, or None when the evidence settles nothing to write.
 Everything it cannot settle is reported, never written.
 
-One merged pull request means the whole document is shipped, as `finishing-a-development-branch`
-treats it; a plan delivered across several is not representable in the frontmatter.
+A document ships once every recorded PR is merged into the default branch and every listed branch is
+covered by a merged PR's `head_ref`. It stays `in-progress` while any recorded PR is open.
+`closed-unmerged` if any recorded PR closed unmerged. `ambiguous` when another PR is open on a
+branch or any listed branch still lacks a merged PR.
 
-With a recorded `pr` (`N`):
+With a recorded `pr` (`N`, or several):
 
 | GitHub says | Verdict | Write |
 |---|---|---|
-| `N` merged into the default branch, no other PR on the branch open | shipped | `status: shipped` |
-| `N` merged but another is open, or into another base (a stacked child) | ambiguous | none |
-| `N` open | in-progress | `status: in-progress`, if it was draft or approved |
-| `N` closed unmerged | closed-unmerged | none |
-| `N` is not among the branch's PRs | conflict (ambiguous if the page was full) | none |
+| every recorded PR merged into the default branch, every listed branch covered, no other PR open | shipped | `status: shipped` |
+| recorded PRs merged but another is open, or into another base, or a listed branch lacks a merged PR | ambiguous | none |
+| any recorded PR open | in-progress | `status: in-progress`, if it was draft or approved |
+| any recorded PR closed unmerged | closed-unmerged | none |
+| a recorded PR is not among the branches' PRs | conflict (ambiguous if the page was full) | none |
 
 With no `pr` recorded:
 
@@ -9942,15 +9944,16 @@ With no `pr` recorded:
 | a full page | ambiguous | none |
 | exactly one open and none merged | in-progress | `status: in-progress`, `pr` |
 | exactly one merged into the default branch and none open, merged after the document was written | shipped | `status: shipped`, `pr` |
+| several merged covering every listed branch, none open | shipped | `status: shipped`, `pr` |
 | that one merged PR, but the document is undated or the PR merged before it, or into another base | ambiguous | none |
-| two or more open, or open and merged, or two or more merged | ambiguous | none |
+| two or more open, or open and merged, or two or more merged that do not cover every listed branch | ambiguous | none |
 
-"After the document was written" is `merged_at`'s date no earlier than the filename's `YYYY-MM-DD`
-prefix minus one day (`merged_at` is UTC and the filename local). A PR that merged before the
-document existed cannot be its delivery, and this stops a reused branch name from shipping a new
-plan. It is tested on `merged_at`, not `created_at`: a long-lived PR is opened long before the
-document that later describes it. An open PR is live work, so it needs no such test. A prefix that
-is not a real calendar date is undated.
+"After the document was written" is `merged_at`'s date no earlier than `doc_date` (`DocMeta.created`,
+or the legacy filename date when absent) minus one day (`merged_at` is UTC and the filename local).
+A PR that merged before the document existed cannot be its delivery, and this stops a reused branch
+name from shipping a new plan. It is tested on `merged_at`, not `created_at`: a long-lived PR is
+opened long before the document that later describes it. An open PR is live work, so it needs no
+such test. A prefix that is not a real calendar date is undated.
 
 Public: `Verdict`, `Decision`, `decide`.
 
@@ -10375,17 +10378,18 @@ plans init [--repo-dir DIR | --all] [--apply] [--quiet]
 
 Finds every plan and spec in the workspace of the repository `DIR` belongs to (default: the current
 directory) or, with `--all`, of every repository registered on this machine, that does not open with
-a frontmatter block, and prepends one: a `status` read from the document's own `Status:` line when it
-says `draft`, `approved`, `accepted`, `superseded` or `parked` (anything else, or no line, is `parked`),
-`branch: n/a`, and for a plan the `spec` its `Spec:` line names when that spec exists. A document in
-`plans/archive/` or `specs/archive/` is included, and there a `draft` or `approved` it claims for itself is
-`parked` instead: an archived document is not live work. `workspace.legacy` decides the values and `workspace.init` writes them.
+a frontmatter block, lacks `created:`, or has a legacy filename, and upgrades it: a missing block is
+prepended (`status` from the document's own `Status:` line when it says `draft`, `approved`, `accepted`,
+`superseded` or `parked` — anything else, or no line, is `parked` — `branch: n/a`, `created`, and for a
+plan the `spec` its `Spec:` line names when that spec exists); an existing block gets `created:` inserted
+and a legacy filename is renamed. A document in `plans/archive/` or `specs/archive/` is included, and
+there a `draft` or `approved` it claims for itself is `parked` instead: an archived document is not live
+work. `workspace.legacy` decides the values and `workspace.init` writes them.
 
 Without `--apply` it is a dry run: one line per document says what it would add and why, and nothing
 is written. With `--apply` each original is first copied under
-`<state>/workspace-backup/<repo>-<hash>/<UTC timestamp>/`, then replaced; a document that already has a
-block, valid or not, is never touched. `--quiet` prints only refusals and one summary line, and
-nothing at all when there is nothing to do.
+`<state>/workspace-backup/<repo>-<hash>/<UTC timestamp>/`, then replaced. `--quiet` prints only refusals
+and one summary line, and nothing at all when there is nothing to do.
 
 Exit codes: 0 done (including nothing to do); 1 a document was refused for its content; 2 usage error;
 75 a document could not be read, backed up or written (a later run may get past it).
@@ -10421,10 +10425,11 @@ plans set --branch BRANCH [--status STATUS] [--pr N] [--repo-dir DIR]
 ```
 
 Finds every plan and spec in the workspace of the repository `DIR` belongs to (default: the
-current directory) whose frontmatter `branch` is `BRANCH`, and sets its `status` and/or `pr`.
-`workspace.update` does the rewriting and judges the result against `core.workspace_docs`, the
-contract the write guards enforce, so an update the contract refuses (`--status shipped` on a
-document with no `pr`) leaves that file as it was and prints why.
+current directory) whose comma-separated frontmatter `branch` list includes `BRANCH`, and sets
+its `status` and/or `pr`. On a multi-branch document, `--pr` is appended rather than replacing
+the existing list. `workspace.update` does the rewriting and judges the result against
+`core.workspace_docs`, the contract the write guards enforce, so an update the contract refuses
+(`--status shipped` on a document with no `pr`) leaves that file as it was and prints why.
 
 Prints one line per matching document (`updated`, `unchanged` or `refused`), or says that no
 document names the branch. A repository with no workspace (an ordinary clone) has nothing to

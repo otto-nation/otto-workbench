@@ -92,10 +92,6 @@ def _change(doc: workspace.listing.Doc, verdict: Verdict | None, reason: str, st
     return DocChange(doc.repo, doc.kind, doc.name, doc.path, doc.meta.status, verdict, reason, state, edit)
 
 
-def _failed(docs: list[workspace.listing.Doc], reason: str) -> list[DocChange]:
-    return [_change(doc, None, reason, ChangeState.FAILED) for doc in docs]
-
-
 def _write(doc: workspace.listing.Doc, decision: workspace.verdict.Decision, backup_dir: Path | None) -> DocChange:
     edit, meta = decision.edit, doc.meta
     assert edit is not None and meta is not None

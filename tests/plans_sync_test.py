@@ -216,6 +216,46 @@ def test_two_open_pull_requests_and_no_recorded_pr_is_ambiguous_and_untouched(co
 
 # ── Exit codes ───────────────────────────────────────────────────────────────
 
+def test_multi_branch_sync_ships_only_when_every_branch_merged_and_fails_on_partial_lookup_error(
+        container, github, capsys):
+    plan = doc(container, "plans", "p.md", "in-progress", branch="feat/a, feat/b", pr="7, 8")
+    github.answer("feat/a", PullSummary(7, PullState.MERGED, "feat/a", "main",
+                                        "2026-12-01T10:00:00Z", "2026-12-09T12:00:00Z"))
+    github.answer("feat/b", PullSummary(8, PullState.MERGED, "feat/b", "main",
+                                        "2026-12-01T10:00:00Z", "2026-12-09T12:00:00Z"))
+
+    assert run(container, "--apply") == 0
+    assert "status: shipped" in plan.read_text()
+
+    plan = doc(container, "plans", "q.md", "in-progress", branch="feat/c, feat/d")
+    github.answer("feat/c", PullSummary(9, PullState.MERGED, "feat/c", "main",
+                                        "2026-12-01T10:00:00Z", "2026-12-09T12:00:00Z"))
+    github.answer("feat/d")
+    before = plan.read_text()
+    assert run(container, "--apply") == 0
+    assert plan.read_text() == before
+
+    open_plan = doc(container, "plans", "r.md", "in-progress", branch="feat/e, feat/f")
+    github.answer("feat/e", PullSummary(10, PullState.MERGED, "feat/e", "main",
+                                        "2026-12-01T10:00:00Z", "2026-12-09T12:00:00Z"))
+    github.answer("feat/f", PullSummary(11, PullState.OPEN, "feat/f", "main",
+                                        "2026-12-01T10:00:00Z", None))
+    before_open = open_plan.read_text()
+    assert run(container, "--apply") == 0
+    assert open_plan.read_text() == before_open
+
+    fail_plan = doc(container, "plans", "s.md", "in-progress", branch="feat/g, feat/h")
+    github.answer("feat/g", PullSummary(12, PullState.MERGED, "feat/g", "main",
+                                        "2026-12-01T10:00:00Z", "2026-12-09T12:00:00Z"))
+    github.fail("feat/h", LookupStatus.BAD_RESPONSE)
+    before_fail = fail_plan.read_text()
+    code = run(container, "--apply", "--count")
+    out = capsys.readouterr()
+    assert code == 1
+    assert fail_plan.read_text() == before_fail
+    assert "docs_failed=1" in out.out
+
+
 def test_a_recorded_pr_the_branch_does_not_have_is_a_conflict_and_exits_zero(container, github, capsys):
     doc(container, "plans", "p.md", "in-progress", pr="7")
     github.answer(BRANCH, merged(9))

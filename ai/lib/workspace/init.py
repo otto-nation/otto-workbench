@@ -18,8 +18,6 @@ Public: `Outcome`, `Result`, `init_container`.
 
 from __future__ import annotations
 
-import os
-import shutil
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from enum import Enum
@@ -56,7 +54,7 @@ class Result:
 def _target_names_in_dir(names: list[str]) -> dict[str, str]:
     taken = {name for name in names if core.workspace_docs.check_name(name) is None}
     result: dict[str, str] = {}
-    for name in names:
+    for name in sorted(names):
         if name in taken:
             result[name] = name
             continue
@@ -88,7 +86,8 @@ def init_container(container: Path, backup_dir: Path | None) -> list[Result]:
     """
     listing = workspace.listing.list_container(container, include_archived=True)
     targets = _target_names(listing.docs)
-    specs = frozenset(targets[(d.kind, d.archived, d.name)] for d in listing.docs if d.kind is Kind.SPEC)
+    spec_targets = {d.name: targets[(d.kind, d.archived, d.name)] for d in listing.docs if d.kind is Kind.SPEC}
+    specs = frozenset(spec_targets.values())
     unreadable = [_unreadable(container, err) for err in listing.errors]
     docs = list(listing.docs)
     held: list[Result] = []
@@ -97,7 +96,7 @@ def init_container(container: Path, backup_dir: Path | None) -> list[Result]:
         held = [Result(d.repo, d.kind, d.path, Outcome.REFUSED, None, "specs/ unreadable; plan left as it was", True)
                 for d in docs if d.kind is Kind.PLAN]
         docs = [d for d in docs if d.kind is not Kind.PLAN]
-    results = [_one(doc, targets[(doc.kind, doc.archived, doc.name)], specs, backup_dir) for doc in docs]
+    results = [_one(doc, targets[(doc.kind, doc.archived, doc.name)], specs, spec_targets, backup_dir) for doc in docs]
     return unreadable + held + [r for r in results if r is not None]
 
 
@@ -126,15 +125,17 @@ def _parse_status_or_none(raw: str) -> core.workspace_docs.Status | None:
         return None
 
 
-def _normalized_spec_value(raw: str, specs: frozenset[str]) -> str:
+def _normalized_spec_value(raw: str, specs: frozenset[str], spec_targets: dict[str, str]) -> str:
     canon, _ = core.workspace_docs.normalize_name(raw)
-    if raw != canon and (canon in specs or core.workspace_docs.check_name(raw, "spec") is not None):
+    if raw in spec_targets:
+        return spec_targets[raw]
+    if canon in specs:
         return canon
     return raw
 
 
 def _upgrade_existing_block(
-    text: str, created: str, specs: frozenset[str],
+    text: str, created: str, specs: frozenset[str], spec_targets: dict[str, str],
 ) -> tuple[str, workspace.legacy.Proposal] | None:
     lines = text.removeprefix("\ufeff").splitlines(keepends=True)
     if not lines or lines[0].rstrip() != core.workspace_docs.FRONTMATTER_DELIMITER:
@@ -158,7 +159,7 @@ def _upgrade_existing_block(
             status_val = _parse_status_or_none(v)
             invalid_status = status_val is None
         elif sep and k == "spec":
-            spec_val = _normalized_spec_value(v, specs)
+            spec_val = _normalized_spec_value(v, specs, spec_targets)
             lines[i] = f"spec: {spec_val}{eol}"
     if status_val is None or invalid_status:
         return None
@@ -169,7 +170,8 @@ def _upgrade_existing_block(
     return bom + "".join(lines), proposal
 
 
-def _one(doc: workspace.listing.Doc, target_name: str, specs: frozenset[str], backup_dir: Path | None) -> Result | None:
+def _one(doc: workspace.listing.Doc, target_name: str, specs: frozenset[str],
+         spec_targets: dict[str, str], backup_dir: Path | None) -> Result | None:
     path = Path(doc.path)
 
     def result(outcome: Outcome, proposal: workspace.legacy.Proposal | None, reason: str = "") -> Result:
@@ -184,8 +186,14 @@ def _one(doc: workspace.listing.Doc, target_name: str, specs: frozenset[str], ba
     text = raw.decode("utf-8", errors="replace")
     created = _created_for(path.name, doc.mtime)
     lacks = core.workspace_docs.lacks_frontmatter(text)
+    def _collision() -> Result | None:
+        if core.workspace_docs.check_name(path.name) is None or target_name != path.name:
+            return None
+        wanted, _ = core.workspace_docs.normalize_name(path.name)
+        return Result(doc.repo, doc.kind, doc.path, Outcome.REFUSED, None,
+                      f"cannot rename: {wanted} is already taken", False)
     if not lacks and core.workspace_docs.parse(doc.kind, text, name=path.name).ok and target_name == path.name:
-        return None
+        return _collision()
     proposal: workspace.legacy.Proposal | None = None
     if lacks:
         proposal = workspace.legacy.propose(doc.kind, text, specs, doc.archived)
@@ -197,15 +205,18 @@ def _one(doc: workspace.listing.Doc, target_name: str, specs: frozenset[str], ba
         assert proposal is not None
         new = _with_block(original, proposal, created)
     else:
-        upgraded = _upgrade_existing_block(original, created, specs)
+        upgraded = _upgrade_existing_block(original, created, specs, spec_targets)
         if upgraded is None:
             return None
         new, proposal = upgraded
         if new == original and target_name == path.name:
-            return None
+            return _collision()
     problems = core.workspace_docs.parse(doc.kind, new, name=target_name).problems
     if problems:
         if not lacks:
+            if core.workspace_docs.check_name(path.name) is not None:
+                return Result(doc.repo, doc.kind, doc.path, Outcome.REFUSED, proposal,
+                              "; ".join(p.message for p in problems), False)
             return None
         return result(Outcome.REFUSED, proposal, "; ".join(p.message for p in problems))
     if backup_dir is None:
@@ -218,16 +229,9 @@ def _one(doc: workspace.listing.Doc, target_name: str, specs: frozenset[str], ba
         return Result(doc.repo, doc.kind, doc.path, Outcome.REFUSED, proposal, f"cannot back up: {exc}", True)
     dest = path.parent / target_name
     try:
-        if dest != path:
-            shutil.copy2(path, dest)
-        workspace.update.replace_text(dest, new)
-        os.utime(dest, (doc.mtime, doc.mtime))
-        if dest != path:
-            path.unlink()
+        workspace.update.replace_text(path, new, dest, doc.mtime)
     except OSError as exc:
         saved.unlink(missing_ok=True)
-        if dest != path:
-            dest.unlink(missing_ok=True)
         return Result(doc.repo, doc.kind, doc.path, Outcome.REFUSED, proposal, f"cannot write: {exc}", True)
     return result(Outcome.ADDED, proposal)
 

@@ -1,7 +1,7 @@
 """Move the plans and specs naming a branch to a new `status` and `pr`.
 
 `set_fields(container, branch, edit)` finds every plan and spec in the container's workspace
-whose frontmatter `branch` is *branch* and rewrites its `status` and `pr` lines, leaving every
+whose frontmatter `branch` list includes *branch* and rewrites its `status` and `pr` lines, leaving every
 other line as it was. This is how a document's state follows its work: the PR opens and the
 documents name it, the PR merges and they are `shipped`.
 
@@ -92,8 +92,7 @@ def set_fields(container: Path, branch: str, edit: Edit) -> list[Update]:
     validate(branch, edit)
     listing = workspace.listing.list_container(container)
     unreadable = [Update(err.path, Outcome.REFUSED, f"cannot read: {err.message}") for err in listing.errors]
-    branch_edit = Edit(edit.status, edit.pr, append_pr=True)
-    return unreadable + [update_doc(Path(doc.path), doc.kind, branch_edit) for doc in listing.docs
+    return unreadable + [update_doc(Path(doc.path), doc.kind, edit) for doc in listing.docs
                          if doc.meta is not None and branch in doc.meta.branches]
 
 
@@ -190,16 +189,29 @@ def _rewritten(text: str, edit: Edit, meta: core.workspace_docs.DocMeta) -> str:
     return "".join(lines)
 
 
-def replace_text(path: Path, text: str) -> None:
-    """Write *text* over *path* through a sibling temp file, keeping the file's mode."""
+def replace_text(path: Path, text: str, dest: Path | None = None, mtime: int | float | None = None) -> None:
+    """Write *text* over *path* (or *dest*) through a sibling temp file, keeping the file's mode."""
+    dest = path if dest is None else dest
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f"{path.name}.", suffix=".tmp")
+    tmp_path = Path(tmp)
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
             f.write(text)
         shutil.copymode(path, tmp)
-        core.serde.replace_file(Path(tmp), path)
+        if mtime is not None:
+            os.utime(tmp, (mtime, mtime))
+        if dest != path:
+            os.link(tmp, dest)
+            tmp_path.unlink()
+            try:
+                path.unlink()
+            except OSError:
+                dest.unlink()
+                raise
+        else:
+            core.serde.replace_file(tmp_path, path)
     except BaseException:
-        Path(tmp).unlink(missing_ok=True)
+        tmp_path.unlink(missing_ok=True)
         raise
 
 

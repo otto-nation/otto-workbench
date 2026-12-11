@@ -19,13 +19,20 @@ moved is what makes supersession visible, but on its own it describes every
 long-lived branch, and acting on it would fire on the healthy case.
 
 It is a preflight, not an investigation — the symbol scan stops at the first ten
-definitions and only the first two flagged symbols are searched for on GitHub, so
-a clean branch costs two local git commands and no network call at all. The
-verdict is cached in the state file against the HEAD *and* base SHAs it was
-computed from, so the next command on the same branch reuses it rather than
-repeating the search; a moved base invalidates it just as a moved HEAD does,
-because there is nothing to re-add until the default branch deletes it — a
-branch whose own HEAD never moves becomes superseded the moment `main` does.
+definitions and only the first two flagged symbols are searched for on GitHub.
+A clean branch is answered from the three-dot diff plus per-path blob and
+history reads; a whole-tree `git grep` runs only for symbols that used to live
+in the path they are being added to. The verdict is cached in the state file
+against the HEAD *and* base SHAs it was computed from, so the next command on
+the same branch reuses it rather than repeating the search; a moved base
+invalidates it just as a moved HEAD does. An incomplete run — a timed-out or
+failed git command — is not cached, so a transient error cannot hold publishing
+on the next invocation.
+
+A timeout or git error is never a domain answer. `git grep` exits 0 on a match,
+1 on no match, and anything else (`>= 2`, timeout 124, a signal) means the
+check did not finish; that degrades to "no re-add signal" with a warning,
+never to "symbol absent".
 
 This module answers the question; it does not decide what to do about it. The
 two are separated because the callers legitimately differ. `pr comments` has
@@ -91,6 +98,7 @@ import git.client
 import git.topology
 import core.exit_codes
 import core.log
+import core.proc
 import pr.domains
 import pr.state
 from pr.domains import SupersessionKind, SupersessionSignal
@@ -102,15 +110,16 @@ from core.trail import Trail
 _REBASE_SKEW_DAYS = 7
 # This is a preflight, not an investigation. Whether the branch re-adds anything
 # the default branch removed is answered as well by the first few symbols as by
-# all of them, and each one costs two git calls.
+# all of them, after signature edits in the same file are dropped.
 _PREFLIGHT_SYMBOL_LIMIT = 10
 # ...and each flagged one costs a network round trip on top.
 _PREFLIGHT_SEARCH_LIMIT = 2
 # A definition line, in the languages this repo and its neighbours are written
-# in. Deliberately shallow: a missed symbol costs one unfired signal, and a
-# wrong one costs a search that finds nothing.
+# in. Applied to the text after the diff +/- marker. Deliberately shallow: a
+# missed symbol costs one unfired signal, and a wrong one costs a search that
+# finds nothing.
 _SYMBOL_DEF_RE = re.compile(
-    r"^\+\s*(?:export\s+|pub\s+|public\s+|private\s+)?(?:async\s+)?"
+    r"^\s*(?:export\s+|pub\s+|public\s+|private\s+)?(?:async\s+)?"
     r"(?:func|def|class|type|interface|struct|fn)\s+"
     r"(?:\([^)]*\)\s*)?"
     r"([A-Za-z_]\w{3,})",
@@ -142,11 +151,15 @@ class Verdict:
     The SHAs travel with the signals rather than being re-read by whoever wants
     to cache the answer: a verdict computed at one HEAD and stored against
     another is exactly the staleness the cache key exists to prevent.
+
+    `complete` is False when a git command timed out or failed, so the scan
+    did not finish. Incomplete verdicts are not cached.
     """
 
     signals: list[SupersessionSignal] = field(default_factory=list)
     head_sha: str = ""
     base_sha: str = ""
+    complete: bool = True
 
     @property
     def holding(self) -> list[SupersessionSignal]:
@@ -162,6 +175,30 @@ class Verdict:
         branch has — are printed but do not make this true.
         """
         return bool(self.holding)
+
+
+@dataclass(frozen=True)
+class _RemovedCandidate:
+    """A branch-added definition that used to live in this path on the base."""
+
+    symbol: AddedSymbol
+    removed_in: str
+
+
+@dataclass(frozen=True)
+class _SuspectsResult:
+    """Path/history filtering, plus whether every git read finished."""
+
+    suspects: list[_RemovedCandidate]
+    complete: bool = True
+
+
+@dataclass(frozen=True)
+class _BaseAbsence:
+    """Names `git grep` proved absent from the base tree, if the scan finished."""
+
+    absent: frozenset[str] = frozenset()
+    complete: bool = True
 
 
 def _rev(wt_path: Path, ref: str) -> str:
@@ -192,38 +229,212 @@ def _rebase_skew_days(wt_path: Path, base: str) -> int:
     return max(0, skew // timedelta(days=1))
 
 
-def _branch_added_symbols(wt_path: Path, base: str) -> list[AddedSymbol]:
-    """Definitions this branch adds.
+def _git_incomplete(
+    action: str, r: core.proc.CmdResult, trail: Trail | None,
+) -> None:
+    """Record that a git read did not finish; never treat it as a domain no."""
+    core.log.warn(core.proc.failure_message(action, r))
+    if trail:
+        trail.warn(
+            "supersession_incomplete", action,
+            data={"returncode": r.returncode},
+        )
 
-    Three-dot: what the branch adds relative to the merge base. A brand-new
-    definition and one re-added over a deletion are indistinguishable here —
-    `_removed_from_base` is what tells them apart.
+
+def _branch_added_symbols(
+    wt_path: Path, base: str, trail: Trail | None,
+) -> list[AddedSymbol] | None:
+    """Definitions this branch adds, minus same-file signature edits.
+
+    Three-dot, unified=0: what the branch adds relative to the merge base. A
+    brand-new definition and one re-added over a deletion are indistinguishable
+    here — path history plus whole-tree grep is what tells them apart.
+
+    None means the diff itself failed; an empty list means the branch added
+    no definitions. Signature edits (`-def X` and `+def X` in the same file)
+    are dropped before the preflight cap, so they cannot starve a real re-add.
     """
-    found: dict[str, str] = {}
+    r = git.client.run(
+        "diff", "--unified=0", f"{base}...HEAD", cwd=wt_path,
+    )
+    if not r.ok:
+        _git_incomplete("git diff for supersession symbols", r, trail)
+        return None
+    added: list[tuple[str, str]] = []
+    removed: set[tuple[str, str]] = set()
     path = ""
-    for line in git.client.lines("diff", f"{base}...HEAD", cwd=wt_path):
-        if line.startswith("+++ b/"):
-            path = line[len("+++ b/"):]
+    for line in r.stdout.splitlines():
+        if line.startswith("diff --git "):
+            path = ""
             continue
-        match = _SYMBOL_DEF_RE.match(line)
-        if match and path and len(found) < _PREFLIGHT_SYMBOL_LIMIT:
-            found.setdefault(match.group(1), path)
-    return [AddedSymbol(name, path) for name, path in found.items()]
+        if line.startswith("+++ "):
+            path = line[len("+++ b/"):] if line.startswith("+++ b/") else ""
+            continue
+        if line.startswith("--- "):
+            continue
+        if not path or len(line) < 2 or line[0] not in "+-":
+            continue
+        match = _SYMBOL_DEF_RE.match(line[1:])
+        if not match:
+            continue
+        name = match.group(1)
+        if line[0] == "-":
+            removed.add((name, path))
+            continue
+        added.append((name, path))
+    found: dict[str, str] = {}
+    for name, file_path in added:
+        if (name, file_path) in removed:
+            continue
+        if name in found or len(found) >= _PREFLIGHT_SYMBOL_LIMIT:
+            continue
+        found[name] = file_path
+    return [AddedSymbol(name, file_path) for name, file_path in found.items()]
 
 
-def _removed_from_base(wt_path: Path, base: str, symbol: str, path: str) -> str:
-    """The base commit that last touched `symbol`, if the base no longer has it.
+def _path_existed_in_base(
+    wt_path: Path, base: str, path: str, trail: Trail | None,
+) -> bool | None:
+    """Whether `path` has any history on `base`. None if git did not finish."""
+    r = git.client.run(
+        "log", "--format=%h", "--max-count=1", base, "--", path, cwd=wt_path,
+    )
+    if not r.ok:
+        _git_incomplete(f"git log history for {path}", r, trail)
+        return None
+    return bool(r.stdout.strip())
 
-    Absent from the base plus a history that once contained it is the whole
-    signal: a symbol the base never had is simply new. Pinned to the file the
-    branch adds it in, which keeps the pickaxe off the full history.
+
+def _last_touch_in_base(
+    wt_path: Path, base: str, symbol: str, path: str, trail: Trail | None,
+) -> str | None:
+    """The base commit that last changed `symbol` in `path`.
+
+    Empty string means the symbol never appeared in this file on `base`.
+    None means the pickaxe did not finish.
     """
-    if git.client.ok("grep", "-q", "-F", symbol, base, cwd=wt_path):
-        return ""
-    found = git.client.lines(
-        "log", "--format=%h", "--max-count=1", f"-S{symbol}", base, "--", path,
-        cwd=wt_path)
-    return found[0] if found else ""
+    r = git.client.run(
+        "log", "--format=%h", "--max-count=1", f"-S{symbol}",
+        base, "--", path, cwd=wt_path,
+    )
+    if not r.ok:
+        _git_incomplete(f"git log -S for {symbol}", r, trail)
+        return None
+    lines = [line for line in r.stdout.splitlines() if line.strip()]
+    return lines[0] if lines else ""
+
+
+def _find_removed_from_path(
+    wt_path: Path,
+    base: str,
+    candidates: list[AddedSymbol],
+    trail: Trail | None,
+) -> _SuspectsResult:
+    """Drop symbols still in `<base>:<path>`, brand-new files, and brand-new names.
+
+    What remains used to live in this path on the base and is missing from the
+    current blob — the only set worth a whole-tree grep.
+    """
+    blob_cache: dict[str, str | None] = {}
+    existed_cache: dict[str, bool | None] = {}
+    suspects: list[_RemovedCandidate] = []
+    complete = True
+    for symbol in candidates:
+        if symbol.path not in blob_cache:
+            blob_cache[symbol.path] = git.client.blob(
+                base, symbol.path, cwd=wt_path,
+            )
+        blob = blob_cache[symbol.path]
+        if blob is not None and symbol.name in blob:
+            continue
+        if blob is None:
+            if symbol.path not in existed_cache:
+                existed_cache[symbol.path] = _path_existed_in_base(
+                    wt_path, base, symbol.path, trail,
+                )
+            existed = existed_cache[symbol.path]
+            if existed is None:
+                complete = False
+                continue
+            if not existed:
+                continue
+        removed_in = _last_touch_in_base(
+            wt_path, base, symbol.name, symbol.path, trail,
+        )
+        if removed_in is None:
+            complete = False
+            continue
+        if not removed_in:
+            continue
+        suspects.append(_RemovedCandidate(symbol, removed_in))
+    return _SuspectsResult(suspects, complete)
+
+
+def _single_absent(
+    wt_path: Path, base: str, symbol: str, trail: Trail | None,
+) -> _BaseAbsence:
+    """Whether one name is absent from the whole base tree."""
+    r = git.client.run(
+        "grep", "-q", "-F", "-e", symbol, base, "--", cwd=wt_path,
+    )
+    if r.returncode == 0:
+        return _BaseAbsence()
+    if r.returncode == 1:
+        return _BaseAbsence(absent=frozenset({symbol}))
+    _git_incomplete(f"git grep for {symbol}", r, trail)
+    return _BaseAbsence(complete=False)
+
+
+def _absent_from_base(
+    wt_path: Path, base: str, names: list[str], trail: Trail | None,
+) -> _BaseAbsence:
+    """Names proved absent from the base tree, in at most two whole-tree greps.
+
+    Zero names costs nothing. One name uses `-q`. Several share one
+    `-h -o -F` pass; unmatched names are confirmed with `-q -F` so an
+    overlapping substring cannot silently drop a deletion or invent one.
+    """
+    if not names:
+        return _BaseAbsence()
+    if len(names) == 1:
+        return _single_absent(wt_path, base, names[0], trail)
+
+    args: list[str] = ["grep", "-h", "-o", "-F"]
+    for name in names:
+        args.extend(["-e", name])
+    args.extend([base, "--"])
+    r = git.client.run(*args, cwd=wt_path)
+    if r.returncode not in (0, 1):
+        _git_incomplete("git grep for re-added symbols", r, trail)
+        return _BaseAbsence(complete=False)
+    if r.returncode == 1:
+        return _BaseAbsence(absent=frozenset(names))
+
+    present = set(r.stdout.splitlines())
+    unmatched = [name for name in names if name not in present]
+    if not unmatched:
+        return _BaseAbsence()
+
+    confirm: list[str] = ["grep", "-q", "-F"]
+    for name in unmatched:
+        confirm.extend(["-e", name])
+    confirm.extend([base, "--"])
+    cr = git.client.run(*confirm, cwd=wt_path)
+    if cr.returncode not in (0, 1):
+        _git_incomplete("git grep confirmation for re-added symbols", cr, trail)
+        return _BaseAbsence(complete=False)
+    if cr.returncode == 1:
+        return _BaseAbsence(absent=frozenset(unmatched))
+
+    absent: set[str] = set()
+    complete = True
+    for name in unmatched:
+        one = _single_absent(wt_path, base, name, trail)
+        if not one.complete:
+            complete = False
+            continue
+        absent |= one.absent
+    return _BaseAbsence(absent=frozenset(absent), complete=complete)
 
 
 def _superseding_prs(repo: str, symbols: list[str]) -> list[SupersessionSignal]:
@@ -275,6 +486,7 @@ def detect(
     """
     base = base or f"origin/{git.topology.default_branch(wt_path)}"
     signals: list[SupersessionSignal] = []
+    complete = True
 
     skew = _rebase_skew_days(wt_path, base)
     if skew >= _REBASE_SKEW_DAYS:
@@ -285,16 +497,28 @@ def detect(
             holds=False,
         ))
 
+    added = _branch_added_symbols(wt_path, base, trail)
+    if added is None:
+        complete = False
+        added = []
+
+    filtered = _find_removed_from_path(wt_path, base, added, trail)
+    complete = complete and filtered.complete
+    absence = _absent_from_base(
+        wt_path, base, [c.symbol.name for c in filtered.suspects], trail,
+    )
+    complete = complete and absence.complete
+
     readded = []
-    for symbol in _branch_added_symbols(wt_path, base):
-        removed_in = _removed_from_base(wt_path, base, symbol.name, symbol.path)
-        if not removed_in:
+    for candidate in filtered.suspects:
+        if candidate.symbol.name not in absence.absent:
             continue
-        readded.append(symbol.name)
+        readded.append(candidate.symbol.name)
         signals.append(SupersessionSignal(
             SupersessionKind.READDS_REMOVED_SYMBOL,
-            f"`{symbol.name}` is added by this branch but absent from {base}, "
-            f"which last touched it in {removed_in} ({symbol.path})",
+            f"`{candidate.symbol.name}` is added by this branch but absent "
+            f"from {base}, which last touched it in {candidate.removed_in} "
+            f"({candidate.symbol.path})",
         ))
 
     signals.extend(_superseding_prs(repo, readded))
@@ -306,6 +530,7 @@ def detect(
         signals=signals,
         head_sha=_rev(wt_path, "HEAD"),
         base_sha=_rev(wt_path, base),
+        complete=complete,
     )
 
 
@@ -322,6 +547,9 @@ def detect_cached(
     `pr` runs its delegates as separate subprocesses, so a process-global cache
     would never cross from `pr review` to `pr comments`; the state file is the
     only place a verdict survives between them.
+
+    Incomplete verdicts are not stored: a timed-out grep must not become a
+    hold the next command reuses.
 
     Two cases compute without storing, for the same reason from two directions:
     no `target_dir` at all (the caller has not resolved a run target), and a
@@ -345,7 +573,7 @@ def detect_cached(
 
     verdict = detect(wt_path, repo, base, trail)
 
-    if state:
+    if state and verdict.complete:
         pr.state.apply(state, pr.domains.SupersessionDomain(
             updated_at=pr.state.now_iso(),
             head_sha=verdict.head_sha,

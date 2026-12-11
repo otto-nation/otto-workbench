@@ -85,6 +85,16 @@ _js() {
   [ "$output" = '[{"ok":false,"message":"running outside herdr (pid 4242) — open it where it runs"},1]' ]
 }
 
+@test "openPiSession: an unmarkered live session says it started before session briefs" {
+  _js '
+    const f = fake();
+    const res = await o.openPiSession(f.d, row({ live: true, pid: 4242, marked: false }));
+    out([res, f.calls.exec.length]);
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '[{"ok":false,"message":"started before session briefs (pid 4242) — focus its pane, or quit it and Open again"},1]' ]
+}
+
 @test "openPiSession: renaming a live session points at /name and runs nothing" {
   _js '
     const f = fake({ ls: { code: 0, stdout: JSON.stringify([{ address: "T9", state: "live" }]), stderr: "" } });

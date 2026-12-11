@@ -28,6 +28,7 @@ export default class Sessions extends View {
     this.acx = cx;
     this.byOn = new Map();
     this.sinceByOn = new Map();
+    this.allByOn = new Map();
     this.notes = new Map();
     this.renaming = null;
     this.renameInput = InputState.new({ placeholder: "Session name" });
@@ -52,6 +53,10 @@ export default class Sessions extends View {
 
   sinceOf(key) {
     return this.sinceByOn.get(key) ?? SINCE_STEP_DAYS;
+  }
+
+  allOf(key) {
+    return this.allByOn.get(key) ?? false;
   }
 
   refresh(cx) {
@@ -90,13 +95,20 @@ export default class Sessions extends View {
     }
     await eachByMachine(wanted, (t) => t.on, async (t) => {
       const key = machineOf(t.on);
-      this.byOn.set(key, await loadSessions(exec, { on: t.on, cwd: null }, this.sinceOf(key)));
+      this.byOn.set(key, await loadSessions(
+        exec, { on: t.on, cwd: null }, { sinceDays: this.sinceOf(key), all: this.allOf(key) },
+      ));
     });
   }
 
   // "Show older": widen that machine's window by another step and load it, on demand only (T3-e).
   older(key) {
     this.sinceByOn.set(key, this.sinceOf(key) + SINCE_STEP_DAYS);
+    this.refreshNow();
+  }
+
+  toggleAll(key) {
+    this.allByOn.set(key, !this.allOf(key));
     this.refreshNow();
   }
 
@@ -180,7 +192,8 @@ export default class Sessions extends View {
     return this.targets().map((t) => {
       const key = machineOf(t.on);
       return machineSessions({
-        key, on: t.on, title: t.on ?? "This computer", result: this.byOn.get(key), since: this.sinceOf(key),
+        key, on: t.on, title: t.on ?? "This computer", result: this.byOn.get(key),
+        since: this.sinceOf(key), all: this.allOf(key),
       }, nowMs);
     });
   }
@@ -208,6 +221,7 @@ export default class Sessions extends View {
       onToggleFolder: (key) => this.toggleFolder(key, groups.length, allKeys),
       onRefresh: () => this.refreshNow(),
       onOlder: (key) => this.older(key),
+      onAll: (key) => this.toggleAll(key),
       onOpen: (row) => this.open(row),
       onClose: (row) => this.close(row),
       copied: this.copied ?? null,

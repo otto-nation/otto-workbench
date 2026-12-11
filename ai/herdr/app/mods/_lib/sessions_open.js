@@ -21,6 +21,10 @@ export function outsideText(pid) {
   return `running outside herdr (pid ${pid}) — open it where it runs`;
 }
 
+export function unlabelledText(pid) {
+  return `started before session briefs (pid ${pid}) — focus its pane, or quit it and Open again`;
+}
+
 export function openArgv(row, name = null) {
   if (row.harness === 'claude') return ['claude', '--resume', row.id];
   return name ? ['pi', '--session', row.file, '--name', name] : ['pi', '--session', row.file];
@@ -60,7 +64,9 @@ async function openOnce(deps, row, { name = null } = {}) {
     for (const [cmd, args] of focusSteps(address, panes(), spaces())) run(cmd, args);
     return { ok: true, opened: 'focused' };
   }
-  if (row.live) return failed(name ? RENAME_LIVE_TEXT : outsideText(row.pid));
+  if (row.live) {
+    return failed(name ? RENAME_LIVE_TEXT : row.marked === false ? unlabelledText(row.pid) : outsideText(row.pid));
+  }
   let res;
   try {
     res = parseRunReply(await exec('hc', hcSessionArgv({

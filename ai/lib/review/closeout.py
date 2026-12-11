@@ -188,9 +188,17 @@ def finish_deferred_work(
         )
     post_pending_fix_replies(state, ctx.repo, ctx.pr_number, threads_by_id, ctx.host)
     warn_if_snapshot_stale(state, wt_path)
-    flipped = pr.settlement.reconcile_fix_snapshot(state, threads_by_id, pr.settlement.answered_comment_sources(
-        state.fix.fix.items, ctx.repo, ctx.pr_number, report.my_login,
-    ))
+    written_at = {
+        str(c.get("id", "")): str(c.get("last_edited_at") or c.get("submitted_at") or "")
+        for c in report.review_body_comments if c.get("id") is not None
+    }
+    flipped = pr.settlement.reconcile_fix_snapshot(
+        state, threads_by_id,
+        pr.settlement.answered_comment_sources(
+            state.fix.fix.items, ctx.repo, ctx.pr_number, report.my_login,
+            review_written_at=written_at,
+        ),
+    )
     # After reconciliation, not before: a row this writes is already settled, so
     # reconciling over it would re-examine a thread nothing owes and make the
     # flip count report work it did not do. Before the summary, because these

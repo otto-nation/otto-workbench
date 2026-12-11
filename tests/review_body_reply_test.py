@@ -29,7 +29,7 @@ import pr.comments
 import pr.context
 import pr.state
 import review.review_body_reply
-from pr.fix import FixOutcome, ItemOutcome
+from pr.fix import REVIEW_REPLY_REASON, FixOutcome, ItemOutcome, SettledBy
 from pr.thread_models import PRReport, ReportThread
 import review.comment_threads
 from gh.pr_data import PRData
@@ -211,6 +211,45 @@ class TestPublishing:
         with core.publishing.run(post=True):
             _run(ctx, reply_body)
         assert not pr.comments.threads_state_path(ctx.target_dir).exists()
+
+    def test_a_published_reply_settles_open_questions_not_deferred_items(
+            self, ctx, reply_body):
+        _seed(ctx, summary_deferred=False, commit_status=CommitStatus.NO_CHANGES)
+        state = pr.state.load_state(ctx.target_dir)
+        state.fix.fix.items.extend([
+            ItemOutcome(id="rb-88-0", outcome=FixOutcome.NEEDS_HUMAN,
+                        summary="which one?"),
+            ItemOutcome(id="rb-88-1", outcome=FixOutcome.DEFERRED,
+                        summary="too big to auto-fix"),
+            ItemOutcome(id="rb-99-0", outcome=FixOutcome.NEEDS_HUMAN,
+                        summary="a different review"),
+        ])
+        pr.state.save_state(ctx.target_dir, state)
+        with core.publishing.run(post=True):
+            code, _post = _run(ctx, reply_body)
+        assert code == 0
+        items = {o.id: o for o in pr.state.load_state(ctx.target_dir).fix.fix.items}
+        assert items["rb-88-0"].outcome == FixOutcome.SETTLED_ELSEWHERE
+        assert items["rb-88-0"].settled_by == SettledBy.OPERATOR
+        assert items["rb-88-0"].reason == REVIEW_REPLY_REASON
+        assert items["rb-88-1"].outcome == FixOutcome.DEFERRED
+        assert items["rb-99-0"].outcome == FixOutcome.NEEDS_HUMAN
+
+    def test_a_draft_reply_does_not_mutate_the_state_file(self, ctx, reply_body):
+        _seed(ctx, summary_deferred=False, commit_status=CommitStatus.NO_CHANGES)
+        state = pr.state.load_state(ctx.target_dir)
+        state.fix.fix.items.append(ItemOutcome(
+            id="rb-88-0", outcome=FixOutcome.NEEDS_HUMAN, summary="which one?",
+        ))
+        pr.state.save_state(ctx.target_dir, state)
+        route = review.review_body_reply.ReplyRoute(pr_data=_pr_data(), source="rb-88")
+        with core.publishing.run(post=False):
+            code = review.review_body_reply.run_review_body_reply(
+                ctx, route, reply_body)
+        assert code == 0
+        saved = pr.state.load_state(ctx.target_dir).fix.fix.items
+        assert saved[0].outcome == FixOutcome.NEEDS_HUMAN
+        assert "rb-88" not in pr.state.load_state(ctx.target_dir).fix.source_replies
 
 
 class TestOwedSummary:

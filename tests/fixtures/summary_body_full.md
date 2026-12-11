@@ -21,7 +21,7 @@
 
 ### Questions
 
-- [which one?](https://github.com/owner/repo/pull/42#discussion_r106)
+- [which one?](https://github.com/owner/repo/pull/42#discussion_r106) <!-- pr-comments:question k=679bd3e2acb52aa3 -->
 
 > 1 row kept as published — the Action cell was written by hand, so this round did not re-render it.
 

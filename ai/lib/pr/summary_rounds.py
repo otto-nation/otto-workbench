@@ -247,19 +247,37 @@ def entry_activity_at(
     return sources_at.get(pr.permalinks.comment_item_source(entry).id, "")
 
 
+def _body_keys(body: str) -> frozenset[str]:
+    """Every row and `### Questions` key published in `body`."""
+    row_keys = {row.key for row in pr.summary_scope.published_rows(body) if row.key}
+    return frozenset(row_keys | set(pr.published_record.published_question_keys(body)))
+
+
+def _merge_body_outcomes(outcomes: dict[str, FixOutcome | None], body: str) -> None:
+    """Fold one comment body's published rows and question keys into ``outcomes``."""
+    for key in pr.published_record.published_question_keys(body):
+        outcomes[key] = FixOutcome.NEEDS_HUMAN
+    for row in pr.summary_scope.published_rows(body):
+        if not row.key:
+            continue
+        outcomes[row.key] = row.outcome
+
+
 def round_scope(marked: pr.comments.MarkerHistory, answered: bool) -> RoundScope:
     """What this round's summary may leave to the comments already on the PR.
 
     ``answered`` is the publish decision, taken before the render because it
     changes what the render is allowed to omit: an edit rewrites its target, so
-    the rows that target alone holds are in scope whatever they say, while a
-    fresh comment replaces nothing and leaves every one of them where it is.
+    the rows and questions that target alone holds are in scope whatever they
+    say, while a fresh comment replaces nothing and leaves every one of them
+    where it is.
 
-    Outcomes are read oldest comment first so the newest wins, the same order
-    and for the same reason as `summary_scope.hand_written_rows`: that is the
-    one a reader arriving at the chain sees. A row whose newest cell is a
-    person's states no outcome and gets no entry, rather than falling back to
-    the generated cell an earlier round wrote under it.
+    Outcomes are read oldest comment first — merging both table rows and
+    `### Questions` bullets per comment in one pass — so the newest wins, the
+    same order and for the same reason as `summary_scope.hand_written_rows`:
+    that is the one a reader arriving at the chain sees. A row whose newest
+    cell is a person's states no outcome and gets no entry, rather than falling
+    back to the generated cell an earlier round wrote under it.
 
     ``since`` dates the target's body, so it takes ``updated_at`` and falls back
     to ``created_at`` for a listing that carried no edit time. The keys beside it
@@ -267,20 +285,13 @@ def round_scope(marked: pr.comments.MarkerHistory, answered: bool) -> RoundScope
     see `RoundScope`.
     """
     target = marked.newest
-    elsewhere = frozenset(
-        row.key
-        for comment in marked.comments[:-1]
-        for row in pr.summary_scope.published_rows(comment.body)
-        if row.key
+    elsewhere = frozenset().union(
+        *(_body_keys(comment.body) for comment in marked.comments[:-1]),
     )
-    target_own = frozenset(
-        row.key for row in pr.summary_scope.published_rows(target.body) if row.key)
-    outcomes = {
-        row.key: row.outcome
-        for body in marked.bodies
-        for row in pr.summary_scope.published_rows(body)
-        if row.key
-    }
+    target_own = _body_keys(target.body)
+    outcomes: dict[str, FixOutcome | None] = {}
+    for body in marked.bodies:
+        _merge_body_outcomes(outcomes, body)
     reply_elsewhere = frozenset(
         block.key
         for comment in marked.comments[:-1]

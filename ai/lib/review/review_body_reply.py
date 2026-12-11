@@ -6,6 +6,11 @@ GitHub has no reply API for one. The answer is stored per review in
 comment — see `pr.summary_replies` — by the same re-render `--finish` uses,
 `summary_publish.render_deferred_summary`.
 
+With `--post`, a stored answer also settles that review's open `needs_human`
+and declined items as settled elsewhere (no code-fix claim); deferred items
+stay outstanding so `--track` can still file them. See
+`pr.settlement.settle_review_body_questions`.
+
 `route_reply` decides which kind a `--reply` target is, so the command can send
 a thread to `pr.thread_replies.run_reply` unchanged and only a review body here.
 A thread wins: the same number can be a comment id inside a thread, and that
@@ -30,6 +35,7 @@ import pr.comments_fix
 import pr.context
 import pr.permalinks
 import pr.published_record
+import pr.settlement
 import pr.state
 import pr.summary_publish
 import pr.thread_replies
@@ -103,6 +109,7 @@ def run_review_body_reply(
     )
     state.fix.source_replies[route.source] = pr.published_record.normalise(body)
     state.fix.updated_at = pr.state.now_iso()
+    pr.settlement.settle_review_body_questions(state.fix.fix, review_id)
     # Read before re-arming: a summary already held back for `--finish` must stay
     # owed after this publish, or `--finish` skips the re-render that writes the
     # tracking-issue link into its deferred rows.

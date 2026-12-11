@@ -22,7 +22,7 @@ import pr.summary_publish
 import pr.summary_render
 import pr.settlement
 from pr.fix import FixOutcome, ItemOutcome, SettledBy
-from pr.thread_models import ReportThread
+from pr.thread_models import CommentItem, ReportThread
 
 
 class TestReconcileFixSnapshot:
@@ -289,21 +289,99 @@ class TestAnsweredCommentSources:
                 self._outcomes(), "owner/repo", 42, "me")
         assert answered == {}
 
-    def test_a_reply_block_in_our_summary_settles_nothing_of_its_review(self, content):
-        """The summary cites the review it answers, and opens with its marker.
+    def test_a_reply_block_in_our_summary_settles_the_review_elsewhere(self, content):
+        """A prose review-reply block answers the review without claiming a fix.
 
-        `verdict_kind` reads a comment's opening, so a reply that itself opens
-        with a verdict is no verdict on the review once it sits in the summary.
+        `verdict_kind` of a summary is always None, so the raw-anchor loop
+        must not retract the block the same comment just recorded.
         """
         body = pr.summary_render.build_summary_body(
             content(source_replies={"rb-88": "Fixed — the guard is in."}),
             pr.attribution.CommitPushResult("", CommitStatus.NO_CHANGES, ""),
             "owner/repo", 42, {}, has_comment_items=True, wt_path=None)
         assert "#pullrequestreview-88" in body
+        with _fetches([{
+            "user": "me", "body": body,
+            "created_at": "2026-01-03T00:00:00Z",
+        }]):
+            answered = pr.settlement.answered_comment_sources(
+                self._outcomes(iid="rb-88-1"), "owner/repo", 42, "me",
+                review_written_at={"88": "2026-01-02T00:00:00Z"},
+            )
+        assert answered == {"88": FixOutcome.SETTLED_ELSEWHERE}
+
+    def test_a_dismissal_only_block_settles_nothing_of_its_review(self, content):
+        body = pr.summary_render.build_summary_body(
+            content(dismissed=[CommentItem(
+                id="rb-88-1", summary="Drop the cache", reviewer="kgn",
+                reason="The cache is the fix",
+            )], review_body_comments=[
+                {"id": 88, "user": "kgn", "submitted_at": "2026-01-02T00:00:00Z"},
+            ]),
+            pr.attribution.CommitPushResult("", CommitStatus.NO_CHANGES, ""),
+            "owner/repo", 42, {}, has_comment_items=True, wt_path=None)
         with _fetches([{"user": "me", "body": body}]):
             answered = pr.settlement.answered_comment_sources(
                 self._outcomes(iid="rb-88-1"), "owner/repo", 42, "me")
         assert answered == {}
+
+    def test_a_later_summary_does_not_retract_an_earlier_reply_block(self, content):
+        first = pr.summary_render.build_summary_body(
+            content(source_replies={"rb-88": "Done."}),
+            pr.attribution.CommitPushResult("", CommitStatus.NO_CHANGES, ""),
+            "owner/repo", 42, {}, has_comment_items=True, wt_path=None)
+        later = pr.summary_render.build_summary_body(
+            content(fixed=[CommentItem(
+                id="rb-88-0", summary="the other point", file="a.py", line=1,
+                source_id="88", source_type="review_body",
+            )]),
+            pr.attribution.CommitPushResult("abc1234", CommitStatus.PUSHED, ""),
+            "owner/repo", 42, {}, has_comment_items=True, wt_path=None)
+        with _fetches([
+            {"user": "me", "body": first, "created_at": "2026-01-02T00:00:00Z"},
+            {"user": "me", "body": later, "created_at": "2026-01-03T00:00:00Z"},
+        ]):
+            answered = pr.settlement.answered_comment_sources(
+                self._outcomes(iid="rb-88-1"), "owner/repo", 42, "me",
+                review_written_at={"88": "2026-01-01T00:00:00Z"},
+            )
+        assert answered == {"88": FixOutcome.SETTLED_ELSEWHERE}
+
+    def test_a_stale_reply_block_does_not_settle_an_edited_review(self, content):
+        body = pr.summary_render.build_summary_body(
+            content(source_replies={"rb-88": "Done."}),
+            pr.attribution.CommitPushResult("", CommitStatus.NO_CHANGES, ""),
+            "owner/repo", 42, {}, has_comment_items=True, wt_path=None)
+        with _fetches([{
+            "user": "me", "body": body,
+            "created_at": "2026-01-02T00:00:00Z",
+        }]):
+            answered = pr.settlement.answered_comment_sources(
+                self._outcomes(iid="rb-88-1"), "owner/repo", 42, "me",
+                review_written_at={"88": "2026-01-03T00:00:00Z"},
+            )
+        assert answered == {}
+
+    def test_a_reply_block_without_review_write_stamp_does_not_settle(self, content):
+        body = pr.summary_render.build_summary_body(
+            content(source_replies={"rb-88": "Done."}),
+            pr.attribution.CommitPushResult("", CommitStatus.NO_CHANGES, ""),
+            "owner/repo", 42, {}, has_comment_items=True, wt_path=None)
+        with _fetches([{
+            "user": "me", "body": body,
+            "created_at": "2026-01-03T00:00:00Z",
+        }]):
+            omitted = pr.settlement.answered_comment_sources(
+                self._outcomes(iid="rb-88-1"), "owner/repo", 42, "me",
+                review_written_at={},
+            )
+        assert omitted == {}
+        with _fetches([{"user": "me", "body": body}]):
+            unstamped = pr.settlement.answered_comment_sources(
+                self._outcomes(iid="rb-88-1"), "owner/repo", 42, "me",
+                review_written_at={"88": "2026-01-01T00:00:00Z"},
+            )
+        assert unstamped == {}
 
 
 class TestCommentItemsSettleThroughTheirSource:
@@ -336,6 +414,18 @@ class TestCommentItemsSettleThroughTheirSource:
         state = self._state()
         assert pr.settlement.reconcile_fix_snapshot(state, {}, {"99": FixOutcome.FIXED}) == 0
         assert state.fix.fix.items[0].outcome == FixOutcome.NEEDS_HUMAN
+
+    def test_a_review_reply_does_not_flip_a_deferred_item(self):
+        state = self._state(outcome=FixOutcome.DEFERRED, iid="rb-88-1")
+        assert pr.settlement.reconcile_fix_snapshot(
+            state, {}, {"88": FixOutcome.SETTLED_ELSEWHERE}) == 0
+        assert state.fix.fix.items[0].outcome == FixOutcome.DEFERRED
+
+    def test_a_review_reply_flips_a_needs_human_review_item(self):
+        state = self._state(iid="rb-88-1")
+        assert pr.settlement.reconcile_fix_snapshot(
+            state, {}, {"88": FixOutcome.SETTLED_ELSEWHERE}) == 1
+        assert state.fix.fix.items[0].outcome == FixOutcome.SETTLED_ELSEWHERE
 
     def test_an_unanswered_item_still_holds_the_summary_back(self, content):
         state = self._state()

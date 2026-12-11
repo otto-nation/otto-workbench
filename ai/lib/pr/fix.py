@@ -177,6 +177,7 @@ RECONCILED_REASON = "reconciled: handled outside the fix pass"
 # is the operator stating one. Only the second can be trusted for a thread
 # nobody has replied to yet, which is exactly the thread --settle exists for.
 SETTLED_REASON = "settled: recorded by hand"
+REVIEW_REPLY_REASON = "settled: answered in review reply"
 
 
 class Handoff(StrEnum):

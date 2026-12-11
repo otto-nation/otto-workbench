@@ -509,7 +509,9 @@ pr comments --reply <reviewId | rb-<reviewId> | rb-<reviewId>-<n>> --body-file <
 
 With `--post` the answer is stored per review and the summary is re-published
 through the `--finish` path; the answer is a marked block under `### Replies
-to review comments`. If that publish cannot happen (a push still pending, or a post
+to review comments`. Open `needs_human` / declined items cut from that review
+are recorded as settled elsewhere (no code-fix claim); deferred items are left
+so they can still be `--track`ed. If that publish cannot happen (a push still pending, or a post
 GitHub refused), the run says so and the next `--finish --post` publishes it.
 Without `--post` nothing is stored and the draft is printed — unless a push
 is still pending, in which case there is no draft body. Answering again

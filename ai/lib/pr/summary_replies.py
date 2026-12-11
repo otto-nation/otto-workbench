@@ -89,7 +89,10 @@ def _dismissals(content: pr.summary_model.RoundContent) -> dict[str, list[Commen
 def _dismissal_line(entry: CommentItem) -> str:
     """`Dismissed: <finding> — <reason>`, the reason folded onto the one line."""
     finding = pr.settlement.finding_line(entry.summary) or entry.id
-    return f"Dismissed: {finding} — {' '.join(entry.justification.split())}"
+    return (
+        f"{pr.published_record.DISMISSED_LINE_PREFIX}{finding} — "
+        f"{' '.join(entry.justification.split())}"
+    )
 
 
 def _reviewer(content: pr.summary_model.RoundContent, review_id: str) -> str:
@@ -211,16 +214,6 @@ def known_reviews(content: pr.summary_model.RoundContent) -> frozenset[str]:
                      if source.type is CommentSourceKind.REVIEW_BODY and source.id.isdigit())
 
 
-def _dismissal_only(block: pr.published_record.PublishedReply) -> bool:
-    """Whether `block` holds nothing under its header but `Dismissed:` lines.
-
-    The shape `reply_block_text` gives a review with dismissals and no reply.
-    The first line inside the markers is the header; the last is the close.
-    """
-    inner = block.block.split("\n")[1:-1]
-    return all(line.startswith("Dismissed: ") for line in inner[1:] if line.strip())
-
-
 def kept_replies(
     target_body: str, answered: bool, reply_keys: frozenset[str],
     elsewhere: frozenset[str], force: frozenset[str] = frozenset(),
@@ -246,7 +239,8 @@ def kept_replies(
     held_keys = {b.key for b in held}
     loose = [b for b in blocks.values()
              if b.key not in held_keys and b.key not in reply_keys | elsewhere]
-    withdrawn = tuple(b for b in loose if b.key in known and _dismissal_only(b))
+    withdrawn = tuple(
+        b for b in loose if b.key in known and pr.published_record.is_dismissal_only(b))
     carried = tuple(b for b in loose if b not in withdrawn)
     return KeptReplies(held, carried, withdrawn)
 

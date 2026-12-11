@@ -81,11 +81,11 @@ def _execute(args, ctx: pr.context.ResolvedContext, cwd: str, trail: Trail) -> i
         target_ref = rebase.types.recorded_target_base(ctx) or args.onto or (
             rebase.target.resolve_target_ref(cwd, ctx, args.onto, trail=trail)
         )
-        with core.publishing.run(post=True), stages.stage("Push"):
-            rc = rebase.commands.cmd_push(
+        with core.publishing.run(post=True), stages.stage("Push") as st:
+            rc = st.result(rebase.commands.cmd_push(
                 cwd, ctx, target_ref=target_ref, verify=not args.no_verify,
                 expect=args.expect, trail=trail,
-            )
+            ))
         return _finish(rc, cwd, ctx)
 
     rebasing = rebase.inspect.rebase_in_progress(cwd)
@@ -146,14 +146,14 @@ def _run_rebase(args, ctx, cwd, trail, stages, *, target_ref, snapshot=None,
                 remembered_tip=None) -> int:
     mode = _mode(args)
     with core.publishing.run(post=mode.reaches_remote):
-        with stages.stage("Rebase"):
-            rc = rebase.commands.cmd_start(
+        with stages.stage("Rebase") as st:
+            rc = st.result(rebase.commands.cmd_start(
                 cwd, ctx, mode, force=args.force, target_ref=target_ref,
                 fork_point=args.fork_point or "", verify=not args.no_verify,
                 snapshot=snapshot, trail=trail,
                 stop_on_conflict=args.stop_on_conflict,
                 remembered_tip=remembered_tip,
-            )
+            ))
         if (rc == 0 and mode is RunMode.PUSH and not core.publishing.held()):
             rc = _push_stage(args, ctx, cwd, trail, stages,
                              target_ref=target_ref, snapshot=snapshot)
@@ -162,23 +162,23 @@ def _run_rebase(args, ctx, cwd, trail, stages, *, target_ref, snapshot=None,
 
 def _push_stage(args, ctx, cwd, trail, stages, *, target_ref, snapshot) -> int:
     """The push that follows a rebase, announced as its own stage."""
-    with stages.stage("Push"):
-        return rebase.commands.cmd_push(
+    with stages.stage("Push") as st:
+        return st.result(rebase.commands.cmd_push(
             cwd, ctx, target_ref=target_ref, verify=not args.no_verify,
             snapshot=snapshot, trail=trail,
-        )
+        ))
 
 
 def _run_merge(args, ctx, cwd, trail, stages, *, target_ref, lease_expect,
                snapshot=None) -> int:
     mode = _mode(args)
     with core.publishing.run(post=mode.reaches_remote):
-        with stages.stage("Merge"):
-            rc = rebase.merge.cmd_merge(
+        with stages.stage("Merge") as st:
+            rc = st.result(rebase.merge.cmd_merge(
                 cwd, ctx, mode, target_ref=target_ref, lease_expect=lease_expect,
                 verify=not args.no_verify, snapshot=snapshot, trail=trail,
                 stop_on_conflict=args.stop_on_conflict,
-            )
+            ))
     return _finish(rc, cwd, ctx)
 
 

@@ -7590,6 +7590,15 @@ form, and `core.log` already drops colour off a TTY and under `NO_COLOR`.
 `label` is the phase's own (`PHASES[phase].label`) so a stage has one name
 wherever it is scheduled, logged or reported.
 
+A stage ends `failed` when its body raises, and also when a body that returned a
+status instead of raising records it: `with stage(...) as st: rc = st.result(run())`.
+The same verdict is on the span's end event, so `otto-log show <invocation>`
+replays it. `Stages` numbers a command's stages in the order they start, so a
+stage the run does not need takes no index and the last index can fall short of
+`total`. `pr batch status` serves the stage each running step is in, read back
+with `open_stage` (`batch.step_stages`). Colour is dropped off a TTY and when
+`NO_COLOR` is set to a non-empty value.
+
 ceiling: stdlib lines, no progress library. Upgrade trigger: live TTY redraw is
 wanted, in which case adopt `rich` behind `stage` and keep `stage_line` for the
 replay. The span fields (name, duration, `data`) are named so an OpenTelemetry

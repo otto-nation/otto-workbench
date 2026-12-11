@@ -239,7 +239,7 @@ step_pi_guidelines() {
 # PATH for $HOME. Stripping in the caller is undone: under `mise activate`,
 # hook-env re-exports PATH with `$MISE_SHIMS_DIR` included.
 step_install_pi() {
-  if _pi_user_scope _cmd_runnable pi; then
+  if _pi_runnable; then
     _pi_user_scope install_via_installer pi "$PI_INSTALL_URL" "Pi"
     return
   fi
@@ -471,8 +471,9 @@ _pi_models() {
 _pi_warn_unknown_models() {
   local settings="$1"
 
-  # pi may be absent (a Claude-only machine) or offline. Skip rather than fail.
-  command -v pi > /dev/null 2>&1 || return 0
+  # pi may be absent (a Claude-only machine) or a mise shim with no version.
+  # Skip rather than fail.
+  _pi_runnable || return 0
 
   local default_provider
   default_provider=$(jq -r '.defaultProvider // ""' <<< "$settings" 2> /dev/null) || return 0
@@ -547,7 +548,7 @@ _pi_warn_provider_not_loaded() {
 # serve: every prompt 404s, and the cause is a missing line, not a broken model.
 # Skipped on a machine without pi, where the settings file is inert.
 _pi_warn_no_default_model() {
-  command -v pi > /dev/null 2>&1 || return 0
+  _pi_runnable || return 0
   jq -e '.defaultModel // empty' <<< "$1" > /dev/null 2>&1 && return 0
   warn "Pi has no default model — run: otto-workbench config set models.session <tier or model>, or pi falls back to its first provider's default"
   return 0
@@ -623,6 +624,14 @@ _pi_user_scope() {
   )
 }
 
+# _pi_runnable — true when the user's own pi runs, not a mise shim with no
+# version behind it. sync_pi and step_install_pi already asked this; every
+# later step that used `command -v pi` now asks it too, so a skipped install
+# during `ai/setup.sh` does not run `pi update` through a broken shim.
+_pi_runnable() {
+  _pi_user_scope _cmd_runnable pi
+}
+
 # _pi_user_via FUNC [ARGS...] — resolve python3 on this PATH, then run
 # FUNC PYTHON ARGS... under `_pi_user_scope`.
 #
@@ -682,7 +691,7 @@ _pi_user_bounded() {
 # machine that is offline or behind a forge that is down should still get the
 # rest of its config applied.
 step_pi_packages() {
-  command -v pi > /dev/null 2>&1 || { warn "pi not found in PATH — skipping"; return; }
+  _pi_runnable || { warn "pi not found in PATH — skipping"; return; }
 
   [[ "${WORKBENCH_SYNC:-}" != true ]] && info "Refreshing Pi packages" || true
 
@@ -718,7 +727,7 @@ step_pi_packages() {
 # host left behind by a failure here — a warning scrolls past, and this one
 # would otherwise be the only notice.
 step_update_pi() {
-  command -v pi > /dev/null 2>&1 || { warn "pi not found in PATH — skipping"; return; }
+  _pi_runnable || { warn "pi not found in PATH — skipping"; return; }
 
   [[ "${WORKBENCH_SYNC:-}" != true ]] && info "Updating Pi" || true
 
@@ -751,7 +760,7 @@ step_update_pi() {
 # usually not the operator's to fix in the moment — a clone lagging its host
 # waits on upstream. Saying so is the whole job.
 step_pi_verify() {
-  command -v pi > /dev/null 2>&1 || { warn "pi not found in PATH — skipping"; return; }
+  _pi_runnable || { warn "pi not found in PATH — skipping"; return; }
 
   local validator="$BIN_SRC_DIR/local/validate-pi-extension-clones"
   if [[ ! -x "$validator" ]]; then
@@ -777,7 +786,7 @@ step_pi_verify() {
 # refreshes. Asked earlier, a clone the same sync was about to repair lists no
 # models, and every correct id reads as unknown.
 step_pi_models() {
-  command -v pi > /dev/null 2>&1 || return 0
+  _pi_runnable || return 0
   local settings
   settings=$(cat "$PI_SETTINGS_FILE" 2> /dev/null) || return 0
   _pi_warn_unknown_models "$settings"
@@ -802,7 +811,7 @@ step_pi_models() {
 # withdrawn while it still holds that value, and nothing else is touched. The
 # catalogue is listed only when there is a ceiling to size against.
 step_pi_compaction() {
-  command -v pi > /dev/null 2>&1 || return 0
+  _pi_runnable || return 0
 
   local view
   if ! view=$(wb_config_harness_context); then
@@ -875,7 +884,7 @@ _export_pi_config() {
 # config, and the install belongs to setup, where the operator chose the tool.
 # Same guard sync_claude carries.
 sync_pi() {
-  _pi_user_scope _cmd_runnable pi || { warn "pi not found in PATH — skipping"; return; }
+  _pi_runnable || { warn "pi not found in PATH — skipping"; return; }
 
   sync_header "pi entrypoint"
   step_pi_entrypoint

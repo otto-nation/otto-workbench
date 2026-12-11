@@ -81,6 +81,17 @@ _vertex_default() {
   [[ "$output" != *"is not listed under"* ]]
 }
 
+@test "an unbacked mise shim is skipped rather than asked for its catalog" {
+  _vertex_default not-a-real-model
+  _unbacked_pi_shim
+
+  run _run_step step_pi_models
+  [ "$status" -eq 0 ]
+  [ ! -e "$TMPDIR/shim-ran" ]
+  [[ "$output" != *"is not listed under"* ]]
+  [[ "$output" != *"Pi models were not checked"* ]]
+}
+
 @test "pi --list-models failing warns why and the step still succeeds" {
   _vertex_default not-a-real-model
   # setup already shadows pi with a failing binary.

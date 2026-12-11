@@ -474,3 +474,13 @@ _write_template_without_model() {
   [ "$status" -eq 0 ]
   [[ "$output" != *"Pi has no default model"* ]]
 }
+
+@test "no defaultModel with an unbacked mise shim is silent" {
+  _write_template_without_model
+  _stub_gh 'echo "{}"'
+  _unbacked_pi_shim
+  run _run_step
+  [ "$status" -eq 0 ]
+  [[ "$output" != *"Pi has no default model"* ]]
+  [ ! -e "$TMPDIR/shim-ran" ]
+}

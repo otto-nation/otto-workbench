@@ -6,6 +6,7 @@
 # The pin stays in each suite's own setup() because validate-tmpdir-isolation
 # reads it there.
 pi_settings_setup() {
+  unset __MISE_DIFF
   AGENT_DIR="$TMPDIR/pi/agent"
   # Read by the suites that load this helper, not by anything in it.
   # shellcheck disable=SC2034
@@ -76,6 +77,15 @@ SCRIPT
 _run_step() {
   bash -c '
     set -e
+    LIB_SRC_DIR="$1/lib"
+    # lib/config.sh is what the step asks for its models; it checks only that
+    # the config constants are loaded, and reads nothing from this one.
+    WORKBENCH_DIR="$1"
+    WORKBENCH_CONFIG_HEADER="# test"
+    _test_compaction="${COMPACTION_RECORD_FILE:-}"
+    . "$1/lib/constants.sh"
+    . "$1/lib/setup.sh"
+    [[ -n "$_test_compaction" ]] && COMPACTION_RECORD_FILE="$_test_compaction"
     success() { echo "OK $*"; }
     warn()    { echo "WARN $*"; }
     err()     { echo "ERR $*"; }
@@ -84,11 +94,6 @@ _run_step() {
     PI_SETTINGS_FILE="$2/settings.json"
     PI_SETTINGS_SRC="$3"
     PI_SYNC_SETTINGS_JQ="$1/ai/pi/sync-settings.jq"
-    LIB_SRC_DIR="$1/lib"
-    # lib/config.sh is what the step asks for its models; it checks only that
-    # the config constants are loaded, and reads nothing from this one.
-    WORKBENCH_DIR="$1"
-    WORKBENCH_CONFIG_HEADER="# test"
     . "$1/lib/config.sh"
     . "$5"
     "$4"
@@ -100,7 +105,22 @@ _run_step() {
 # fixed list: a version manager's shim (mise, asdf) is a symlink that resolves
 # its tool by searching PATH, so a shim relinked into a narrowed PATH can no
 # longer find the binary it stands in for and fails in place of the tool.
+_unbacked_pi_shim() {
+  mkdir -p "$TMPDIR/home/.local/share/mise/shims"
+  printf '#!/bin/sh\necho SHIM_RAN >> "%s"\nexit 1\n' "$TMPDIR/shim-ran" \
+    > "$TMPDIR/home/.local/share/mise/shims/pi"
+  chmod +x "$TMPDIR/home/.local/share/mise/shims/pi"
+  export HOME="$TMPDIR/home"
+  export MISE_DATA_DIR="$TMPDIR/home/.local/share/mise"
+  # Drop the suite's stub pi so _cmd_runnable does not treat it as the
+  # non-shim fallback a working system binary would be. Narrow PATH so a
+  # developer-shell mise cannot `mise which pi` the host binary either.
+  rm -f "$BIN/pi"
+  PATH="$TMPDIR/home/.local/share/mise/shims:$BIN:/usr/bin:/bin"
+}
+
 _hide_pi() {
+  unset __MISE_DIFF
   rm -f "$BIN/pi"
   local dir kept="" entries
   IFS=: read -ra entries <<< "$PATH"

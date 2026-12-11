@@ -211,7 +211,7 @@ _pi_guard() {
 
     [ "$claude_rc" -eq "$pi_rc" ] || { echo "$rel: claude exit $claude_rc, pi exit $pi_rc"; return 1; }
     if [ "$claude_rc" -eq 2 ]; then
-      [ "${claude_msg#BLOCKED: }" = "$pi_msg" ] || { echo "$rel: messages differ"; return 1; }
+      [ "${claude_msg#BLOCKED: }" = "$pi_msg" ] || { printf '%s: messages differ\nclaude: %s\npi: %s\n' "$rel" "$claude_msg" "$pi_msg"; return 1; }
     fi
   done
 }

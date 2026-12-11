@@ -115,6 +115,10 @@ def main(argv: list[str] | None = None) -> int:
     # first spec in a fresh specs/ is judged by the same path as the tenth.
     path = os.path.realpath(args.path)
     workspace = os.path.realpath(args.workspace)
+    # Read the content before judging the path, whichever way the verdict goes. A guard pipes the
+    # content in through `jq`; a verdict that returned first closed the pipe under the writer, and
+    # `jq: error: writing output failed: Broken pipe` reached the refusal message on a loaded machine.
+    content = sys.stdin.buffer.read().decode("utf-8", errors="replace")
     kind = core.workspace_docs.kind_of(path, workspace)
     if kind is None:
         if core.workspace_docs.in_mocks(path, workspace):
@@ -123,7 +127,6 @@ def main(argv: list[str] | None = None) -> int:
             print(non_doc_refusal(path, workspace), file=sys.stderr)
             return ExitCode.REFUSED
         return ExitCode.OK
-    content = sys.stdin.buffer.read().decode("utf-8", errors="replace")
     parsed = core.workspace_docs.parse(kind, content, name=PurePosixPath(path).name)
     if parsed.ok:
         return ExitCode.OK

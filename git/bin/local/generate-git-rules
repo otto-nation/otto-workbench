@@ -144,7 +144,7 @@ _budget_line() {
     "" \
     "### Assignee" \
     "" \
-    "- Always assign PRs to the person opening them (\`--assignee @me\`)" \
+    "- \`pr create\` assigns the PR to the person opening it automatically — it has no \`--assignee\` flag" \
     "" \
     "### Footer" \
     "" \

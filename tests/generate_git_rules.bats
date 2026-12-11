@@ -67,6 +67,18 @@ _write_conventions() {
   [ "$output" -ge 1 ]
 }
 
+# pr create assigns @me via gh automatically and accepts no --assignee flag of
+# its own; instructing agents to pass `--assignee @me` causes exit-2 usage
+# failures every time they follow the rule.
+@test "the assignee rule states pr create assigns automatically without --assignee @me" {
+  env GIT_RULES_OUTPUT="$OUT" "$GENERATOR" --quiet
+  run grep -F -A 3 "### Assignee" "$OUT"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"pr create"* ]]
+  [[ "$output" == *"automatically"* ]]
+  [[ "$output" != *"--assignee @me"* ]]
+}
+
 # The hyphenated spelling is a Conventional Commits synonym that release-please
 # reads and the gate accepts, so the shipped rules have to name it too.
 @test "the rules name the hyphenated synonym of the breaking change footer" {

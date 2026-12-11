@@ -27,7 +27,7 @@ import json
 import os
 import signal
 import subprocess
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -40,6 +40,16 @@ from pi_sessions.session_file import Header
 SESSION_LABEL = "otto.session"
 CLOSE_IDLE_S = 16 * 3600
 CLOSE_RSS_MB = 200
+PROC_MATCH_S = 15
+
+
+@dataclass(frozen=True)
+class Proc:
+    """One running pi process from ps."""
+
+    pid: int
+    rss_kb: int
+    started: float
 
 
 @dataclass(frozen=True)
@@ -138,6 +148,101 @@ def rss_kb_if_command(pid: int, command: str, run: Callable) -> int | None:
     if done.returncode != 0 or len(fields) < 2 or not fields[0].isdigit():
         return None
     return int(fields[0]) if os.path.basename(fields[1]) == command else None
+
+
+def _parse_proc(line: str) -> Proc | None:
+    f = line.split()
+    if len(f) < 8 or not f[0].isdigit() or not f[1].isdigit():
+        return None
+    if os.path.basename(f[-1]) != "pi":
+        return None
+    try:
+        started = datetime.strptime(" ".join(f[2:7]), "%a %b %d %H:%M:%S %Y").timestamp()
+    except ValueError:
+        return None
+    return Proc(pid=int(f[0]), rss_kb=int(f[1]), started=started)
+
+
+def pi_processes(*, run: Callable = subprocess.run) -> dict[int, Proc]:
+    try:
+        done = run(["ps", "-A", "-ww", "-o", "pid=,rss=,lstart=,comm="], capture_output=True,
+                   text=True, timeout=core.timeouts.LOCAL, check=False,
+                   env={**os.environ, "LC_ALL": "C"})
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    if done.returncode != 0:
+        return {}
+    procs = (_parse_proc(line) for line in (done.stdout or "").splitlines())
+    return {p.pid: p for p in procs if p is not None}
+
+
+def _procfs_cwds(pids: Iterable[int], proc_root: Path) -> dict[int, str]:
+    out: dict[int, str] = {}
+    for pid in pids:
+        try:
+            out[pid] = os.readlink(proc_root / str(pid) / "cwd")
+        except OSError:
+            continue
+    return out
+
+
+def _parse_lsof_cwds(stdout: str) -> dict[int, str]:
+    out: dict[int, str] = {}
+    pid: int | None = None
+    for line in stdout.splitlines():
+        if line.startswith("p") and line[1:].isdigit():
+            pid = int(line[1:])
+        elif line.startswith("n") and pid is not None and line[1:]:
+            out[pid] = line[1:]
+    return out
+
+
+def proc_cwds(pids: Iterable[int], *, run: Callable = subprocess.run,
+              proc_root: Path = Path("/proc")) -> dict[int, str]:
+    wanted = list(pids)
+    if not wanted:
+        return {}
+    if proc_root.is_dir():
+        return _procfs_cwds(wanted, proc_root)
+    try:
+        done = run(["lsof", "-a", "-d", "cwd", "-Fn", "-p", ",".join(map(str, wanted))],
+                   capture_output=True, text=True, timeout=core.timeouts.LOCAL, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    return _parse_lsof_cwds(done.stdout or "")
+
+
+def _epoch(ts: str) -> float | None:
+    try:
+        return datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def _candidate_pairs(procs: Mapping[int, Proc], cwds: Mapping[int, str],
+                     candidates: Iterable[tuple[str, Header]]) -> list[tuple[float, int, str]]:
+    proc_real = {pid: os.path.realpath(cwd) for pid, cwd in cwds.items() if pid in procs}
+    timed = [(path, os.path.realpath(h.cwd), ts) for path, h in candidates
+             if (ts := _epoch(h.timestamp)) is not None]
+    pairs = [
+        (delta, pid, path)
+        for path, want_cwd, header_ts in timed
+        for pid, cwd in proc_real.items()
+        if cwd == want_cwd and (delta := abs(procs[pid].started - header_ts)) <= PROC_MATCH_S
+    ]
+    pairs.sort()
+    return pairs
+
+
+def match_unmarkered(procs: Mapping[int, Proc], cwds: Mapping[int, str],
+                     candidates: Iterable[tuple[str, Header]]) -> dict[str, int]:
+    out: dict[str, int] = {}
+    used_pids: set[int] = set()
+    for _, pid, path in _candidate_pairs(procs, cwds, candidates):
+        if pid not in used_pids and path not in out:
+            used_pids.add(pid)
+            out[path] = pid
+    return out
 
 
 def state(marker: Marker, now: float, *, run: Callable = subprocess.run) -> Live | None:

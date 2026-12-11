@@ -13,13 +13,14 @@ H = Header(id="s1", cwd="/w/a", timestamp="t")
 
 
 class _Ps:
-    """A stand-in for subprocess.run that records argv and answers with OUT / CODE."""
+    """A stand-in for subprocess.run that records argv/kwargs and answers with OUT / CODE."""
 
     def __init__(self, out="", code=0):
-        self.out, self.code, self.calls = out, code, []
+        self.out, self.code, self.calls, self.kwargs = out, code, [], []
 
-    def __call__(self, argv, **_kwargs):
+    def __call__(self, argv, **kwargs):
         self.calls.append(argv)
+        self.kwargs.append(kwargs)
         return subprocess.CompletedProcess(argv, self.code, stdout=self.out, stderr="")
 
 
@@ -116,3 +117,65 @@ def test_marker_for_prefers_the_marker_whose_pid_is_a_running_pi(tmp_path, monke
         return subprocess.CompletedProcess(argv, 0 if alive else 1, stdout="2048 pi\n" if alive else "", stderr="")
 
     assert pi_sessions.live.marker_for(str(f), run=ps).pid == 2
+
+
+def test_pi_processes_parses_ps_lines_and_passes_c_locale():
+    out = (
+        " 40793 214880 Tue Nov 17 12:09:05 2026     pi               pi \n"
+        " 31411 102400 Sat Nov  7 08:01:02 2026 /usr/local/bin/pi\n"
+        " 99999  50000 Tue Nov 17 12:09:05 2026 /usr/local/bin/node\n"
+        "  bad line\n"
+    )
+    ps = _Ps(out=out)
+    got = pi_sessions.live.pi_processes(run=ps)
+    assert ps.calls == [["ps", "-A", "-ww", "-o", "pid=,rss=,lstart=,comm="]]
+    assert ps.kwargs[0]["env"]["LC_ALL"] == "C"
+    assert sorted(got) == [31411, 40793]
+    assert got[40793].rss_kb == 214880
+    assert got[31411].rss_kb == 102400
+    assert got[40793].started > got[31411].started
+    assert pi_sessions.live.pi_processes(run=_Ps(out=out, code=1)) == {}
+
+
+def test_proc_cwds_reads_lsof_even_on_nonzero_exit_and_procfs_when_present(tmp_path):
+    lsof = _Ps(out="p31411\nfcwd\nn/a\np40793\nfcwd\nn/b\n", code=1)
+    got = pi_sessions.live.proc_cwds([31411, 40793], run=lsof, proc_root=tmp_path / "no-proc")
+    assert got == {31411: "/a", 40793: "/b"}
+    assert lsof.calls == [["lsof", "-a", "-d", "cwd", "-Fn", "-p", "31411,40793"]]
+
+    proc = tmp_path / "proc"
+    (proc / "31411").mkdir(parents=True)
+    (proc / "31411" / "cwd").symlink_to("/w/x")
+    unused = _Ps()
+    assert pi_sessions.live.proc_cwds([31411, 99999], run=unused, proc_root=proc) == {31411: "/w/x"}
+    assert unused.calls == []
+    assert pi_sessions.live.proc_cwds([], run=unused, proc_root=tmp_path / "no-proc") == {}
+
+
+def test_match_unmarkered_pairs_closest_within_tolerance_by_cwd():
+    t0 = 1_800_000_000.0
+    h1 = Header(id="s1", cwd="/w/a", timestamp="2027-01-15T08:00:00.000Z")
+    h2 = Header(id="s2", cwd="/w/a", timestamp="2027-01-15T08:01:09.000Z")
+    procs = {
+        10: pi_sessions.live.Proc(pid=10, rss_kb=1024, started=t0 + 1),
+        20: pi_sessions.live.Proc(pid=20, rss_kb=1024, started=t0 + 70),
+    }
+    cwds = {10: "/w/a", 20: "/w/a"}
+    assert pi_sessions.live.match_unmarkered(procs, cwds, [("/f1", h1), ("/f2", h2)]) == {"/f1": 10, "/f2": 20}
+
+    h_close = Header(id="s3", cwd="/w/a", timestamp="2027-01-15T08:00:10.000Z")
+    close_procs = {
+        10: pi_sessions.live.Proc(pid=10, rss_kb=1024, started=t0 + 1),
+        20: pi_sessions.live.Proc(pid=20, rss_kb=1024, started=t0 + 11),
+    }
+    assert pi_sessions.live.match_unmarkered(
+        close_procs, cwds, [("/f2", h_close), ("/f1", h1)]) == {"/f1": 10, "/f2": 20}
+
+
+def test_match_unmarkered_skips_resumed_or_different_cwd():
+    t0 = 1_800_000_000.0
+    h = Header(id="s1", cwd="/w/a", timestamp="2027-01-15T08:00:00.000Z")
+    resumed = {10: pi_sessions.live.Proc(pid=10, rss_kb=1024, started=t0 + 3 * 3600)}
+    assert pi_sessions.live.match_unmarkered(resumed, {10: "/w/a"}, [("/f1", h)]) == {}
+    same_time = {10: pi_sessions.live.Proc(pid=10, rss_kb=1024, started=t0 + 1)}
+    assert pi_sessions.live.match_unmarkered(same_time, {10: "/w/other"}, [("/f1", h)]) == {}

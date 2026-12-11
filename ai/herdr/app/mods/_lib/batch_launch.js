@@ -164,10 +164,14 @@ export function runArgv({
   return argv;
 }
 
-/** Argv after `pr` for `batch cancel`. */
+/**
+ * Argv after `pr` for `batch cancel`. No `--schema-version`: cancel prints no
+ * versioned document, only an exit status, so `pr` serves it no version and
+ * refuses the flag with a usage error.
+ */
 export function cancelArgv(runId, { kill = false } = {}) {
   if (runId == null || runId === '') throw new Error('runId is empty');
-  return ['--schema-version', '2', 'batch', 'cancel', ...(kill ? ['--kill'] : []), runId];
+  return ['batch', 'cancel', ...(kill ? ['--kill'] : []), runId];
 }
 
 /** Finished-item counts from a parseRunDoc result. */

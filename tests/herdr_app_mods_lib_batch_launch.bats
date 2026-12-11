@@ -109,13 +109,13 @@ _throws() {
 @test "cancelArgv without kill" {
   _js 'm.cancelArgv("run-1")'
   [ "$status" -eq 0 ]
-  [ "$output" = '["--schema-version","2","batch","cancel","run-1"]' ]
+  [ "$output" = '["batch","cancel","run-1"]' ]
 }
 
 @test "cancelArgv with kill" {
   _js 'm.cancelArgv("run-1",{kill:true})'
   [ "$status" -eq 0 ]
-  [ "$output" = '["--schema-version","2","batch","cancel","--kill","run-1"]' ]
+  [ "$output" = '["batch","cancel","--kill","run-1"]' ]
 }
 
 @test "cancelArgv empty runId throws" {

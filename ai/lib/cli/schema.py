@@ -135,12 +135,12 @@ def schema_contracts() -> list[str]:
     Derived from the mode table so the error naming them cannot list an
     invocation that no longer serves one. `review` still contributes by mode;
     `batch` is listed by the subcommands that print a document (`plan` serves
-    1, `status`/`report` serve 2). `run`/`resume` emit NDJSON events at
-    version 1 (`served_schema_versions`); they are not this list.
+    1, `status`/`report` serve the batch report's version). `run`/`resume` emit
+    NDJSON events at version 1 (`served_schema_versions`); they are not this list.
     """
     review = [f"{SCRIPT} review {flag}" for flag, mode in cli.review_modes.MODES.items()
               if mode.schema_versions]
-    # `batch plan` still serves version 1; status/report serve version 2.
+    # `batch plan` still serves version 1; status/report serve the report's version.
     batch = [f"{SCRIPT} batch {sub}" for sub in ("plan", "status", "report")]
     return review + batch + [f"{SCRIPT} status", f"{SCRIPT} stack", f"{SCRIPT} board"]
 
@@ -152,7 +152,8 @@ def served_schema_versions(command: str, argv: list[str]) -> tuple[int, ...]:
         if sub == "plan":
             return (1,)
         if sub in ("status", "report"):
-            return (2,)
+            import batch.report
+            return (batch.report.SCHEMA_VERSION,)
         if sub in ("run", "resume"):
             return (1,)
         if sub == "session":
@@ -178,6 +179,49 @@ def served_schema_versions(command: str, argv: list[str]) -> tuple[int, ...]:
     return cli.review_modes.MODES[modes[0]].schema_versions if modes else ()
 
 
+_VERSION_FLAG = "--schema-version"
+
+
+def _accepts(value: str, served: tuple[int, ...]) -> bool:
+    """Whether *value*, as typed, names one of *served*: a string match, so `02` is not `2`.
+
+    The one comparison `checked_schema_version` and `unserved_call` both make.
+    """
+    return value in {str(v) for v in served}
+
+
+def unserved_call(words: list[str]) -> str | None:
+    """Why a literal `pr` call naming `--schema-version N` is refused, or None.
+
+    *words* are the tokens of one written-out call, with or without the leading
+    `pr`, the flag in any position. This is the check `checked_schema_version`
+    makes at run time, asked of text a consumer wrote down: herdr's argv
+    builders, the examples in a help string, a command span in the docs. None
+    means the call is served, and also that it cannot be judged: no numeric
+    value after the flag (`--schema-version=2`, a placeholder), or no `pr`
+    command as the first word left once the flag and its value are removed.
+    """
+    if _VERSION_FLAG not in words:
+        return None
+    at = words.index(_VERSION_FLAG)
+    value = words[at + 1] if at + 1 < len(words) else ""
+    if not value.isascii() or not value.isdigit():
+        return None
+    rest = words[:at] + words[at + 2:]
+    if rest and rest[0] == SCRIPT:
+        rest = rest[1:]
+    if not rest or rest[0] not in COMMANDS:
+        return None
+    command, argv = rest[0], rest[1:]
+    served = served_schema_versions(command, argv)
+    name = " ".join([SCRIPT, command, *argv[:1]]) if command in ("batch", "target") else f"{SCRIPT} {command}"
+    if not served:
+        return f"`{name}` serves no --schema-version"
+    if not _accepts(value, served):
+        return f"`{name}` serves --schema-version {', '.join(str(v) for v in served)}, not {value}"
+    return None
+
+
 def checked_schema_version(value: str, command: str, argv: list[str]) -> int:
     """The declared schema version, or exit naming what this build does serve.
 
@@ -198,7 +242,7 @@ def checked_schema_version(value: str, command: str, argv: list[str]) -> int:
         core.log.error(f"{SCRIPT}: --schema-version is served by "
                   f"{', '.join(schema_contracts())}, not by this command")
         sys.exit(EXIT_USAGE)
-    if value not in {str(v) for v in served}:
+    if not _accepts(value, served):
         core.log.error(f"{SCRIPT}: unsupported --schema-version {value!r} — "
                   f"this build serves {', '.join(str(v) for v in served)}")
         sys.exit(EXIT_USAGE)

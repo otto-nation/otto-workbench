@@ -114,6 +114,11 @@ tools:
     visibility: brief
     description: "Fails when agent, skill, rule or doc prose names a slash command no skill or hook answers, a CLI command or flag the tool's own parser does not accept, or a rules heading pointer that does not resolve"
 
+  - name: validate-schema-version-calls
+    permission: false
+    visibility: brief
+    description: "Fails when herdr JS or a pr help string spells a --schema-version call that pr does not serve for that command"
+
   - name: validate-import-form
     permission: false
     visibility: brief

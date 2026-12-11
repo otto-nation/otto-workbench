@@ -93,6 +93,7 @@ Complete catalog of workbench scripts, installed tools, and shell aliases. Gener
 | `validate-entry-points` | Fails when a script under ai/bin or ai/claude/bin that carries the ai/lib pin or imports an ai/lib package is anything but a shim — one cli import and the call into it |
 | `validate-run-locks` | Fails when code under ai/ takes a run lock itself instead of declaring it on the command's Need in ai/lib/cli/registry.py |
 | `validate-prose-refs` | Fails when agent, skill, rule or doc prose names a slash command no skill or hook answers, a CLI command or flag the tool's own parser does not accept, or a rules heading pointer that does not resolve |
+| `validate-schema-version-calls` | Fails when herdr JS or a pr help string spells a --schema-version call that pr does not serve for that command |
 | `validate-import-form` | Validates that every ai/lib module is imported as `import pkg.mod` and named through its package |
 | `validate-stat-portability` | Validates that stat format flags are confined to the lib/portable.sh helpers |
 | `validate-pipe-early-exit` | Validates that a pipeline does not use an early-exit consumer (awk exit, head, grep -q/-m/-l, sed q) which SIGPIPEs the producer under pipefail — capture the producer first |

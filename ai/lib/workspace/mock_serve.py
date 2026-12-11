@@ -18,6 +18,7 @@ Public: `Endpoint`, `TailnetError`, `has_browser`, `tailnet_endpoint`, `serve`.
 from __future__ import annotations
 
 import functools
+import http
 import http.server
 import json
 import signal
@@ -92,6 +93,16 @@ class _Handler(http.server.SimpleHTTPRequestHandler):
     def end_headers(self) -> None:
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
+
+    def send_head(self):  # noqa: ANN201 - the base class's signature
+        root = Path(self.directory).resolve()
+        path = Path(self.translate_path(self.path))
+        candidates = [path, path / "index.html", path / "index.htm"] if path.is_dir() else [path]
+        for candidate in candidates:
+            if candidate.exists() and not candidate.resolve().is_relative_to(root):
+                self.send_error(http.HTTPStatus.FORBIDDEN, "Forbidden")
+                return None
+        return super().send_head()
 
     def log_message(self, format: str, *args: object) -> None:  # noqa: A002 - the base class's signature
         return

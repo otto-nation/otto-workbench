@@ -7,7 +7,9 @@ import os
 import socket
 import subprocess
 import sys
+import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -295,7 +297,10 @@ def _get(url: str) -> tuple[bytes, str | None]:
 
 def _other_local_address_refuses(port: int) -> bool:
     """Whether a connection to this host's non-loopback address is refused (True when there is none)."""
-    other = socket.gethostbyname(socket.gethostname())
+    try:
+        other = socket.gethostbyname(socket.gethostname())
+    except OSError:
+        return True
     if other == "127.0.0.1":
         return True
     try:
@@ -312,15 +317,112 @@ def test_serve_binds_only_the_tailnet_address_and_serves_the_round(container, tm
         [str(MOCKS), "serve", "t", "--via", "tailnet", "--ttl", "0.005", "--repo-dir", str(container / "main")],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
     )
+    watchdog = threading.Timer(30, proc.kill)  # a server that never starts fails the read instead of hanging
+    watchdog.start()
     try:
         url = proc.stdout.readline().strip()
-        assert url.startswith("http://127.0.0.1:")
+        assert url.startswith("http://127.0.0.1:"), proc.stderr.read() if proc.poll() is not None else url
         assert _get(url) == (b"<h1>mock</h1>", "no-store")
         # Loopback is the bound address here, so another local address is refused.
         assert _other_local_address_refuses(int(url.rsplit(":", 1)[1].rstrip("/")))
         # The time limit ends the server on its own.
         assert proc.wait(timeout=60) == 0
     finally:
+        watchdog.cancel()
         if proc.poll() is None:
             proc.kill()
             proc.wait()
+
+
+def test_serve_refuses_symlinks_outside_the_round(container, tmp_path):
+    round_dir = workspace.mocks.new_round(container / "workspace", "t")
+    ground(round_dir)
+    outside = tmp_path / "secret.txt"
+    outside.write_text("secret")
+    (round_dir / "leak.txt").symlink_to(outside)
+    (round_dir / "inner.txt").symlink_to(round_dir / "index.html")
+    (round_dir / "sub").mkdir()
+    (round_dir / "sub" / "index.html").symlink_to(outside)
+    env = {**os.environ, **_fake_tailscale(tmp_path, "127.0.0.1", "")}
+    proc = subprocess.Popen(
+        [str(MOCKS), "serve", "t", "--via", "tailnet", "--ttl", "0.02", "--repo-dir", str(container / "main")],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+    )
+
+    def status(url: str) -> int:
+        try:
+            return urllib.request.urlopen(url, timeout=5).status
+        except urllib.error.HTTPError as exc:
+            return exc.code
+
+    try:
+        base = proc.stdout.readline().strip()
+        assert status(base + "index.html") == 200
+        assert status(base + "inner.txt") == 200
+        assert status(base + "leak.txt") == 403
+        assert status(base + "sub/") == 403
+    finally:
+        proc.kill()
+        proc.wait()
+
+
+def test_gc_apply_continues_past_a_failed_deletion_and_exits_nonzero(container, monkeypatch, capsys):
+    ws = container / "workspace"
+    first = workspace.mocks.new_round(ws, "a")
+    second = workspace.mocks.new_round(ws, "b")
+    _age(first, 40)
+    _age(second, 40)
+    real = workspace.mocks.remove
+
+    def flaky(w, victims):
+        if victims[0].topic == "a":
+            raise OSError("boom")
+        real(w, victims)
+
+    monkeypatch.setattr(workspace.mocks, "remove", flaky)
+    code = cli.mocks.main(["gc", "--apply", "--repo-dir", str(container / "main")])
+    out = capsys.readouterr()
+    assert code == 1
+    assert "boom" in out.err
+    assert first.exists() and not second.exists()
+    assert "1 deleted" in out.out
+
+
+def test_new_round_cleans_up_partial_directory_when_population_fails(container, monkeypatch):
+    ws = container / "workspace"
+    workspace.mocks.new_round(ws, "t")
+
+    def broken(*a, **k):
+        raise OSError("disk")
+
+    monkeypatch.setattr(workspace.mocks.shutil, "copytree", broken)
+    with pytest.raises(OSError):
+        workspace.mocks.new_round(ws, "t")
+    assert not (ws / "mocks" / "t" / "v2").exists()
+    assert [r.number for r in workspace.mocks.rounds(ws)] == [1]
+
+
+def test_rounds_and_remove_reject_symlinked_topic_directories(container, tmp_path):
+    ws = container / "workspace"
+    external = tmp_path / "ext"
+    (external / "v1").mkdir(parents=True)
+    (ws / "mocks").mkdir(parents=True, exist_ok=True)
+    (ws / "mocks" / "linked").symlink_to(external, target_is_directory=True)
+    assert workspace.mocks.rounds(ws) == []
+    fake = workspace.mocks.Round("linked", 1, ws / "mocks" / "linked" / "v1", 0.0)
+    with pytest.raises(ValueError):
+        workspace.mocks.remove(ws, [fake])
+    assert (external / "v1").exists()
+    (ws / "mocks" / "Bad_Topic" / "v1").mkdir(parents=True)
+    bad = workspace.mocks.Round("Bad_Topic", 1, ws / "mocks" / "Bad_Topic" / "v1", 0.0)
+    with pytest.raises(ValueError):
+        workspace.mocks.remove(ws, [bad])
+
+
+def test_new_round_copied_from_an_old_round_is_not_stale(container):
+    ws = container / "workspace"
+    old = workspace.mocks.new_round(ws, "t")
+    _age(old, 40)
+    new = workspace.mocks.new_round(ws, "t")
+    assert [r.path for r in workspace.mocks.stale(ws, 30, time.time())] == [old]
+    assert new.exists()

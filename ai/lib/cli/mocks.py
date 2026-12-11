@@ -210,13 +210,19 @@ def _run_gc(args: argparse.Namespace) -> int:
     for container in containers:
         ws = container / core.workspace_docs.WORKSPACE_DIRNAME
         victims.extend((ws, r) for r in workspace.mocks.stale(ws, args.age, time.time()))
+    failed = 0
     for ws, victim in victims:
         if args.apply:
-            workspace.mocks.remove(ws, [victim])
+            try:
+                workspace.mocks.remove(ws, [victim])
+            except (ValueError, OSError) as exc:
+                failed += 1
+                print(f"{SCRIPT}: {exc}", file=sys.stderr)
+                continue
         print(f"{'deleted' if args.apply else 'would delete':<12}  {victim.topic} v{victim.number}  {victim.path}")
     verb = "deleted" if args.apply else "would delete (dry run; --apply deletes them)"
-    print(f"{SCRIPT}: {len(victims)} {verb}")
-    return ExitCode.OK
+    print(f"{SCRIPT}: {len(victims) - failed} {verb}" + (f", {failed} failed" if failed else ""))
+    return ExitCode.FAILURE if failed else ExitCode.OK
 
 
 _RUN: dict[str, Callable[[argparse.Namespace], int]] = {

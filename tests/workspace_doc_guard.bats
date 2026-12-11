@@ -151,6 +151,18 @@ _pi_guard() {
   run -2 _pi_guard "$CONTAINER/workspace/mocks/Loan_Screen/v1/index.html" "$NO_FRONTMATTER"
 }
 
+@test "both guards refuse a .. traversal out of a round and judge a symlink inside one alike" {
+  mkdir -p "$CONTAINER/workspace/mocks/t/v1" "$CONTAINER/elsewhere/t/v1"
+  run -2 _claude_guard Write "$CONTAINER/workspace/mocks/t/v1/../../x.md" "$NO_FRONTMATTER"
+  run -2 _pi_guard "$CONTAINER/workspace/mocks/t/v1/../../x.md" "$NO_FRONTMATTER"
+
+  ln -s "$CONTAINER/elsewhere" "$CONTAINER/workspace/mocks/t/v1/link"
+  local claude_rc=0 pi_rc=0
+  _claude_guard Write "$CONTAINER/workspace/mocks/t/v1/link/t/v1/x.md" "$NO_FRONTMATTER" >/dev/null 2>&1 || claude_rc=$?
+  _pi_guard "$CONTAINER/workspace/mocks/t/v1/link/t/v1/x.md" "$NO_FRONTMATTER" >/dev/null 2>&1 || pi_rc=$?
+  [ "$claude_rc" -eq "$pi_rc" ]
+}
+
 # ─── Content and path shapes both halves must read alike ────────────────────
 
 @test "both guards accept a BOM-prefixed and a CRLF plan" {

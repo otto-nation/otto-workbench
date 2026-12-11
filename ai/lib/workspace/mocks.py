@@ -96,7 +96,7 @@ def rounds(workspace_dir: Path) -> list[Round]:
     found: list[Round] = []
     if not root.is_dir():
         return found
-    topics = sorted(p for p in root.iterdir() if p.is_dir() and core.workspace_docs.is_slug(p.name))
+    topics = sorted(p for p in root.iterdir() if p.is_dir() and not p.is_symlink() and core.workspace_docs.is_slug(p.name))
     for topic in topics:
         found.extend(_topic_dir_rounds(topic))
     return sorted(found, key=lambda r: (r.topic, r.number))
@@ -143,10 +143,15 @@ def new_round(workspace_dir: Path, topic: str, base: int | None = None) -> Path:
             break
         except FileExistsError:
             number += 1
-    if source is not None:
-        shutil.copytree(source.path, target, symlinks=True, dirs_exist_ok=True)
-    else:
-        (target / GROUNDING_FILE).write_text(GROUNDING_TEMPLATE, encoding="utf-8")
+    try:
+        if source is not None:
+            shutil.copytree(source.path, target, symlinks=True, dirs_exist_ok=True)
+            os.utime(target, None)
+        else:
+            (target / GROUNDING_FILE).write_text(GROUNDING_TEMPLATE, encoding="utf-8")
+    except BaseException:
+        shutil.rmtree(target, ignore_errors=True)
+        raise
     return target
 
 
@@ -197,7 +202,13 @@ def remove(workspace_dir: Path, victims: list[Round]) -> None:
     root = (workspace_dir / MOCKS_DIRNAME).resolve()
     for victim in victims:
         path = victim.path
-        inside = path.parent.parent.resolve() == root and core.workspace_docs.round_number(path.name) is not None
+        inside = (
+            path.parent.parent.resolve() == root
+            and core.workspace_docs.round_number(path.name) is not None
+            and not path.parent.is_symlink()
+            and core.workspace_docs.is_slug(path.parent.name)
+            and path.resolve().parent.parent == root
+        )
         if path.is_symlink() or not path.is_dir() or not inside:
             raise ValueError(f"refusing to delete {path}: not a mock round inside {root}")
         shutil.rmtree(path)

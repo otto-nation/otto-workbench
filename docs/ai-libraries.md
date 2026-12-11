@@ -4833,9 +4833,14 @@ One builder: `build` is the whole report.
 |---|---|
 | `run` | `id`, `status`, `active` (an indexed job is RUNNING in otto-queue, not a driver lock), `exit_hint`, `hint`, `pending_requests` (requests waiting in its inbox), `failed_requests` (`name` and `error` of each request a drain rejected) |
 | `counts` | items by status |
-| `items` | non-terminal items only: worktree, branch, `remote_sha`, `pre_rebase_head`, `stacked_on`, `base_ref`, step statuses, `wait_reason` |
+| `items` | non-terminal items only: worktree, branch, `remote_sha`, `pre_rebase_head`, `stacked_on`, `base_ref`, step statuses, `wait_reason`; `pr batch status` adds `stages` |
 | `github` | `pr batch status` only: what GitHub says about the run's repos now (see `batch.live`) |
 | `sessions` | `pr batch report` only: per-PR findings and session commands (`batch.session_report`) |
+
+`items[].stages` is `{step: {name, index, total}}`, the stage each *running* step is in
+(`batch.step_stages`). It is optional and additive, so `schema_version` does not move:
+a consumer that does not know it ignores it, a step with no open stage has no entry, and
+a run whose trail was pruned has none. The `pr` side ships first.
 
 `exit_hint` is what `run`/`--continue` exit with for the run as it stands: 0 once
 it is `done` or `cancelled`, 1 when it stopped without settling (interrupted —
@@ -4922,6 +4927,20 @@ no `cd`, no `&&`, no `;`. Push `--expect` is the full 40-hex SHA.
 | `wrong_branch` | `git -C WT switch <branch>` | `switch_branch` |
 | deferred issue | `pr comments --finish --track ID… --post --repo-dir WT` (on request) | `file_threads_issue` |
 | open review findings | `pr review --self --track ID… --post --repo-dir WT` (on request) | `file_review_issue` |
+
+### batch/step_stages.py
+
+The stage each running batch step is in, read from the trail.
+
+A step runs as an otto-queue job, and the worker exports the job's entry id to
+every process in its tree. `core.trail` records that id on each event
+(`origin.queue_entry`) and `Job.entry_id` holds it on the run, so the two meet
+without a new protocol: the open stage span among the events carrying a running
+job's entry id is the stage that step is in.
+
+Only a job the queue says is RUNNING is asked about, so a queued step has no
+stage and a finished one keeps none. The trail is read once, and only when
+something is running.
 
 ### batch/steps.py
 
@@ -7774,7 +7793,8 @@ while ``--invocation`` still addresses one process on its own.
 
 Every event also carries ``origin``: the pid, the parent pid, the parent's
 program name, the terminal (``""`` when there is none), the harness the run
-started under, and the run's own command line, bounded at
+started under, the otto-queue entry it runs under (``queue_entry``, an integer,
+when the worker exported one), and the run's own command line, bounded at
 ``ORIGIN_COMMAND_LIMIT``. It is read once per process in ``Trail.start`` and
 copied onto each record, because a launcher can only be named while it is still
 alive — a fix pass that wrote into an actively edited worktree could not be

@@ -28,6 +28,7 @@ from collections.abc import Collection
 from dataclasses import dataclass
 from enum import Enum
 
+import core.workspace_docs
 from core.workspace_docs import ARCHIVABLE, Kind, Status
 
 # A status or spec line sits in the opening block; deeper than this it is prose about something else.
@@ -111,12 +112,23 @@ def _first_word(text: str) -> str:
     return found.group(0) if found else ""
 
 
+def _resolve_spec_name(raw: str, spec_names: Collection[str], by_canonical: dict[str, str]) -> str | None:
+    if raw in spec_names:
+        return raw
+    canon = core.workspace_docs.normalize_name(raw)[0]
+    if canon in spec_names:
+        return canon
+    return by_canonical.get(canon)
+
+
 def _spec(head: list[str], spec_names: Collection[str]) -> str | None:
+    by_canonical = {core.workspace_docs.normalize_name(s)[0]: s for s in spec_names}
     for line in head:
         found = _SPEC_LINE.match(line)
         if not found:
             continue
-        named = {name for name in _SPEC_FILE.findall(found.group(1)) if name in spec_names}
+        named = {resolved for raw in _SPEC_FILE.findall(found.group(1))
+                 if (resolved := _resolve_spec_name(raw, spec_names, by_canonical)) is not None}
         if len(named) == 1:
             return next(iter(named))
     return None

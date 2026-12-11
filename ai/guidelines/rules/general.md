@@ -90,8 +90,12 @@ Plans describe *what* and *why* — not implementation details.
 Plans and specs go in the repository's **workspace**, which is not inside any
 checkout. Run `resolve-workspace` for the path — it prints `<container>/workspace`,
 the directory holding the bare `.git` that every worktree is a peer of — and write
-plans to `plans/` and specs to `specs/` under it. Never derive the path yourself;
-one script owns it and the guards below refuse what disagrees with it.
+plans to `plans/<slug>.md` and specs to `specs/<slug>.md` under it. Never derive
+the path yourself; one script owns it and the guards below refuse what disagrees
+with it. Nothing else goes in `<container>/workspace`: PR descriptions, review
+replies, issue bodies, patches and scratch files go under `/tmp/workbench/`
+(e.g. `/tmp/workbench/pr-body.md`, `/tmp/workbench/reply.md`) for easy cleanup,
+never in the workspace.
 
 A plan is about the repository, not about one branch of it, which is the whole
 reason it does not live in a worktree: written there it is duplicated across every
@@ -108,21 +112,29 @@ is the arrangement the rule exists to end.
 This is enforced rather than asked for. `claude-edit-guard` under Claude Code and
 the `workspace-guard` extension under Pi both refuse a plan or spec write landing
 inside a worktree — including the `docs/superpowers/specs/` the brainstorming
-skill defaults to, which this rule overrides by the skill's own terms.
+skill defaults to, which this rule overrides by the skill's own terms — and refuse
+any write inside `<container>/workspace` outside `plans/<slug>.md` and
+`specs/<slug>.md`.
 
-Every plan and spec opens with a frontmatter block, which the superpowers templates do
-not write — add it. `status` is one of `draft`, `approved`, `in-progress`, `shipped`,
-`parked`, `superseded`; `branch` is a branch name, `not-created` (no branch yet) or `n/a`,
-and is always present so its absence never has to be interpreted. A plan may add
-`spec: <spec filename>`; `pr: <number>` is required once `status` is `shipped`, and
-`not-created` is not valid once it is `in-progress` or `shipped`. Keep it true: set
-`in-progress` and the branch when you cut it; the PR number is set when the PR opens, by
-`plans set --branch <branch> --pr <N>` (`finishing-a-development-branch` runs it). `shipped` is
-set after the merge by the maintenance timer's `plans sync`, which asks GitHub about each
-document's branch and writes only what the pull requests settle; `plans sync --apply` runs it now.
-`claude-edit-guard` and `workspace-guard` refuse a Write of a plan or spec in the
-workspace without a valid block, and the refusal shows one. An Edit cannot be judged, so
-re-check the block after editing it. `ai/lib/core/workspace_docs.py` owns the contract.
+Every plan and spec is named `<slug>.md` (lowercase kebab-case `a-z0-9` and hyphens;
+no `YYYY-MM-DD-` date prefix and no `-plan`, `-spec` or `-design` suffix, since the
+directory already states the kind) and opens with a frontmatter block, which the
+superpowers templates do not write — add it. `status` is one of `draft`, `approved`,
+`in-progress`, `shipped`, `parked`, `superseded`; `branch` is one or more
+comma-separated branch names, `not-created` (no branch yet) or `n/a`, and is always
+present so its absence never has to be interpreted; `created` is `YYYY-MM-DD` (updated
+is derived from the file's `mtime`). A plan may add `spec: <slug>.md`; `pr` is one or
+more comma-separated PR numbers (required once `status` is `shipped`), and
+`not-created` is not valid once `status` is `in-progress` or `shipped`. Keep it true:
+set `in-progress` and the branch when you cut it; the PR number is set when the PR
+opens, by `plans set --branch <branch> --pr <N>` (`finishing-a-development-branch`
+runs it). `shipped` is set after the merge by the maintenance timer's `plans sync`,
+which asks GitHub about each document's branch(es) and writes only what the pull
+requests settle; `plans sync --apply` runs it now. `claude-edit-guard` and
+`workspace-guard` refuse a Write of a plan or spec in the workspace without a valid
+filename and frontmatter block, and the refusal shows one. An Edit cannot be judged,
+so re-check the block after editing it. `ai/lib/core/workspace_docs.py` owns the
+contract.
 
 Finished documents move to `plans/archive/` and `specs/archive/`, never deleted: the file keeps its
 block, so a `shipped` one still names its PR. Only `shipped`, `superseded` and `parked` work is

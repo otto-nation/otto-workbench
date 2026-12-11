@@ -1,7 +1,7 @@
 """Move the plans and specs naming a branch to a new `status` and `pr`.
 
 `set_fields(container, branch, edit)` finds every plan and spec in the container's workspace
-whose frontmatter `branch` is *branch* and rewrites its `status` and `pr` lines, leaving every
+whose frontmatter `branch` list includes *branch* and rewrites its `status` and `pr` lines, leaving every
 other line as it was. This is how a document's state follows its work: the PR opens and the
 documents name it, the PR merges and they are `shipped`.
 
@@ -47,7 +47,9 @@ class Edit:
     """The fields to set; a field left None is not touched."""
 
     status: core.workspace_docs.Status | None = None
-    pr: int | None = None
+    pr: int | str | None = None
+    # When True, a multi-branch document appends `pr` to its existing `pr` list instead of replacing it.
+    append_pr: bool = False
 
 
 @dataclass(frozen=True)
@@ -91,7 +93,7 @@ def set_fields(container: Path, branch: str, edit: Edit) -> list[Update]:
     listing = workspace.listing.list_container(container)
     unreadable = [Update(err.path, Outcome.REFUSED, f"cannot read: {err.message}") for err in listing.errors]
     return unreadable + [update_doc(Path(doc.path), doc.kind, edit) for doc in listing.docs
-                         if doc.meta is not None and doc.meta.branch == branch]
+                         if doc.meta is not None and branch in doc.meta.branches]
 
 
 def update_doc(
@@ -117,13 +119,13 @@ def update_doc(
         text = raw.decode("utf-8")
     except (OSError, UnicodeDecodeError) as exc:
         return Update(str(path), Outcome.REFUSED, f"cannot read: {exc}")
-    parsed = core.workspace_docs.parse(kind, text)
+    parsed = core.workspace_docs.parse(kind, text, name=path.name)
     if parsed.meta is None:
         return Update(str(path), Outcome.REFUSED, "; ".join(p.message for p in parsed.problems))
     if expected is not None and _changed_meanwhile(parsed.meta, expected, edit):
         return Update(str(path), Outcome.REFUSED, "changed since it was read; left as it is")
-    new = _rewritten(text, edit)
-    problems = core.workspace_docs.parse(kind, new).problems
+    new = _rewritten(text, edit, parsed.meta)
+    problems = core.workspace_docs.parse(kind, new, name=path.name).problems
     if problems:
         return Update(str(path), Outcome.REFUSED, "; ".join(p.message for p in problems))
     if new == text:
@@ -141,6 +143,16 @@ def update_doc(
     return Update(str(path), Outcome.UPDATED)
 
 
+def _merged_pr(meta: core.workspace_docs.DocMeta, edit: Edit) -> str | None:
+    if edit.pr is None:
+        return meta.pr
+    given = [part.strip() for part in str(edit.pr).split(",") if part.strip()]
+    if not (edit.append_pr and len(meta.branches) > 1 and meta.prs):
+        return ", ".join(given)
+    combined = list(meta.prs) + [p for p in given if p not in meta.prs]
+    return ", ".join(combined)
+
+
 def _changed_meanwhile(meta: core.workspace_docs.DocMeta, expected: Expected, edit: Edit) -> bool:
     """Whether *meta* is neither what was *expected* nor already at the target of *edit*.
 
@@ -148,13 +160,13 @@ def _changed_meanwhile(meta: core.workspace_docs.DocMeta, expected: Expected, ed
     not a conflict; the rewrite then changes nothing and the caller sees UNCHANGED.
     """
     target_status = edit.status if edit.status is not None else meta.status
-    target_pr = str(edit.pr) if edit.pr is not None else meta.pr
+    target_pr = _merged_pr(meta, edit)
     if (meta.status, meta.pr) == (target_status, target_pr):
         return False
     return (meta.status, meta.branch, meta.pr) != (expected.status, expected.branch, expected.pr)
 
 
-def _rewritten(text: str, edit: Edit) -> str:
+def _rewritten(text: str, edit: Edit, meta: core.workspace_docs.DocMeta) -> str:
     """*text* with `status` and `pr` set in its frontmatter block, which the caller has seen is valid."""
     lines = text.splitlines(keepends=True)
     eol = "\r\n" if lines[0].endswith("\r\n") else "\n"
@@ -164,7 +176,9 @@ def _rewritten(text: str, edit: Edit) -> str:
     if edit.status is not None:
         wanted["status"] = edit.status.value
     if edit.pr is not None:
-        wanted["pr"] = str(edit.pr)
+        pr_val = _merged_pr(meta, edit)
+        assert pr_val is not None
+        wanted["pr"] = pr_val
     for key, value in wanted.items():
         index = next((i for i in range(1, end) if lines[i].partition(":")[0] == key), None)
         if index is None:
@@ -175,16 +189,33 @@ def _rewritten(text: str, edit: Edit) -> str:
     return "".join(lines)
 
 
-def replace_text(path: Path, text: str) -> None:
-    """Write *text* over *path* through a sibling temp file, keeping the file's mode."""
+def _link_and_unlink(tmp_path: Path, path: Path, dest: Path) -> None:
+    os.link(tmp_path, dest)
+    tmp_path.unlink()
+    try:
+        path.unlink()
+    except OSError:
+        dest.unlink()
+        raise
+
+
+def replace_text(path: Path, text: str, dest: Path | None = None, mtime: int | float | None = None) -> None:
+    """Write *text* over *path* (or *dest*) through a sibling temp file, keeping the file's mode."""
+    dest = path if dest is None else dest
     fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=f"{path.name}.", suffix=".tmp")
+    tmp_path = Path(tmp)
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
             f.write(text)
         shutil.copymode(path, tmp)
-        core.serde.replace_file(Path(tmp), path)
+        if mtime is not None:
+            os.utime(tmp, (mtime, mtime))
+        if dest != path:
+            _link_and_unlink(tmp_path, path, dest)
+        else:
+            core.serde.replace_file(tmp_path, path)
     except BaseException:
-        Path(tmp).unlink(missing_ok=True)
+        tmp_path.unlink(missing_ok=True)
         raise
 
 

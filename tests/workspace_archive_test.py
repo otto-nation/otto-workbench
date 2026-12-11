@@ -26,7 +26,9 @@ from workspace.archive import Outcome  # noqa: E402
 
 
 def block(status: str, *extra: str, branch: str = "n/a") -> str:
-    return "\n".join(["---", f"status: {status}", f"branch: {branch}", *extra, "---", "", "# T", ""])
+    has_created = any(line.lstrip().startswith("created:") for line in extra)
+    created = () if has_created else ("created: 2026-01-01",)
+    return "\n".join(["---", f"status: {status}", f"branch: {branch}", *created, *extra, "---", "", "# T", ""])
 
 
 @pytest.fixture(scope="module")
@@ -68,21 +70,21 @@ def test_the_listing_leaves_archived_documents_out_unless_asked(container):
 
 
 def test_an_archived_document_lists_with_its_own_path_and_status(container):
-    path = put(container, "specs", "old-design.md", block("shipped", "pr: 7", branch="isaac/x"), archived=True)
+    path = put(container, "specs", "old.md", block("shipped", "pr: 7", branch="isaac/x"), archived=True)
     (doc,) = workspace.listing.list_container(container, include_archived=True).docs
     assert (doc.path, doc.meta.status.value, doc.meta.pr, doc.to_json()["archived"]) == (str(path), "shipped", "7", True)
 
 
 def test_a_plan_finds_a_spec_that_was_archived(container):
-    put(container, "specs", "x-design.md", block("shipped", "pr: 7", branch="isaac/x"), archived=True)
-    put(container, "plans", "x.md", block("draft", "spec: x-design.md"))
+    put(container, "specs", "x.md", block("shipped", "pr: 7", branch="isaac/x"), archived=True)
+    put(container, "plans", "x.md", block("draft", "spec: x.md"))
     (plan,) = workspace.listing.list_container(container).docs
     assert plan.spec_exists is True
 
 
 def test_an_archived_plan_still_counts_as_linking_its_live_spec(container):
-    put(container, "specs", "x-design.md", block("draft"))
-    put(container, "plans", "x.md", block("shipped", "spec: x-design.md", "pr: 7", branch="isaac/x"), archived=True)
+    put(container, "specs", "x.md", block("draft"))
+    put(container, "plans", "x.md", block("shipped", "spec: x.md", "pr: 7", branch="isaac/x"), archived=True)
     (spec,) = workspace.listing.list_container(container).docs
     assert spec.linked_plans == ("x.md",)
 
@@ -95,11 +97,11 @@ def test_a_live_and_an_archived_document_of_one_name_are_two_documents(container
 
 
 def test_a_name_shared_by_a_live_and_an_archived_plan_links_its_spec_once(container):
-    put(container, "specs", "x-design.md", block("draft"))
-    put(container, "plans", "same.md", block("draft", "spec: x-design.md"))
-    put(container, "plans", "same.md", block("shipped", "spec: x-design.md", "pr: 7", branch="isaac/x"), archived=True)
+    put(container, "specs", "x.md", block("draft"))
+    put(container, "plans", "same.md", block("draft", "spec: x.md"))
+    put(container, "plans", "same.md", block("shipped", "spec: x.md", "pr: 7", branch="isaac/x"), archived=True)
     docs = workspace.listing.list_container(container).docs
-    (spec,) = [d for d in docs if d.name == "x-design.md"]
+    (spec,) = [d for d in docs if d.name == "x.md"]
     assert spec.linked_plans == ("same.md",)
 
 
@@ -153,7 +155,7 @@ def test_a_shipped_document_moves_into_archive_with_bytes_and_mtime_intact(conta
 
 
 def test_a_dry_run_moves_nothing(container):
-    path = put(container, "specs", "a-design.md", block("superseded"))
+    path = put(container, "specs", "a.md", block("superseded"))
     (result,) = workspace.archive.archive_paths([path], apply=False)
     assert result.outcome is Outcome.WOULD_MOVE
     assert path.exists()
@@ -218,16 +220,16 @@ def test_one_refusal_does_not_stop_the_rest(container):
 
 
 def test_documents_quoting_the_old_path_are_named(container):
-    spec = put(container, "specs", "x-design.md", block("shipped", "pr: 3", branch="isaac/x"))
-    put(container, "plans", "x.md", block("draft") + "Spec: `workspace/specs/x-design.md`\n")
+    spec = put(container, "specs", "x.md", block("shipped", "pr: 3", branch="isaac/x"))
+    put(container, "plans", "x.md", block("draft") + "Spec: `workspace/specs/x.md`\n")
     put(container, "plans", "y.md", block("draft") + "unrelated\n")
     (result,) = workspace.archive.archive_paths([spec], apply=False)
     assert result.stale_refs == ("plans/x.md",)
 
 
 def test_a_document_archived_in_the_same_call_is_not_named_as_quoting(container):
-    spec = put(container, "specs", "x-design.md", block("shipped", "pr: 3", branch="isaac/x"))
-    plan = put(container, "plans", "x.md", block("shipped", "pr: 3", branch="isaac/x") + "Spec: specs/x-design.md\n")
+    spec = put(container, "specs", "x.md", block("shipped", "pr: 3", branch="isaac/x"))
+    plan = put(container, "plans", "x.md", block("shipped", "pr: 3", branch="isaac/x") + "Spec: specs/x.md\n")
     (spec_result, plan_result) = workspace.archive.archive_paths([spec, plan], apply=False)
     assert (spec_result.stale_refs, plan_result.stale_refs) == ((), ())
 
@@ -248,7 +250,7 @@ def test_finished_is_every_live_shipped_or_superseded_document(container):
     put(container, "plans", "a.md", block("shipped", "pr: 3", branch="isaac/a"))
     put(container, "plans", "b.md", block("superseded"))
     put(container, "plans", "c.md", block("parked"))
-    put(container, "specs", "d-design.md", block("draft"))
+    put(container, "specs", "d.md", block("draft"))
     put(container, "plans", "e.md", block("shipped", "pr: 4", branch="isaac/e"), archived=True)
     assert [p.name for p in workspace.archive.finished(container)] == ["a.md", "b.md"]
 
@@ -275,11 +277,11 @@ def test_the_command_exits_1_when_a_file_is_refused_and_still_moves_the_rest(con
 
 
 def test_the_command_says_which_documents_quote_a_moved_one(container):
-    spec = put(container, "specs", "x-design.md", block("parked"))
-    put(container, "plans", "x.md", block("draft") + "see specs/x-design.md\n")
+    spec = put(container, "specs", "x.md", block("parked"))
+    put(container, "plans", "x.md", block("draft") + "see specs/x.md\n")
     done = run(container, "--apply", str(spec))
     assert done.returncode == 0
-    assert "plans/x.md still quotes the old path of x-design.md" in done.stderr
+    assert "plans/x.md still quotes the old path of x.md" in done.stderr
 
 
 @pytest.mark.parametrize("args", [(), ("--finished", "somefile.md"), ("--repo-dir", "x", "somefile.md")])

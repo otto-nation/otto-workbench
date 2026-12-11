@@ -17,7 +17,7 @@ import cli.plans_check  # noqa: E402
 import core.workspace_docs  # noqa: E402
 
 WS = "/repo/workspace"
-VALID = "---\nstatus: draft\nbranch: n/a\n---\n\n# T\n"
+VALID = "---\nstatus: draft\nbranch: n/a\ncreated: 2026-01-01\n---\n\n# T\n"
 
 
 def run(path: str, content: str, *extra: str) -> subprocess.CompletedProcess[str]:
@@ -28,34 +28,44 @@ def run(path: str, content: str, *extra: str) -> subprocess.CompletedProcess[str
 
 
 def test_valid_plan_is_allowed_silently():
-    done = run(f"{WS}/plans/2026-01-01-x.md", VALID)
+    done = run(f"{WS}/plans/x.md", VALID)
     assert (done.returncode, done.stderr) == (0, "")
 
 
 def test_plan_without_frontmatter_is_refused_with_exit_4_and_names_the_field():
-    done = run(f"{WS}/plans/2026-01-01-x.md", "# Just a title\n")
+    done = run(f"{WS}/plans/x.md", "# Just a title\n")
     assert done.returncode == 4
     assert "frontmatter:" in done.stderr
     assert "is a plan" in done.stderr
 
 
+def test_plan_with_bad_filename_is_refused():
+    for bad in ("2026-01-01-x.md", "x-plan.md", "x-design.md", "ENG-123.md"):
+        done = run(f"{WS}/plans/{bad}", VALID)
+        assert done.returncode == 4, bad
+        assert "filename:" in done.stderr
+
+
 def test_spec_is_judged_as_a_spec():
-    done = run(f"{WS}/specs/2026-01-01-x-design.md", "---\nstatus: draft\nbranch: n/a\nspec: x.md\n---\n")
+    done = run(f"{WS}/specs/x.md", "---\nstatus: draft\nbranch: n/a\ncreated: 2026-01-01\nspec: x.md\n---\n")
     assert done.returncode == 4
     assert "is a spec" in done.stderr
     assert "spec: spec is set on plans only" in done.stderr
 
 
 def test_a_file_that_is_not_a_plan_or_spec_is_none_of_its_business():
-    for path in (f"{WS}/archive/x.md", f"{WS}/plans/sub/x.md", f"{WS}/plans/x.txt", "/elsewhere/plans/x.md"):
-        assert run(path, "no frontmatter at all").returncode == 0, path
+    assert run("/elsewhere/plans/x.md", "no frontmatter at all").returncode == 0
+    for path in (f"{WS}/archive/x.md", f"{WS}/plans/sub/x.md", f"{WS}/plans/x.txt", f"{WS}/pr-body.md"):
+        done = run(path, "no frontmatter at all")
+        assert done.returncode == 4, path
+        assert "/tmp/workbench/" in done.stderr
 
 
 def test_a_write_into_archive_is_judged_as_the_kind_it_archives():
-    done = run(f"{WS}/specs/archive/2026-01-01-x-design.md", "# no block\n")
+    done = run(f"{WS}/specs/archive/x.md", "# no block\n")
     assert done.returncode == 4
     assert "is a spec" in done.stderr
-    assert run(f"{WS}/plans/archive/2026-01-01-x.md", VALID).returncode == 0
+    assert run(f"{WS}/plans/archive/x.md", VALID).returncode == 0
 
 
 def test_usage_error_is_not_the_refusal_code():
@@ -65,23 +75,23 @@ def test_usage_error_is_not_the_refusal_code():
 
 def test_the_example_in_the_refusal_is_itself_valid_for_both_kinds():
     plan = cli.plans_check.EXAMPLE + "\n# T\n"
-    assert core.workspace_docs.parse(core.workspace_docs.Kind.PLAN, plan).ok
+    assert core.workspace_docs.parse(core.workspace_docs.Kind.PLAN, plan, name="topic.md").ok
     spec = "\n".join(
         line for line in cli.plans_check.EXAMPLE.split("\n") if not line.startswith("spec:")
     ) + "\n# T\n"
-    assert core.workspace_docs.parse(core.workspace_docs.Kind.SPEC, spec).ok
+    assert core.workspace_docs.parse(core.workspace_docs.Kind.SPEC, spec, name="topic.md").ok
 
 
 def test_dotdot_past_a_missing_directory_is_judged_as_the_file_it_names(tmp_path):
     ws = tmp_path / "workspace"
     (ws / "plans").mkdir(parents=True)
-    path = f"{ws}/plans/not-yet/../2026-01-01-x.md"
+    path = f"{ws}/plans/not-yet/../x.md"
     done = subprocess.run(
         [str(BIN), "check", "--workspace", str(ws), "--path", path],
         input="# no block\n", capture_output=True, text=True, check=False,
     )
     assert done.returncode == 4
-    assert f"{ws}/plans/2026-01-01-x.md is a plan" in done.stderr
+    assert f"{ws}/plans/x.md is a plan" in done.stderr
 
 
 def test_a_symlinked_workspace_path_is_judged_against_the_real_workspace(tmp_path):
@@ -90,7 +100,7 @@ def test_a_symlinked_workspace_path_is_judged_against_the_real_workspace(tmp_pat
     link = tmp_path / "link"
     link.symlink_to(tmp_path / "real")
     done = subprocess.run(
-        [str(BIN), "check", "--workspace", str(real), "--path", f"{link}/workspace/specs/2026-01-01-x-design.md"],
+        [str(BIN), "check", "--workspace", str(real), "--path", f"{link}/workspace/specs/x.md"],
         input="# no block\n", capture_output=True, text=True, check=False,
     )
     assert done.returncode == 4
@@ -98,7 +108,7 @@ def test_a_symlinked_workspace_path_is_judged_against_the_real_workspace(tmp_pat
 
 def test_non_utf8_content_is_refused_not_a_crash():
     done = subprocess.run(
-        [str(BIN), "check", "--workspace", WS, "--path", f"{WS}/plans/2026-01-01-x.md"],
+        [str(BIN), "check", "--workspace", WS, "--path", f"{WS}/plans/x.md"],
         input=b"\xff\xfe not text\n", capture_output=True, check=False,
     )
     assert done.returncode == 4

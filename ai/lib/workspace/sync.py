@@ -92,10 +92,6 @@ def _change(doc: workspace.listing.Doc, verdict: Verdict | None, reason: str, st
     return DocChange(doc.repo, doc.kind, doc.name, doc.path, doc.meta.status, verdict, reason, state, edit)
 
 
-def _failed(docs: list[workspace.listing.Doc], reason: str) -> list[DocChange]:
-    return [_change(doc, None, reason, ChangeState.FAILED) for doc in docs]
-
-
 def _write(doc: workspace.listing.Doc, decision: workspace.verdict.Decision, backup_dir: Path | None) -> DocChange:
     edit, meta = decision.edit, doc.meta
     assert edit is not None and meta is not None
@@ -112,25 +108,48 @@ def _write(doc: workspace.listing.Doc, decision: workspace.verdict.Decision, bac
     return _change(doc, decision.verdict, reason, state, edit)
 
 
-def _decide_branch(docs: list[workspace.listing.Doc], lookup: gh.branch_prs.PullLookup, default_base: str,
-                   backup_dir: Path | None) -> list[DocChange]:
-    changes: list[DocChange] = []
-    for doc in docs:
-        assert doc.meta is not None
-        decision = workspace.verdict.decide(doc.meta, doc.derived.date, lookup.pulls, lookup.truncated, default_base)
-        if decision.edit is None:
-            changes.append(_change(doc, decision.verdict, decision.reason, ChangeState.REPORTED))
-        else:
-            changes.append(_write(doc, decision, backup_dir))
-    return changes
+def _decide_doc(doc: workspace.listing.Doc, lookups: dict[str, gh.branch_prs.PullLookup],
+                default_base: str, backup_dir: Path | None) -> DocChange:
+    meta = doc.meta
+    assert meta is not None
+    for branch in meta.branches:
+        lookup = lookups[branch]
+        if lookup.status is not gh.branch_prs.LookupStatus.ANSWER:
+            return _change(doc, None, f"lookup of {branch} failed: {lookup.detail}", ChangeState.FAILED)
+    seen: dict[int, gh.branch_prs.PullSummary] = {}
+    truncated = False
+    for branch in meta.branches:
+        lookup = lookups[branch]
+        truncated = truncated or lookup.truncated
+        for pull in lookup.pulls:
+            seen.setdefault(pull.number, pull)
+    doc_date = meta.created or doc.derived.date
+    decision = workspace.verdict.decide(meta, doc_date, tuple(seen.values()), truncated, default_base)
+    if decision.edit is None:
+        return _change(doc, decision.verdict, decision.reason, ChangeState.REPORTED)
+    return _write(doc, decision, backup_dir)
 
 
-def _by_branch(docs: list[workspace.listing.Doc]) -> dict[str, list[workspace.listing.Doc]]:
-    grouped: dict[str, list[workspace.listing.Doc]] = {}
+def _distinct_branches(docs: list[workspace.listing.Doc]) -> list[str]:
+    seen: dict[str, None] = {}
     for doc in docs:
         assert doc.meta is not None
-        grouped.setdefault(doc.meta.branch, []).append(doc)
-    return grouped
+        for branch in doc.meta.branches:
+            seen.setdefault(branch, None)
+    return list(seen)
+
+
+def _branches_ready(doc: workspace.listing.Doc, lookups: dict[str, gh.branch_prs.PullLookup]) -> bool:
+    assert doc.meta is not None
+    ok = (gh.branch_prs.LookupStatus.ANSWER, gh.branch_prs.LookupStatus.BAD_RESPONSE)
+    return all(b in lookups and lookups[b].status in ok for b in doc.meta.branches)
+
+
+def _decide_or_fail(doc: workspace.listing.Doc, lookups: dict[str, gh.branch_prs.PullLookup],
+                    default_base: str, backup_dir: Path | None, reason: str) -> DocChange:
+    if _branches_ready(doc, lookups):
+        return _decide_doc(doc, lookups, default_base, backup_dir)
+    return _change(doc, None, reason, ChangeState.FAILED)
 
 
 def sync_container(container: Path, backup_dir: Path | None) -> ContainerSync:
@@ -148,21 +167,16 @@ def sync_container(container: Path, backup_dir: Path | None) -> ContainerSync:
     if not target.ok:
         return ContainerSync(container.name, skipped=target.reason, unreadable=unreadable)
     default_base = git.topology.default_branch(cwd=container)
-    changes: list[DocChange] = []
-    by_branch = _by_branch(eligible)
-    branches = list(by_branch)
-    for index, branch in enumerate(branches):
+    lookups: dict[str, gh.branch_prs.PullLookup] = {}
+    for branch in _distinct_branches(eligible):
         lookup = gh.branch_prs.lookup_branch(target.slug, branch)
-        if lookup.status is gh.branch_prs.LookupStatus.ANSWER:
-            changes += _decide_branch(by_branch[branch], lookup, default_base, backup_dir)
+        lookups[branch] = lookup
+        if lookup.status in (gh.branch_prs.LookupStatus.ANSWER, gh.branch_prs.LookupStatus.BAD_RESPONSE):
             continue
         reason = f"lookup of {branch} failed: {lookup.detail}"
-        if lookup.status is gh.branch_prs.LookupStatus.BAD_RESPONSE:
-            changes += _failed(by_branch[branch], reason)
-            continue
         # A repository-level error or a stop: the next lookup would fail too, so what is left is undecided.
-        undecided = [doc for rest in branches[index:] for doc in by_branch[rest]]
-        changes += _failed(undecided, reason)
+        changes = [_decide_or_fail(doc, lookups, default_base, backup_dir, reason) for doc in eligible]
         stopped = reason if lookup.status is gh.branch_prs.LookupStatus.STOP else ""
         return ContainerSync(container.name, tuple(changes), stopped=stopped, unreadable=unreadable)
+    changes = [_decide_doc(doc, lookups, default_base, backup_dir) for doc in eligible]
     return ContainerSync(container.name, tuple(changes), unreadable=unreadable)

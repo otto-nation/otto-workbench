@@ -5,10 +5,11 @@ plans set --branch BRANCH [--status STATUS] [--pr N] [--repo-dir DIR]
 ```
 
 Finds every plan and spec in the workspace of the repository `DIR` belongs to (default: the
-current directory) whose frontmatter `branch` is `BRANCH`, and sets its `status` and/or `pr`.
-`workspace.update` does the rewriting and judges the result against `core.workspace_docs`, the
-contract the write guards enforce, so an update the contract refuses (`--status shipped` on a
-document with no `pr`) leaves that file as it was and prints why.
+current directory) whose comma-separated frontmatter `branch` list includes `BRANCH`, and sets
+its `status` and/or `pr`. On a multi-branch document, `--pr` is appended rather than replacing
+the existing list. `workspace.update` does the rewriting and judges the result against
+`core.workspace_docs`, the contract the write guards enforce, so an update the contract refuses
+(`--status shipped` on a document with no `pr`) leaves that file as it was and prints why.
 
 Prints one line per matching document (`updated`, `unchanged` or `refused`), or says that no
 document names the branch. A repository with no workspace (an ordinary clone) has nothing to
@@ -67,7 +68,7 @@ def main(argv: list[str] | None = None) -> int:
     if not Path(args.repo_dir).is_dir():
         parser.error(f"--repo-dir {args.repo_dir}: not a directory")
     status = core.workspace_docs.Status(args.status) if args.status else None
-    edit = workspace.update.Edit(status, args.pr)
+    edit = workspace.update.Edit(status, args.pr, append_pr=True)
     try:
         workspace.update.validate(args.branch, edit)
     except ValueError as exc:

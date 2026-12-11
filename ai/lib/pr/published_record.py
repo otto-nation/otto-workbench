@@ -244,6 +244,11 @@ def strip_reply_blocks(body: str) -> str:
     return _REPLY_BLOCK_RE.sub("", normalise(body))
 
 
+_REVIEW_HEADER_LINE_RE = re.compile(
+    r"^(?:\*\*@[^\n*]+\*\* · )?\[[^\]]+\]\([^)\n]*#pullrequestreview-\d+\)$"
+)
+
+
 def _reply_content_lines(block: PublishedReply) -> list[str]:
     """Non-blank lines inside `block` below its generated header, if present.
 
@@ -251,10 +256,8 @@ def _reply_content_lines(block: PublishedReply) -> list[str]:
     so a single-line or hand-edited block without one keeps its first line as
     content instead of dropping it.
     """
-    inner = normalise(block.block).split("\n")[1:-1]
-    if inner and "[review](" in inner[0] and f"#pullrequestreview-{block.key}" in inner[0]:
-        inner = inner[1:]
-    return [line for line in inner if line.strip()]
+    inner = [line for line in normalise(block.block).split("\n")[1:-1] if line.strip()]
+    return [line for line in inner if not _REVIEW_HEADER_LINE_RE.fullmatch(line)]
 
 
 def is_dismissal_only(block: PublishedReply) -> bool:

@@ -262,8 +262,23 @@ def _reply_block_stale(
     comment_stamp: str, review_id: str, review_written_at: Mapping[str, str],
 ) -> bool:
     """Whether this comment predates the review's latest write, so its block is stale."""
-    written = review_written_at.get(review_id, "")
-    return bool(comment_stamp and written and comment_stamp < written)
+    written = review_written_at.get(review_id)
+    return not comment_stamp or not written or comment_stamp < written
+
+
+def _record_standing_replies(
+    answered: dict[str, FixOutcome | None],
+    body: str,
+    stamp: str,
+    written_at: Mapping[str, str],
+) -> None:
+    """Record SETTLED_ELSEWHERE for each standing reply block in ``body``."""
+    for block in pr.published_record.published_reply_blocks(body):
+        if not pr.published_record.has_reply_text(block):
+            continue
+        if _reply_block_stale(stamp, block.key, written_at):
+            continue
+        answered[block.key] = FixOutcome.SETTLED_ELSEWHERE
 
 
 def answered_comment_sources(
@@ -319,12 +334,7 @@ def answered_comment_sources(
             continue
         body = str(comment.get("body", ""))
         stamp = _comment_stamp(comment)
-        for block in pr.published_record.published_reply_blocks(body):
-            if not pr.published_record.has_reply_text(block):
-                continue
-            if _reply_block_stale(stamp, block.key, written_at):
-                continue
-            answered[block.key] = FixOutcome.SETTLED_ELSEWHERE
+        _record_standing_replies(answered, body, stamp, written_at)
         if pr.published_record.SUMMARY_MARKER in body:
             continue
         anchors = [

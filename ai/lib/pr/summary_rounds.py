@@ -253,6 +253,16 @@ def _body_keys(body: str) -> frozenset[str]:
     return frozenset(row_keys | set(pr.published_record.published_question_keys(body)))
 
 
+def _merge_body_outcomes(outcomes: dict[str, FixOutcome | None], body: str) -> None:
+    """Fold one comment body's published rows and question keys into ``outcomes``."""
+    for key in pr.published_record.published_question_keys(body):
+        outcomes[key] = FixOutcome.NEEDS_HUMAN
+    for row in pr.summary_scope.published_rows(body):
+        if not row.key:
+            continue
+        outcomes[row.key] = row.outcome
+
+
 def round_scope(marked: pr.comments.MarkerHistory, answered: bool) -> RoundScope:
     """What this round's summary may leave to the comments already on the PR.
 
@@ -281,11 +291,7 @@ def round_scope(marked: pr.comments.MarkerHistory, answered: bool) -> RoundScope
     target_own = _body_keys(target.body)
     outcomes: dict[str, FixOutcome | None] = {}
     for body in marked.bodies:
-        for key in pr.published_record.published_question_keys(body):
-            outcomes[key] = FixOutcome.NEEDS_HUMAN
-        for row in pr.summary_scope.published_rows(body):
-            if row.key:
-                outcomes[row.key] = row.outcome
+        _merge_body_outcomes(outcomes, body)
     reply_elsewhere = frozenset(
         block.key
         for comment in marked.comments[:-1]

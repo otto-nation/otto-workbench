@@ -11,8 +11,11 @@ export const SINCE_STEP_DAYS = 9;
 export const SESSIONS_SCHEMA = 1;
 export const OUTDATED_TEXT = 'Update this machine to list sessions (otto-workbench sync)';
 
+// --all: the panel lists every session in the window. Without it pi-sessions keeps only the
+// briefed, named and live ones, and a session whose brief was never written (the writer is
+// best-effort) would be missing from the panel with nothing to say why.
 export function listArgv(sinceDays) {
-  return ['list', '--json', '--since', String(sinceDays)];
+  return ['list', '--json', '--since', String(sinceDays), '--all'];
 }
 
 export function parseList(value) {

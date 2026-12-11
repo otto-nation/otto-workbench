@@ -27,10 +27,10 @@ _js() {
   "
 }
 
-@test "listArgv: list --json with the window in days" {
+@test "listArgv: list --json --all with the window in days" {
   _js 'out(s.listArgv(9))'
   [ "$status" -eq 0 ]
-  [ "$output" = '["list","--json","--since","9"]' ]
+  [ "$output" = '["list","--json","--since","9","--all"]' ]
 }
 
 @test "parseList: schema 1 with a sessions array is ok; anything else is outdated" {
@@ -52,7 +52,7 @@ _js() {
     out([a.ok, seen[0], b.error.kind, c.error.kind]);
   '
   [ "$status" -eq 0 ]
-  [ "$output" = '[true,["pi-sessions","list","--json","--since","18"],"outdated","bad-json"]' ]
+  [ "$output" = '[true,["pi-sessions","list","--json","--since","18","--all"],"outdated","bad-json"]' ]
 }
 
 @test "durationText and rssText: minutes, hours, days; MB below a GB" {

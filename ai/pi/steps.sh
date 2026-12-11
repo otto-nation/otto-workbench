@@ -234,12 +234,24 @@ step_pi_guidelines() {
 # any other `pi` is on PATH, and that shim counts, so the install runs with
 # mise's shims directory off PATH. The gate above is asked with the full PATH, so
 # a working shim is still left alone.
+#
+# The strip happens inside `_pi_user_scope`, after `mise hook-env` has rewritten
+# PATH for $HOME. Stripping in the caller is undone: under `mise activate`,
+# hook-env re-exports PATH with `$MISE_SHIMS_DIR` included.
 step_install_pi() {
   if _pi_user_scope _cmd_runnable pi; then
     _pi_user_scope install_via_installer pi "$PI_INSTALL_URL" "Pi"
     return
   fi
+  _pi_user_scope _pi_install_without_shims
+}
 
+# _pi_install_without_shims — runs Pi's installer with `$MISE_SHIMS_DIR` off PATH.
+#
+# Called from inside `_pi_user_scope` so mise hook-env has already dropped a
+# repo-pinned pi. `mise which node` is asked here rather than in the caller, so
+# a shim-only shell still finds node after the shims directory is gone.
+_pi_install_without_shims() {
   local entry stripped="" node_bin=""
   local -a entries
   IFS=: read -ra entries <<< "$PATH"
@@ -247,14 +259,14 @@ step_install_pi() {
     [[ -n "$entry" && "$entry" != "$MISE_SHIMS_DIR" ]] || continue
     stripped+="${stripped:+:}$entry"
   done
-  node_bin="$(_pi_user_scope mise which node 2>/dev/null)" || true
+  node_bin="$(mise which node 2>/dev/null)" || true
   if [[ -n "$node_bin" ]]; then
     node_bin="${node_bin%/*}"
     if [[ ":$stripped:" != *":$node_bin:"* ]]; then
       stripped+="${stripped:+:}$node_bin"
     fi
   fi
-  PATH="$stripped" _pi_user_scope install_via_installer pi "$PI_INSTALL_URL" "Pi"
+  PATH="$stripped" install_via_installer pi "$PI_INSTALL_URL" "Pi"
 }
 
 # step_pi_entrypoint — removes the `pi` link Pi's installer leaves in

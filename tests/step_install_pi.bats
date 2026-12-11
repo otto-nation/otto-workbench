@@ -208,6 +208,44 @@ EOF
   [[ ":$installer_path:" != *":$TMPDIR/home/.local/share/mise/shims:"* ]]
 }
 
+@test "activated mise hook-env does not put the pi shim back on the installer PATH" {
+  # Under `mise activate`, __MISE_DIFF is set and _pi_user_scope runs
+  # `mise hook-env -s bash` to drop a repo-pinned pi. hook-env re-exports PATH
+  # with mise's shims dir included, so stripping shims before _pi_user_scope is
+  # undone before the installer runs.
+  _write_shim
+  project_pi="$TMPDIR/project-pi"
+  node_dir="$TMPDIR/home/.local/share/mise/installs/node/20.0.0/bin"
+  mkdir -p "$project_pi" "$node_dir"
+  printf '#!/bin/sh\nexit 0\n' > "$project_pi/pi"
+  printf '#!/bin/sh\nexit 0\n' > "$node_dir/node"
+  chmod +x "$project_pi/pi" "$node_dir/node"
+  cat > "$STUBS/mise" <<EOF
+#!/bin/sh
+if [ "\$1" = "hook-env" ]; then
+  printf 'export PATH="%s:%s:%s:/usr/bin:/bin"\n' "$node_dir" "$TMPDIR/home/.local/share/mise/shims" "$STUBS"
+  exit 0
+fi
+if [ "\$1" = "which" ] && [ "\$2" = "node" ]; then
+  echo "$node_dir/node"
+  exit 0
+fi
+exit 1
+EOF
+  chmod +x "$STUBS/mise"
+  printf 'printf "%%s" "$PATH" > "$INSTALLER_PATH"\ntouch "$INSTALLER_RAN"\n' > "$INSTALLER_BODY"
+  export INSTALLER_PATH="$TMPDIR/installer-path"
+
+  __MISE_DIFF=x MISE_DATA_DIR="$TMPDIR/home/.local/share/mise" \
+    PATH_OVERRIDE="$project_pi:$TMPDIR/home/.local/share/mise/shims:$STUBS:/usr/bin:/bin" run _run_step
+  [ "$status" -eq 0 ]
+  [ -f "$INSTALLER_RAN" ]
+  installer_path="$(cat "$INSTALLER_PATH")"
+  [[ ":$installer_path:" == *":$node_dir:"* ]]
+  [[ ":$installer_path:" != *":$TMPDIR/home/.local/share/mise/shims:"* ]]
+  [[ ":$installer_path:" != *":$project_pi:"* ]]
+}
+
 @test "sync leaves a machine with only an unbacked mise shim alone" {
   _write_shim
   mkdir -p "$TMPDIR/home"

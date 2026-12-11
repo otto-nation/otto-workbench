@@ -22,13 +22,13 @@ only, no filesystem. `derive` reads what a document says about itself outside it
 its first heading and its checkbox counts — so a lister shows them without storing a second copy
 that could disagree.
 
-The workspace also holds prototype mocks, `mocks/<topic>/v<N>/...` — whole folders of plain web files,
-not documents, so they carry no frontmatter. `mock_path` judges only where such a file may sit.
+The workspace also holds prototypes, `prototypes/<topic>/v<N>/...` — whole folders of plain web files,
+not documents, so they carry no frontmatter. `prototype_path` judges only where such a file may sit.
 
 Public: `Kind`, `Status`, `DocMeta`, `Problem`, `Parsed`, `Tasks`, `Derived`, `WORKSPACE_DIRNAME`,
-`ARCHIVE_DIRNAME`, `MOCKS_DIRNAME`, `TMP_SCRATCH_DIR`, `ARCHIVABLE`, `FRONTMATTER_DELIMITER`,
+`ARCHIVE_DIRNAME`, `PROTOTYPES_DIRNAME`, `TMP_SCRATCH_DIR`, `ARCHIVABLE`, `FRONTMATTER_DELIMITER`,
 `NOT_CREATED`, `NOT_APPLICABLE`, `parse`, `check_name`, `normalize_name`, `kind_of`, `is_archived`,
-`in_workspace`, `in_mocks`, `is_slug`, `mock_path`, `round_number`, `derive`, `lacks_frontmatter`.
+`in_workspace`, `in_prototypes`, `is_slug`, `prototype_path`, `round_number`, `derive`, `lacks_frontmatter`.
 """
 
 # doc-group: platform
@@ -46,15 +46,15 @@ from pathlib import PurePosixPath
 WORKSPACE_DIRNAME = "workspace"
 # The directory under plans/ and specs/ that holds finished documents.
 ARCHIVE_DIRNAME = "archive"
-# The directory under the workspace that holds prototype mocks, one `<topic>/v<N>/` folder per round.
-MOCKS_DIRNAME = "mocks"
+# The directory under the workspace that holds prototypes, one `<topic>/v<N>/` folder per round.
+PROTOTYPES_DIRNAME = "prototypes"
 # Where PR bodies, comment replies, issue descriptions and scratch files belong instead of the workspace.
 TMP_SCRATCH_DIR = "/tmp/workbench"
 FRONTMATTER_DELIMITER = "---"
 NOT_CREATED = "not-created"
 NOT_APPLICABLE = "n/a"
 
-_KEYS = ("status", "branch", "created", "spec", "pr", "mocks")
+_KEYS = ("status", "branch", "created", "spec", "pr", "prototypes")
 _PR_RE = re.compile(r"[1-9][0-9]*")
 _BRANCH_TOKEN_RE = re.compile(r"[^\s,]+")
 _DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
@@ -98,8 +98,8 @@ class DocMeta:
     created: str
     spec: str | None = None
     pr: str | None = None
-    # Comma-separated topics under `<workspace>/mocks/` that prototype this document's design.
-    mocks: str | None = None
+    # Comma-separated topics under `<workspace>/prototypes/` that prototype this document's design.
+    prototypes: str | None = None
 
     @property
     def has_branch(self) -> bool:
@@ -114,11 +114,11 @@ class DocMeta:
         return tuple(part.strip() for part in self.branch.split(",") if part.strip())
 
     @property
-    def mock_topics(self) -> tuple[str, ...]:
-        """The mock topics `mocks` names, in order; empty when `mocks` is None."""
-        if self.mocks is None:
+    def prototype_topics(self) -> tuple[str, ...]:
+        """The prototype topics `prototypes` names, in order; empty when `prototypes` is None."""
+        if self.prototypes is None:
             return ()
-        return tuple(part.strip() for part in self.mocks.split(",") if part.strip())
+        return tuple(part.strip() for part in self.prototypes.split(",") if part.strip())
 
     @property
     def prs(self) -> tuple[str, ...]:
@@ -182,30 +182,30 @@ def is_slug(name: str) -> bool:
 
 
 def round_number(name: str) -> int | None:
-    """The N of a mock round directory named `v<N>`, or None when *name* is not one."""
+    """The N of a prototype round directory named `v<N>`, or None when *name* is not one."""
     match = _ROUND_RE.fullmatch(name)
     return int(match.group(1)) if match else None
 
 
-def in_mocks(path: str, workspace: str) -> bool:
-    """Whether *path* lies inside `<workspace>/mocks/`."""
-    return PurePosixPath(workspace) / MOCKS_DIRNAME in PurePosixPath(path).parents
+def in_prototypes(path: str, workspace: str) -> bool:
+    """Whether *path* lies inside `<workspace>/prototypes/`."""
+    return PurePosixPath(workspace) / PROTOTYPES_DIRNAME in PurePosixPath(path).parents
 
 
-def mock_path(path: str, workspace: str) -> Problem | None:
-    """Judge a path under `<workspace>/mocks/`; None when it is `<topic>/v<N>/<file...>`.
+def prototype_path(path: str, workspace: str) -> Problem | None:
+    """Judge a path under `<workspace>/prototypes/`; None when it is `<topic>/v<N>/<file...>`.
 
     Only the shape is judged: the topic is a slug, the round is `v<N>`, and a file sits inside it.
-    A path outside `<workspace>/mocks/` is not this function's business and is also None.
+    A path outside `<workspace>/prototypes/` is not this function's business and is also None.
     """
-    if not in_mocks(path, workspace):
+    if not in_prototypes(path, workspace):
         return None
-    root = PurePosixPath(workspace) / MOCKS_DIRNAME
+    root = PurePosixPath(workspace) / PROTOTYPES_DIRNAME
     target = PurePosixPath(path)
     parts = target.relative_to(root).parts
-    shape = f"{MOCKS_DIRNAME}/<topic>/v<N>/<file>"
+    shape = f"{PROTOTYPES_DIRNAME}/<topic>/v<N>/<file>"
     if len(parts) < 3 or not is_slug(parts[0]) or round_number(parts[1]) is None:
-        return Problem("path", f"a mock file lives at {shape}: a kebab-case topic, a round named v1, v2, ..., then the file")
+        return Problem("path", f"a prototype file lives at {shape}: a kebab-case topic, a round named v1, v2, ..., then the file")
     return None
 
 
@@ -344,13 +344,13 @@ def parse(kind: Kind, text: str, name: str | None = None) -> Parsed:
     created = _created(fields, problems)
     spec = _spec(fields, kind, problems)
     pr = _pr(fields, status, problems)
-    mocks = _mocks(fields, problems)
+    prototypes = _prototypes(fields, problems)
     for key in fields:
         if key not in _KEYS:
             problems.append(Problem(key, f"unknown key '{key}'; expected one of {', '.join(_KEYS)}"))
     if problems or status is None or branch is None or created is None:
         return Parsed(None, tuple(problems))
-    return Parsed(DocMeta(status, branch, created, spec, pr, mocks), ())
+    return Parsed(DocMeta(status, branch, created, spec, pr, prototypes), ())
 
 
 def lacks_frontmatter(text: str) -> bool:
@@ -455,16 +455,16 @@ def _spec(fields: dict[str, str], kind: Kind, problems: list[Problem]) -> str | 
     return raw
 
 
-def _mocks(fields: dict[str, str], problems: list[Problem]) -> str | None:
-    raw = fields.get("mocks")
+def _prototypes(fields: dict[str, str], problems: list[Problem]) -> str | None:
+    raw = fields.get("prototypes")
     if raw is None:
         return None
     parts = [part.strip() for part in raw.split(",")]
     if any(not is_slug(part) for part in parts):
-        problems.append(Problem("mocks", f"mocks '{raw}' must be one or more comma-separated kebab-case mock topics"))
+        problems.append(Problem("prototypes", f"prototypes '{raw}' must be one or more comma-separated kebab-case prototype topics"))
         return None
     if len(set(parts)) != len(parts):
-        problems.append(Problem("mocks", f"mocks '{raw}' lists the same topic twice"))
+        problems.append(Problem("prototypes", f"prototypes '{raw}' lists the same topic twice"))
         return None
     return ", ".join(parts)
 

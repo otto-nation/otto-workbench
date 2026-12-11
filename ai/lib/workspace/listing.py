@@ -70,7 +70,7 @@ class Doc:
             "branch": meta.branch if meta else None,
             "spec": meta.spec if meta else None,
             "pr": meta.pr if meta else None,
-            "mocks": list(meta.mock_topics) if meta else [],
+            "prototypes": list(meta.prototype_topics) if meta else [],
             "worktree": self.worktree,
             "spec_exists": self.spec_exists,
             "linked_plans": list(self.linked_plans),

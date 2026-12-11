@@ -120,13 +120,13 @@ def test_status_and_pr_replace_the_lines_in_place_and_nothing_else_moves(contain
                                 "\n# T\n\nstatus: not frontmatter\n- [x] done\n")
 
 
-def test_the_mocks_line_survives_a_status_and_pr_update(container):
-    path = write(container, "plans", "p.md", "status: in-progress", "branch: feat/x", "mocks: loan-screen")
+def test_the_prototypes_line_survives_a_status_and_pr_update(container):
+    path = write(container, "plans", "p.md", "status: in-progress", "branch: feat/x", "prototypes: loan-screen")
 
     workspace.update.set_fields(container, "feat/x", Edit(status=Status.SHIPPED, pr=9))
 
     assert path.read_text() == (
-        "---\nstatus: shipped\nbranch: feat/x\nmocks: loan-screen\ncreated: 2026-01-01\npr: 9\n---\n\n# T\n")
+        "---\nstatus: shipped\nbranch: feat/x\nprototypes: loan-screen\ncreated: 2026-01-01\npr: 9\n---\n\n# T\n")
 
 
 def test_shipped_without_a_pr_is_refused_and_the_file_is_untouched(container):

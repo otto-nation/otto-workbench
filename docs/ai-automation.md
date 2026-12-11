@@ -229,12 +229,12 @@ Reviews accumulated Claude Code memories for promotion into durable workbench ar
 
 ### `/prototype`
 
-Build a working prototype or mock of a screen, flow, or service, grounded in what the product already is, and show it to the user. Covers the grounding rule (reuse the real UI, styling, data shapes and capabilities; mark anything new), what a mock contains, where it lives (mocks new, in the repo workspace), and how to show it, including over the tailnet when the host has no browser. TRIGGER when: asked for a mock, mockup, prototype, wireframe or design options; designing or redesigning a screen or flow; exploring several directions before anyone builds; a follow-up round on an earlier mock. SKIP: a one-off fix or small tweak to an existing screen (change the code and show before and after); styling real app code; capturing PR screenshots.
+Build a working prototype of a screen, flow, or service, grounded in what the product already is, and show it to the user. Covers the grounding rule (reuse the real UI, styling, data shapes and capabilities; mark anything new), what a prototype contains, where it lives (`prototype new`, in the repo workspace), and how to show it, including over the tailnet when the host has no browser. TRIGGER when: asked for a prototype, mockup, wireframe or design options; designing or redesigning a screen or flow; exploring several directions before anyone builds; a follow-up round on an earlier prototype. SKIP: a one-off fix or small tweak to an existing screen (change the code and show before and after); styling real app code; capturing PR screenshots.
 
 ```
 /prototype
 ```
-**Trigger:** Use when the user asks for a mock, prototype, wireframe or design options, or when designing or redesigning a screen, flow or service surface before it is built.
+**Trigger:** Use when the user asks for a prototype, mockup, wireframe or design options, or when designing or redesigning a screen, flow or service surface before it is built.
 **Skip:** Do not use for a fix or tweak to an existing screen (change the code and show before and after), for styling real app code, or for capturing PR screenshots.
 
 ### `/reference`

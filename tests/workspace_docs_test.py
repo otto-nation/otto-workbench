@@ -231,19 +231,19 @@ def test_only_work_that_is_no_longer_live_may_be_archived():
 
 
 @pytest.mark.parametrize("kind", [Kind.PLAN, Kind.SPEC])
-def test_mocks_names_one_or_more_topics_on_either_kind(kind):
-    parsed = parse(kind, doc("status: draft", "branch: n/a", "mocks: loan-screen,  card-flow"))
+def test_prototypes_names_one_or_more_topics_on_either_kind(kind):
+    parsed = parse(kind, doc("status: draft", "branch: n/a", "prototypes: loan-screen,  card-flow"))
     assert parsed.ok
-    assert parsed.meta.mocks == "loan-screen, card-flow"
-    assert parsed.meta.mock_topics == ("loan-screen", "card-flow")
+    assert parsed.meta.prototypes == "loan-screen, card-flow"
+    assert parsed.meta.prototype_topics == ("loan-screen", "card-flow")
 
 
-def test_a_document_with_no_mocks_has_no_topics():
+def test_a_document_with_no_prototypes_has_no_topics():
     parsed = parse(Kind.PLAN, doc("status: draft", "branch: n/a"))
-    assert (parsed.meta.mocks, parsed.meta.mock_topics) == (None, ())
+    assert (parsed.meta.prototypes, parsed.meta.prototype_topics) == (None, ())
 
 
-@pytest.mark.parametrize("value", ["Loan_Screen", "loan screen", "loan-screen,", "a, a", "mocks/loan-screen", ""])
-def test_a_malformed_mocks_value_is_refused(value):
-    parsed = parse(Kind.PLAN, doc("status: draft", "branch: n/a", f"mocks: {value}"))
-    assert fields(parsed) == ["mocks"]
+@pytest.mark.parametrize("value", ["Loan_Screen", "loan screen", "loan-screen,", "a, a", "prototypes/loan-screen", ""])
+def test_a_malformed_prototypes_value_is_refused(value):
+    parsed = parse(Kind.PLAN, doc("status: draft", "branch: n/a", f"prototypes: {value}"))
+    assert fields(parsed) == ["prototypes"]

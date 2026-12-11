@@ -139,27 +139,27 @@ _pi_guard() {
   run -0 _claude_guard Write "$CONTAINER/feat/x/workspace/notes.md" "$NO_FRONTMATTER"
 }
 
-@test "both guards accept a mock file at mocks/<topic>/v<N>/ and refuse one anywhere else under mocks/" {
-  run -0 _claude_guard Write "$CONTAINER/workspace/mocks/loan-screen/v1/index.html" "$NO_FRONTMATTER"
-  run -0 _pi_guard "$CONTAINER/workspace/mocks/loan-screen/v1/index.html" "$NO_FRONTMATTER"
-  run -0 _pi_guard "$CONTAINER/workspace/mocks/loan-screen/v2/css/app.css" "a { color: red }"
+@test "both guards accept a prototype file at prototypes/<topic>/v<N>/ and refuse one anywhere else under prototypes/" {
+  run -0 _claude_guard Write "$CONTAINER/workspace/prototypes/loan-screen/v1/index.html" "$NO_FRONTMATTER"
+  run -0 _pi_guard "$CONTAINER/workspace/prototypes/loan-screen/v1/index.html" "$NO_FRONTMATTER"
+  run -0 _pi_guard "$CONTAINER/workspace/prototypes/loan-screen/v2/css/app.css" "a { color: red }"
 
-  run -2 _claude_guard Write "$CONTAINER/workspace/mocks/loan-screen/index.html" "$NO_FRONTMATTER"
-  [[ "$output" == *"mocks new"* ]]
-  run -2 _pi_guard "$CONTAINER/workspace/mocks/loan-screen/index.html" "$NO_FRONTMATTER"
-  [[ "$output" == *"mocks new"* ]]
-  run -2 _pi_guard "$CONTAINER/workspace/mocks/Loan_Screen/v1/index.html" "$NO_FRONTMATTER"
+  run -2 _claude_guard Write "$CONTAINER/workspace/prototypes/loan-screen/index.html" "$NO_FRONTMATTER"
+  [[ "$output" == *"prototype new"* ]]
+  run -2 _pi_guard "$CONTAINER/workspace/prototypes/loan-screen/index.html" "$NO_FRONTMATTER"
+  [[ "$output" == *"prototype new"* ]]
+  run -2 _pi_guard "$CONTAINER/workspace/prototypes/Loan_Screen/v1/index.html" "$NO_FRONTMATTER"
 }
 
 @test "both guards refuse a .. traversal out of a round and judge a symlink inside one alike" {
-  mkdir -p "$CONTAINER/workspace/mocks/t/v1" "$CONTAINER/elsewhere/t/v1"
-  run -2 _claude_guard Write "$CONTAINER/workspace/mocks/t/v1/../../x.md" "$NO_FRONTMATTER"
-  run -2 _pi_guard "$CONTAINER/workspace/mocks/t/v1/../../x.md" "$NO_FRONTMATTER"
+  mkdir -p "$CONTAINER/workspace/prototypes/t/v1" "$CONTAINER/elsewhere/t/v1"
+  run -2 _claude_guard Write "$CONTAINER/workspace/prototypes/t/v1/../../x.md" "$NO_FRONTMATTER"
+  run -2 _pi_guard "$CONTAINER/workspace/prototypes/t/v1/../../x.md" "$NO_FRONTMATTER"
 
-  ln -s "$CONTAINER/elsewhere" "$CONTAINER/workspace/mocks/t/v1/link"
+  ln -s "$CONTAINER/elsewhere" "$CONTAINER/workspace/prototypes/t/v1/link"
   local claude_rc=0 pi_rc=0
-  _claude_guard Write "$CONTAINER/workspace/mocks/t/v1/link/t/v1/x.md" "$NO_FRONTMATTER" >/dev/null 2>&1 || claude_rc=$?
-  _pi_guard "$CONTAINER/workspace/mocks/t/v1/link/t/v1/x.md" "$NO_FRONTMATTER" >/dev/null 2>&1 || pi_rc=$?
+  _claude_guard Write "$CONTAINER/workspace/prototypes/t/v1/link/t/v1/x.md" "$NO_FRONTMATTER" >/dev/null 2>&1 || claude_rc=$?
+  _pi_guard "$CONTAINER/workspace/prototypes/t/v1/link/t/v1/x.md" "$NO_FRONTMATTER" >/dev/null 2>&1 || pi_rc=$?
   [ "$claude_rc" -eq "$pi_rc" ]
 }
 

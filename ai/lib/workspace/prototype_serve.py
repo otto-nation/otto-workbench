@@ -1,4 +1,4 @@
-"""Show a mock round: open it in a local browser, or serve it on the host's tailnet address.
+"""Show a prototype round: open it in a local browser, or serve it on the host's tailnet address.
 
 `has_browser(platform, env, which)` decides which: a desktop with a way to open a page has one, and a
 session reached over SSH or on a host with no display does not. Without a browser, `tailnet_endpoint`
@@ -112,7 +112,7 @@ def serve(directory: Path, endpoint: Endpoint, ttl_hours: float, announce: Calla
     """Serve *directory* at *endpoint* until *ttl_hours* pass or the process is signalled.
 
     *announce* is called once with the URL, after the socket is bound and before the first request.
-    Port 0 lets the system pick, so two mocks never fight over one.
+    Port 0 lets the system pick, so two prototypes never fight over one.
     """
     handler = functools.partial(_Handler, directory=str(directory))
     server = http.server.ThreadingHTTPServer((endpoint.address, 0), handler)

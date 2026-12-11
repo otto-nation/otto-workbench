@@ -90,9 +90,9 @@ Plans describe *what* and *why* — not implementation details.
 Plans and specs go in the repository's **workspace**, which is not inside any
 checkout. Run `resolve-workspace` for the path — it prints `<container>/workspace`,
 the directory holding the bare `.git` that every worktree is a peer of — and write
-plans to `plans/<slug>.md` and specs to `specs/<slug>.md` under it. Prototype mocks
-go there too, as `mocks/<topic>/v<N>/` folders made by `mocks new` (see the `prototype`
-skill); they are the one thing in the workspace that is not a document, and `mocks gc`
+plans to `plans/<slug>.md` and specs to `specs/<slug>.md` under it. Prototypes
+go there too, as `prototypes/<topic>/v<N>/` folders made by `prototype new` (see the `prototype`
+skill); they are the one thing in the workspace that is not a document, and `prototype gc`
 deletes stale rounds. Never derive
 the path yourself; one script owns it and the guards below refuse what disagrees
 with it. Nothing else goes in `<container>/workspace`: PR descriptions, review
@@ -117,7 +117,7 @@ the `workspace-guard` extension under Pi both refuse a plan or spec write landin
 inside a worktree — including the `docs/superpowers/specs/` the brainstorming
 skill defaults to, which this rule overrides by the skill's own terms — and refuse
 any write inside `<container>/workspace` outside `plans/<slug>.md`,
-`specs/<slug>.md` and `mocks/<topic>/v<N>/<file>`.
+`specs/<slug>.md` and `prototypes/<topic>/v<N>/<file>`.
 
 Every plan and spec is named `<slug>.md` (lowercase kebab-case `a-z0-9` and hyphens;
 no `YYYY-MM-DD-` date prefix and no `-plan`, `-spec` or `-design` suffix, since the
@@ -126,8 +126,8 @@ superpowers templates do not write — add it. `status` is one of `draft`, `appr
 `in-progress`, `shipped`, `parked`, `superseded`; `branch` is one or more
 comma-separated branch names, `not-created` (no branch yet) or `n/a`, and is always
 present so its absence never has to be interpreted; `created` is `YYYY-MM-DD` (updated
-is derived from the file's `mtime`). A plan may add `spec: <slug>.md`; either kind may add `mocks: <topic>` (comma-separated)
-naming the prototype under `mocks/` that its design is drawn from; `pr` is one or
+is derived from the file's `mtime`). A plan may add `spec: <slug>.md`; either kind may add `prototypes: <topic>` (comma-separated)
+naming the prototype under `prototypes/` that its design is drawn from; `pr` is one or
 more comma-separated PR numbers (required once `status` is `shipped`), and
 `not-created` is not valid once `status` is `in-progress` or `shipped`. Keep it true:
 set `in-progress` and the branch when you cut it; the PR number is set when the PR

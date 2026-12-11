@@ -117,7 +117,7 @@ def test_non_utf8_content_is_refused_not_a_crash():
 def test_the_content_is_read_whichever_way_the_verdict_goes():
     # A writer that outlives the verdict gets EPIPE if the checker returns without reading,
     # and `jq` reports that on the guard's stderr, inside the refusal message.
-    for path in (f"{WS}/pr-body.md", f"{WS}/mocks/t/v1/a.js", "/elsewhere/a.md", f"{WS}/plans/x.md"):
+    for path in (f"{WS}/pr-body.md", f"{WS}/prototypes/t/v1/a.js", "/elsewhere/a.md", f"{WS}/plans/x.md"):
         script = f'head -c 8000000 /dev/zero | "$1" check --workspace "$2" --path "$3" >/dev/null 2>&1; echo "${{PIPESTATUS[0]}}"'
         done = subprocess.run(["bash", "-c", script, "_", str(BIN), WS, path],
                               capture_output=True, text=True, check=False)

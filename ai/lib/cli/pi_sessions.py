@@ -86,7 +86,7 @@ def _claude_root() -> Path:
 
 def _line(row: pi_sessions.listing.SessionRow) -> str:
     state = "live" if row.live else "closed"
-    return f"{row.id}  {row.last_active}  {state}  {row.name or row.title_set or ''}"
+    return f"{row.id}  {row.last_active}  {state}  {row.name or row.title_set or row.first_prompt or ''}"
 
 
 def _list(args: argparse.Namespace) -> int:
@@ -147,6 +147,9 @@ def _live_header(path: Path, session_id: str | None, cwd: str) -> pi_sessions.se
         return header
     # A new pi session does not flush its .jsonl until the first message, so
     # session_start hands over the id (or we read it from <ts>_<id>.jsonl).
+    # An existing file that is not a session is a refusal, not a name fallback.
+    if path.exists():
+        return None
     sid = session_id or _session_id_from_name(path)
     if not sid:
         return None

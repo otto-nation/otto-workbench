@@ -107,22 +107,27 @@ def _text_part(item: object) -> str:
 
 
 def _strip_skill_wrapper(raw: str) -> str:
-    if not raw.startswith("<skill "):
-        return raw
-    end = raw.find("</skill>")
+    text = raw.lstrip()
+    if not text.startswith("<skill "):
+        return text
+    end = text.find("</skill>")
     if end < 0:
-        return raw
-    return raw[end + len("</skill>"):].lstrip()
+        return text
+    return text[end + len("</skill>"):].lstrip()
 
 
-def _prompt_text(content: object) -> str:
+def raw_text(content: object) -> str:
+    """The text of a user message, uncollapsed and untruncated."""
     if isinstance(content, str):
-        raw = content
-    elif isinstance(content, list):
-        raw = " ".join(part for item in content if (part := _text_part(item)))
-    else:
-        return ""
-    collapsed = " ".join(_strip_skill_wrapper(raw).split())
+        return content
+    if isinstance(content, list):
+        return " ".join(part for item in content if (part := _text_part(item)))
+    return ""
+
+
+def prompt_text(content: object) -> str:
+    """A title-sized prompt: skill wrappers stripped, whitespace collapsed, cut to PROMPT_CHARS."""
+    collapsed = " ".join(_strip_skill_wrapper(raw_text(content)).split())
     if len(collapsed) <= PROMPT_CHARS:
         return collapsed
     return collapsed[: PROMPT_CHARS - 1].rstrip() + "…"
@@ -133,6 +138,13 @@ def _is_user_candidate(line: bytes) -> bool:
     return b'"role":"user"' in head or b'"role": "user"' in head
 
 
+def _user_prompt_of(entry: dict | None) -> str:
+    msg = entry.get("message") if entry and entry.get("type") == "message" else None
+    if isinstance(msg, dict) and msg.get("role") == "user":
+        return prompt_text(msg.get("content"))
+    return ""
+
+
 def _first_prompt(fh) -> str:
     for _ in range(HEAD_LINES):
         line = fh.readline(LINE_LIMIT)
@@ -140,10 +152,9 @@ def _first_prompt(fh) -> str:
             return ""
         if not _is_user_candidate(line):
             continue
-        entry = parse_entry(line)
-        msg = entry.get("message") if entry and entry.get("type") == "message" else None
-        if isinstance(msg, dict) and msg.get("role") == "user":
-            return _prompt_text(msg.get("content"))
+        prompt = _user_prompt_of(parse_entry(line))
+        if prompt:
+            return prompt
     return ""
 
 

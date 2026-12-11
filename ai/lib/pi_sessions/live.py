@@ -229,8 +229,8 @@ def _epoch(ts: str) -> float | None:
 
 
 def _within_start_window(started: float, header_ts: float) -> float | None:
-    # ps lstart truncates to whole seconds, so header_ts can trail by up to 1 s
-    # on a fast boot, and never precedes the process start beyond that.
+    # ps lstart truncates to whole seconds, so header_ts can precede started by
+    # up to 1 s; a header later than started is bounded by PROC_MATCH_S.
     delta = header_ts - started
     return abs(delta) if -1.0 <= delta <= PROC_MATCH_S else None
 

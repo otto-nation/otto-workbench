@@ -34,7 +34,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from pi_sessions.live import Live, rss_kb_if_command
-from pi_sessions.session_file import Header, LINE_LIMIT, _prompt_text, lines_from_end, parse_entry
+from pi_sessions.session_file import Header, LINE_LIMIT, lines_from_end, parse_entry, prompt_text
 
 COMMAND = "claude"
 HEADER_LINES = 64
@@ -105,14 +105,28 @@ def _is_command_noise(raw: str) -> bool:
 
 
 def _strip_pasted(raw: str) -> str:
-    if not raw.startswith("<pasted_content"):
-        return raw
-    gt = raw.find(">")
+    text = raw.lstrip()
+    if not text.startswith("<pasted_content"):
+        return text
+    gt = text.find(">")
     if gt < 0:
-        return raw
-    rest = raw[gt + 1:]
+        return text
+    rest = text[gt + 1:]
     end = rest.find("</pasted_content>")
     return (rest[:end] if end >= 0 else rest).strip()
+
+
+def _kept_text(chunk: object) -> str:
+    if isinstance(chunk, str):
+        text = chunk
+    elif isinstance(chunk, dict) and chunk.get("type") == "text":
+        value = chunk.get("text")
+        text = value if isinstance(value, str) else ""
+    else:
+        return ""
+    if not text or _is_command_noise(text):
+        return ""
+    return _strip_pasted(text)
 
 
 def _claude_user_prompt(entry: dict) -> str:
@@ -120,10 +134,9 @@ def _claude_user_prompt(entry: dict) -> str:
         return ""
     msg = entry.get("message")
     content = msg.get("content") if isinstance(msg, dict) else None
-    raw = content if isinstance(content, str) else (_prompt_text(content) if content is not None else "")
-    if not raw or _is_command_noise(raw):
-        return ""
-    return _prompt_text(_strip_pasted(raw))
+    chunks = content if isinstance(content, list) else [content]
+    kept = [text for chunk in chunks if (text := _kept_text(chunk))]
+    return prompt_text(" ".join(kept)) if kept else ""
 
 
 def _take_head(path: Path, acc: _HeadAcc, entry: dict | None) -> None:

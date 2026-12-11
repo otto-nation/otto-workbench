@@ -117,6 +117,17 @@ def test_read_head_strips_pasted_content_and_skips_meta_commands(tmp_path):
     assert head.first_prompt == "fix the cache"
 
 
+def test_read_head_keeps_text_beside_a_noise_block_in_the_same_message(tmp_path):
+    content = [
+        {"type": "text", "text": "<system-reminder>ignore this</system-reminder>"},
+        {"type": "text", "text": "fix the cache"},
+    ]
+    path = _transcript(tmp_path, "abc", user_text=content)
+    head = pi_sessions.claude.read_head(path)
+    assert head is not None
+    assert head.first_prompt == "fix the cache"
+
+
 def test_an_old_titled_transcript_is_left_out_but_a_named_or_live_one_stays(tmp_path):
     _transcript(tmp_path, "stale", age_days=30, entries=[AI])
     named = _transcript(tmp_path, "named", age_days=30, entries=[CUSTOM])

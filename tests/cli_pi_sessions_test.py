@@ -99,6 +99,16 @@ def test_live_without_a_session_file_or_clear_is_a_usage_error(tmp_path, monkeyp
     assert "live needs --session-file or --clear" in capsys.readouterr().err
 
 
+def test_live_refuses_an_existing_file_that_is_not_a_session(tmp_path, monkeypatch, capsys):
+    _env(tmp_path, monkeypatch)
+    path = tmp_path / "sessions" / "--w-a--" / "2026-11-17T00-00-00-000Z_s1.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text('{"type":"message"}\n')
+    assert cli.pi_sessions.main(["live", "--pid", "77", "--session-file", str(path), "--session-id", "s1"]) == 1
+    assert "is not a pi session file" in capsys.readouterr().err
+    assert pi_sessions.live.markers() == []
+
+
 def test_live_records_before_the_session_file_exists(tmp_path, monkeypatch):
     _env(tmp_path, monkeypatch)
     path = tmp_path / "sessions" / "--w-a--" / "2026-11-17T00-00-00-000Z_s1.jsonl"

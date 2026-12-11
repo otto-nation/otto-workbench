@@ -152,7 +152,8 @@ def served_schema_versions(command: str, argv: list[str]) -> tuple[int, ...]:
         if sub == "plan":
             return (1,)
         if sub in ("status", "report"):
-            return (2,)
+            import batch.report
+            return (batch.report.SCHEMA_VERSION,)
         if sub in ("run", "resume"):
             return (1,)
         if sub == "session":
@@ -176,6 +177,41 @@ def served_schema_versions(command: str, argv: list[str]) -> tuple[int, ...]:
         return ()
     modes = cli.review_modes.flags_given(argv)
     return cli.review_modes.MODES[modes[0]].schema_versions if modes else ()
+
+
+_VERSION_FLAG = "--schema-version"
+
+
+def unserved_call(words: list[str]) -> str | None:
+    """Why a literal `pr` call naming `--schema-version N` is refused, or None.
+
+    *words* are the tokens of one written-out call, with or without the leading
+    `pr`, the flag in any position. This is the check `checked_schema_version`
+    makes at run time, asked of text a consumer wrote down: herdr's argv
+    builders, the examples in a help string, a command span in the docs. None
+    means the call is served, and also that it cannot be judged: no numeric
+    value after the flag (`--schema-version=2`, a placeholder), or no `pr`
+    command as the first word left once the flag and its value are removed.
+    """
+    if _VERSION_FLAG not in words:
+        return None
+    at = words.index(_VERSION_FLAG)
+    value = words[at + 1] if at + 1 < len(words) else ""
+    if not value.isascii() or not value.isdigit():
+        return None
+    rest = words[:at] + words[at + 2:]
+    if rest and rest[0] == SCRIPT:
+        rest = rest[1:]
+    if not rest or rest[0] not in COMMANDS:
+        return None
+    command, argv = rest[0], rest[1:]
+    served = served_schema_versions(command, argv)
+    name = " ".join([SCRIPT, command, *argv[:1]]) if command in ("batch", "target") else f"{SCRIPT} {command}"
+    if not served:
+        return f"`{name}` serves no --schema-version"
+    if int(value) not in served:
+        return f"`{name}` serves --schema-version {', '.join(str(v) for v in served)}, not {value}"
+    return None
 
 
 def checked_schema_version(value: str, command: str, argv: list[str]) -> int:

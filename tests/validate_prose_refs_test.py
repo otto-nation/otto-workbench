@@ -54,6 +54,12 @@ def test_an_unknown_command_fails(tmp_path, tools, names):
     assert _reasons(tmp_path, "`pr bogus --x`\n", tools, names) == ["`pr bogus`: no such command"]
 
 
+def test_a_schema_version_call_pr_does_not_serve_fails(tmp_path, tools, names):
+    assert _reasons(tmp_path, "`pr batch cancel --schema-version 2 RUN`\n", tools, names) == [
+        "`pr batch cancel` serves no --schema-version"]
+    assert _reasons(tmp_path, "`pr batch status --list --schema-version 2`\n", tools, names) == []
+
+
 def test_pr_review_mode_flags_resolve_but_not_on_the_bare_review_binary(tmp_path, tools, names):
     assert _reasons(tmp_path, "`pr review --post --publish comment`\n", tools, names) == []
     assert _reasons(tmp_path, "`pr review --post --submit`\n", tools, names) == [

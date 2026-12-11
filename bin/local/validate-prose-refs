@@ -17,7 +17,9 @@ Three checks, each against the live source of truth rather than a list kept here
                     resolved against that tool's parsers through
                     `core.cli_reference.load`: a subcommand must exist, and
                     every `--flag` must be one the command, or the tool's
-                    global parser, accepts.
+                    global parser, accepts. A `pr` call naming
+                    `--schema-version N` must be one `pr` serves
+                    (`cli.schema.unserved_call`).
   Slash commands    A code span `/name ...` must name a skill under ai/skills/,
                     a command a workbench hook answers, a harness built-in, or
                     a filesystem root (`/tmp`), which is a path and not a command.
@@ -59,6 +61,7 @@ sys.path.insert(0, str(REPO_ROOT / "ai" / "lib"))
 
 from ansi import DIM, GREEN, NC, RED  # noqa: E402
 import config.reuse_levels  # noqa: E402
+import cli.schema  # noqa: E402
 import config.tool_registry  # noqa: E402
 import core.cli_reference  # noqa: E402
 import core.tool_parser  # noqa: E402
@@ -210,6 +213,10 @@ def check_invocation(text: str, tools: dict[str, ToolFlags]) -> list[str]:
     if len(tokens) < 2 or tokens[0] not in tools:
         return []
     name, tool, rest = tokens[0], tools[tokens[0]], tokens[1:]
+    # A `pr` call naming `--schema-version N` must also be one `pr` serves.
+    unserved = cli.schema.unserved_call(tokens) if name == cli.schema.SCRIPT else None
+    if unserved:
+        return [unserved]
     accepted = tool.globals | FRAMEWORK_FLAGS
     label = name
     if tool.has_commands():

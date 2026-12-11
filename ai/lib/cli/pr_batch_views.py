@@ -61,7 +61,7 @@ def run_list() -> dict:
         runs.append({**entry, "started_at": run.started_at, "status": run.status.value,
                      "active": cli.pr_batch_common.is_active(run_id),
                      "items": len(run.items), "repos": sorted({i.repo for i in run.items})})
-    return {"schema_version": 2, "runs": runs}
+    return {"schema_version": batch.report.SCHEMA_VERSION, "runs": runs}
 
 
 def cmd_status(args) -> int:

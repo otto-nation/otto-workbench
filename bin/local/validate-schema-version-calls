@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Validate that every written-out `pr --schema-version N` call is one `pr` serves.
+
+Usage: bin/local/validate-schema-version-calls [--quiet] [file...]
+
+`cli.schema.served_schema_versions` says which invocations serve a versioned
+document and at which version, and `pr` refuses any other at run time. The
+consumers that spell the flag as a literal (herdr's argv builders, the examples
+in a help string) were never compared with it, which is how herdr sent
+`--schema-version 2` to `pr batch cancel`, a command that serves none, and
+Cancel exited 2 until someone noticed.
+
+Each `--schema-version <digits>` is read with the words around it and handed to
+`cli.schema.unserved_call`, the one place that knows the rule; nothing here
+restates a version. Two spellings are read:
+
+  quoted   a JS argv array: the quoted strings on the flag's line are the words
+           (`['--schema-version', '2', 'batch', 'status', '--list']`).
+  text     a help string or docstring: the words from a leading `pr`, else from
+           the flag, to the end of the line (`pr --schema-version 1 status`).
+
+Docs spans are checked by `validate-prose-refs`, which calls the same function.
+
+What it cannot see: an argv assembled from parts (a spread, a ternary that adds
+a flag, a template string), `--schema-version=2`, a flag and its command on
+different lines, and a `review` mode flag injected conditionally. A call it
+cannot judge is skipped rather than guessed at. Tests, `CHANGELOG.md` and
+generated docs are not scanned: they quote the consumer rather than being one.
+
+With no files, scans every `.js` under ai/herdr/ (not node_modules) and every
+`.py` under ai/lib/.
+
+Exit code: 0 if every call is served, 1 otherwise.
+"""
+
+from __future__ import annotations
+
+import argparse
+import re
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(REPO_ROOT / "lib"))
+sys.path.insert(0, str(REPO_ROOT / "ai" / "lib"))
+
+from ansi import GREEN, NC, RED  # noqa: E402
+import cli.schema  # noqa: E402
+
+SCAN = (("ai/herdr", ".js"), ("ai/lib", ".py"))
+SKIP_DIRS = frozenset({"node_modules", "__pycache__", ".git"})
+
+FLAG = "--schema-version"
+CALL = re.compile(r"--schema-version[\"']?[,\s]+[\"']?[0-9]+\b")
+QUOTED = re.compile(r"'([^']*)'|\"([^\"]*)\"")
+PUNCT = "`\"',;()[]{}"
+
+
+@dataclass(frozen=True)
+class Violation:
+    path: Path
+    line: int
+    reason: str
+
+
+def words_of(line: str) -> list[str]:
+    """The words of the call on *line*: its quoted strings when the flag is one, else its text."""
+    quoted = [a or b for a, b in QUOTED.findall(line)]
+    if FLAG in quoted:
+        return quoted
+    start = line.index(FLAG)
+    lead = line.rfind("pr ", 0, start)
+    text = line[lead:] if lead >= 0 else line[start:]
+    return [w for w in (t.strip(PUNCT) for t in text.split()) if w]
+
+
+def check_line(line: str) -> str | None:
+    """Why the call on *line* is refused, or None when it is served or cannot be judged."""
+    if not CALL.search(line):
+        return None
+    return cli.schema.unserved_call(words_of(line))
+
+
+def check_text(path: Path, text: str) -> list[Violation]:
+    found = []
+    for number, line in enumerate(text.splitlines(), 1):
+        reason = check_line(line)
+        if reason:
+            found.append(Violation(path, number, reason))
+    return found
+
+
+def discover(root: Path) -> list[Path]:
+    """Every file to scan, sorted so a failure list reads the same on every machine."""
+    files = []
+    for top, suffix in SCAN:
+        base = root / top
+        files += [p for p in base.rglob(f"*{suffix}")
+                  if not SKIP_DIRS.intersection(p.relative_to(base).parts)]
+    return sorted(files)
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Validate --schema-version literals against what pr serves.")
+    parser.add_argument("--quiet", action="store_true", help="Print nothing on success")
+    parser.add_argument("files", nargs="*", type=Path)
+    args = parser.parse_args(argv)
+    files = args.files or discover(REPO_ROOT)
+    violations = [v for path in files for v in check_text(path, path.read_text(encoding="utf-8"))]
+    for v in violations:
+        shown = v.path.relative_to(REPO_ROOT) if v.path.is_relative_to(REPO_ROOT) else v.path
+        print(f"{RED}✗{NC} {shown}:{v.line}: {v.reason}", file=sys.stderr)
+    if violations:
+        return 1
+    if not args.quiet:
+        print(f"{GREEN}✓{NC} --schema-version calls are served ({len(files)} files)")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

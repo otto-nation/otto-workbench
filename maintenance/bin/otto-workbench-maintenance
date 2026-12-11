@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Scheduled maintenance for otto-workbench.
 # Triggered by launchd (macOS) or a systemd timer (Linux), which only submit it to otto-queue; the queue's worker runs the body as a job.
-# Pulls latest changes, runs sync, syncs plan and spec status from GitHub, sweeps merged worktrees in every registered repo, and collects stale PR artifacts.
+# Pulls latest changes, runs sync, syncs plan and spec status from GitHub, sweeps merged worktrees in every registered repo, sweeps prototypes whose plans or specs have landed, and collects stale PR artifacts.
 #
 # Exit codes:
 #   0  Success (updated or already up-to-date)

@@ -92,8 +92,10 @@ checkout. Run `resolve-workspace` for the path — it prints `<container>/worksp
 the directory holding the bare `.git` that every worktree is a peer of — and write
 plans to `plans/<slug>.md` and specs to `specs/<slug>.md` under it. Prototypes
 go there too, as `prototypes/<topic>/v<N>/` folders made by `prototype new` (see the `prototype`
-skill); they are the one thing in the workspace that is not a document, and the maintenance
-cycle's `prototype gc` deletes the ones whose plan or spec has shipped. Never derive
+skill); they are the one thing in the workspace that is not a document. The maintenance cycle's
+`prototype gc` follows that skill: it deletes a topic only after every plan or spec naming it has
+shipped or been superseded and a week has passed, never one a live document names, and never one
+no document names. Never derive
 the path yourself; one script owns it and the guards below refuse what disagrees
 with it. Nothing else goes in `<container>/workspace`: PR descriptions, review
 replies, issue bodies, patches and scratch files go under `/tmp/workbench/`

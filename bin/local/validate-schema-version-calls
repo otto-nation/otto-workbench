@@ -23,8 +23,11 @@ Docs spans are checked by `validate-prose-refs`, which calls the same function.
 
 What it cannot see: an argv assembled from parts (a spread, a ternary that adds
 a flag, a template string), `--schema-version=2`, a flag and its command on
-different lines, and a `review` mode flag injected conditionally. A call it
-cannot judge is skipped rather than guessed at. Tests, `CHANGELOG.md` and
+different lines, a `review` mode flag injected conditionally, a `pr` global
+flag (`--repo-dir`, `--no-queue`) written before the command, a second call on
+the same line as the first, and a quoted string that precedes the argv on its
+line (`log('x', ['--schema-version', ...])`). A call it cannot judge is skipped
+rather than guessed at. Tests, `CHANGELOG.md` and
 generated docs are not scanned: they quote the consumer rather than being one.
 
 With no files, scans every `.js` under ai/herdr/ (not node_modules) and every

@@ -60,8 +60,8 @@ sys.path.insert(0, str(REPO_ROOT / "lib"))
 sys.path.insert(0, str(REPO_ROOT / "ai" / "lib"))
 
 from ansi import DIM, GREEN, NC, RED  # noqa: E402
-import config.reuse_levels  # noqa: E402
 import cli.schema  # noqa: E402
+import config.reuse_levels  # noqa: E402
 import config.tool_registry  # noqa: E402
 import core.cli_reference  # noqa: E402
 import core.tool_parser  # noqa: E402
@@ -215,18 +215,17 @@ def check_invocation(text: str, tools: dict[str, ToolFlags]) -> list[str]:
     name, tool, rest = tokens[0], tools[tokens[0]], tokens[1:]
     # A `pr` call naming `--schema-version N` must also be one `pr` serves.
     unserved = cli.schema.unserved_call(tokens) if name == cli.schema.SCRIPT else None
-    if unserved:
-        return [unserved]
+    found = [unserved] if unserved else []
     accepted = tool.globals | FRAMEWORK_FLAGS
     label = name
     if tool.has_commands():
         words = list(itertools.takewhile(lambda t: not t.startswith("-"), rest))
         command = _resolve_command(tool, words)
         if command is None:
-            return _command_reasons(name, tool, words, rest)
+            return found + _command_reasons(name, tool, words, rest)
         accepted |= tool.commands[command]
         label = f"{name} {command}"
-    return [f"`{label}`: no such flag {flag}" for flag in _flags(rest) if flag not in accepted]
+    return found + [f"`{label}`: no such flag {flag}" for flag in _flags(rest) if flag not in accepted]
 
 
 def _headings_of(path: Path) -> tuple[str, ...]:

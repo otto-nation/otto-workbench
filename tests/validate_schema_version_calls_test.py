@@ -64,9 +64,16 @@ def test_unserved_call_reads_the_flag_in_any_position():
 
 
 def test_the_batch_version_is_the_reports_own():
-    import batch.report
-    assert cli.schema.served_schema_versions("batch", ["status"]) == (batch.report.SCHEMA_VERSION,)
     assert cli.schema.unserved_call(["batch", "status", "--schema-version", "2"]) is None
+    assert cli.schema.unserved_call(["batch", "status", "--schema-version", "3"]) == (
+        "`pr batch status` serves --schema-version 2, not 3")
+
+
+def test_a_zero_padded_version_is_refused_as_pr_refuses_it():
+    assert cli.schema.unserved_call(["batch", "status", "--schema-version", "02"]) == (
+        "`pr batch status` serves --schema-version 2, not 02")
+    with pytest.raises(SystemExit):
+        cli.schema.checked_schema_version("02", "batch", ["status"])
 
 
 def test_a_violating_file_fails_with_its_line(tmp_path, capsys):

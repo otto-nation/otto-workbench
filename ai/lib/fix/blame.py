@@ -140,19 +140,23 @@ def lost_symbols(diff: str, post_image: str) -> set[str]:
     return {t for t in gone if _SYMBOLISH.match(t)}
 
 
-def _mentions(workdir: Path, symbol: str) -> int:
+def _mentions(workdir: Path, symbol: str) -> int | None:
     """How many tracked files mention `symbol`, as a whole word.
 
     `git grep -w` rather than a substring search: `positional_index` is a
     substring of `_positional_index`, and counting the one against the other
     would make a renamed symbol look common enough to discard.
+
+    None means the grep did not finish (timeout or git error). Exit 1 is
+    "no match", which git reports rather than raises, so an empty stdout is
+    the honest zero and not an error to recover from.
     """
     result = git.client.run(
         "grep", "--files-with-matches", "--fixed-strings", "--word-regexp",
-        symbol, cwd=workdir,
+        "-e", symbol, "--", cwd=workdir,
     )
-    # Exit 1 is "no match", which git reports rather than raises, so an empty
-    # stdout is the honest zero and not an error to recover from.
+    if result.returncode not in (0, 1):
+        return None
     return len([line for line in result.stdout.splitlines() if line.strip()])
 
 
@@ -232,7 +236,8 @@ def _distinctive(
     keep = []
     for symbol in symbols:
         if symbol not in rarity:
-            rarity[symbol] = _mentions(workdir, symbol) <= _MAX_FILES
+            count = _mentions(workdir, symbol)
+            rarity[symbol] = count is not None and count <= _MAX_FILES
         if rarity[symbol]:
             keep.append(symbol)
     return keep

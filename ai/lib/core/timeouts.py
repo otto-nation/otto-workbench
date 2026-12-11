@@ -19,13 +19,13 @@ actually predicts the right answer is **what bounds the cost**:
 | Tier | For | Why |
 |---|---|---|
 | `QUICK` | A session hook reading one file | Should answer instantly; a breach is a wedged process, never real work. |
-| `LOCAL` | Flat-cost local reads — `rev-parse`, `merge-base`, `log`, `grep`, `diff`, a `yq` parse | Scales with neither history nor tree size in any way that approaches the bound. |
+| `LOCAL` | Flat-cost local reads — `rev-parse`, `merge-base`, `log`, `diff`, a `yq` parse | Scales with neither history nor tree size in any way that approaches the bound. |
 | `NETWORK` | One round trip — a single `gh api` call, a tracker CLI, an HTTP request | Bounded by latency, not payload, so a breach means the far end stopped answering. |
 | `LAUNCH` | Starting a heavyweight local process — a Node program that loads its extensions before it answers (`pi --list-models`, `pi --version`), or a short script that starts several interpreters (`mise hook-env` restore) | Flat cost, but the cost is process start-up, which a loaded machine stretches several-fold; a breach still means a hang. |
 | `TRANSFER` | Data-proportional over a socket — `fetch`, `gh api --paginate` | As large as the history or the result set, but a socket can stall in a way waiting will not fix. |
 | `REFRESH` | A package or self-update that downloads and installs (`pi update`) | Bounded to catch a stall, not to size the work — git fetch and npm install can hang on a dead socket. |
 | `SYNC` | A whole `otto-workbench sync` run by an unattended scheduler | The sum of the bounded refreshes it contains, so a healthy sync is never cut short and a hung one still ends. |
-| `UNBOUNDED` | `worktree add`, `commit`, `push`, `rebase`, `checkout`, `stash`, `add`, `status`, `merge` | A bound would be wrong, not merely large. |
+| `UNBOUNDED` | `worktree add`, `commit`, `push`, `rebase`, `checkout`, `stash`, `add`, `status`, `merge`, `grep` | A bound would be wrong, not merely large. |
 
 For QUICK, LOCAL, NETWORK and LAUNCH the cost is the same whatever the
 repository holds, so a breach means something is genuinely wrong — a hang, a
@@ -65,9 +65,9 @@ from __future__ import annotations
 QUICK = 5.0
 
 # Flat-cost local reads — git metadata (`rev-parse`, `merge-base`, `log`,
-# `grep`, `diff`), a `yq` parse. These scale with neither history nor tree size
-# in any way that approaches ten seconds; `git grep` over a tree measures in
-# tens of milliseconds.
+# `diff`), a `yq` parse. These scale with neither history nor tree size in any
+# way that approaches ten seconds. `git grep` is not among them: it walks the
+# named tree and belongs on `UNBOUNDED` with `status`.
 LOCAL = 10.0
 
 # One round trip to a remote: a single `gh api` call, a tracker CLI, an HTTP
@@ -116,8 +116,9 @@ SYNC = 2 * REFRESH + 2 * LAUNCH + TRANSFER
 # Two kinds of work land here. Work proportional to the working tree —
 # `git worktree add` materializes every file, `checkout`, `stash`, and `merge`
 # write or restore as much of it as they touch, `git add -A` reads and hashes
-# it, and `git status` stats every file in it, so the honest bound is a function
-# of the repo, not a constant. And work that executes someone else's code —
+# it, `git status` stats every file in it, and `git grep` decompresses and
+# scans blobs across a named tree, so the honest bound is a function of the
+# repo, not a constant. And work that executes someone else's code —
 # `git commit` and `git push` run hooks in whatever repository is being operated
 # on, which can be a linter, a secret scan, or a full test suite. `git rebase`
 # and `git merge` are both at once, replaying or combining commits with their

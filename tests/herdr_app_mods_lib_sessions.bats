@@ -22,15 +22,15 @@ _js() {
     const out = (v) => process.stdout.write(JSON.stringify(v));
     const NOW = Date.parse('2026-11-17T12:00:00Z');
     const sess = (over = {}) => Object.assign({ id: 'abcdef123456', file: '/s/x.jsonl', cwd: '/w/a', started: 't',
-      last_active: '2026-11-17T11:00:00Z', name: null, title_set: null, tldr: '', worktrees: [], prs: [], live: null }, over);
+      last_active: '2026-11-17T11:00:00Z', name: null, title_set: null, first_prompt: '', tldr: '', worktrees: [], prs: [], live: null }, over);
     $1
   "
 }
 
-@test "listArgv: list --json with the window in days" {
-  _js 'out(s.listArgv(9))'
+@test "listArgv: list --json with the window in days, and --all when asked" {
+  _js 'out([s.listArgv({ sinceDays: 9 }), s.listArgv({ sinceDays: 18, all: true })])'
   [ "$status" -eq 0 ]
-  [ "$output" = '["list","--json","--since","9"]' ]
+  [ "$output" = '[["list","--json","--since","9"],["list","--json","--since","18","--all"]]' ]
 }
 
 @test "parseList: schema 1 with a sessions array is ok; anything else is outdated" {
@@ -46,13 +46,13 @@ _js() {
     const ok = async (cmd, args) => { ({ cmd, args } = peel(cmd, args)); seen.push([cmd].concat(args)); return { code: 0, stdout: JSON.stringify({ schema: 1, sessions: [] }), stderr: "" }; };
     const missing = async () => ({ code: 127, stdout: "", stderr: "pi-sessions: command not found" });
     const garbled = async () => ({ code: 0, stdout: "nope", stderr: "" });
-    const a = await s.loadSessions(ok, { on: null, cwd: null }, 18);
-    const b = await s.loadSessions(missing, { on: null, cwd: null }, 9);
-    const c = await s.loadSessions(garbled, { on: null, cwd: null }, 9);
+    const a = await s.loadSessions(ok, { on: null, cwd: null }, { sinceDays: 18, all: true });
+    const b = await s.loadSessions(missing, { on: null, cwd: null }, { sinceDays: 9 });
+    const c = await s.loadSessions(garbled, { on: null, cwd: null }, { sinceDays: 9 });
     out([a.ok, seen[0], b.error.kind, c.error.kind]);
   '
   [ "$status" -eq 0 ]
-  [ "$output" = '[true,["pi-sessions","list","--json","--since","18"],"outdated","bad-json"]' ]
+  [ "$output" = '[true,["pi-sessions","list","--json","--since","18","--all"],"outdated","bad-json"]' ]
 }
 
 @test "durationText and rssText: minutes, hours, days; MB below a GB" {
@@ -61,21 +61,27 @@ _js() {
   [ "$output" = '["1 min","59 min","2 h","2 d","300 MB","1.5 GB"]' ]
 }
 
-@test "titleOf: a person's name, else the auto title, else the folder and short id" {
-  _js 'out([s.titleOf(sess({ name: "Mine", title_set: "Auto" })), s.titleOf(sess({ title_set: "Auto" })), s.titleOf(sess())])'
+@test "titleOf: a person's name, else the auto title, else the first prompt, else folder and short id" {
+  _js 'out([
+    s.titleOf(sess({ name: "Mine", title_set: "Auto", first_prompt: "Prompt" })),
+    s.titleOf(sess({ title_set: "Auto", first_prompt: "Prompt" })),
+    s.titleOf(sess({ first_prompt: "fix the cache" })),
+    s.titleOf(sess()),
+  ])'
   [ "$status" -eq 0 ]
-  [ "$output" = '["Mine","Auto","a · abcdef12"]' ]
+  [ "$output" = '["Mine","Auto","fix the cache","a · abcdef12"]' ]
 }
 
 @test "rowModel: a live close candidate says RSS and idle; a closed row says how long ago" {
   _js '
     const live = s.rowModel(sess({ live: { pid: 7, rss_mb: 1536, idle_s: 64800, terminal: "", close_candidate: true },
       prs: [{ repo: "a/b", number: 7, url: "u", title: "t" }] }), "box", NOW);
+    const unmarked = s.rowModel(sess({ live: { pid: 8, rss_mb: 100, idle_s: 10, terminal: "", close_candidate: false, marked: false } }), null, NOW);
     const closed = s.rowModel(sess(), null, NOW);
-    out([live.key, live.state, live.candidate, live.pid, live.prs, closed.state, closed.live, closed.key]);
+    out([live.key, live.state, live.candidate, live.pid, live.marked, unmarked.marked, live.prs, closed.state, closed.live, closed.marked, closed.key]);
   '
   [ "$status" -eq 0 ]
-  [ "$output" = '["box:abcdef123456","live · 1.5 GB · idle 18 h",true,7,[{"label":"#7","url":"u","title":"t"}],"closed · 1 h ago",false,":abcdef123456"]' ]
+  [ "$output" = '["box:abcdef123456","live · 1.5 GB · idle 18 h",true,7,true,false,[{"label":"#7","url":"u","title":"t"}],"closed · 1 h ago",false,false,":abcdef123456"]' ]
 }
 
 @test "spendText: labelled costs joined; empty is empty" {
@@ -129,11 +135,11 @@ _js() {
     const base = { key: "", on: null, title: "This computer", since: 9 };
     const loading = s.machineSessions(Object.assign({}, base, { result: undefined }), NOW);
     const failed = s.machineSessions(Object.assign({}, base, { result: { ok: false, error: { message: "boom" } } }), NOW);
-    const ready = s.machineSessions(Object.assign({}, base, { result: { ok: true, doc: { schema: 1, sessions: [sess()] } } }), NOW);
-    out([loading.status, failed.status, failed.error, ready.status, ready.groups.length, ready.since]);
+    const ready = s.machineSessions(Object.assign({}, base, { all: true, result: { ok: true, doc: { schema: 1, sessions: [sess()] } } }), NOW);
+    out([loading.status, loading.all, failed.status, failed.error, ready.status, ready.groups.length, ready.since, ready.all]);
   '
   [ "$status" -eq 0 ]
-  [ "$output" = '["loading","error","boom","ready",1,9]' ]
+  [ "$output" = '["loading",false,"error","boom","ready",1,9,true]' ]
 }
 
 @test "folderBasename is the last path segment" {

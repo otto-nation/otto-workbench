@@ -11,8 +11,10 @@ export const SINCE_STEP_DAYS = 9;
 export const SESSIONS_SCHEMA = 1;
 export const OUTDATED_TEXT = 'Update this machine to list sessions (otto-workbench sync)';
 
-export function listArgv(sinceDays) {
-  return ['list', '--json', '--since', String(sinceDays)];
+export function listArgv({ sinceDays, all = false }) {
+  const argv = ['list', '--json', '--since', String(sinceDays)];
+  if (all) argv.push('--all');
+  return argv;
 }
 
 export function parseList(value) {
@@ -22,8 +24,8 @@ export function parseList(value) {
 }
 
 // A machine without pi-sessions has not synced since this landed: say so, not "command not found".
-export async function loadSessions(exec, ctx, sinceDays) {
-  const ran = await invoke(exec, ctx, 'pi-sessions', listArgv(sinceDays));
+export async function loadSessions(exec, ctx, opts) {
+  const ran = await invoke(exec, ctx, 'pi-sessions', listArgv(opts));
   if (!ran.ok) {
     return ran.error?.kind === 'missing-tool'
       ? { ok: false, error: { kind: 'outdated', message: OUTDATED_TEXT } }
@@ -62,7 +64,8 @@ export function spendText(spend) {
 }
 
 export function titleOf(session) {
-  return session.name || session.title_set || `${folderBasename(session.cwd)} · ${String(session.id).slice(0, 8)}`;
+  return session.name || session.title_set || session.first_prompt
+    || `${folderBasename(session.cwd)} · ${String(session.id).slice(0, 8)}`;
 }
 
 export function rowModel(session, on, nowMs) {
@@ -86,6 +89,7 @@ export function rowModel(session, on, nowMs) {
     prs: (session.prs ?? []).map((p) => ({ label: `#${p.number}`, url: p.url, title: p.title || '' })),
     live: live != null,
     pid: live?.pid ?? null,
+    marked: live ? live.marked !== false : false,
     candidate: Boolean(live?.close_candidate),
     state: spend ? `${base} · ${spend}` : base,
     lastMs: known ? lastMs : 0,
@@ -114,8 +118,8 @@ export function groupsOf(sessions, on, nowMs) {
   return groups.sort((a, b) => byPriority(a.rows[0], b.rows[0]));
 }
 
-export function machineSessions({ key, on = null, title, result, since }, nowMs) {
-  const base = { key, on, title, since, error: null, groups: [] };
+export function machineSessions({ key, on = null, title, result, since, all = false }, nowMs) {
+  const base = { key, on, title, since, all, error: null, groups: [] };
   if (result == null) return { ...base, status: 'loading' };
   if (!result.ok) return { ...base, status: 'error', error: result.error?.message ?? 'failed' };
   return { ...base, status: 'ready', groups: groupsOf(result.doc.sessions, on, nowMs) };

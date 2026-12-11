@@ -102,11 +102,15 @@ function stepRec(s) {
   };
 }
 
-function itemSteps(arr) {
+// `live` is the document's `live[item key].steps`: what the queue says each step is
+// doing, which the recorded status (pending for a whole schema-3 run) does not.
+function itemSteps(arr, live) {
   const out = Object.fromEntries(STEP_ORDER.map((n) => [n, null]));
   if (!Array.isArray(arr)) return out;
   for (const s of arr) {
-    if (isObj(s) && typeof s.step === 'string') out[s.step] = stepRec(s);
+    if (!isObj(s) || typeof s.step !== 'string') continue;
+    out[s.step] = stepRec(s);
+    if (typeof live?.[s.step] === 'string') out[s.step].status = live[s.step];
   }
   return out;
 }
@@ -172,17 +176,20 @@ export function writesGitHub(cmd) {
   return Array.isArray(cmd?.argv) && cmd.argv.includes('--post');
 }
 
-function parseItem(raw) {
+// `lives` is the document's `live`: item key -> {status, steps} as the queue reads them.
+// A document without it (an older `pr`) shows what the run recorded.
+function parseItem(raw, lives) {
+  const live = isObj(lives) && isObj(lives[raw.key]) ? lives[raw.key] : null;
   return {
     key: raw.key ?? null,
     repo: raw.repo ?? null,
     pr: raw.pr ?? null,
     branch: raw.branch ?? null,
-    status: raw.status ?? null,
+    status: live?.status ?? raw.status ?? null,
     worktree: raw.worktree ?? null,
     waitReason: raw.wait_reason ?? null,
     headMoved: Boolean(raw.head_moved),
-    steps: itemSteps(raw.steps),
+    steps: itemSteps(raw.steps, live?.steps),
     findings: Array.isArray(raw.findings) ? raw.findings.filter(isObj).map(findingRec) : [],
   };
 }
@@ -204,7 +211,7 @@ export function parseRunDoc(doc) {
       startedAt: raw.started_at ?? null,
       schemaVersion: doc.schema_version ?? null,
     },
-    items: Array.isArray(raw.items) ? raw.items.filter(isObj).map(parseItem) : [],
+    items: Array.isArray(raw.items) ? raw.items.filter(isObj).map((i) => parseItem(i, doc.live)) : [],
   };
 }
 

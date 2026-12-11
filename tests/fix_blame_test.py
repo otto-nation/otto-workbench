@@ -22,7 +22,9 @@ LIB_DIR = REPO_ROOT / "ai" / "lib"
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
+import core.proc  # noqa: E402
 import fix.blame  # noqa: E402
+import git.client  # noqa: E402
 
 
 @pytest.fixture
@@ -163,6 +165,35 @@ def test_a_name_common_across_the_repo_points_at_nothing(repo):
     found = fix.blame.pointers(repo, {"N1": "m.py"}, "read_text blew up")
 
     assert found == (), "a repo-wide name was treated as a fingerprint"
+
+
+@pytest.mark.parametrize("grep_rc, grep_out", [
+    (core.proc.TIMEOUT_RETURNCODE, ""),
+    (core.proc.TIMEOUT_RETURNCODE, "mod.py\n"),
+    (128, ""),
+])
+def test_a_grep_error_does_not_mark_a_symbol_rare(
+    repo, monkeypatch, grep_rc, grep_out,
+):
+    """A timed-out or failed grep is unknown, not zero mentions."""
+    _commit(repo, "mod.py", "from x import EXIT_BUDGET_EXHAUSTED, cmd_gc\n")
+    (repo / "mod.py").write_text("from x import cmd_gc\n")
+    failure = (
+        "AttributeError: module 'mod' has no attribute "
+        "'EXIT_BUDGET_EXHAUSTED'"
+    )
+    real = git.client.run
+
+    def run(*args, **kwargs):
+        if args and args[0] == "grep":
+            return core.proc.CmdResult(
+                returncode=grep_rc, stdout=grep_out, stderr="",
+            )
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(git.client, "run", run)
+    found = fix.blame.pointers(repo, {"N1": "mod.py"}, failure)
+    assert found == ()
 
 
 def _over_the_rarity_cap() -> int:

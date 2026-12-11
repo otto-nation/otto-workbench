@@ -9092,8 +9092,8 @@ any older session that is live (*live*, keyed by session file, from
 ``pi_sessions.live.running``) or named by a person (a name other than the auto
 title its last brief recorded), newest first. ``show(root, key, live=)``
 is one session by id or path, whatever its age. A ``SessionRow`` carries the
-header, the tail's name and brief (``title_set``, ``tldr``, ``worktrees``,
-``prs``, ``spend``) and the ``Live`` facts; ``to_json()`` is the row
+header, ``first_prompt``, the tail's name and brief (``title_set``, ``tldr``,
+``worktrees``, ``prs``, ``spend``) and the ``Live`` facts; ``to_json()`` is the row
 ``pi-sessions list --json`` prints. ``harness`` says which tool owns the session
 (``pi`` or ``claude``). ``list_claude(root, now=, since_days=, live=, include_all=)``
 and ``show_claude(root, key, live=)`` are the same two reads over Claude Code's
@@ -9103,21 +9103,24 @@ it is live, titled by a person, or recent and titled (every recent one with
 
 ### pi_sessions/live.py
 
-Which pi sessions are running here: markers the session-brief extension writes, read back.
+Which pi sessions are running here: markers from session-brief and unmarkered process matching.
 
 A marker is ``<state>/pi-sessions/live/<pid>.json`` holding a ``Marker``: the
 pid, session id and file, cwd, herdr terminal, and when it started.
 ``record(pid, session_file, header, env)`` writes it and, in a herdr terminal
 (``HC_TERMINAL_ID``), labels that terminal ``otto.session=<id>`` — the label the
 herdr mods find a live session's terminal by. ``clear(pid)`` removes it;
-``markers()`` lists them by pid; ``marker_for(session_file)`` finds one.
-``state(marker, now)`` asks ``ps`` for the pid's RSS and command name and returns
-a ``Live`` — RSS in MB, idle seconds as *now* minus the session file's mtime
-(pi appends every message), the terminal — or None when the pid is gone or is
-not ``pi``. ``running(now)`` is every live marker keyed by session file.
+``markers()`` lists them by pid. ``pi_processes()`` reads every running ``pi``
+from one ``ps`` call; ``proc_cwds(pids)`` reads their working directories from
+``/proc`` or one ``lsof`` call; ``match_unmarkered(procs, cwds, candidates)``
+pairs an unmarkered ``pi`` (started before ``session-brief`` loaded) with a
+session file in the same cwd started within ``PROC_MATCH_S`` seconds.
+``running(now, root=)`` returns every live session keyed by session file as a
+``Live`` — RSS in MB, idle seconds as *now* minus the session file's mtime, the
+terminal, and ``marked`` (False when matched without a marker).
 ``Live.close_candidate`` is idle over ``CLOSE_IDLE_S`` (16 h) and RSS over
-``CLOSE_RSS_MB`` (200 MB). ``close(marker)`` sends SIGTERM to a live pi, whose
-session_shutdown handlers run before it exits; the session file stays.
+``CLOSE_RSS_MB`` (200 MB). ``close(pid)`` sends SIGTERM to a live pi after
+re-checking its command name; the session file stays.
 
 ### pi_sessions/repo.py
 
@@ -9131,20 +9134,23 @@ container). A path nothing exists above returns *path* unchanged.
 
 ### pi_sessions/session_file.py
 
-Reading pi's session files: the header, the tail, every entry, and lookup by id.
+Reading pi's session files: the header, first prompt, tail, every entry, and lookup by id.
 
 A session is ``<root>/<cwd-slug>/<timestamp>_<id>.jsonl``. Its first line is the
 header (``type: session``, ``id``, ``cwd``, ``timestamp``); every other line is
 an entry. ``sessions_root(env)`` is ``$PI_CODING_AGENT_SESSION_DIR`` when set and
 non-empty, else ``~/.pi/agent/sessions``. ``session_files(root)`` lists every
-session file, sorted. ``read_header(path)`` returns a ``Header`` or None.
-``read_tail(path, limit=)`` scans backwards from the end, at most *limit* bytes,
-to the last ``session-brief`` custom entry and returns a ``Tail``: that entry's
-data, and the session name — a ``session_info`` after the brief wins (a cleared
-one is None), else the name the brief recorded; with no brief in reach, the
-latest ``session_info`` seen. ``iter_entries(path)`` yields every entry, skipping
-the header and lines that do not parse. ``find_session(root, key)`` takes an
-absolute path or a session id.
+session file, sorted. ``read_header(path)`` returns a ``Header`` or None;
+``read_head(path)`` opens the file once and returns a ``Head`` (the ``Header``
+plus ``first_prompt``, the first user message's text within the first
+``HEAD_LINES`` entries, whitespace-collapsed and cut to ``PROMPT_CHARS``) or
+None. ``read_tail(path, limit=)`` scans backwards from the end, at most *limit*
+bytes, to the last ``session-brief`` custom entry and returns a ``Tail``: that
+entry's data, and the session name — a ``session_info`` after the brief wins (a
+cleared one is None), else the name the brief recorded; with no brief in reach,
+the latest ``session_info`` seen. ``iter_entries(path)`` yields every entry,
+skipping the header and lines that do not parse. ``find_session(root, key)``
+takes an absolute path or a session id.
 
 ### pr/finish_offer.py
 

@@ -1,17 +1,20 @@
-"""Reading pi's session files: the header, the tail, every entry, and lookup by id.
+"""Reading pi's session files: the header, first prompt, tail, every entry, and lookup by id.
 
 A session is ``<root>/<cwd-slug>/<timestamp>_<id>.jsonl``. Its first line is the
 header (``type: session``, ``id``, ``cwd``, ``timestamp``); every other line is
 an entry. ``sessions_root(env)`` is ``$PI_CODING_AGENT_SESSION_DIR`` when set and
 non-empty, else ``~/.pi/agent/sessions``. ``session_files(root)`` lists every
-session file, sorted. ``read_header(path)`` returns a ``Header`` or None.
-``read_tail(path, limit=)`` scans backwards from the end, at most *limit* bytes,
-to the last ``session-brief`` custom entry and returns a ``Tail``: that entry's
-data, and the session name — a ``session_info`` after the brief wins (a cleared
-one is None), else the name the brief recorded; with no brief in reach, the
-latest ``session_info`` seen. ``iter_entries(path)`` yields every entry, skipping
-the header and lines that do not parse. ``find_session(root, key)`` takes an
-absolute path or a session id.
+session file, sorted. ``read_header(path)`` returns a ``Header`` or None;
+``read_head(path)`` opens the file once and returns a ``Head`` (the ``Header``
+plus ``first_prompt``, the first user message's text within the first
+``HEAD_LINES`` entries, whitespace-collapsed and cut to ``PROMPT_CHARS``) or
+None. ``read_tail(path, limit=)`` scans backwards from the end, at most *limit*
+bytes, to the last ``session-brief`` custom entry and returns a ``Tail``: that
+entry's data, and the session name — a ``session_info`` after the brief wins (a
+cleared one is None), else the name the brief recorded; with no brief in reach,
+the latest ``session_info`` seen. ``iter_entries(path)`` yields every entry,
+skipping the header and lines that do not parse. ``find_session(root, key)``
+takes an absolute path or a session id.
 """
 
 # ceiling: pi's `sessionDir` setting is not read, only the environment variable
@@ -28,6 +31,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 BRIEF_TYPE = "session-brief"
+HEAD_LINES = 16
+LINE_LIMIT = 1024 * 1024
+PROMPT_CHARS = 96
 TAIL_BLOCK = 64 * 1024
 TAIL_LIMIT = 1024 * 1024
 
@@ -39,6 +45,14 @@ class Header:
     id: str
     cwd: str
     timestamp: str
+
+
+@dataclass(frozen=True)
+class Head:
+    """The header line and the first user prompt near the top of the file."""
+
+    header: Header
+    first_prompt: str
 
 
 @dataclass(frozen=True)
@@ -66,12 +80,7 @@ def parse_entry(line: bytes | str) -> dict | None:
     return value if isinstance(value, dict) else None
 
 
-def read_header(path: Path) -> Header | None:
-    try:
-        with path.open("rb") as fh:
-            first = fh.readline()
-    except OSError:
-        return None
+def _header_of(first: bytes | str) -> Header | None:
     value = parse_entry(first)
     if not value or value.get("type") != "session":
         return None
@@ -79,6 +88,69 @@ def read_header(path: Path) -> Header | None:
     if not isinstance(sid, str) or not isinstance(cwd, str):
         return None
     return Header(id=sid, cwd=cwd, timestamp=str(value.get("timestamp") or ""))
+
+
+def read_header(path: Path) -> Header | None:
+    try:
+        with path.open("rb") as fh:
+            first = fh.readline()
+    except OSError:
+        return None
+    return _header_of(first)
+
+
+def _text_part(item: object) -> str:
+    if not isinstance(item, dict) or item.get("type") != "text":
+        return ""
+    text = item.get("text")
+    return text if isinstance(text, str) else ""
+
+
+def _prompt_text(content: object) -> str:
+    if isinstance(content, str):
+        raw = content
+    elif isinstance(content, list):
+        raw = " ".join(part for item in content if (part := _text_part(item)))
+    else:
+        return ""
+    collapsed = " ".join(raw.split())
+    if len(collapsed) <= PROMPT_CHARS:
+        return collapsed
+    return collapsed[: PROMPT_CHARS - 1].rstrip() + "…"
+
+
+def _is_user_candidate(line: bytes) -> bool:
+    head = line[:512]
+    return b'"role":"user"' in head or b'"role": "user"' in head
+
+
+def _first_prompt(fh) -> str:
+    for _ in range(HEAD_LINES):
+        line = fh.readline(LINE_LIMIT)
+        if not line:
+            return ""
+        if not _is_user_candidate(line):
+            continue
+        entry = parse_entry(line)
+        msg = entry.get("message") if entry and entry.get("type") == "message" else None
+        if isinstance(msg, dict) and msg.get("role") == "user":
+            return _prompt_text(msg.get("content"))
+    return ""
+
+
+def _head_from(fh) -> Head | None:
+    header = _header_of(fh.readline())
+    if header is None:
+        return None
+    return Head(header=header, first_prompt=_first_prompt(fh))
+
+
+def read_head(path: Path) -> Head | None:
+    try:
+        with path.open("rb") as fh:
+            return _head_from(fh)
+    except OSError:
+        return None
 
 
 def lines_from_end(path: Path, limit: int) -> Iterator[bytes]:

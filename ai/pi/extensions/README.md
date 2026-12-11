@@ -203,7 +203,8 @@ are left alone (`shouldBrief`).
 - **Live marker.** `session_start` runs `pi-sessions live --pid … --session-file …`
   (marker under `<state>/pi-sessions/live/`, and `otto.session=<id>` on the herdr
   terminal); `session_shutdown` clears it. `pi-sessions list` reads RSS and idle
-  for live sessions through it.
+  for live sessions through it, and finds a pi started before the extension by cwd
+  and start time.
 
 `detect.ts` imports node built-ins only; `wire.ts` holds the handlers with SDK
 types only, so `tests/pi_extensions_session_brief.bats` drives them with a

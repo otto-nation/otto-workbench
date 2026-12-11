@@ -66,14 +66,18 @@ def test_since_widens_the_window(tmp_path):
 
 
 def test_row_json_carries_the_brief_and_live_facts(tmp_path):
-    path = _session(tmp_path, "s1", age_days=0)
+    user = {"type": "message", "message": {"role": "user", "content": "fix login race"}}
+    path = _session(tmp_path, "s1", age_days=0, entries=(user, BRIEF))
     alive = Live(pid=9, rss_mb=300, idle_s=17 * 3600, terminal="T1")
     doc = pi_sessions.listing.list_sessions(tmp_path, now=NOW, since_days=9, live={str(path): alive})[0].to_json()
     assert (doc["id"], doc["file"], doc["cwd"]) == ("s1", str(path), "/w/a")
     assert (doc["name"], doc["title_set"], doc["tldr"]) == ("Fix login", "Fix login", "Fixing the login race.")
+    assert doc["first_prompt"] == "fix login race"
     assert doc["worktrees"] == ["/w/a"]
     assert doc["prs"][0]["number"] == 7
-    assert doc["live"] == {"pid": 9, "rss_mb": 300, "idle_s": 61200, "terminal": "T1", "close_candidate": True}
+    assert doc["live"] == {
+        "pid": 9, "rss_mb": 300, "idle_s": 61200, "terminal": "T1", "close_candidate": True, "marked": True,
+    }
     assert doc["last_active"] == "2027-01-15T08:00:00Z"
     assert doc["spend"] == []
 

@@ -1,23 +1,29 @@
-"""Which pi sessions are running here: markers the session-brief extension writes, read back.
+"""Which pi sessions are running here: markers from session-brief and unmarkered process matching.
 
 A marker is ``<state>/pi-sessions/live/<pid>.json`` holding a ``Marker``: the
 pid, session id and file, cwd, herdr terminal, and when it started.
 ``record(pid, session_file, header, env)`` writes it and, in a herdr terminal
 (``HC_TERMINAL_ID``), labels that terminal ``otto.session=<id>`` — the label the
 herdr mods find a live session's terminal by. ``clear(pid)`` removes it;
-``markers()`` lists them by pid; ``marker_for(session_file)`` finds one.
-``state(marker, now)`` asks ``ps`` for the pid's RSS and command name and returns
-a ``Live`` — RSS in MB, idle seconds as *now* minus the session file's mtime
-(pi appends every message), the terminal — or None when the pid is gone or is
-not ``pi``. ``running(now)`` is every live marker keyed by session file.
+``markers()`` lists them by pid. ``pi_processes()`` reads every running ``pi``
+from one ``ps`` call; ``proc_cwds(pids)`` reads their working directories from
+``/proc`` or one ``lsof`` call; ``match_unmarkered(procs, cwds, candidates)``
+pairs an unmarkered ``pi`` (started before ``session-brief`` loaded) with a
+session file in the same cwd started within ``PROC_MATCH_S`` seconds.
+``running(now, root=)`` returns every live session keyed by session file as a
+``Live`` — RSS in MB, idle seconds as *now* minus the session file's mtime, the
+terminal, and ``marked`` (False when matched without a marker).
 ``Live.close_candidate`` is idle over ``CLOSE_IDLE_S`` (16 h) and RSS over
-``CLOSE_RSS_MB`` (200 MB). ``close(marker)`` sends SIGTERM to a live pi, whose
-session_shutdown handlers run before it exits; the session file stays.
+``CLOSE_RSS_MB`` (200 MB). ``close(pid)`` sends SIGTERM to a live pi after
+re-checking its command name; the session file stays.
 """
 
 # ceiling: a marker whose pi died without session_shutdown (SIGKILL, OOM) stays
 # on disk and is only ignored, since ps no longer shows a pi at that pid; upgrade
 # to pruning dead markers if the directory grows past a few hundred files.
+# ceiling: a pi resumed (-c, /resume, --session) before session-brief loaded
+# keeps its old header timestamp and is not matched; upgrade if the extension
+# stops being loaded at start.
 
 # doc-group: platform
 
@@ -27,7 +33,7 @@ import json
 import os
 import signal
 import subprocess
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import asdict, dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -35,11 +41,21 @@ from pathlib import Path
 import core.serde
 import core.timeouts
 import core.workbench_paths
-from pi_sessions.session_file import Header
+from pi_sessions.session_file import Header, read_header, session_files
 
 SESSION_LABEL = "otto.session"
 CLOSE_IDLE_S = 16 * 3600
 CLOSE_RSS_MB = 200
+PROC_MATCH_S = 15
+
+
+@dataclass(frozen=True)
+class Proc:
+    """One running pi process from ps."""
+
+    pid: int
+    rss_kb: int
+    started: float
 
 
 @dataclass(frozen=True)
@@ -62,6 +78,7 @@ class Live:
     rss_mb: int
     idle_s: int
     terminal: str
+    marked: bool = True
 
     @property
     def close_candidate(self) -> bool:
@@ -69,7 +86,8 @@ class Live:
 
     def to_json(self) -> dict:
         return {"pid": self.pid, "rss_mb": self.rss_mb, "idle_s": self.idle_s,
-                "terminal": self.terminal, "close_candidate": self.close_candidate}
+                "terminal": self.terminal, "close_candidate": self.close_candidate,
+                "marked": self.marked}
 
 
 def live_dir() -> Path:
@@ -116,12 +134,6 @@ def markers() -> list[Marker]:
     return sorted((m for m in found if m is not None), key=lambda m: m.pid)
 
 
-def marker_for(session_file: str, *, run: Callable = subprocess.run) -> Marker | None:
-    """The marker for *session_file*, preferring one whose pid is a running pi over a stale one."""
-    found = [m for m in markers() if m.session_file == session_file]
-    return next((m for m in found if _rss_kb_if_pi(m.pid, run) is not None), found[0] if found else None)
-
-
 def _rss_kb_if_pi(pid: int, run: Callable) -> int | None:
     """The pid's RSS in KB when it is running and is `pi`, else None (guards pid reuse)."""
     return rss_kb_if_command(pid, "pi", run)
@@ -140,31 +152,168 @@ def rss_kb_if_command(pid: int, command: str, run: Callable) -> int | None:
     return int(fields[0]) if os.path.basename(fields[1]) == command else None
 
 
-def state(marker: Marker, now: float, *, run: Callable = subprocess.run) -> Live | None:
-    kb = _rss_kb_if_pi(marker.pid, run)
-    if kb is None:
+def _parse_proc(line: str, uid: int) -> Proc | None:
+    f = line.split()
+    if len(f) < 9 or not f[0].isdigit() or not f[1].isdigit() or not f[2].isdigit():
+        return None
+    if int(f[1]) != uid:
+        return None
+    if os.path.basename(f[-1]) != "pi":
         return None
     try:
-        mtime = os.stat(marker.session_file).st_mtime
-    except OSError:
+        started = datetime.strptime(" ".join(f[3:8]), "%a %b %d %H:%M:%S %Y").timestamp()
+    except ValueError:
         return None
-    return Live(pid=marker.pid, rss_mb=kb // 1024, idle_s=max(0, int(now - mtime)), terminal=marker.terminal)
+    return Proc(pid=int(f[0]), rss_kb=int(f[2]), started=started)
 
 
-def running(now: float, *, run: Callable = subprocess.run) -> dict[str, Live]:
-    out: dict[str, Live] = {}
-    for marker in markers():
-        got = state(marker, now, run=run)
-        if got is not None:
-            out[marker.session_file] = got
+def pi_processes(*, run: Callable = subprocess.run, uid: int | None = None) -> dict[int, Proc]:
+    if uid is None:
+        uid = os.getuid()
+    try:
+        done = run(["ps", "-A", "-ww", "-o", "pid=,uid=,rss=,lstart=,comm="], capture_output=True,
+                   text=True, timeout=core.timeouts.LOCAL, check=False,
+                   env={**os.environ, "LC_ALL": "C"})
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    if done.returncode != 0:
+        return {}
+    procs = (_parse_proc(line, uid) for line in (done.stdout or "").splitlines())
+    return {p.pid: p for p in procs if p is not None}
+
+
+def _procfs_cwds(pids: Iterable[int], proc_root: Path) -> dict[int, str]:
+    out: dict[int, str] = {}
+    for pid in pids:
+        try:
+            out[pid] = os.readlink(proc_root / str(pid) / "cwd")
+        except OSError:
+            continue
     return out
 
 
-def close(marker: Marker, *, run: Callable = subprocess.run, kill: Callable | None = None) -> bool:
-    if _rss_kb_if_pi(marker.pid, run) is None:
+def _parse_lsof_cwds(stdout: str) -> dict[int, str]:
+    out: dict[int, str] = {}
+    pid: int | None = None
+    for line in stdout.splitlines():
+        if line.startswith("p") and line[1:].isdigit():
+            pid = int(line[1:])
+        elif line.startswith("n") and pid is not None and line[1:]:
+            out[pid] = line[1:]
+    return out
+
+
+def proc_cwds(pids: Iterable[int], *, run: Callable = subprocess.run,
+              proc_root: Path = Path("/proc")) -> dict[int, str]:
+    wanted = list(pids)
+    if not wanted:
+        return {}
+    if proc_root.is_dir():
+        return _procfs_cwds(wanted, proc_root)
+    try:
+        done = run(["lsof", "-a", "-d", "cwd", "-Fn", "-p", ",".join(map(str, wanted))],
+                   capture_output=True, text=True, timeout=core.timeouts.LOCAL, check=False)
+    except (OSError, subprocess.TimeoutExpired):
+        return {}
+    return _parse_lsof_cwds(done.stdout or "")
+
+
+def _epoch(ts: str) -> float | None:
+    try:
+        return datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
+def _candidate_pairs(procs: Mapping[int, Proc], cwds: Mapping[int, str],
+                     candidates: Iterable[tuple[str, Header]]) -> list[tuple[float, int, str]]:
+    proc_real = {pid: os.path.realpath(cwd) for pid, cwd in cwds.items() if pid in procs}
+    timed = [(path, os.path.realpath(h.cwd), ts) for path, h in candidates
+             if (ts := _epoch(h.timestamp)) is not None]
+    pairs = [
+        (delta, pid, path)
+        for path, want_cwd, header_ts in timed
+        for pid, cwd in proc_real.items()
+        if cwd == want_cwd and (delta := abs(procs[pid].started - header_ts)) <= PROC_MATCH_S
+    ]
+    pairs.sort()
+    return pairs
+
+
+def match_unmarkered(procs: Mapping[int, Proc], cwds: Mapping[int, str],
+                     candidates: Iterable[tuple[str, Header]]) -> dict[str, int]:
+    out: dict[str, int] = {}
+    used_pids: set[int] = set()
+    for _, pid, path in _candidate_pairs(procs, cwds, candidates):
+        if pid not in used_pids and path not in out:
+            used_pids.add(pid)
+            out[path] = pid
+    return out
+
+
+def _mtime(path: str | Path) -> float | None:
+    try:
+        return os.stat(path).st_mtime
+    except OSError:
+        return None
+
+
+def _marked_live(procs: Mapping[int, Proc], now: float) -> dict[str, Live]:
+    out: dict[str, Live] = {}
+    for marker in markers():
+        proc = procs.get(marker.pid)
+        mtime = _mtime(marker.session_file) if proc is not None else None
+        if proc is None or mtime is None:
+            continue
+        out[marker.session_file] = Live(
+            pid=marker.pid, rss_mb=proc.rss_kb // 1024,
+            idle_s=max(0, int(now - mtime)), terminal=marker.terminal, marked=True,
+        )
+    return out
+
+
+def _loose_candidates(root: Path, exclude: Mapping[str, Live],
+                      min_mtime: float) -> list[tuple[str, Header]]:
+    candidates: list[tuple[str, Header]] = []
+    for path in session_files(root):
+        key = str(path)
+        mtime = None if key in exclude else _mtime(path)
+        if mtime is None or mtime < min_mtime:
+            continue
+        header = read_header(path)
+        if header is not None:
+            candidates.append((key, header))
+    return candidates
+
+
+def running(now: float, *, root: Path | None = None,
+            run: Callable = subprocess.run) -> dict[str, Live]:
+    procs = pi_processes(run=run)
+    out = _marked_live(procs, now)
+    used = {live.pid for live in out.values()}
+    loose = {pid: proc for pid, proc in procs.items() if pid not in used}
+    if root is None or not loose:
+        return out
+    min_mtime = min(p.started for p in loose.values()) - PROC_MATCH_S
+    candidates = _loose_candidates(root, out, min_mtime)
+    if not candidates:
+        return out
+    cwds = proc_cwds(loose, run=run)
+    for path, pid in match_unmarkered(loose, cwds, candidates).items():
+        mtime = _mtime(path)
+        if mtime is not None:
+            out[path] = Live(
+                pid=pid, rss_mb=loose[pid].rss_kb // 1024,
+                idle_s=max(0, int(now - mtime)), terminal="", marked=False,
+            )
+    return out
+
+
+def close(pid: int, *, run: Callable = subprocess.run, kill: Callable | None = None) -> bool:
+    if _rss_kb_if_pi(pid, run) is None:
         return False
     try:
-        (kill or os.kill)(marker.pid, signal.SIGTERM)
+        (kill or os.kill)(pid, signal.SIGTERM)
     except OSError:
         return False
     return True

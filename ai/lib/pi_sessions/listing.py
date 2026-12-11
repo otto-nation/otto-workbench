@@ -7,8 +7,8 @@ any older session that is live (*live*, keyed by session file, from
 ``pi_sessions.live.running``) or named by a person (a name other than the auto
 title its last brief recorded), newest first. ``show(root, key, live=)``
 is one session by id or path, whatever its age. A ``SessionRow`` carries the
-header, the tail's name and brief (``title_set``, ``tldr``, ``worktrees``,
-``prs``, ``spend``) and the ``Live`` facts; ``to_json()`` is the row
+header, ``first_prompt``, the tail's name and brief (``title_set``, ``tldr``,
+``worktrees``, ``prs``, ``spend``) and the ``Live`` facts; ``to_json()`` is the row
 ``pi-sessions list --json`` prints. ``harness`` says which tool owns the session
 (``pi`` or ``claude``). ``list_claude(root, now=, since_days=, live=, include_all=)``
 and ``show_claude(root, key, live=)`` are the same two reads over Claude Code's
@@ -33,7 +33,7 @@ from pathlib import Path
 import pi_sessions.claude
 from pi_sessions.live import Live
 from pi_sessions.repo import repo_of
-from pi_sessions.session_file import Tail, find_session, read_header, read_tail, session_files
+from pi_sessions.session_file import Tail, find_session, read_head, read_tail, session_files
 
 DAY_S = 86400
 DEFAULT_SINCE_DAYS = 9
@@ -56,13 +56,15 @@ class SessionRow:
     prs: tuple[dict, ...]
     live: Live | None
     spend: tuple[dict, ...]
+    first_prompt: str = ""
     harness: str = "pi"
     repo: str = ""
 
     def to_json(self) -> dict:
         return {"id": self.id, "file": self.file, "cwd": self.cwd, "started": self.started,
                 "last_active": self.last_active, "name": self.name, "title_set": self.title_set,
-                "tldr": self.tldr, "worktrees": list(self.worktrees), "prs": list(self.prs),
+                "first_prompt": self.first_prompt, "tldr": self.tldr,
+                "worktrees": list(self.worktrees), "prs": list(self.prs),
                 "live": self.live.to_json() if self.live else None, "spend": list(self.spend),
                 "harness": self.harness, "repo": self.repo}
 
@@ -83,9 +85,10 @@ def _spend(brief: dict) -> tuple[dict, ...]:
 
 
 def _row(path: Path, mtime: float, tail: Tail, live: Live | None) -> SessionRow | None:
-    header = read_header(path)
-    if header is None:
+    head = read_head(path)
+    if head is None:
         return None
+    header = head.header
     brief = tail.brief or {}
     title_set = brief.get("title_set")
     worktrees = tuple(w for w in brief.get("worktrees") or () if isinstance(w, str))
@@ -93,7 +96,7 @@ def _row(path: Path, mtime: float, tail: Tail, live: Live | None) -> SessionRow 
         id=header.id, file=str(path), cwd=header.cwd, started=header.timestamp,
         last_active=_iso(mtime), name=tail.name,
         title_set=title_set if isinstance(title_set, str) and title_set else None,
-        tldr=str(brief.get("tldr") or ""),
+        first_prompt=head.first_prompt, tldr=str(brief.get("tldr") or ""),
         worktrees=worktrees,
         prs=tuple(p for p in brief.get("prs") or () if isinstance(p, dict)),
         live=live, spend=_spend(brief), repo=repo_of(worktrees[0] if worktrees else header.cwd))

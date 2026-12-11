@@ -47,7 +47,7 @@ Do this before the first line of the mock, and record each finding in `grounding
 
 | Part of the mock | Take it from | Never |
 |---|---|---|
-| Look: colours, type, spacing, radii, density, icons, light and dark | The app's own stylesheet or token file, copied or linked into the round, and the design system or design skill the repo names | Retyped hex values, a "similar" palette, a new visual language |
+| Look: colours, type, spacing, radii, density, icons, light and dark | The app's own stylesheet or token file, copied into the round, and the design system or design skill the repo names | Retyped hex values, a "similar" palette, a new visual language |
 | Layout and components | The real component markup and class names; run the app and screenshot today's screen | A fresh layout for a screen that has one |
 | Data | The real types, schema, proto or API definition: field names, enum values, limits, validation, empty and error states. Fixtures from real examples where they exist | Invented fields, ranges the backend cannot produce |
 | Capabilities | What the backend and permission model support today: only those controls work | Controls for something that cannot be done |

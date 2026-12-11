@@ -203,6 +203,16 @@ def _run_serve(args: argparse.Namespace) -> int:
     return _open(round_dir) if via == "open" else _tailnet(round_dir, args.ttl)
 
 
+def _delete(ws: Path, victim: workspace.mocks.Round) -> bool:
+    """Delete one round; False (after saying why on stderr) when it could not be, so the sweep goes on."""
+    try:
+        workspace.mocks.remove(ws, [victim])
+    except (ValueError, OSError) as exc:
+        print(f"{SCRIPT}: {exc}", file=sys.stderr)
+        return False
+    return True
+
+
 def _run_gc(args: argparse.Namespace) -> int:
     repo_dirs = config.workbench_projects.registered() if args.all else [Path(args.repo_dir or ".")]
     containers = workspace.listing.containers_of(repo_dirs)
@@ -212,13 +222,9 @@ def _run_gc(args: argparse.Namespace) -> int:
         victims.extend((ws, r) for r in workspace.mocks.stale(ws, args.age, time.time()))
     failed = 0
     for ws, victim in victims:
-        if args.apply:
-            try:
-                workspace.mocks.remove(ws, [victim])
-            except (ValueError, OSError) as exc:
-                failed += 1
-                print(f"{SCRIPT}: {exc}", file=sys.stderr)
-                continue
+        if args.apply and not _delete(ws, victim):
+            failed += 1
+            continue
         print(f"{'deleted' if args.apply else 'would delete':<12}  {victim.topic} v{victim.number}  {victim.path}")
     verb = "deleted" if args.apply else "would delete (dry run; --apply deletes them)"
     print(f"{SCRIPT}: {len(victims) - failed} {verb}" + (f", {failed} failed" if failed else ""))

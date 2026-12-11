@@ -75,8 +75,8 @@ import pr.summary_model
 import pr.thread_replies
 from pr.comments_state import ThreadState
 from pr.fix import (
-    RECONCILED_REASON, SETTLED_REASON, FixOutcome, FixRecord, ItemOutcome,
-    SettledBy, decision_stamp,
+    RECONCILED_REASON, REVIEW_REPLY_REASON, SETTLED_REASON, FixOutcome,
+    FixRecord, ItemOutcome, SettledBy, decision_stamp,
 )
 from pr.thread_models import (
     CommentItem, CommentSourceKind, ReportThread, finding_location,
@@ -253,9 +253,23 @@ def settlement_for(thread: ReportThread | None) -> FixOutcome | None:
     return None
 
 
+def _comment_stamp(comment: dict) -> str:
+    """When this issue comment last changed: its edit stamp, else its created stamp."""
+    return str(comment.get("last_edited_at") or comment.get("created_at") or "")
+
+
+def _reply_block_stale(
+    comment_stamp: str, review_id: str, review_written_at: Mapping[str, str],
+) -> bool:
+    """Whether this comment predates the review's latest write, so its block is stale."""
+    written = review_written_at.get(review_id, "")
+    return bool(comment_stamp and written and comment_stamp < written)
+
+
 def answered_comment_sources(
     outcomes: list[ItemOutcome],
     repo: str, pr_number: int, my_login: str,
+    review_written_at: Mapping[str, str] | None = None,
 ) -> dict[str, FixOutcome]:
     """Which outcome our standing reply on the PR reports for each source comment.
 
@@ -263,7 +277,9 @@ def answered_comment_sources(
     has nothing to read for one: the item is a fragment of a top-level comment,
     and a top-level comment carries no thread of its own. What it does carry is
     a reply of ours further down the PR citing its permalink — the same evidence
-    a thread reply is, on the only surface the source has.
+    a thread reply is, on the only surface the source has — or a marked
+    `review-reply` block answering that review, which grades as
+    SETTLED_ELSEWHERE (never FIXED) so a prose answer cannot claim a code fix.
 
     Costs one listing, and only when the snapshot holds an unsettled item that
     such a reply could settle.
@@ -272,6 +288,11 @@ def answered_comment_sources(
     retract or revise what an earlier one claimed about the same source: the
     listing is chronological, so the last comment to touch a given anchor is
     the one that decides it, same as `_our_verdict` reading a thread newest-first.
+    Generated summary comments never run the raw-anchor loop: their table and
+    question bullets cite every review they mention, and `verdict_kind` of a
+    summary is always None, so that loop would retract the reply block the same
+    comment (or an earlier one) just recorded. Reply blocks with operator prose
+    (`has_reply_text`) still settle their review from a summary comment.
     """
     if not any(
         o.outcome in UNSETTLED_OUTCOMES and pr.permalinks.comment_item_source(o).ok
@@ -287,6 +308,7 @@ def answered_comment_sources(
         )
         return {}
     mine = my_login.lower()
+    written_at = review_written_at or {}
     # include_self, because the reply being looked for is ours and the listing
     # drops our own comments by default.
     answered: dict[str, FixOutcome | None] = {}
@@ -296,7 +318,20 @@ def answered_comment_sources(
         if str(comment.get("user", "")).lower() != mine:
             continue
         body = str(comment.get("body", ""))
-        anchors = [m.group(1) for m in _SOURCE_ANCHOR_RE.finditer(body)]
+        stamp = _comment_stamp(comment)
+        for block in pr.published_record.published_reply_blocks(body):
+            if not pr.published_record.has_reply_text(block):
+                continue
+            if _reply_block_stale(stamp, block.key, written_at):
+                continue
+            answered[block.key] = FixOutcome.SETTLED_ELSEWHERE
+        if pr.published_record.SUMMARY_MARKER in body:
+            continue
+        anchors = [
+            m.group(1)
+            for m in _SOURCE_ANCHOR_RE.finditer(
+                pr.published_record.strip_reply_blocks(body))
+        ]
         if not anchors:
             continue
         # Safe to accept a hand-typed verdict here without a second author
@@ -339,8 +374,36 @@ def entry_settlement(
         return None
     verdict = answered_sources.get(source.id)
     if verdict is not None:
+        # A review-reply block answers open questions, not deferred code work
+        # the operator may still --track.
+        if (verdict is FixOutcome.SETTLED_ELSEWHERE
+                and entry.outcome not in pr.summary_model.NEEDS_A_PERSON):
+            return None
         return verdict
     return handled_locations.get(finding_location(entry))
+
+
+def settle_review_body_questions(record: FixRecord, review_id: str) -> int:
+    """Flip NEEDS_A_PERSON items cut from this review to SETTLED_ELSEWHERE.
+
+    A review-body `--reply` answers the open questions of that review without
+    claiming a code fix and without consuming DEFERRED items the operator may
+    still `--track`. Returns the flip count.
+    """
+    flipped = 0
+    for item in record.items:
+        if item.outcome not in pr.summary_model.NEEDS_A_PERSON:
+            continue
+        source = pr.permalinks.comment_item_source(item)
+        if source.type is not CommentSourceKind.REVIEW_BODY or source.id != review_id:
+            continue
+        item.outcome = FixOutcome.SETTLED_ELSEWHERE
+        item.settled_by = SettledBy.OPERATOR
+        item.reason = REVIEW_REPLY_REASON
+        item.decided_at = decision_stamp()
+        item.commit_sha = ""
+        flipped += 1
+    return flipped
 
 
 def settled_locations(

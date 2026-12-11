@@ -272,3 +272,50 @@ def test_a_thread_reply_stamp_is_not_a_reply_block():
 def test_stripping_reply_blocks_leaves_the_rest_of_the_body():
     block = pr.published_record.mark_reply_block("88", "| not | a | row |")
     assert pr.published_record.strip_reply_blocks(f"before\n{block}\nafter") == "before\n\nafter"
+
+
+def test_a_question_bullet_declares_its_key():
+    line = pr.published_record.mark_question("[which one?](https://x)", "aabbccdd11223344")
+    assert pr.published_record.published_question_keys(f"### Questions\n\n{line}\n") == [
+        "aabbccdd11223344",
+    ]
+
+
+def test_a_question_marker_inside_a_reply_block_is_not_a_published_question():
+    inner = pr.published_record.mark_question("[quoted](https://x)", "deadbeefdeadbeef")
+    block = pr.published_record.mark_reply_block("88", inner)
+    assert pr.published_record.published_question_keys(block) == []
+
+
+def test_a_prose_reply_block_has_reply_text_and_is_not_dismissal_only():
+    [block] = pr.published_record.published_reply_blocks(
+        pr.published_record.mark_reply_block("88", _REVIEW_REPLY))
+    assert pr.published_record.has_reply_text(block)
+    assert not pr.published_record.is_dismissal_only(block)
+
+
+def test_a_headerless_one_line_block_is_not_vacuously_dismissal_only():
+    """`mark_reply_block(id, 'Fixed it.')` is how owed-feedback tests build replies."""
+    [block] = pr.published_record.published_reply_blocks(
+        pr.published_record.mark_reply_block("7", "Fixed it."))
+    assert pr.published_record.has_reply_text(block)
+    assert not pr.published_record.is_dismissal_only(block)
+
+
+def test_a_dismissal_only_block_has_no_reply_text():
+    text = (
+        "**@kgn** · [review](https://github.com/o/r/pull/1#pullrequestreview-88)\n\n"
+        f"{pr.published_record.DISMISSED_LINE_PREFIX}Drop the cache — The cache is the fix"
+    )
+    [block] = pr.published_record.published_reply_blocks(
+        pr.published_record.mark_reply_block("88", text))
+    assert pr.published_record.is_dismissal_only(block)
+    assert not pr.published_record.has_reply_text(block)
+
+
+def test_an_empty_or_header_only_block_is_neither_reply_nor_dismissal():
+    header = "**@kgn** · [review](https://github.com/o/r/pull/1#pullrequestreview-88)"
+    [block] = pr.published_record.published_reply_blocks(
+        pr.published_record.mark_reply_block("88", header))
+    assert not pr.published_record.is_dismissal_only(block)
+    assert not pr.published_record.has_reply_text(block)

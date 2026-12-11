@@ -20,6 +20,7 @@ on the state dashboard, and a reword in one surface must not change the other.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 
 import core.markdown
@@ -36,8 +37,16 @@ import pr.summary_row
 from pr.fix import FixOutcome
 from pr.thread_models import CommentItem, ReportThread
 
-SUMMARY_MARKER = "<!-- pr-comments:summary -->"
+SUMMARY_MARKER = pr.published_record.SUMMARY_MARKER
 QUESTIONS_HEADING = "### Questions"
+
+
+@dataclass(frozen=True)
+class _QuestionBullet:
+    """An open question paired with the hashed key `RoundScope` tracks it by."""
+
+    entry: CommentItem
+    key: str
 
 # Re-exported rather than defined here: `pr.settlement` names a thread the same
 # way and sits below this module, so the one implementation lives in `core.text`
@@ -257,7 +266,7 @@ def build_summary_body(
              FixOutcome.DECLINED, open_thread=True)
         for e in declined
     ])
-    shown_questions: list[CommentItem] = []
+    shown_questions: list[_QuestionBullet] = []
     for entry in open_questions:
         if questions_as_rows:
             emit(
@@ -283,7 +292,7 @@ def build_summary_body(
             rows.append(published)
             held.append(published)
             continue
-        shown_questions.append(entry)
+        shown_questions.append(_QuestionBullet(entry, marked.key))
     deferred_count = sum([
         emit(e, deferred_status, link_sha, FixOutcome.DEFERRED) for e in deferred
     ])
@@ -357,19 +366,24 @@ def build_summary_body(
 
 
 def _render_questions(
-    entries: list[CommentItem],
+    questions: list[_QuestionBullet],
     threads_by_id: dict[str, ReportThread],
     repo: str,
     pr_number: int,
     host: str,
 ) -> list[str]:
-    if not entries:
+    # ceiling: bullets are scoped across rounds via `published_question_keys`,
+    # but `summary_scope.carried_over_rows` only carries table rows on an
+    # in-place edit from a checkout missing local state. Upgrade trigger: if a
+    # cross-checkout in-place edit is reported to drop a foreign question
+    # bullet, carry marked question bullets alongside `carried_over_rows`.
+    if not questions:
         return []
     lines = [QUESTIONS_HEADING, ""]
-    for entry in entries:
+    for question in questions:
         cell = pr.permalinks.thread_cell(
-            entry, threads_by_id, repo, pr_number, host)
-        lines.append(f"- {cell}")
+            question.entry, threads_by_id, repo, pr_number, host)
+        lines.append(pr.published_record.mark_question(cell, question.key))
     lines.append("")
     return lines
 

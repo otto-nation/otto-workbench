@@ -30,6 +30,7 @@ import pr.comments_fix
 import pr.context
 import pr.permalinks
 import pr.published_record
+import pr.settlement
 import pr.state
 import pr.summary_publish
 import pr.thread_replies
@@ -103,6 +104,7 @@ def run_review_body_reply(
     )
     state.fix.source_replies[route.source] = pr.published_record.normalise(body)
     state.fix.updated_at = pr.state.now_iso()
+    pr.settlement.settle_review_body_questions(state.fix.fix, review_id)
     # Read before re-arming: a summary already held back for `--finish` must stay
     # owed after this publish, or `--finish` skips the re-render that writes the
     # tracking-issue link into its deferred rows.

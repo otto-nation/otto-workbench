@@ -39,16 +39,29 @@ from dataclasses import dataclass
 
 from pr.fix import FixOutcome
 
+# The marker identifying every fix summary comment this tool publishes. Owned
+# here beside FORMAT_MARKER so settlement can skip generated summary tables
+# without importing summary_render (which already imports settlement through
+# summary_replies). Re-exported by `pr.summary_render`.
+SUMMARY_MARKER = "<!-- pr-comments:summary -->"
+
 # A body carrying this was written by code that marks every row it writes, so a
 # row in it without a marker is a person's. The comment declares its own format;
 # no clock and no state schema decides it.
 FORMAT_MARKER = "<!-- pr-comments:format 2 -->"
+
+# Prefix of each dismissal justification line inside a review-body reply block.
+# Owned here so rendering (`summary_replies._dismissal_line`) and reading
+# (`is_dismissal_only` / `has_reply_text`) cannot drift apart.
+DISMISSED_LINE_PREFIX = "Dismissed: "
 
 _ROW_MARKER_LEAD = "<!-- pr-comments:row "
 # The marker and the one space `mark_row` writes after it. Removing exactly that
 # much is what makes `unmarked(mark_row(line))` the line that was marked.
 _ROW_MARKER_RE = re.compile(re.escape(_ROW_MARKER_LEAD) + r"([^>]*?) --> ?")
 _FIELD_RE = re.compile(r"(\w+)=(\S*)")
+
+_QUESTION_MARKER_RE = re.compile(r"<!-- pr-comments:question k=([0-9a-f]+) -->")
 
 _REPLY_MARKER_RE = re.compile(r"<!-- pr-comments:generated sha=([0-9a-f]*) -->")
 
@@ -167,6 +180,25 @@ def row_is_intact(line: str, record: RowRecord) -> bool:
     return bool(record.digest) and record.digest == fingerprint(unmarked(line))
 
 
+def mark_question(cell: str, key: str) -> str:
+    """A `### Questions` bullet stamped with its hashed row key for round scoping."""
+    if not key:
+        return f"- {cell}"
+    return f"- {cell} <!-- pr-comments:question k={key} -->"
+
+
+def published_question_keys(body: str) -> list[str]:
+    """Every question key declared by `### Questions` bullets in `body`, in order.
+
+    Reply blocks are stripped first so prose pasted by an operator cannot
+    inject a question key into round scoping.
+    """
+    return [
+        match.group(1)
+        for match in _QUESTION_MARKER_RE.finditer(strip_reply_blocks(body))
+    ]
+
+
 @dataclass(frozen=True)
 class PublishedReply:
     """One review-body reply block as a summary comment holds it.
@@ -210,6 +242,33 @@ def strip_reply_blocks(body: str) -> str:
     row of the table above it.
     """
     return _REPLY_BLOCK_RE.sub("", normalise(body))
+
+
+def _reply_content_lines(block: PublishedReply) -> list[str]:
+    """Non-blank lines inside `block` below its generated header, if present.
+
+    The header is recognised by its review permalink rather than by position,
+    so a single-line or hand-edited block without one keeps its first line as
+    content instead of dropping it.
+    """
+    inner = normalise(block.block).split("\n")[1:-1]
+    if inner and "[review](" in inner[0] and f"#pullrequestreview-{block.key}" in inner[0]:
+        inner = inner[1:]
+    return [line for line in inner if line.strip()]
+
+
+def is_dismissal_only(block: PublishedReply) -> bool:
+    """Whether `block` holds at least one `Dismissed:` line and no reply text."""
+    lines = _reply_content_lines(block)
+    return bool(lines) and all(line.startswith(DISMISSED_LINE_PREFIX) for line in lines)
+
+
+def has_reply_text(block: PublishedReply) -> bool:
+    """Whether `block` carries operator reply prose beyond any `Dismissed:` lines."""
+    return any(
+        not line.startswith(DISMISSED_LINE_PREFIX)
+        for line in _reply_content_lines(block)
+    )
 
 
 def stamp_reply(body: str) -> str:

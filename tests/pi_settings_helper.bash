@@ -100,11 +100,20 @@ _run_step() {
   ' _ "$REPO_ROOT" "$AGENT_DIR" "$TEMPLATE" "${1:-step_pi_settings}" "$PI_STEPS"
 }
 
-# _hide_pi — take pi off PATH and leave every other tool where it was.
-# Drops only the PATH entries holding a pi, rather than rebuilding PATH from a
-# fixed list: a version manager's shim (mise, asdf) is a symlink that resolves
-# its tool by searching PATH, so a shim relinked into a narrowed PATH can no
-# longer find the binary it stands in for and fails in place of the tool.
+# _real_bin CMD — the binary CMD actually runs: the first non-shim on PATH, else
+# what mise names behind its shim. Linking a mise shim instead would break once
+# PATH is narrowed, since a shim with no global version only works by falling
+# back to a system binary later on PATH.
+_real_bin() {
+  local candidate
+  while IFS= read -r candidate; do
+    [[ "$candidate" == */mise/shims/* ]] || { printf '%s\n' "$candidate"; return 0; }
+  done < <(type -ap "$1")
+  mise which "$1"
+}
+
+# _unbacked_pi_shim — a mise pi shim with no backing version, and PATH
+# narrowed so _cmd_runnable cannot fall through to a host binary.
 _unbacked_pi_shim() {
   mkdir -p "$TMPDIR/home/.local/share/mise/shims"
   printf '#!/bin/sh\necho SHIM_RAN >> "%s"\nexit 1\n' "$TMPDIR/shim-ran" \
@@ -116,9 +125,17 @@ _unbacked_pi_shim() {
   # non-shim fallback a working system binary would be. Narrow PATH so a
   # developer-shell mise cannot `mise which pi` the host binary either.
   rm -f "$BIN/pi"
+  ln -sf "$BASH" "$BIN/bash"
+  ln -sf "$(_real_bin jq)" "$BIN/jq"
+  ln -sf "$(_real_bin python3)" "$BIN/python3"
   PATH="$TMPDIR/home/.local/share/mise/shims:$BIN:/usr/bin:/bin"
 }
 
+# _hide_pi — take pi off PATH and leave every other tool where it was.
+# Drops only the PATH entries holding a pi, rather than rebuilding PATH from a
+# fixed list: a version manager's shim (mise, asdf) is a symlink that resolves
+# its tool by searching PATH, so a shim relinked into a narrowed PATH can no
+# longer find the binary it stands in for and fails in place of the tool.
 _hide_pi() {
   unset __MISE_DIFF
   rm -f "$BIN/pi"

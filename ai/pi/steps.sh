@@ -786,7 +786,6 @@ step_pi_verify() {
 # refreshes. Asked earlier, a clone the same sync was about to repair lists no
 # models, and every correct id reads as unknown.
 step_pi_models() {
-  _pi_runnable || return 0
   local settings
   settings=$(cat "$PI_SETTINGS_FILE" 2> /dev/null) || return 0
   _pi_warn_unknown_models "$settings"

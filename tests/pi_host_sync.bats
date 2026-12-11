@@ -53,8 +53,6 @@ _hide_pi() {
   PATH="$BIN:/usr/bin:/bin"
 }
 
-# _run_step — runs step_update_pi with the ui helpers stubbed, in its own bash
-# so the step's own warn() does not displace bats'.
 _unbacked_shim() {
   mkdir -p "$TMPDIR/home/.local/share/mise/shims"
   printf '#!/bin/sh\necho SHIM_RAN >> "%s"\nexit 1\n' "$TMPDIR/shim-ran" \
@@ -62,9 +60,12 @@ _unbacked_shim() {
   chmod +x "$TMPDIR/home/.local/share/mise/shims/pi"
   export HOME="$TMPDIR/home"
   export MISE_DATA_DIR="$TMPDIR/home/.local/share/mise"
+  ln -sf "$BASH" "$BIN/bash"
   PATH="$TMPDIR/home/.local/share/mise/shims:$BIN:/usr/bin:/bin"
 }
 
+# _run_step — runs step_update_pi with the ui helpers stubbed, in its own bash
+# so the step's own warn() does not displace bats'.
 _run_step() {
   bash -c '
     set -e
@@ -250,6 +251,7 @@ _run_verify() {
 
 @test "an unbacked mise shim skips the host update" {
   _unbacked_shim
+  [ -x "$BIN/bash" ]
   run _run_step
   [ "$status" -eq 0 ]
   [[ "$output" == *"WARN pi not found in PATH"* ]]
@@ -259,6 +261,7 @@ _run_verify() {
 
 @test "an unbacked mise shim skips verification" {
   _unbacked_shim
+  [ -x "$BIN/bash" ]
   _stub_validator 0
   run _run_verify
   [ "$status" -eq 0 ]

@@ -78,6 +78,21 @@ _parse() {
   jq -e '.ok == true and .items[0].status == "mystery"' <<<"$output"
 }
 
+@test "parseRunDoc shows what the queue reads over what the run recorded" {
+  _parse parseRunDoc '{"run":{"id":"r","items":[{"key":"o/r#1","status":"queued","steps":[{"step":"ci","status":"pending","log_path":"/l"},{"step":"review","status":"pending"}]},{"key":"o/r#2","status":"queued","steps":[{"step":"ci","status":"pending"}]}]},"live":{"o/r#1":{"status":"running","steps":{"ci":"running"}}}}'
+  [ "$status" -eq 0 ]
+  jq -e '.items[0].status == "running" and .items[0].steps.ci.status == "running" and .items[0].steps.ci.logPath == "/l" and .items[0].steps.review.status == "pending" and .items[1].status == "queued" and .items[1].steps.ci.status == "pending"' <<<"$output"
+}
+
+@test "parseRunDoc without live keeps the recorded statuses" {
+  _parse parseRunDoc '{"run":{"id":"r","items":[{"key":"o/r#1","status":"queued","steps":[{"step":"ci","status":"pending"}]}]}}'
+  [ "$status" -eq 0 ]
+  jq -e '.items[0].status == "queued" and .items[0].steps.ci.status == "pending"' <<<"$output"
+  _parse parseRunDoc '{"run":{"id":"r","items":[{"key":"o/r#1","status":"queued","steps":[{"step":"ci","status":"pending"}]}]},"live":[]}'
+  [ "$status" -eq 0 ]
+  jq -e '.items[0].status == "queued" and .items[0].steps.ci.status == "pending"' <<<"$output"
+}
+
 @test "findingRec copies jobs from data and defaults to empty" {
   _parse parseRunDoc '{"run":{"id":"r","items":[{"key":"o/r#1","status":"needs_session","findings":[{"reason":"ci_failing","data":{"jobs":["a","b"]}},{"reason":"x"},{"reason":"y","data":{"jobs":"no"}}]}]}}'
   [ "$status" -eq 0 ]

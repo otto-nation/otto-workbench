@@ -13,6 +13,7 @@ import tempfile
 from pathlib import Path
 
 import batch.live
+import batch.live_status
 import batch.plan
 import batch.publish
 import batch.queue_entries
@@ -38,12 +39,13 @@ def offline(p: argparse.ArgumentParser) -> None:
 
 
 def report(run: Run, active: bool, github: dict | None = None,
-           sessions: list | None = None, stages: dict | None = None) -> dict:
+           sessions: list | None = None, stages: dict | None = None,
+           live: dict | None = None) -> dict:
     """The whole report for *run*, with what its inbox still holds and what it rejected."""
     return batch.report.build(run, active=active,
                               pending_requests=batch.store.pending_requests(run.id),
                               failed_requests=batch.store.failed_requests(run.id),
-                              github=github, sessions=sessions, stages=stages)
+                              github=github, sessions=sessions, stages=stages, live=live)
 
 
 def run_list() -> dict:
@@ -79,24 +81,29 @@ def cmd_status(args) -> int:
     except batch.store.RunNotFound:
         return cli.pr_batch_common.fail(f"no run {run_id}")
     active = cli.pr_batch_common.is_active(run_id)
+    states = _queue_states(run)
+    live = batch.live_status.current(run, states)
     if args.full:
         core.report.emit_json({"schema_version": run.schema_version, "active": active,
                                # Where the run's state.json and logs live, so a
                                # consumer can watch it without deriving the path.
                                # Optional, so the schema does not bump.
                                "run_dir": str(batch.store.run_dir(run.id)),
-                               "run": core.serde.to_dict(run)})
+                               "run": core.serde.to_dict(run),
+                               # What the queue says each item and step is doing, by
+                               # item key; `run` stays as recorded. Optional, so the
+                               # schema does not bump.
+                               "live": {key: item.to_dict() for key, item in live.items()}})
         return EXIT_OK
     core.report.emit_json(report(run, active, _github(run, args.offline),
-                                 stages=_stages(run)))
+                                 stages=batch.step_stages.current(run, states), live=live))
     return EXIT_OK
 
 
-def _stages(run: Run) -> dict:
-    """The stage each running step is in: the queue says which are running, the trail says where."""
+def _queue_states(run: Run) -> dict:
+    """Each indexed job's queue state, read once for everything `status` derives from it."""
     entries = [job.entry_id for item in run.items for job in item.jobs]
-    states = batch.queue_entries.QueueEntries().states(entries) if entries else {}
-    return batch.step_stages.current(run, states)
+    return batch.queue_entries.QueueEntries().states(entries) if entries else {}
 
 
 def _github(run: Run, offline: bool) -> dict:

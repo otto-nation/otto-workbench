@@ -10,6 +10,13 @@ One builder: `build` is the whole report.
 | `github` | `pr batch status` only: what GitHub says about the run's repos now (see `batch.live`) |
 | `sessions` | `pr batch report` only: per-PR findings and session commands (`batch.session_report`) |
 
+On a schema-3 run `pr batch status` reports `counts`, `items[].status` and `items[].steps` as
+the queue reads them (`batch.live_status`): a step whose newest job is RUNNING is `running`, a
+finished one `done` or `failed`, and an item with a running step is `running`. The run's own
+state records none of that. `--full` stays the raw run and carries the same reading as `live`.
+It is built from the queue, not from `state.json`, so a consumer watching that file sees no
+change for it; poll.
+
 `items[].stages` is `{step: {name, index, total}}`, the stage each *running* step is in
 (`batch.step_stages`). It is optional and additive, so `schema_version` does not move:
 a consumer that does not know it ignores it, a step with no open stage has no entry, and
@@ -29,6 +36,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 
 import batch.live
+from batch.live_status import LiveItem
 from batch.model import Item, ItemStatus, Run, RunStatus
 from batch.store import FailedRequest
 import core.exit_codes
@@ -79,12 +87,20 @@ def _hint(run: Run, active: bool, github: dict | None = None,
     return f"the run is {run.status.value}; nothing is left to answer"
 
 
-def _item_view(item: Item, stages: Mapping[str, Mapping[str, OpenStage]] | None = None) -> dict:
-    view = {"pr": item.key, "status": item.status.value, "worktree": item.worktree,
+def _status_of(item: Item, live: Mapping[str, LiveItem] | None) -> ItemStatus:
+    seen = (live or {}).get(item.key)
+    return seen.status if seen else item.status
+
+
+def _item_view(item: Item, stages: Mapping[str, Mapping[str, OpenStage]] | None = None,
+               live: Mapping[str, LiveItem] | None = None) -> dict:
+    seen = (live or {}).get(item.key)
+    view = {"pr": item.key, "status": _status_of(item, live).value, "worktree": item.worktree,
             "branch": item.branch, "remote_sha": item.remote_sha,
             "pre_rebase_head": item.pre_rebase_head, "stacked_on": item.stacked_on,
             "base_ref": item.base_ref, "wait_reason": item.wait_reason,
-            "steps": {r.step.value: r.status.value for r in item.steps}}
+            "steps": {r.step.value: (seen.steps[r.step] if seen else r.status).value
+                      for r in item.steps}}
     if stages is not None and stages.get(item.key):
         view["stages"] = {step: found.to_dict() for step, found in stages[item.key].items()}
     return view
@@ -95,8 +111,13 @@ def build(run: Run, *, active: bool,
           failed_requests: Sequence[FailedRequest] = (),
           github: dict | None = None,
           sessions: list | None = None,
-          stages: Mapping[str, Mapping[str, OpenStage]] | None = None) -> dict:
+          stages: Mapping[str, Mapping[str, OpenStage]] | None = None,
+          live: Mapping[str, LiveItem] | None = None) -> dict:
     """The whole report. *active* is whether an indexed job is RUNNING, not a driver.
+
+    *live* is item key -> status and step statuses as the queue reads
+    (`batch.live_status.current`); None, or an item with no entry, reports what
+    the run recorded. `counts` and `items[].status` and `items[].steps` use it.
 
     *github* is the `batch.live` section; None leaves the key out, which is
     what a `run_summary` event carries.
@@ -116,8 +137,8 @@ def build(run: Run, *, active: bool,
                 "pending_requests": pending_requests,
                 "failed_requests": [{"name": f.name, "error": f.error}
                                     for f in failed_requests]},
-        "counts": {"items": dict(Counter(i.status.value for i in run.items))},
-        "items": [_item_view(i, stages) for i in run.items if not i.terminal],
+        "counts": {"items": dict(Counter(_status_of(i, live).value for i in run.items))},
+        "items": [_item_view(i, stages, live) for i in run.items if not i.terminal],
     }
     if github is not None:
         report["github"] = github

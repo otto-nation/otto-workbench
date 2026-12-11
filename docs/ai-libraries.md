@@ -4737,6 +4737,28 @@ directory. Either one counts only when its `origin` names the item's repo,
 because a relative `repo_dir` saved by an older run resolves against whatever
 directory the reader happens to be in.
 
+### batch/live_status.py
+
+What a schema-3 run's items and steps are doing now, read from the queue.
+
+A schema-3 run submits otto-queue jobs and exits (`batch.orchestrate`), so
+nothing in the run's own state moves a step off `pending` or an item off
+`queued`: the queue is where a job is waiting, running, done or failed, and
+`batch.ready` already decides readiness from it. `current` applies the same
+reading to what the report says, so a consumer sees a running step as running.
+
+Nothing is written back. `state.json` keeps what the run recorded; this is a
+view built from the run and the queue's states for its jobs, passed in as
+`step_stages.current` takes them so one read of the ledger serves both.
+
+A step maps from the state of its newest job: RUNNING and DONE and FAILED as
+they read, CANCELLED and TEMPFAIL as `interrupted`, QUEUED or no job as the
+status the run recorded. An item still queued or waiting on the run's record
+is `running` while any of its steps is, and `done` once every step it wanted is
+done and it holds no finding; any other item keeps its recorded status. A run
+saved before schema 3 is left as recorded, since its own scheduler wrote those
+statuses.
+
 ### batch/model.py
 
 The persisted shape of a `pr batch` run.
@@ -4855,6 +4877,13 @@ One builder: `build` is the whole report.
 | `items` | non-terminal items only: worktree, branch, `remote_sha`, `pre_rebase_head`, `stacked_on`, `base_ref`, step statuses, `wait_reason`; `pr batch status` adds `stages` |
 | `github` | `pr batch status` only: what GitHub says about the run's repos now (see `batch.live`) |
 | `sessions` | `pr batch report` only: per-PR findings and session commands (`batch.session_report`) |
+
+On a schema-3 run `pr batch status` reports `counts`, `items[].status` and `items[].steps` as
+the queue reads them (`batch.live_status`): a step whose newest job is RUNNING is `running`, a
+finished one `done` or `failed`, and an item with a running step is `running`. The run's own
+state records none of that. `--full` stays the raw run and carries the same reading as `live`.
+It is built from the queue, not from `state.json`, so a consumer watching that file sees no
+change for it; poll.
 
 `items[].stages` is `{step: {name, index, total}}`, the stage each *running* step is in
 (`batch.step_stages`). It is optional and additive, so `schema_version` does not move:

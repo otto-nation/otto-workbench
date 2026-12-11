@@ -20,18 +20,22 @@ from datetime import datetime
 
 import core.stages
 import core.trail_query
-from batch.model import Run, Step
+from batch.model import Item, Run, Step
 from otto_queue.model import EntryState
 
 
 def _running_entries(run: Run, states: Mapping[int, EntryState]) -> dict[int, tuple[str, Step]]:
     """Entry id -> (item key, step) for each step's newest job that is RUNNING."""
-    newest: dict[tuple[str, Step], int] = {}
+    running: dict[int, tuple[str, Step]] = {}
     for item in run.items:
-        for job in item.jobs:
-            newest[(item.key, job.step)] = job.entry_id
-    return {entry: key for key, entry in newest.items()
-            if states.get(entry) is EntryState.RUNNING}
+        running.update(_item_running(item, states))
+    return running
+
+
+def _item_running(item: Item, states: Mapping[int, EntryState]) -> dict[int, tuple[str, Step]]:
+    newest = {step: item.newest_job(step) for step in {job.step for job in item.jobs}}
+    return {job.entry_id: (item.key, step) for step, job in newest.items()
+            if states.get(job.entry_id) is EntryState.RUNNING}
 
 
 def _since(run: Run) -> datetime | None:

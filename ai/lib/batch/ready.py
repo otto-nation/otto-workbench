@@ -23,13 +23,6 @@ class Snapshot:
     queue_states: dict[int, EntryState]  # entry_id -> state
 
 
-def _newest_job(item: Item, step: Step) -> Job | None:
-    for job in reversed(item.jobs):
-        if job.step is step:
-            return job
-    return None
-
-
 def live_job(item: Item, step: Step, states: dict[int, EntryState]) -> Job | None:
     """The newest job for *step* whose state is queued or running."""
     for job in reversed(item.jobs):
@@ -43,7 +36,7 @@ def live_job(item: Item, step: Step, states: dict[int, EntryState]) -> Job | Non
 
 def succeeded(item: Item, step: Step, states: dict[int, EntryState]) -> bool:
     """True when the newest job for *step* is done (exit recorded as DONE)."""
-    job = _newest_job(item, step)
+    job = item.newest_job(step)
     if job is None:
         return False
     return states.get(job.entry_id) is EntryState.DONE

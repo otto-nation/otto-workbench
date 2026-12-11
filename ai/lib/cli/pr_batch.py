@@ -247,7 +247,7 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("status", help="Print a run's report: what needs action, and why (JSON)")
     s.add_argument("run_id", nargs="?", help=f"Run to show (default: {_DEFAULT_RUN})")
     s.add_argument("--full", action="store_true",
-                   help="Print the raw run state instead of the report")
+                   help="Print the raw run state, with the queue's reading as `live`, instead of the report")
     s.add_argument("--list", action="store_true",
                    help="List this machine's runs, newest first, instead of one run's report")
     cli.pr_batch_views.offline(s)

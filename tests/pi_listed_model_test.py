@@ -323,7 +323,7 @@ class TestOneBinaryForCatalogueAndSpawn:
             assert _REAL_CATALOGUE_TEXT((self.CHOSEN,)) == LISTING
         finally:
             agent.pi_models.forget_catalogue()
-        assert ran == [[self.CHOSEN, "--list-models"]]
+        assert ran == [[self.CHOSEN, "--list-models", "--no-context-files", "--no-skills", "--no-approve"]]
 
 
 class TestTheListing:

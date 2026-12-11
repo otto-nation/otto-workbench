@@ -140,6 +140,41 @@ class PiSpawn:
     env: dict[str, str]
 
 
+# Pi's nearest equivalent to the Claude backend's `--bare`, which skips hooks,
+# auto-memory and CLAUDE.md discovery (see backend_claude._base_cmd).
+#
+# A dispatched agent is not an interactive session: it gets its instructions
+# from the phase template and its `--skill`, and this machine's AGENTS.md is
+# addressed to a human's session. Measured on this repo, loading it cost ~39k
+# tokens of preamble on every turn of every phase — re-read from cache each
+# turn, and behavioural besides, since an agent handed the interactive rulebook
+# reaches for the interactive workflow. Reviews ran ~2.2x slower and made ~2.1x
+# the tool calls at the same turn count.
+#
+# Both flags are scoped to *discovery*: an explicit `--skill` still loads under
+# `--no-skills`, which is what keeps the agent definition working. `--no-skills`
+# also takes the superpowers bootstrap with it — that package injects through a
+# `context` hook, but only for skills it discovered.
+#
+# `--no-extensions` is deliberately absent. It would strip the package that
+# registers the google-vertex-claude provider along with every gh_*/web_* tool
+# in PI_AGENT_TOOLS, leaving a run with no provider and a truncated toolset.
+# The per-invocation review guard is passed with `--extension`, which keeps
+# working either way.
+#
+# `--no-approve` refuses project trust, so nothing under the target repo's `.pi/`
+# loads: not its extensions, settings or packages. A dispatched agent's bounds
+# are the workbench's to set, through the guard passed with `--extension`, and a
+# repo's own extensions do not know them. A repo that confines writes to the
+# worktree blocks the review directory every phase is sent to write in, so a
+# verify gate there could not answer its checklist and wrote it into the
+# worktree instead. Project packages are cloned per worktree on startup too,
+# which concurrent agents in one worktree race on. The provider and the gh_*/web_*
+# tools come from the user scope, which this leaves loading. `pi update` in
+# ai/pi/steps.sh and the catalogue listing refuse project trust for the same reason.
+BARE_FLAGS = ("--no-context-files", "--no-skills", "--no-approve")
+
+
 @dataclass(frozen=True)
 class _Pin:
     version: str

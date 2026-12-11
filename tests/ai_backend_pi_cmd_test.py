@@ -809,7 +809,29 @@ class TestProjectTrustIsRefused:
             "prompt": agent.backend_pi._build_prompt_cmd(PI),
             "agent": agent.backend_pi._build_agent_cmd(PI, inv),
             "fix": agent.backend_pi._build_fix_cmd(PI, inv),
+            "listing": self._listing_cmd(),
         }
+
+    def _listing_cmd(self):
+        import core.proc
+        from conftest import _REAL_CATALOGUE_TEXT
+        from pi_listed_model_test import LISTING
+
+        ran = []
+
+        def fake_run(cmd, **_kw):
+            ran.append(list(cmd))
+            return core.proc.CmdResult(returncode=0, stdout=LISTING)
+
+        original = core.proc.run
+        core.proc.run = fake_run
+        agent.pi_models.forget_catalogue()
+        try:
+            _REAL_CATALOGUE_TEXT(PI)
+        finally:
+            core.proc.run = original
+            agent.pi_models.forget_catalogue()
+        return ran[0]
 
     def test_every_shape_refuses_project_trust(self):
         for name, cmd in self._cmds().items():

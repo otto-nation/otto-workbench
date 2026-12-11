@@ -456,10 +456,10 @@ _scratch() {
 @test "review-guard: the bare flags do not disable extension discovery" {
   # --no-extensions would deregister the provider serving the run and strip
   # every gh_*/web_* tool from the agent's list.
-  run grep -q 'no-extensions' "$REPO_ROOT/ai/lib/agent/backend_pi.py"
+  run grep -q 'no-extensions' "$REPO_ROOT/ai/lib/agent/pi_binary.py"
   [ "$status" -eq 0 ]
   run grep -qE 'BARE_FLAGS = \("--no-context-files", "--no-skills", "--no-approve"\)' \
-    "$REPO_ROOT/ai/lib/agent/backend_pi.py"
+    "$REPO_ROOT/ai/lib/agent/pi_binary.py"
   [ "$status" -eq 0 ]
 }
 

@@ -88,26 +88,38 @@ def _ship(pull: PullSummary, pr: int | None) -> Decision:
                     workspace.update.Edit(status=Status.SHIPPED, pr=pr))
 
 
-def _recorded(meta: core.workspace_docs.DocMeta, number: int, pulls: tuple[PullSummary, ...],
+def _recorded(meta: core.workspace_docs.DocMeta, numbers: list[int], pulls: tuple[PullSummary, ...],
               truncated: bool, default_base: str) -> Decision:
-    mine = next((p for p in pulls if p.number == number), None)
-    if mine is None:
+    by_number = {p.number: p for p in pulls}
+    missing = [n for n in numbers if n not in by_number]
+    if missing:
+        first = missing[0]
         if truncated:
-            return Decision(Verdict.AMBIGUOUS, f"#{number} not found in a full page of pull requests")
-        return Decision(Verdict.CONFLICT, f"#{number} is not a pull request of branch {meta.branch}")
-    if mine.state is PullState.CLOSED:
-        return Decision(Verdict.CLOSED_UNMERGED, f"#{number} was closed without merging")
-    if mine.state is PullState.OPEN:
+            return Decision(Verdict.AMBIGUOUS, f"#{first} not found in a full page of pull requests")
+        return Decision(Verdict.CONFLICT, f"#{first} is not a pull request of branch {meta.branch}")
+    mine = [by_number[n] for n in numbers]
+    closed_unmerged = [p for p in mine if p.state is PullState.CLOSED]
+    if closed_unmerged:
+        return Decision(Verdict.CLOSED_UNMERGED, f"#{closed_unmerged[0].number} was closed without merging")
+    opened = [p for p in mine if p.state is PullState.OPEN]
+    if opened:
+        label = ", ".join(f"#{p.number}" for p in opened)
+        verb = "is" if len(opened) == 1 else "are"
         if meta.status is Status.IN_PROGRESS:
-            return Decision(Verdict.IN_PROGRESS, f"#{number} is open")
-        return Decision(Verdict.IN_PROGRESS, f"#{number} is open",
+            return Decision(Verdict.IN_PROGRESS, f"{label} {verb} open")
+        return Decision(Verdict.IN_PROGRESS, f"{label} {verb} open",
                         workspace.update.Edit(status=Status.IN_PROGRESS))
-    others = [p.number for p in pulls if p.state is PullState.OPEN]
-    if mine.base_ref != default_base:
-        return Decision(Verdict.AMBIGUOUS, f"#{number} merged into {mine.base_ref}, not {default_base}")
+    recorded_set = set(numbers)
+    others = [p.number for p in pulls if p.state is PullState.OPEN and p.number not in recorded_set]
+    wrong_base = next((p for p in mine if p.base_ref != default_base), None)
+    if wrong_base is not None:
+        return Decision(Verdict.AMBIGUOUS, f"#{wrong_base.number} merged into {wrong_base.base_ref}, not {default_base}")
     if others:
-        return Decision(Verdict.AMBIGUOUS, f"#{number} merged but #{others[0]} is open on the branch")
-    return _ship(mine, None)
+        return Decision(Verdict.AMBIGUOUS, f"#{mine[0].number} merged but #{others[0]} is open on the branch")
+    if len(mine) == 1:
+        return _ship(mine[0], None)
+    label = ", ".join(f"#{p.number}" for p in mine)
+    return Decision(Verdict.SHIPPED, f"{label} merged", workspace.update.Edit(status=Status.SHIPPED))
 
 
 def _ship_unrecorded(pull: PullSummary, doc_date: str | None, default_base: str) -> Decision:
@@ -143,9 +155,9 @@ def decide(meta: core.workspace_docs.DocMeta, doc_date: str | None, pulls: tuple
            truncated: bool, default_base: str) -> Decision:
     """The verdict for the document *meta* describes, given the PRs on its branch.
 
-    *doc_date* is the document's filename date (`Derived.date`), None when it has none;
+    *doc_date* is the document's creation date (`DocMeta.created` or `Derived.date`), None when it has none;
     *default_base* is the repository's default branch, the only base a merge counts for.
     """
     if meta.pr is not None:
-        return _recorded(meta, int(meta.pr), pulls, truncated, default_base)
+        return _recorded(meta, [int(p) for p in meta.prs], pulls, truncated, default_base)
     return _unrecorded(pulls, truncated, doc_date, default_base)

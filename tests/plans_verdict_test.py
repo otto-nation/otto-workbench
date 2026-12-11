@@ -32,8 +32,8 @@ def closed(number: int) -> PullSummary:
     return PullSummary(number, PullState.CLOSED, BRANCH, "main", "2026-12-01T10:00:00Z", None)
 
 
-def meta(status: Status = Status.DRAFT, pr: str | None = None) -> DocMeta:
-    return DocMeta(status=status, branch=BRANCH, pr=pr)
+def meta(status: Status = Status.DRAFT, pr: str | None = None, created: str = DAY) -> DocMeta:
+    return DocMeta(status=status, branch=BRANCH, created=created, pr=pr)
 
 
 def ruling(pulls, *, status=Status.DRAFT, pr=None, date=DAY, truncated=False):
@@ -77,6 +77,13 @@ def test_a_recorded_pr_that_is_not_on_the_branch_is_a_conflict_unless_the_page_w
     assert ruling([merged(9)], pr="7").verdict is Verdict.CONFLICT
     assert ruling([], pr="7").verdict is Verdict.CONFLICT
     assert ruling([merged(9)], pr="7", truncated=True).verdict is Verdict.AMBIGUOUS
+
+
+def test_multiple_recorded_prs_ship_once_all_merged_and_stay_in_progress_while_any_is_open():
+    got_open = ruling([merged(7), opened(8)], status=Status.APPROVED, pr="7, 8")
+    assert (got_open.verdict, got_open.edit) == (Verdict.IN_PROGRESS, Edit(status=Status.IN_PROGRESS))
+    got_shipped = ruling([merged(7), merged(8)], status=Status.IN_PROGRESS, pr="7, 8")
+    assert (got_shipped.verdict, got_shipped.edit) == (Verdict.SHIPPED, Edit(status=Status.SHIPPED))
 
 
 # ── No pr recorded ───────────────────────────────────────────────────────────

@@ -62,7 +62,8 @@ class Doc:
             "path": self.path,
             "mtime": self.mtime,
             "archived": self.archived,
-            "date": self.derived.date,
+            "date": meta.created if meta else self.derived.date,
+            "created": meta.created if meta else None,
             "title": self.derived.title,
             "tasks": {"done": self.derived.tasks.done, "total": self.derived.tasks.total},
             "status": meta.status.value if meta else None,
@@ -145,7 +146,7 @@ def list_container(container: Path, include_archived: bool = False) -> Listing:
     if not workspace.is_dir():
         return Listing((), ())
     raws, errors = _read_all(workspace)
-    parsed = {(r.kind, r.archived, r.name): core.workspace_docs.parse(r.kind, r.text) for r in raws}
+    parsed = {(r.kind, r.archived, r.name): core.workspace_docs.parse(r.kind, r.text, name=r.name) for r in raws}
     plans_by_spec: dict[str, set[str]] = {}
     for (kind, _archived, name), result in parsed.items():
         if kind is core.workspace_docs.Kind.PLAN and result.meta and result.meta.spec:
@@ -223,7 +224,11 @@ def _path_of(workspace: Path, raw: _Raw) -> Path:
 
 def _doc(repo: str, workspace: Path, raw: _Raw, result: core.workspace_docs.Parsed, links: _Links) -> Doc:
     meta = result.meta
-    worktree = links.worktrees.for_branch(meta.branch) if meta and meta.has_branch else None
+    worktree = (
+        next((wt for b in meta.branches if (wt := links.worktrees.for_branch(b))), None)
+        if meta and meta.has_branch
+        else None
+    )
     is_plan = raw.kind is core.workspace_docs.Kind.PLAN
     return Doc(
         repo=repo,

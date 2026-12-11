@@ -90,11 +90,12 @@ _js() {
 @test "rowModel: progress, branch, PR, date and age; a note-only branch is not shown" {
   _js '
     const row = p.rowModel({ plan: plan({ status: "in-progress", branch: "feat/x", worktree: "/w/x", pr: 7, tasks: { done: 3, total: 10 } }), spec: null }, NOW);
+    const multi = p.rowModel({ plan: plan({ status: "in-progress", branch: "feat/a, feat/b", worktree: "/w/a", pr: "7, 8" }), spec: null }, NOW);
     const none = p.rowModel({ plan: plan({ branch: "n/a" }), spec: null }, NOW);
-    out([row.progress, row.branch, row.pr, row.date, row.updated, row.sessionBlock, row.worktree, none.branch, none.progress, none.pr]);
+    out([row.progress, row.branch, row.pr, row.date, row.updated, row.sessionBlock, row.worktree, multi.branch, multi.pr, none.branch, none.progress, none.pr]);
   '
   [ "$status" -eq 0 ]
-  [ "$output" = '["3 of 10 tasks","feat/x","#7","2026-12-01","updated 2 h ago",null,"/w/x",null,"",null]' ]
+  [ "$output" = '["3 of 10 tasks","feat/x","#7","2026-12-01","updated 2 h ago",null,"/w/x","feat/a, feat/b","#7, #8",null,"",null]' ]
 }
 
 @test "rowModel: a plan with a spec carries both paths and shows the spec's status only when it differs" {

@@ -14,7 +14,7 @@
 
 bats_require_minimum_version 1.5.0
 
-VALID=$'---\nstatus: draft\nbranch: not-created\n---\n\n# Title\n'
+VALID=$'---\nstatus: draft\nbranch: not-created\ncreated: 2026-01-01\n---\n\n# Title\n'
 NO_FRONTMATTER=$'# Title\n\nJust prose.\n'
 
 setup() {
@@ -57,12 +57,12 @@ _pi_guard() {
 
 # ─── Claude ─────────────────────────────────────────────────────────────────
 
-@test "claude: a plan with valid frontmatter is written" {
-  run -0 _claude_guard Write "$CONTAINER/workspace/plans/2026-01-01-x.md" "$VALID"
+@test "claude: a plan with valid frontmatter and <slug>.md filename is written" {
+  run -0 _claude_guard Write "$CONTAINER/workspace/plans/x.md" "$VALID"
 }
 
 @test "claude: a plan with no frontmatter is refused, and the reason shows a valid block" {
-  run -2 --separate-stderr _claude_guard Write "$CONTAINER/workspace/plans/2026-01-01-x.md" "$NO_FRONTMATTER"
+  run -2 --separate-stderr _claude_guard Write "$CONTAINER/workspace/plans/x.md" "$NO_FRONTMATTER"
 
   # shellcheck disable=SC2154  # stderr is set by bats' run --separate-stderr
   [[ "$stderr" == *"BLOCKED:"*"is a plan"* ]]
@@ -70,23 +70,36 @@ _pi_guard() {
   [[ "$stderr" == *"branch: not-created"* ]]
 }
 
+@test "claude: a plan with a date-prefixed or -design/-plan filename is refused" {
+  run -2 --separate-stderr _claude_guard Write "$CONTAINER/workspace/plans/2026-01-01-x.md" "$VALID"
+  [[ "$stderr" == *"filename:"* ]]
+
+  run -2 --separate-stderr _claude_guard Write "$CONTAINER/workspace/specs/x-design.md" "$VALID"
+  [[ "$stderr" == *"filename:"* ]]
+}
+
 @test "claude: the first spec, in a specs/ directory that does not exist yet, is still judged" {
-  run -2 --separate-stderr _claude_guard Write "$CONTAINER/workspace/specs/2026-01-01-x-design.md" "$NO_FRONTMATTER"
+  run -2 --separate-stderr _claude_guard Write "$CONTAINER/workspace/specs/x.md" "$NO_FRONTMATTER"
 
   # shellcheck disable=SC2154
   [[ "$stderr" == *"is a spec"* ]]
 }
 
 @test "claude: an Edit of a plan is not judged, because its fragment is not the file" {
-  run -0 _claude_guard Edit "$CONTAINER/workspace/plans/2026-01-01-x.md" ""
+  run -0 _claude_guard Edit "$CONTAINER/workspace/plans/x.md" ""
 }
 
-@test "claude: only plans/ and specs/ directly under the workspace are documents" {
+@test "claude: non-document writes inside the workspace are refused and directed to /tmp/workbench" {
   mkdir -p "$CONTAINER/workspace/archive" "$CONTAINER/workspace/plans/sub"
 
-  run -0 _claude_guard Write "$CONTAINER/workspace/archive/old.md" "$NO_FRONTMATTER"
-  run -0 _claude_guard Write "$CONTAINER/workspace/plans/sub/x.md" "$NO_FRONTMATTER"
-  run -0 _claude_guard Write "$CONTAINER/workspace/plans/notes.txt" "$NO_FRONTMATTER"
+  run -2 --separate-stderr _claude_guard Write "$CONTAINER/workspace/archive/old.md" "$NO_FRONTMATTER"
+  [[ "$stderr" == *"/tmp/workbench/"* ]]
+  run -2 --separate-stderr _claude_guard Write "$CONTAINER/workspace/plans/sub/x.md" "$NO_FRONTMATTER"
+  [[ "$stderr" == *"/tmp/workbench/"* ]]
+  run -2 --separate-stderr _claude_guard Write "$CONTAINER/workspace/plans/notes.txt" "$NO_FRONTMATTER"
+  [[ "$stderr" == *"/tmp/workbench/"* ]]
+  run -2 --separate-stderr _claude_guard Write "$CONTAINER/workspace/pr-body.md" "$NO_FRONTMATTER"
+  [[ "$stderr" == *"/tmp/workbench/"* ]]
 }
 
 @test "claude: a plans/ directory elsewhere in the repo is not the workspace's" {
@@ -95,27 +108,28 @@ _pi_guard() {
 
 # ─── Pi ─────────────────────────────────────────────────────────────────────
 
-@test "pi: a plan with valid frontmatter is written" {
-  run -0 _pi_guard "$CONTAINER/workspace/plans/2026-01-01-x.md" "$VALID"
+@test "pi: a plan with valid frontmatter and <slug>.md filename is written" {
+  run -0 _pi_guard "$CONTAINER/workspace/plans/x.md" "$VALID"
 }
 
 @test "pi: a plan with no frontmatter is refused, and the reason shows a valid block" {
-  run -2 _pi_guard "$CONTAINER/workspace/plans/2026-01-01-x.md" "$NO_FRONTMATTER"
+  run -2 _pi_guard "$CONTAINER/workspace/plans/x.md" "$NO_FRONTMATTER"
 
   [[ "$output" == *"is a plan"* ]]
   [[ "$output" == *"branch: not-created"* ]]
 }
 
 @test "pi: the first spec, in a specs/ directory that does not exist yet, is still judged" {
-  run -2 _pi_guard "$CONTAINER/workspace/specs/2026-01-01-x-design.md" "$NO_FRONTMATTER"
+  run -2 _pi_guard "$CONTAINER/workspace/specs/x.md" "$NO_FRONTMATTER"
 }
 
-@test "pi: only plans/ and specs/ directly under the workspace are documents" {
+@test "pi: non-document writes inside the workspace are refused and outside plans/ is allowed" {
   mkdir -p "$CONTAINER/workspace/archive" "$CONTAINER/workspace/plans/sub"
 
-  run -0 _pi_guard "$CONTAINER/workspace/archive/old.md" "$NO_FRONTMATTER"
-  run -0 _pi_guard "$CONTAINER/workspace/plans/sub/x.md" "$NO_FRONTMATTER"
-  run -0 _pi_guard "$CONTAINER/workspace/plans/notes.txt" "$NO_FRONTMATTER"
+  run -2 _pi_guard "$CONTAINER/workspace/archive/old.md" "$NO_FRONTMATTER"
+  [[ "$output" == *"/tmp/workbench/"* ]]
+  run -2 _pi_guard "$CONTAINER/workspace/plans/sub/x.md" "$NO_FRONTMATTER"
+  run -2 _pi_guard "$CONTAINER/workspace/plans/notes.txt" "$NO_FRONTMATTER"
   run -0 _pi_guard "$CONTAINER/feat/plans/x.md" "$NO_FRONTMATTER"
 }
 
@@ -123,31 +137,35 @@ _pi_guard() {
 
 @test "both guards accept a BOM-prefixed and a CRLF plan" {
   local bom=$'\xef\xbb\xbf'"$VALID" crlf=${VALID//$'\n'/$'\r\n'}
-  run -0 _claude_guard Write "$CONTAINER/workspace/plans/2026-01-01-bom.md" "$bom"
-  run -0 _pi_guard "$CONTAINER/workspace/plans/2026-01-01-bom.md" "$bom"
-  run -0 _claude_guard Write "$CONTAINER/workspace/plans/2026-01-01-crlf.md" "$crlf"
-  run -0 _pi_guard "$CONTAINER/workspace/plans/2026-01-01-crlf.md" "$crlf"
+  run -0 _claude_guard Write "$CONTAINER/workspace/plans/bom.md" "$bom"
+  run -0 _pi_guard "$CONTAINER/workspace/plans/bom.md" "$bom"
+  run -0 _claude_guard Write "$CONTAINER/workspace/plans/crlf.md" "$crlf"
+  run -0 _pi_guard "$CONTAINER/workspace/plans/crlf.md" "$crlf"
 }
 
 @test "both guards judge a path with .. after a directory that does not exist" {
-  run -2 _claude_guard Write "$CONTAINER/workspace/plans/nope/../2026-01-01-x.md" "$NO_FRONTMATTER"
-  run -2 _pi_guard "$CONTAINER/workspace/plans/nope/../2026-01-01-x.md" "$NO_FRONTMATTER"
+  run -2 _claude_guard Write "$CONTAINER/workspace/plans/nope/../x.md" "$NO_FRONTMATTER"
+  run -2 _pi_guard "$CONTAINER/workspace/plans/nope/../x.md" "$NO_FRONTMATTER"
 }
 
 @test "pi: a relative path is resolved against the cwd and judged" {
   cd "$CONTAINER/workspace"
-  run -2 _pi_guard "plans/2026-01-01-x.md" "$NO_FRONTMATTER"
+  run -2 _pi_guard "plans/x.md" "$NO_FRONTMATTER"
 }
 
 # ─── Both halves, one answer ────────────────────────────────────────────────
 
 @test "the guards refuse the same writes with the same message" {
   local -a docs=(
-    "plans/2026-01-01-a.md|$NO_FRONTMATTER"
+    "plans/a.md|$NO_FRONTMATTER"
+    "plans/b.md|$VALID"
     "plans/2026-01-01-b.md|$VALID"
-    "specs/2026-01-01-c-design.md|---"$'\n'"status: shipped"$'\n'"branch: not-created"$'\n'"---"$'\n'
-    "plans/2026-01-01-d.md|---"$'\n'"status: nope"$'\n'"---"$'\n'
+    "specs/c-design.md|$VALID"
+    "specs/c.md|---"$'\n'"status: shipped"$'\n'"branch: not-created"$'\n'"created: 2026-01-01"$'\n'"---"$'\n'
+    "plans/d.md|---"$'\n'"status: nope"$'\n'"---"$'\n'
     "archive/e.md|$NO_FRONTMATTER"
+    "plans/notes.txt|$NO_FRONTMATTER"
+    "pr-body.md|$NO_FRONTMATTER"
     "plans/archive/f.md|$NO_FRONTMATTER"
     "specs/archive/g.md|$NO_FRONTMATTER"
   )

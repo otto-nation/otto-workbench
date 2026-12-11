@@ -1,29 +1,31 @@
-"""The frontmatter contract for plans and specs in a repository's workspace.
+"""The frontmatter and filename contract for plans and specs in a repository's workspace.
 
-A plan or spec under `<container>/workspace/{plans,specs}/` opens with a flat
-frontmatter block. This module owns that contract: which keys exist, what each may
-hold, and what a file is missing. Every consumer asks it, so none of them restates a
-rule.
+A plan or spec under `<container>/workspace/{plans,specs}/` is named `<slug>.md` (lowercase
+kebab-case, with no date prefix and no `-plan`/`-spec`/`-design` suffix) and opens with a flat
+frontmatter block. This module owns that contract: which filenames and keys are valid, what each
+may hold, and what a file is missing. Every consumer asks it, so none of them restates a rule.
 
-`status` and `branch` are always present. `branch` takes a branch name, `not-created`
-(the work has no branch yet) or `n/a` (no branch applies), so a missing value never has
-to be interpreted. Kind, date, title and progress are derived from the path and the
-body, never stored.
+`status`, `branch` and `created` are always present. `branch` takes one or more comma-separated
+branch names, `not-created` (the work has no branch yet) or `n/a` (no branch applies), so a
+missing value never has to be interpreted. `created` is `YYYY-MM-DD`. `pr` takes one or more
+comma-separated PR numbers (required once `status` is `shipped`). Kind, updated time, title and
+progress are derived from the path, filesystem metadata and body, never stored in frontmatter.
 
 Finished documents are moved into `archive/` under their kind (`plans/archive/`,
 `specs/archive/`). An archived document keeps its frontmatter and its status, so a `shipped` one still
-names the PR that shipped it, and it meets the same contract as a live one. What archiving does to a
+names the PR(s) that shipped it, and it meets the same contract as a live one. What archiving does to a
 document is only where it lives: the lister hides it unless asked, and a plan still finds a spec that
 has been archived. `ARCHIVABLE` is the statuses that may be archived — work that is no longer live.
 
-`parse`, `kind_of` and `derive` are pure: text and path arithmetic only, no filesystem.
-`derive` reads what a document says about itself outside its frontmatter — the date in its
-filename, its first heading, its checkbox counts — so a lister shows them without storing
-a second copy that could disagree.
+`parse`, `check_name`, `normalize_name`, `kind_of` and `derive` are pure: text and path arithmetic
+only, no filesystem. `derive` reads what a document says about itself outside its frontmatter —
+its first heading and its checkbox counts — so a lister shows them without storing a second copy
+that could disagree.
 
 Public: `Kind`, `Status`, `DocMeta`, `Problem`, `Parsed`, `Tasks`, `Derived`, `WORKSPACE_DIRNAME`,
-`ARCHIVE_DIRNAME`, `ARCHIVABLE`, `FRONTMATTER_DELIMITER`, `NOT_APPLICABLE`, `parse`, `kind_of`,
-`is_archived`, `derive`, `lacks_frontmatter`.
+`ARCHIVE_DIRNAME`, `TMP_SCRATCH_DIR`, `ARCHIVABLE`, `FRONTMATTER_DELIMITER`, `NOT_CREATED`,
+`NOT_APPLICABLE`, `parse`, `check_name`, `normalize_name`, `kind_of`, `is_archived`,
+`in_workspace`, `derive`, `lacks_frontmatter`.
 """
 
 # doc-group: platform
@@ -32,6 +34,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
+from datetime import date
 from enum import Enum
 from pathlib import PurePosixPath
 
@@ -40,14 +43,20 @@ from pathlib import PurePosixPath
 WORKSPACE_DIRNAME = "workspace"
 # The directory under plans/ and specs/ that holds finished documents.
 ARCHIVE_DIRNAME = "archive"
+# Where PR bodies, comment replies, issue descriptions and scratch files belong instead of the workspace.
+TMP_SCRATCH_DIR = "/tmp/workbench"
 FRONTMATTER_DELIMITER = "---"
 NOT_CREATED = "not-created"
 NOT_APPLICABLE = "n/a"
 
-_KEYS = ("status", "branch", "spec", "pr")
+_KEYS = ("status", "branch", "created", "spec", "pr")
 _PR_RE = re.compile(r"[1-9][0-9]*")
-_BRANCH_RE = re.compile(r"\S+")
-_DATE_PREFIX_RE = re.compile(r"(\d{4}-\d{2}-\d{2})-")
+_BRANCH_TOKEN_RE = re.compile(r"[^\s,]+")
+_DATE_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+_DATE_PREFIX_RE = re.compile(r"^(\d{4}-\d{2}-\d{2})-(.+)$")
+_PARTIAL_DATE_PREFIX_RE = re.compile(r"^\d{4}-\d{2}-(.+)$")
+_SLUG_RE = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+_REDUNDANT_SUFFIX_RE = re.compile(r"-(plan|spec|design)$")
 _TASK_RE = re.compile(r"\s*[-*] \[([ xX])\](?:\s|$)")
 _FENCE_RE = re.compile(r"\s{0,3}(`{3,}|~{3,})(.*)$")
 
@@ -80,13 +89,28 @@ _BRANCH_EXISTS = frozenset({Status.IN_PROGRESS, Status.SHIPPED})
 class DocMeta:
     status: Status
     branch: str
+    created: str
     spec: str | None = None
     pr: str | None = None
 
     @property
     def has_branch(self) -> bool:
-        """Whether `branch` names a real branch rather than a sentinel."""
+        """Whether `branch` names at least one real branch rather than a sentinel."""
         return self.branch not in (NOT_CREATED, NOT_APPLICABLE)
+
+    @property
+    def branches(self) -> tuple[str, ...]:
+        """The real branches `branch` names, in order; empty when `branch` is a sentinel."""
+        if not self.has_branch:
+            return ()
+        return tuple(part.strip() for part in self.branch.split(",") if part.strip())
+
+    @property
+    def prs(self) -> tuple[str, ...]:
+        """The PR numbers `pr` names, in order; empty when `pr` is None."""
+        if self.pr is None:
+            return ()
+        return tuple(part.strip() for part in self.pr.split(",") if part.strip())
 
 
 @dataclass(frozen=True)
@@ -130,6 +154,66 @@ def is_archived(path: str, workspace: str) -> bool:
     return kind_of(path, workspace) is not None and target.parent.name == ARCHIVE_DIRNAME
 
 
+def in_workspace(path: str, workspace: str) -> bool:
+    """Whether *path* lies anywhere inside *workspace*."""
+    target = PurePosixPath(path)
+    root = PurePosixPath(workspace)
+    return target != root and root in target.parents
+
+
+def check_name(name: str, field: str = "filename") -> Problem | None:
+    """Check that *name* is a valid `<slug>.md` plan or spec filename."""
+    if "/" in name or not name.endswith(".md"):
+        return Problem(field, f"{field} '{name}' must be a bare '<slug>.md' filename ending in .md")
+    stem = name[:-3]
+    if _DATE_PREFIX_RE.match(stem) or _PARTIAL_DATE_PREFIX_RE.match(stem):
+        return Problem(
+            field,
+            f"{field} '{name}' must not start with a date prefix; put the date in 'created: YYYY-MM-DD' in frontmatter",
+        )
+    if not _SLUG_RE.fullmatch(stem):
+        return Problem(
+            field,
+            f"{field} '{name}' must be lowercase kebab-case '<slug>.md' (a-z, 0-9, hyphens)",
+        )
+    suffix = _REDUNDANT_SUFFIX_RE.search(stem)
+    if suffix:
+        return Problem(
+            field,
+            f"{field} '{name}' must not end with '-{suffix.group(1)}.md'; the directory already names the kind",
+        )
+    return None
+
+
+def normalize_name(name: str) -> tuple[str, str | None]:
+    """Turn a legacy filename *name* into `(canonical_name, extracted_date_or_none)`.
+
+    Strips a leading `YYYY-MM-DD-` (or `YYYY-MM-`) prefix, strips trailing `-plan`, `-spec`
+    or `-design` suffixes, lowercases, and replaces non-alphanumeric runs with hyphens.
+    """
+    stem = name[:-3] if name.endswith(".md") else name
+    extracted_date: str | None = None
+    found = _DATE_PREFIX_RE.match(stem)
+    if found:
+        raw_date, stem = found.group(1), found.group(2)
+        try:
+            date.fromisoformat(raw_date)
+            extracted_date = raw_date
+        except ValueError:
+            pass
+    else:
+        partial = _PARTIAL_DATE_PREFIX_RE.match(stem)
+        if partial:
+            stem = partial.group(1)
+    slug = re.sub(r"[^a-z0-9]+", "-", stem.lower()).strip("-")
+    while True:
+        stripped = _REDUNDANT_SUFFIX_RE.sub("", slug).strip("-")
+        if stripped == slug or not stripped:
+            break
+        slug = stripped
+    return f"{slug or 'doc'}.md", extracted_date
+
+
 @dataclass(frozen=True)
 class Tasks:
     """Checkbox counts: `done` of `total` `- [ ]` / `- [x]` items outside code fences."""
@@ -148,13 +232,19 @@ class Derived:
 
 
 def derive(name: str, text: str) -> Derived:
-    """The date, title and task counts of the document called *name* with content *text*.
+    """The date (if any), title and task counts of the document called *name* with content *text*.
 
-    The date is the `YYYY-MM-DD-` prefix of the filename and the title the first `# `
-    heading; a line inside a fenced code block is neither a heading nor a task,
-    so an example in a plan does not count as work.
+    The title is the first `# ` heading; a line inside a fenced code block is neither a heading
+    nor a task, so an example in a plan does not count as work.
     """
-    date = _DATE_PREFIX_RE.match(name)
+    found = _DATE_PREFIX_RE.match(name[:-3] if name.endswith(".md") else name)
+    doc_date: str | None = None
+    if found:
+        try:
+            date.fromisoformat(found.group(1))
+            doc_date = found.group(1)
+        except ValueError:
+            doc_date = None
     title: str | None = None
     done = total = 0
     fence: str | None = None
@@ -170,7 +260,7 @@ def derive(name: str, text: str) -> Derived:
         if task:
             total += 1
             done += task.group(1) != " "
-    return Derived(date.group(1) if date else None, title, Tasks(done, total))
+    return Derived(doc_date, title, Tasks(done, total))
 
 
 def _fence_after(line: str, fence: str | None) -> str | None:
@@ -190,21 +280,28 @@ def _fence_after(line: str, fence: str | None) -> str | None:
     return None if closes else fence
 
 
-def parse(kind: Kind, text: str) -> Parsed:
-    """Check *text*, a plan or spec of *kind*, against the contract."""
+def parse(kind: Kind, text: str, name: str | None = None) -> Parsed:
+    """Check *text* (and *name*, when given), a plan or spec of *kind*, against the contract."""
+    name_problems: list[Problem] = []
+    if name is not None:
+        problem = check_name(name, "filename")
+        if problem is not None:
+            name_problems.append(problem)
     fields, problems = _fields(text)
     if fields is None:
-        return Parsed(None, tuple(problems))
+        return Parsed(None, tuple(name_problems + problems))
+    problems = name_problems + problems
     status = _status(fields, problems)
     branch = _branch(fields, status, problems)
+    created = _created(fields, problems)
     spec = _spec(fields, kind, problems)
     pr = _pr(fields, status, problems)
     for key in fields:
         if key not in _KEYS:
             problems.append(Problem(key, f"unknown key '{key}'; expected one of {', '.join(_KEYS)}"))
-    if problems or status is None or branch is None:
+    if problems or status is None or branch is None or created is None:
         return Parsed(None, tuple(problems))
-    return Parsed(DocMeta(status, branch, spec, pr), ())
+    return Parsed(DocMeta(status, branch, created, spec, pr), ())
 
 
 def lacks_frontmatter(text: str) -> bool:
@@ -258,14 +355,39 @@ def _branch(fields: dict[str, str], status: Status | None, problems: list[Proble
     if raw is None:
         problems.append(Problem(
             "branch",
-            f"branch is required: a branch name, '{NOT_CREATED}' or '{NOT_APPLICABLE}'"))
+            f"branch is required: one or more branch names, '{NOT_CREATED}' or '{NOT_APPLICABLE}'"))
         return None
-    if not _BRANCH_RE.fullmatch(raw):
-        problems.append(Problem("branch", f"branch '{raw}' is not a single token"))
+    parts = [part.strip() for part in raw.split(",")]
+    if not parts or any(not _BRANCH_TOKEN_RE.fullmatch(part) for part in parts):
+        problems.append(Problem("branch", f"branch '{raw}' must be one or more comma-separated branch tokens"))
         return None
-    if raw == NOT_CREATED and status in _BRANCH_EXISTS:
+    if len(parts) > 1 and any(part in (NOT_CREATED, NOT_APPLICABLE) for part in parts):
+        problems.append(Problem(
+            "branch", f"branch '{raw}' cannot mix '{NOT_CREATED}' or '{NOT_APPLICABLE}' with another branch"))
+        return None
+    if len(set(parts)) != len(parts):
+        problems.append(Problem("branch", f"branch '{raw}' lists the same branch twice"))
+        return None
+    normalized = ", ".join(parts)
+    if normalized == NOT_CREATED and status in _BRANCH_EXISTS:
         problems.append(Problem(
             "branch", f"branch cannot be '{NOT_CREATED}' once status is {status.value}"))
+        return None
+    return normalized
+
+
+def _created(fields: dict[str, str], problems: list[Problem]) -> str | None:
+    raw = fields.get("created")
+    if raw is None:
+        problems.append(Problem("created", "created is required: YYYY-MM-DD"))
+        return None
+    if not _DATE_RE.fullmatch(raw):
+        problems.append(Problem("created", f"created '{raw}' must be YYYY-MM-DD"))
+        return None
+    try:
+        date.fromisoformat(raw)
+    except ValueError:
+        problems.append(Problem("created", f"created '{raw}' is not a valid calendar date"))
         return None
     return raw
 
@@ -277,8 +399,9 @@ def _spec(fields: dict[str, str], kind: Kind, problems: list[Problem]) -> str | 
     if kind is not Kind.PLAN:
         problems.append(Problem("spec", "spec is set on plans only"))
         return None
-    if "/" in raw or not raw.endswith(".md"):
-        problems.append(Problem("spec", f"spec '{raw}' must be a bare spec filename ending in .md"))
+    problem = check_name(raw, "spec")
+    if problem is not None:
+        problems.append(problem)
         return None
     return raw
 
@@ -289,7 +412,11 @@ def _pr(fields: dict[str, str], status: Status | None, problems: list[Problem]) 
         if status is Status.SHIPPED:
             problems.append(Problem("pr", "pr is required once status is shipped"))
         return None
-    if not _PR_RE.fullmatch(raw):
-        problems.append(Problem("pr", f"pr '{raw}' must be a PR number"))
+    parts = [part.strip() for part in raw.split(",")]
+    if not parts or any(not _PR_RE.fullmatch(part) for part in parts):
+        problems.append(Problem("pr", f"pr '{raw}' must be one or more comma-separated PR numbers"))
         return None
-    return raw
+    if len(set(parts)) != len(parts):
+        problems.append(Problem("pr", f"pr '{raw}' lists the same PR number twice"))
+        return None
+    return ", ".join(parts)

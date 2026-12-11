@@ -36,20 +36,20 @@ _rows() {
 }
 
 @test "a plan and the spec it names are one row carrying both files" {
-  printf -- '---\nstatus: in-progress\nbranch: feat/x\nspec: 2026-01-01-x-design.md\n---\n\n# The plan\n\n- [x] one\n- [ ] two\n' \
-    > "$CONTAINER/workspace/plans/2026-01-01-x.md"
-  printf -- '---\nstatus: approved\nbranch: not-created\n---\n\n# The spec\n' \
-    > "$CONTAINER/workspace/specs/2026-01-01-x-design.md"
+  printf -- '---\nstatus: in-progress\nbranch: feat/x\ncreated: 2026-01-01\nspec: x.md\n---\n\n# The plan\n\n- [x] one\n- [ ] two\n' \
+    > "$CONTAINER/workspace/plans/x.md"
+  printf -- '---\nstatus: approved\nbranch: not-created\ncreated: 2026-01-01\n---\n\n# The spec\n' \
+    > "$CONTAINER/workspace/specs/x.md"
   _rows 'const rows = page.groups.flatMap((g) => g.rows);
     process.stdout.write(JSON.stringify([page.groups.map((g) => g.key), rows.map((r) => [r.kind, r.title, r.status, r.specStatus, r.progress,
-      r.planPath.endsWith("/plans/2026-01-01-x.md"), r.specPath.endsWith("/specs/2026-01-01-x-design.md")])]));'
+      r.planPath.endsWith("/plans/x.md"), r.specPath.endsWith("/specs/x.md")])]));'
   [ "$status" -eq 0 ]
   [ "$output" = '[["repo"],[["plan","The plan","in-progress","approved","1 of 2 tasks",true,true]]]' ]
 }
 
 @test "a spec no plan names is a row of its own, and a document with no frontmatter is listed with its problem" {
-  printf -- '---\nstatus: draft\nbranch: n/a\n---\n\n# Alone\n' > "$CONTAINER/workspace/specs/2026-01-02-a-design.md"
-  printf -- '# No block\n' > "$CONTAINER/workspace/plans/2026-01-03-b.md"
+  printf -- '---\nstatus: draft\nbranch: n/a\ncreated: 2026-01-02\n---\n\n# Alone\n' > "$CONTAINER/workspace/specs/a.md"
+  printf -- '# No block\n' > "$CONTAINER/workspace/plans/b.md"
   _rows 'const rows = page.groups.flatMap((g) => g.rows);
     process.stdout.write(JSON.stringify(rows.map((r) => [r.kind, r.status, r.problems.length])));'
   [ "$status" -eq 0 ]

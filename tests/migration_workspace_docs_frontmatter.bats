@@ -61,7 +61,7 @@ _run_migration() {
 
   [ "$status" -eq 0 ]
   [[ "$output" == "INFO plans init: 1 without frontmatter given a block" ]]
-  [ "$(head -4 "$CONTAINER/workspace/plans/2026-01-01-old.md")" = $'---\nstatus: draft\nbranch: n/a\n---' ]
+  [ "$(head -5 "$CONTAINER/workspace/plans/old.md")" = $'---\nstatus: draft\nbranch: n/a\ncreated: 2026-01-01\n---' ]
   saved=("$STATE"/workspace-backup/container-*/*/plans/2026-01-01-old.md)
   [ "$(cat "${saved[0]}")" = $'# Old\n\nStatus: draft for review' ]
 }
@@ -88,7 +88,7 @@ _run_migration() {
 
 @test "a document that already has a block is not touched" {
   _make_container
-  printf -- '---\nstatus: approved\nbranch: n/a\n---\n\n# T\n' > "$CONTAINER/workspace/plans/p.md"
+  printf -- '---\nstatus: approved\nbranch: n/a\ncreated: 2026-01-01\n---\n\n# T\n' > "$CONTAINER/workspace/plans/p.md"
   before="$(cat "$CONTAINER/workspace/plans/p.md")"
 
   _run_migration "$CONTAINER/main"

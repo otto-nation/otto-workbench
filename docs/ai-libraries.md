@@ -7943,32 +7943,34 @@ overrides under the config root, and the repo's `AGENTS.md` under the worktree
 
 ### core/workspace_docs.py
 
-The frontmatter contract for plans and specs in a repository's workspace.
+The frontmatter and filename contract for plans and specs in a repository's workspace.
 
-A plan or spec under `<container>/workspace/{plans,specs}/` opens with a flat
-frontmatter block. This module owns that contract: which keys exist, what each may
-hold, and what a file is missing. Every consumer asks it, so none of them restates a
-rule.
+A plan or spec under `<container>/workspace/{plans,specs}/` is named `<slug>.md` (lowercase
+kebab-case, with no date prefix and no `-plan`/`-spec`/`-design` suffix) and opens with a flat
+frontmatter block. This module owns that contract: which filenames and keys are valid, what each
+may hold, and what a file is missing. Every consumer asks it, so none of them restates a rule.
 
-`status` and `branch` are always present. `branch` takes a branch name, `not-created`
-(the work has no branch yet) or `n/a` (no branch applies), so a missing value never has
-to be interpreted. Kind, date, title and progress are derived from the path and the
-body, never stored.
+`status`, `branch` and `created` are always present. `branch` takes one or more comma-separated
+branch names, `not-created` (the work has no branch yet) or `n/a` (no branch applies), so a
+missing value never has to be interpreted. `created` is `YYYY-MM-DD`. `pr` takes one or more
+comma-separated PR numbers (required once `status` is `shipped`). Kind, updated time, title and
+progress are derived from the path, filesystem metadata and body, never stored in frontmatter.
 
 Finished documents are moved into `archive/` under their kind (`plans/archive/`,
 `specs/archive/`). An archived document keeps its frontmatter and its status, so a `shipped` one still
-names the PR that shipped it, and it meets the same contract as a live one. What archiving does to a
+names the PR(s) that shipped it, and it meets the same contract as a live one. What archiving does to a
 document is only where it lives: the lister hides it unless asked, and a plan still finds a spec that
 has been archived. `ARCHIVABLE` is the statuses that may be archived — work that is no longer live.
 
-`parse`, `kind_of` and `derive` are pure: text and path arithmetic only, no filesystem.
-`derive` reads what a document says about itself outside its frontmatter — the date in its
-filename, its first heading, its checkbox counts — so a lister shows them without storing
-a second copy that could disagree.
+`parse`, `check_name`, `normalize_name`, `kind_of` and `derive` are pure: text and path arithmetic
+only, no filesystem. `derive` reads what a document says about itself outside its frontmatter —
+its first heading and its checkbox counts — so a lister shows them without storing a second copy
+that could disagree.
 
 Public: `Kind`, `Status`, `DocMeta`, `Problem`, `Parsed`, `Tasks`, `Derived`, `WORKSPACE_DIRNAME`,
-`ARCHIVE_DIRNAME`, `ARCHIVABLE`, `FRONTMATTER_DELIMITER`, `NOT_APPLICABLE`, `parse`, `kind_of`,
-`is_archived`, `derive`, `lacks_frontmatter`.
+`ARCHIVE_DIRNAME`, `TMP_SCRATCH_DIR`, `ARCHIVABLE`, `FRONTMATTER_DELIMITER`, `NOT_CREATED`,
+`NOT_APPLICABLE`, `parse`, `check_name`, `normalize_name`, `kind_of`, `is_archived`,
+`in_workspace`, `derive`, `lacks_frontmatter`.
 
 ### fix/baseline.py
 
@@ -9791,16 +9793,15 @@ Public: `Outcome`, `Result`, `archive_paths`, `finished`.
 Give the plans and specs written before the frontmatter contract the block they lack.
 
 `init_container(container, backup_dir)` finds every plan and spec in the container's workspace that
-does not open with a frontmatter block, archived ones included, asks `workspace.legacy` what it can honestly say about it,
-and either reports that (`backup_dir` None: a dry run, nothing read for writing) or prepends the
-block. The block is `status`, `branch: n/a` and, for a plan that names an existing spec, `spec`.
+does not open with a frontmatter block (or lacks `created:` / has a legacy filename), archived ones
+included, asks `workspace.legacy` what it can honestly say about it, and either reports that
+(`backup_dir` None: a dry run, nothing read for writing) or updates the file. The block for a legacy
+document is `status`, `branch: n/a`, `created`, and for a plan that names an existing spec, `spec`.
 
-A document that already opens with a block is never touched, valid or not: its block is something
-the author wrote, and only a missing one can be added without overwriting it. Before a file changes
-its original bytes are copied under `backup_dir`, because the workspace is outside every checkout and
-git cannot give them back; a file that cannot be backed up is left as it was. The new text is judged
-by `core.workspace_docs.parse` before it is written, the contract the write guards enforce, and
-replaced atomically through `workspace.update.replace_text`.
+Before a file changes its original bytes are copied under `backup_dir`, because the workspace is
+outside every checkout and git cannot give them back; a file that cannot be backed up is left as it
+was. The new text and filename are judged by `core.workspace_docs.parse` before anything is written,
+the contract the write guards enforce, and replaced atomically through `workspace.update.replace_text`.
 
 Public: `Outcome`, `Result`, `init_container`.
 
@@ -10345,20 +10346,23 @@ Exit codes: 0 done (including nothing to do); 1 a document was refused; 2 usage 
 
 ### cli/plans_check.py
 
-``plans check`` — judge a plan or spec's frontmatter before it is written.
+``plans check`` — judge a plan or spec's filename and frontmatter before it is written.
 
 ```
 plans check --workspace DIR --path FILE < content
 ```
 
-Reads the content a Write is about to put at FILE from stdin. FILE is judged only when it
-is a `.md` directly inside `DIR/plans`, `DIR/specs` or their `archive/` (`core.workspace_docs.kind_of`);
-anything else is none of this command's business and passes. Both write guards call it
-with the workspace `resolve-workspace` printed, so neither restates the contract.
+Reads the content a Write is about to put at FILE from stdin. Every path inside `DIR` is
+checked (`core.workspace_docs.in_workspace`): a `.md` directly inside `DIR/plans`, `DIR/specs`
+or their `archive/` (`core.workspace_docs.kind_of`) must have a valid `<slug>.md` filename and
+valid frontmatter; any other path inside `DIR` (PR bodies, comment replies, scratch files) is
+refused and directed to `/tmp/workbench/`. Anything outside `DIR` is none of this command's
+business and passes. Both write guards call it with the workspace `resolve-workspace` printed,
+so neither restates the contract.
 
 Exit codes:
-  0  FILE is not a plan or spec, or its frontmatter is valid
-  4  refused: stderr names each problem and shows a valid block
+  0  FILE is outside the workspace, or is a valid plan or spec
+  4  refused: stderr names each problem and shows a valid block (or `/tmp/workbench/` for non-doc files)
   2  usage error (argparse's code); a guard must not read this as a refusal
 
 ### cli/plans_init.py

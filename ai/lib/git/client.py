@@ -16,7 +16,7 @@ used once belongs at its call site, spelled out with `run`.
 |---|---|
 | `run(*args, cwd=, config=, input_text=)` | The full `CmdResult`. Never raises on a non-zero exit — `diff --quiet`, `cat-file -e` and `rev-parse --verify` all answer a question with theirs. `input_text` is the child's stdin (`git update-ref --stdin`). |
 | `out(*args, default="")` | Stripped stdout, or `default` when git exited non-zero. |
-| `ok(*args)` | Whether git exited cleanly, for the subcommands that answer a question that way. |
+| `ok(*args)` | Whether git exited zero. Callers that need a 3-way exit (`grep` 0/1 vs timeout/`>= 2`, `merge-base` 0/1 vs error) must use `run` and read `returncode` — `ok` collapses every non-zero into `False`. |
 | `lines(*args)` | Stdout split into non-empty lines. |
 | `same_commit(a, b, cwd=)` | Whether two strings name one commit (full vs abbrev included). |
 | `worktree_blob(path, cwd=)` | The object id a working-tree path hashes to, or "" if absent. |
@@ -31,12 +31,12 @@ since a site free to pick eight is a site free to disagree with the rest.
 
 There is no `timeout` parameter. The bound follows from the subcommand the same
 way `core.quotePath` does — `fetch` takes `TRANSFER`, the subcommands that write
-the tree or run somebody's hooks run `UNBOUNDED`, and everything else is a
-flat-cost metadata read at `LOCAL` — so the knowledge lives with the client that
-owns it rather than at every call site, one of which used to pass a number of
-its own. Where a single subcommand spans both classes the second argv word
-decides: `checkout --theirs <file>` and `stash drop` are named exceptions to the
-tier their subcommand otherwise takes.
+the tree, scan it (`grep`, `status`), or run somebody's hooks run `UNBOUNDED`,
+and everything else is a flat-cost metadata read at `LOCAL` — so the knowledge
+lives with the client that owns it rather than at every call site, one of which
+used to pass a number of its own. Where a single subcommand spans both classes
+the second argv word decides: `checkout --theirs <file>` and `stash drop` are
+named exceptions to the tier their subcommand otherwise takes.
 
 `config={"key": "value"}` becomes `-c key=value` ahead of the subcommand.
 `diff`, `ls-files` and `status` get `core.quotePath=false` by default: git
@@ -72,11 +72,13 @@ loudly.
 `out` returning `default` on a non-zero exit is the one place here that
 discards a failure, and it is deliberate: it is what the wrappers it replaces
 already did, because most of these reads are questions with a reasonable
-"don't know" answer. When the exit code or stderr matters — and for a write it
-always does — call `run` and read the `CmdResult`. A yes/no read whose caller
-gates destructive or discarding work on the answer belongs in that second group
-too: through `out` its "don't know" is spelled the same way as its "no", which
-is how `is_dirty` used to report a killed `status` as a clean tree.
+"don't know" answer. `ok` is the same collapse on a boolean: a `grep` timeout
+and a genuine no-match both read as `False`. When the exit code or stderr
+matters — and for a write it always does — call `run` and read the `CmdResult`.
+A yes/no read whose caller gates destructive or discarding work on the answer
+belongs in that second group too: through `out` its "don't know" is spelled the
+same way as its "no", which is how `is_dirty` used to report a killed `status`
+as a clean tree.
 
 Writes are not modelled beyond `run`. Committing and pushing gets an owner of
 its own, with the publishing gate over it, rather than a convenience wrapper
@@ -185,9 +187,13 @@ _PATH_LISTING = frozenset({"diff", "ls-files", "status"})
 # came to sit at `LOCAL`; on a cold one it is disk-bound, and a 26,000-file
 # worktree measured 31s against a 10s bound — refusing a rebase because its
 # dirty-tree check could not finish, on a tree that was clean.
+#
+# `grep` decompresses and scans blobs across the named tree. On a 34,000-file
+# monorepo a warm whole-tree `git grep -q` took 4–6s and a cold one exceeded
+# LOCAL's 10s, so `pr.supersession` treated a timeout as "symbol absent".
 _UNBOUNDED = frozenset({
     "worktree", "commit", "push", "rebase", "checkout", "stash", "add",
-    "status", "merge",
+    "status", "merge", "grep",
 })
 
 # The forms of an `_UNBOUNDED` subcommand whose cost is not the tree's after
@@ -438,7 +444,7 @@ def out(
 
 
 def ok(*args: str, cwd: str | Path | None = None) -> bool:
-    """Whether git exited zero, for the subcommands that answer that way."""
+    """Whether git exited zero. A 3-way exit (`grep` 0/1 vs error) needs `run`."""
     return run(*args, cwd=cwd).ok
 
 

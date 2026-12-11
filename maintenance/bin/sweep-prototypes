@@ -1,0 +1,65 @@
+#!/usr/bin/env bash
+# Delete prototype rounds whose work has landed, in every registered repo.
+#
+# Usage: sweep-prototypes
+#
+# Called by otto-workbench-maintenance on the timer, right after sync-plans: a prototype is
+# deleted only when every plan and spec naming it in `prototypes:` is shipped or superseded,
+# so the statuses `plans sync` just wrote are what this step decides on.
+# Runs `prototype gc --all --apply --quiet --count`. A topic no document names is never
+# deleted here; once it has sat untouched for 30 days `prototype gc` names it on stderr, which
+# this step lets through to the maintenance log. A repo with a plan or spec whose frontmatter
+# cannot be read is skipped and named, because that document may be the one keeping a topic live.
+#
+# The step needs the `prototype` command the ai component installs. A machine without it never
+# asked for prototypes, so the step is skipped silently rather than warned about every cycle.
+#
+# Exit codes:
+#   0  Always. Any non-zero from `prototype gc` is logged as a warning and never fails the
+#      maintenance run.
+#
+# Env:
+#   PROTOTYPE_BIN  — override the prototype path (default: $LOCAL_BIN_DIR/prototype)
+#
+# Stdout:
+#   repos=<R> removed=<M> stale_unreferenced=<S> skipped=<K> failed=<F>
+#   Nothing when the step is skipped or `prototype gc` printed no counts.
+
+set -e
+
+usage() {
+  cat <<'EOF2'
+Usage: sweep-prototypes
+
+Run prototype gc --all --apply --quiet --count, so a prototype whose plan or spec has
+shipped is deleted without anyone remembering to.
+
+Prints the one counts line prototype gc prints on stdout, or nothing when the prototype
+command is not installed. Each stale unreferenced topic, skipped repo and failure is a
+line on stderr. Always exits 0.
+
+Env:
+  PROTOTYPE_BIN  override the prototype path (default: $LOCAL_BIN_DIR/prototype)
+EOF2
+}
+
+[[ "${1:-}" == "-h" || "${1:-}" == "--help" ]] && { usage; exit 0; }
+
+_SELF="$(readlink "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")"
+_WB="$(cd "$(dirname "$_SELF")/../.." && pwd)"
+# shellcheck source=../../lib/constants.sh
+. "$_WB/lib/constants.sh"
+
+PROTOTYPE_BIN="${PROTOTYPE_BIN:-$LOCAL_BIN_DIR/prototype}"
+
+log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] $*" >&2; }
+
+[[ -x "$PROTOTYPE_BIN" ]] || exit 0
+
+# `prototype gc` removes a directory tree per round and already isolates a failed delete,
+# so the run is not wrapped in a time bound that could stop it between rounds.
+rc=0
+out="$("$PROTOTYPE_BIN" gc --all --apply --quiet --count)" || rc=$?
+[[ "$rc" -eq 0 ]] || log "WARNING: prototype gc failed (exit $rc)"
+[[ -z "$out" ]] || printf '%s\n' "$out"
+exit 0

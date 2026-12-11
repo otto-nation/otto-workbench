@@ -15,7 +15,7 @@ checkout, so a prototype never reaches a pull request and can be deleted without
 - `serve TOPIC [vN]` shows a round: opened in a local browser, or — on a host with none — served
   on the host's tailnet address (`workspace.prototype_serve`). It refuses a round whose `grounding.md`
   does not say what the prototype copied from the product and what it proposes.
-- `gc` deletes rounds nothing has written to for `--age` days. A dry run until `--apply`.
+- `gc` deletes the prototypes whose work has landed (`cli.prototype_gc`). A dry run until `--apply`.
 
 Exit codes: 0 done; 1 failed (no workspace, no such round); 2 usage error; 4 refused (a round with
 no grounding); 69 no tailnet address to serve on.
@@ -30,22 +30,19 @@ import datetime
 import os
 import shutil
 import sys
-import time
 import webbrowser
 from collections.abc import Callable
 from pathlib import Path
 
-import config.workbench_projects
+import cli.prototype_gc
 import core.cli_reference
 import core.version
 import core.workspace_docs
-import workspace.listing
 import workspace.prototype_serve
 import workspace.prototypes
 from core.exit_codes import ExitCode
 
 SCRIPT = "prototype"
-DEFAULT_AGE_DAYS = 30
 DEFAULT_TTL_HOURS = 4
 VIA_CHOICES = ("auto", "open", "tailnet")
 
@@ -94,22 +91,11 @@ def _serve() -> argparse.ArgumentParser:
     return parser
 
 
-def _gc() -> argparse.ArgumentParser:
-    parser = _base("gc", "Delete rounds nothing has written to for a while.")
-    parser.add_argument("--age", type=float, default=DEFAULT_AGE_DAYS, metavar="DAYS",
-                        help="delete rounds untouched for this many days (default: %(default)s)")
-    scope = parser.add_mutually_exclusive_group()
-    scope.add_argument("--repo-dir", help="a checkout of the repository (default: the current directory)")
-    scope.add_argument("--all", action="store_true", help="every repository registered on this machine")
-    parser.add_argument("--apply", action="store_true", help="delete the rounds (default: a dry run)")
-    return parser
-
-
 PARSERS: dict[str, tuple[str, Callable[[], argparse.ArgumentParser]]] = {
     "new": ("Make the next round of a topic", _new),
     "list": ("List the rounds of every topic", _list),
     "serve": ("Show a round in a browser, or on the tailnet when there is none", _serve),
-    "gc": ("Delete rounds nothing has written to for a while", _gc),
+    "gc": ("Delete rounds whose work has landed", cli.prototype_gc.build_parser),
 }
 
 
@@ -203,32 +189,8 @@ def _run_serve(args: argparse.Namespace) -> int:
     return _open(round_dir) if via == "open" else _tailnet(round_dir, args.ttl)
 
 
-def _delete(ws: Path, victim: workspace.prototypes.Round) -> bool:
-    """Delete one round; False (after saying why on stderr) when it could not be, so the sweep goes on."""
-    try:
-        workspace.prototypes.remove(ws, [victim])
-    except (ValueError, OSError) as exc:
-        print(f"{SCRIPT}: {exc}", file=sys.stderr)
-        return False
-    return True
-
-
 def _run_gc(args: argparse.Namespace) -> int:
-    repo_dirs = config.workbench_projects.registered() if args.all else [Path(args.repo_dir or ".")]
-    containers = workspace.listing.containers_of(repo_dirs)
-    victims: list[tuple[Path, workspace.prototypes.Round]] = []
-    for container in containers:
-        ws = container / core.workspace_docs.WORKSPACE_DIRNAME
-        victims.extend((ws, r) for r in workspace.prototypes.stale(ws, args.age, time.time()))
-    failed = 0
-    for ws, victim in victims:
-        if args.apply and not _delete(ws, victim):
-            failed += 1
-            continue
-        print(f"{'deleted' if args.apply else 'would delete':<12}  {victim.topic} v{victim.number}  {victim.path}")
-    verb = "deleted" if args.apply else "would delete (dry run; --apply deletes them)"
-    print(f"{SCRIPT}: {len(victims) - failed} {verb}" + (f", {failed} failed" if failed else ""))
-    return ExitCode.FAILURE if failed else ExitCode.OK
+    return cli.prototype_gc.run(args)
 
 
 _RUN: dict[str, Callable[[argparse.Namespace], int]] = {

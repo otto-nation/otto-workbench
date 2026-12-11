@@ -146,8 +146,8 @@ tools:
     permission: ["Bash(prototype new:*)", "Bash(prototype list:*)", "Bash(prototype serve:*)"]
     visibility: full
     usage_mode: help
-    description: "Prototypes in a repository's workspace — make the next round of a topic, list the rounds, show one in a browser or on the host's tailnet address when it has none, and delete stale rounds"
-    when_to_use: "Making or showing a UI or service prototype: `prototype new <topic>` makes the next round and prints its folder; `prototype serve <topic>` opens it in a browser, or on a host with no browser serves it on the tailnet address and prints the URL (run it as a background job; it stops after `--ttl` hours) and refuses a round whose grounding.md does not say what was copied from the product; `prototype gc` deletes rounds untouched for 30 days (a dry run until `--apply`)"
+    description: "Prototypes in a repository's workspace — make the next round of a topic, list the rounds, show one in a browser or on the host's tailnet address when it has none, and delete the rounds whose work has landed"
+    when_to_use: "Making or showing a UI or service prototype: `prototype new <topic>` makes the next round and prints its folder; `prototype serve <topic>` opens it in a browser, or on a host with no browser serves it on the tailnet address and prints the URL (run it as a background job; it stops after `--ttl` hours) and refuses a round whose grounding.md does not say what was copied from the product; `prototype gc` deletes prototypes whose plans and specs have shipped (a dry run until `--apply`; the maintenance cycle runs it)"
 
   - name: standup
     parser: cli.standup:build_parser

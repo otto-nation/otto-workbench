@@ -9955,25 +9955,52 @@ A host with no tailnet address is an error, not a reason to bind somewhere wider
 
 Public: `Endpoint`, `TailnetError`, `has_browser`, `tailnet_endpoint`, `serve`.
 
+### workspace/prototype_sweep.py
+
+Decide which prototype rounds a cleanup may delete, from what the plans and specs say about them.
+
+A prototype is deleted only when the work it designed has landed. `classify(container, now)` reads
+every plan and spec in the workspace, archived ones included, and sorts each prototype topic:
+
+| Disposition | Meaning | Cleanup |
+|---|---|---|
+| `LIVE` | a draft, approved, in-progress or parked document names it | never deleted |
+| `GRACE` | every document naming it has landed, but something in it was touched within `GRACE_DAYS` | kept for now |
+| `LANDED` | every document naming it is `shipped` or `superseded`, and it is past the grace period | deleted |
+| `UNREFERENCED` | no plan or spec names it | kept; reported once stale, deleted only when asked by age |
+
+A topic is the only copy of its design, unlike a worktree whose branch still exists, so the
+unreferenced case is never deleted on a timer: a document naming the topic in `prototypes:` is the
+evidence the work is done, and nothing else is.
+
+Unknown is not landed. If any plan or spec could not be read, `Sweep.unreadable` names it and the
+caller deletes nothing in that repository, since an unreadable document may be the one that names a
+topic as live.
+
+`plan(sweep, now, age_days)` turns a sweep into the rounds to delete and the stale unreferenced topics
+to warn about; it does no deleting. `workspace.prototypes.remove` deletes.
+
+Public: `GRACE_DAYS`, `STALE_DAYS`, `Disposition`, `Topic`, `Sweep`, `Victim`, `Plan`, `classify`, `plan`.
+
 ### workspace/prototypes.py
 
-Prototypes in a repository's workspace: rounds, the grounding contract, and garbage collection.
+Prototypes in a repository's workspace: rounds, the grounding contract, and deletion of a round.
 
 A prototype is a folder of plain web files at `<workspace>/prototypes/<topic>/v<N>/`. Each round is a whole
 prototype; a new round starts as a copy of the last one and earlier rounds are never overwritten
 (`new_round`). The workspace sits at the repository's container, outside every checkout, so prototypes
-never reach a pull request and `gc` can delete a stale round without touching any branch.
+never reach a pull request and `remove` can delete a round without touching any branch. Which rounds
+a cleanup may delete is `workspace.prototype_sweep`, not this module.
 
 A round is *grounded*: `grounding.md` lists what the prototype copied from the real product (styling
 tokens, components, data shapes, the capabilities a control relies on) and what it proposes that
 the product does not have today. `grounding_problem` is what `prototype serve` checks before showing a
 round, so a prototype cannot reach a reviewer without saying which of its parts are real.
 
-`stale(workspace, age_days, now)` names the rounds nothing has written to for that long and
-`remove` deletes them, refusing any path that is not a round directory inside the prototypes root.
+`remove` deletes rounds, refusing any path that is not a round directory inside the prototypes root.
 
 Public: `GROUNDING_FILE`, `GROUNDING_TEMPLATE`, `INDEX_FILE`, `Round`, `workspace_of`, `rounds`,
-`new_round`, `resolve_round`, `grounding_problem`, `stale`, `remove`.
+`new_round`, `resolve_round`, `grounding_problem`, `remove`.
 
 ### workspace/sync.py
 
@@ -10856,10 +10883,35 @@ checkout, so a prototype never reaches a pull request and can be deleted without
 - `serve TOPIC [vN]` shows a round: opened in a local browser, or — on a host with none — served
   on the host's tailnet address (`workspace.prototype_serve`). It refuses a round whose `grounding.md`
   does not say what the prototype copied from the product and what it proposes.
-- `gc` deletes rounds nothing has written to for `--age` days. A dry run until `--apply`.
+- `gc` deletes the prototypes whose work has landed (`cli.prototype_gc`). A dry run until `--apply`.
 
 Exit codes: 0 done; 1 failed (no workspace, no such round); 2 usage error; 4 refused (a round with
 no grounding); 69 no tailnet address to serve on.
+
+### cli/prototype_gc.py
+
+``prototype gc`` — delete prototype rounds whose work has landed.
+
+```
+prototype gc [--repo-dir DIR | --all] [--age DAYS] [--apply] [--quiet] [--count]
+```
+
+Reads every plan and spec in the workspace of the repository `DIR` belongs to (default: the current
+directory) or, with `--all`, of every repository registered on this machine, and deletes a prototype
+topic only when each document naming it in `prototypes:` is `shipped` or `superseded` and the topic has
+sat untouched for a week (`workspace.prototype_sweep` has the full rules). A topic a live document names
+is never deleted. A topic no document names is never deleted by default: once it has been untouched for
+30 days it is named on stderr, so it can be linked from a plan or spec, or deleted with `--age`.
+
+`--age DAYS` additionally deletes the rounds of unreferenced topics untouched for that long. A repository
+with a plan or spec whose frontmatter cannot be read is skipped and named on stderr: that document may be
+the one that names a topic as live.
+
+Without `--apply` it is a dry run: one line per round says what would go, and nothing does. `--quiet` drops
+the per-round lines; warnings and failures stay. `--count` prints
+`repos=R removed=M stale_unreferenced=S skipped=K failed=F` on stdout, for the maintenance wrapper.
+
+Exit codes: 0 done (including nothing to do); 1 a round could not be deleted; 2 usage error.
 
 ### cli/queue_gate.py
 

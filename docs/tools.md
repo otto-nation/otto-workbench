@@ -30,7 +30,7 @@ Complete catalog of workbench scripts, installed tools, and shell aliases. Gener
 | `wiki` | Mechanical operations over a compiled knowledge base — status, lint, signals, archive, source hashes, index, browsing link, snapshots |
 | `resolve-architecture` | Locate a repo's architecture.md (committed .agents/architecture.md or private <container>/architecture.md), or print the target path for a chosen mode |
 | `plans` | The plans and specs in a repository's workspace — list them with their frontmatter status, branch and PR, move the documents naming a branch to a status and PR, give older ones a frontmatter block, archive finished ones, bring their status up to date from GitHub, and judge a document before it is written |
-| `prototype` | Prototypes in a repository's workspace — make the next round of a topic, list the rounds, show one in a browser or on the host's tailnet address when it has none, and delete stale rounds |
+| `prototype` | Prototypes in a repository's workspace — make the next round of a topic, list the rounds, show one in a browser or on the host's tailnet address when it has none, and delete the rounds whose work has landed |
 | `standup` | JSON inventory of the current user's PRs in one GitHub org, including unaddressed review comments |
 | `workbench-reference` | Reference card — lists all workbench skills, agents, and reuse modes |
 | `ci-check` | Fetch CI run data, classify failures, and output status dashboard |
@@ -1390,15 +1390,17 @@ Prototypes in a repository's workspace — see ai/lib/cli/prototype.py.
 | `--ttl` `<hours>` | tailnet only: stop serving after this long (default: 4). |
 | `--repo-dir` `<repo-dir>` | a checkout of the repository (default: the current directory). |
 
-**`prototype gc`** — Delete rounds nothing has written to for a while
+**`prototype gc`** — Delete rounds whose work has landed
 
 | Flag | Description |
 |------|-------------|
 | `-V`, `--version` | print version and exit. |
-| `--age` `<days>` | delete rounds untouched for this many days (default: 30). |
+| `--age` `<days>` | also delete rounds of topics no plan or spec names, untouched for this many days. |
 | `--repo-dir` `<repo-dir>` | a checkout of the repository (default: the current directory). Not with `--all`. |
 | `--all` | every repository registered on this machine. Not with `--repo-dir`. |
 | `--apply` | delete the rounds (default: a dry run). |
+| `--quiet` | print no line per round; warnings and failures stay. |
+| `--count` | print one line of counts (repos, removed, stale_unreferenced, skipped, failed). |
 
 ### `resolve-architecture`
 

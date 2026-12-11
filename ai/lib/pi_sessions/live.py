@@ -152,29 +152,33 @@ def rss_kb_if_command(pid: int, command: str, run: Callable) -> int | None:
     return int(fields[0]) if os.path.basename(fields[1]) == command else None
 
 
-def _parse_proc(line: str) -> Proc | None:
+def _parse_proc(line: str, uid: int) -> Proc | None:
     f = line.split()
-    if len(f) < 8 or not f[0].isdigit() or not f[1].isdigit():
+    if len(f) < 9 or not f[0].isdigit() or not f[1].isdigit() or not f[2].isdigit():
+        return None
+    if int(f[1]) != uid:
         return None
     if os.path.basename(f[-1]) != "pi":
         return None
     try:
-        started = datetime.strptime(" ".join(f[2:7]), "%a %b %d %H:%M:%S %Y").timestamp()
+        started = datetime.strptime(" ".join(f[3:8]), "%a %b %d %H:%M:%S %Y").timestamp()
     except ValueError:
         return None
-    return Proc(pid=int(f[0]), rss_kb=int(f[1]), started=started)
+    return Proc(pid=int(f[0]), rss_kb=int(f[2]), started=started)
 
 
-def pi_processes(*, run: Callable = subprocess.run) -> dict[int, Proc]:
+def pi_processes(*, run: Callable = subprocess.run, uid: int | None = None) -> dict[int, Proc]:
+    if uid is None:
+        uid = os.getuid()
     try:
-        done = run(["ps", "-A", "-ww", "-o", "pid=,rss=,lstart=,comm="], capture_output=True,
+        done = run(["ps", "-A", "-ww", "-o", "pid=,uid=,rss=,lstart=,comm="], capture_output=True,
                    text=True, timeout=core.timeouts.LOCAL, check=False,
                    env={**os.environ, "LC_ALL": "C"})
     except (OSError, subprocess.TimeoutExpired):
         return {}
     if done.returncode != 0:
         return {}
-    procs = (_parse_proc(line) for line in (done.stdout or "").splitlines())
+    procs = (_parse_proc(line, uid) for line in (done.stdout or "").splitlines())
     return {p.pid: p for p in procs if p is not None}
 
 
@@ -238,9 +242,17 @@ def _candidate_pairs(procs: Mapping[int, Proc], cwds: Mapping[int, str],
 
 def match_unmarkered(procs: Mapping[int, Proc], cwds: Mapping[int, str],
                      candidates: Iterable[tuple[str, Header]]) -> dict[str, int]:
+    pairs = _candidate_pairs(procs, cwds, candidates)
+    pid_n: dict[int, int] = {}
+    path_n: dict[str, int] = {}
+    for _, pid, path in pairs:
+        pid_n[pid] = pid_n.get(pid, 0) + 1
+        path_n[path] = path_n.get(path, 0) + 1
     out: dict[str, int] = {}
     used_pids: set[int] = set()
-    for _, pid, path in _candidate_pairs(procs, cwds, candidates):
+    for _, pid, path in pairs:
+        if pid_n[pid] != 1 or path_n[path] != 1:
+            continue
         if pid not in used_pids and path not in out:
             used_pids.add(pid)
             out[path] = pid

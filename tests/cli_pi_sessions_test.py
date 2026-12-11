@@ -122,7 +122,7 @@ def test_close_signals_the_live_pi(tmp_path, monkeypatch):
     assert sent == [77]
 
 
-def test_close_signals_an_unmarkered_live_pi(tmp_path, monkeypatch):
+def test_close_refuses_an_unmarkered_live_pi(tmp_path, monkeypatch, capsys):
     _env(tmp_path, monkeypatch)
     t0 = 1_800_000_000.0
     path = tmp_path / "sessions" / "--w-a--" / "2027-01-15T08-00-00-000Z_s1.jsonl"
@@ -139,8 +139,9 @@ def test_close_signals_an_unmarkered_live_pi(tmp_path, monkeypatch):
     monkeypatch.setattr(pi_sessions.live, "proc_cwds", lambda pids, **_: {99: "/w/a"})
     monkeypatch.setattr(pi_sessions.live, "_rss_kb_if_pi", lambda pid, run: 1024)
     monkeypatch.setattr(pi_sessions.live.os, "kill", lambda pid, sig: sent.append(pid))
-    assert cli.pi_sessions.main(["close", "s1"]) == 0
-    assert sent == [99]
+    assert cli.pi_sessions.main(["close", "s1"]) == 1
+    assert "no live marker" in capsys.readouterr().err
+    assert sent == []
 
 
 def _claude(tmp_path, monkeypatch, sid="c1", entries=({"type": "ai-title", "aiTitle": "Claude work"},)):

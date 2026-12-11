@@ -151,6 +151,9 @@ def _close(args: argparse.Namespace) -> int:
     root = _root()
     path = pi_sessions.session_file.find_session(root, args.id)
     alive = pi_sessions.live.running(time.time(), root=root).get(str(path)) if path else None
+    if alive is not None and not alive.marked:
+        print(f"{SCRIPT}: {args.id} has no live marker (pid {alive.pid})", file=sys.stderr)
+        return 1
     if alive is not None and pi_sessions.live.close(alive.pid):
         return 0
     if not pi_sessions.claude.close(_claude_root(), args.id):

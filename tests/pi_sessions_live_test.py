@@ -128,20 +128,21 @@ def test_close_sends_sigterm_only_to_a_live_pi():
 
 def test_pi_processes_parses_ps_lines_and_passes_c_locale():
     out = (
-        " 40793 214880 Tue Nov 17 12:09:05 2026     pi               pi \n"
-        " 31411 102400 Sat Nov  7 08:01:02 2026 /usr/local/bin/pi\n"
-        " 99999  50000 Tue Nov 17 12:09:05 2026 /usr/local/bin/node\n"
+        " 40793     1 214880 Tue Nov 17 12:09:05 2026     pi               pi \n"
+        " 31411     1 102400 Sat Nov  7 08:01:02 2026 /usr/local/bin/pi\n"
+        " 22222     2  90000 Tue Nov 17 12:09:05 2026     pi\n"
+        " 99999     1  50000 Tue Nov 17 12:09:05 2026 /usr/local/bin/node\n"
         "  bad line\n"
     )
     ps = _Ps(out=out)
-    got = pi_sessions.live.pi_processes(run=ps)
-    assert ps.calls == [["ps", "-A", "-ww", "-o", "pid=,rss=,lstart=,comm="]]
+    got = pi_sessions.live.pi_processes(run=ps, uid=1)
+    assert ps.calls == [["ps", "-A", "-ww", "-o", "pid=,uid=,rss=,lstart=,comm="]]
     assert ps.kwargs[0]["env"]["LC_ALL"] == "C"
     assert sorted(got) == [31411, 40793]
     assert got[40793].rss_kb == 214880
     assert got[31411].rss_kb == 102400
     assert got[40793].started > got[31411].started
-    assert pi_sessions.live.pi_processes(run=_Ps(out=out, code=1)) == {}
+    assert pi_sessions.live.pi_processes(run=_Ps(out=out, code=1), uid=1) == {}
 
 
 def test_proc_cwds_reads_lsof_even_on_nonzero_exit_and_procfs_when_present(tmp_path):
@@ -170,13 +171,20 @@ def test_match_unmarkered_pairs_closest_within_tolerance_by_cwd():
     cwds = {10: "/w/a", 20: "/w/a"}
     assert pi_sessions.live.match_unmarkered(procs, cwds, [("/f1", h1), ("/f2", h2)]) == {"/f1": 10, "/f2": 20}
 
-    h_close = Header(id="s3", cwd="/w/a", timestamp="2027-01-15T08:00:10.000Z")
-    close_procs = {
+
+def test_match_unmarkered_skips_ambiguous_candidates_in_same_cwd():
+    t0 = 1_800_000_000.0
+    h1 = Header(id="s1", cwd="/w/a", timestamp="2027-01-15T08:00:00.000Z")
+    h2 = Header(id="s2", cwd="/w/a", timestamp="2027-01-15T08:00:10.000Z")
+    two_procs = {
         10: pi_sessions.live.Proc(pid=10, rss_kb=1024, started=t0 + 1),
         20: pi_sessions.live.Proc(pid=20, rss_kb=1024, started=t0 + 11),
     }
-    assert pi_sessions.live.match_unmarkered(
-        close_procs, cwds, [("/f2", h_close), ("/f1", h1)]) == {"/f1": 10, "/f2": 20}
+    cwds = {10: "/w/a", 20: "/w/a"}
+    assert pi_sessions.live.match_unmarkered(two_procs, cwds, [("/f1", h1), ("/f2", h2)]) == {}
+    assert pi_sessions.live.match_unmarkered(two_procs, cwds, [("/f1", h1)]) == {}
+    one_proc = {10: pi_sessions.live.Proc(pid=10, rss_kb=1024, started=t0 + 1)}
+    assert pi_sessions.live.match_unmarkered(one_proc, {10: "/w/a"}, [("/f1", h1), ("/f2", h2)]) == {}
 
 
 def test_match_unmarkered_skips_resumed_or_different_cwd():

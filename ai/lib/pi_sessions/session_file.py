@@ -138,13 +138,17 @@ def _first_prompt(fh) -> str:
     return ""
 
 
+def _head_from(fh) -> Head | None:
+    header = _header_of(fh.readline())
+    if header is None:
+        return None
+    return Head(header=header, first_prompt=_first_prompt(fh))
+
+
 def read_head(path: Path) -> Head | None:
     try:
         with path.open("rb") as fh:
-            header = _header_of(fh.readline())
-            if header is None:
-                return None
-            return Head(header=header, first_prompt=_first_prompt(fh))
+            return _head_from(fh)
     except OSError:
         return None
 

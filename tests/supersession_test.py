@@ -51,7 +51,7 @@ def _subcommand(cmd) -> str:
 
 
 def _git_stub(*, log_out=_CLEAN_LOG, diff="", grep_rc=0, grep_out="",
-              pickaxe="", blob_out=None, blob_rc=None, diff_rc=0,
+              grep_results=None, pickaxe="", blob_out=None, diff_rc=0,
               pickaxe_rc=0, path_log_rc=0, gh_out="", gh_rc=0, gh_exc=None,
               calls=None):
     """A `subprocess.run` stand-in answering every call the preflight makes.
@@ -78,12 +78,13 @@ def _git_stub(*, log_out=_CLEAN_LOG, diff="", grep_rc=0, grep_out="",
         if sub == "diff":
             return _completed(diff_rc, stdout=diff)
         if sub == "cat-file":
-            if blob_rc is not None:
-                return _completed(blob_rc, stdout=blob_out or "")
             if blob_out is None:
                 return _completed(1)
             return _completed(0, stdout=blob_out)
         if sub == "grep":
+            if grep_results:
+                rc, out = grep_results.pop(0)
+                return _completed(rc, stdout=out)
             return _completed(grep_rc, stdout=grep_out)
         if sub == "log" and any(a.startswith("-S") for a in cmd):
             return _completed(pickaxe_rc, stdout=pickaxe)
@@ -475,6 +476,13 @@ class TestGrepExitCodes:
         assert verdict.complete is False
         assert [s.kind for s in verdict.signals] == []
 
+    def test_a_failed_path_log_is_incomplete(self):
+        verdict = _detect(
+            diff=_READDS_DIFF, path_log_rc=128, grep_rc=1, pickaxe="abc1234\n",
+        )
+        assert verdict.complete is False
+        assert [s.kind for s in verdict.signals] == []
+
 
 class TestSignatureEdits:
     def test_a_signature_edit_is_not_an_added_symbol(self):
@@ -521,6 +529,25 @@ class TestSignatureEdits:
         assert len(readded) == 1
         assert "ai/lib/foo.py" in readded[0].detail
         assert "old.py" not in readded[0].detail
+
+    def test_an_added_plus_plus_line_does_not_rewrite_the_path(self):
+        """A content line `++ x` is rendered `+++ x` after the hunk header."""
+        diff = (
+            "diff --git a/ai/lib/foo.py b/ai/lib/foo.py\n"
+            "--- a/ai/lib/foo.py\n"
+            "+++ b/ai/lib/foo.py\n"
+            "@@ -0,0 +1,2 @@\n"
+            "+++ not_a_path\n"
+            "+def dropped_helper(x):\n"
+        )
+        signals = _signals(diff=diff, grep_rc=1, pickaxe="abc1234\n")
+        readded = [
+            s for s in signals
+            if s.kind == SupersessionKind.READDS_REMOVED_SYMBOL
+        ]
+        assert len(readded) == 1
+        assert "dropped_helper" in readded[0].detail
+        assert "ai/lib/foo.py" in readded[0].detail
 
 
 class TestPathFirstShortCircuit:
@@ -582,6 +609,50 @@ class TestMultiSymbolGrep:
         )
         assert [s.kind for s in signals] == []
         assert len(_grep_cmds(calls)) == 1
+
+    def test_single_unmatched_symbol_avoids_redundant_confirm_grep(self):
+        diff = "+++ b/ai/lib/foo.py\n" + "".join(
+            f"+def helper_{n}(x):\n" for n in range(3)
+        )
+        calls = []
+        signals = _signals(
+            diff=diff, grep_rc=0, grep_out="helper_0\nhelper_1\n",
+            pickaxe="abc1234\n", calls=calls,
+        )
+        assert [s.kind for s in signals] == []
+        assert len(_grep_cmds(calls)) == 2
+
+    def test_partial_match_confirmed_absent_is_a_readd(self):
+        diff = "+++ b/ai/lib/foo.py\n" + "".join(
+            f"+def helper_{n}(x):\n" for n in range(3)
+        )
+        calls = []
+        signals = _signals(
+            diff=diff,
+            grep_results=[(0, "helper_0\n"), (1, "")],
+            pickaxe="abc1234\n", calls=calls,
+        )
+        readded = [
+            s for s in signals
+            if s.kind == SupersessionKind.READDS_REMOVED_SYMBOL
+        ]
+        details = " ".join(s.detail for s in readded)
+        assert "helper_1" in details
+        assert "helper_2" in details
+        assert "helper_0" not in details
+        assert len(_grep_cmds(calls)) == 2
+
+    def test_a_failed_confirmation_grep_is_incomplete(self):
+        diff = "+++ b/ai/lib/foo.py\n" + "".join(
+            f"+def helper_{n}(x):\n" for n in range(3)
+        )
+        verdict = _detect(
+            diff=diff,
+            grep_results=[(0, "helper_0\n"), (128, "")],
+            pickaxe="abc1234\n",
+        )
+        assert verdict.complete is False
+        assert [s.kind for s in verdict.signals] == []
 
 
 def _commit(repo: Path, rel: str, content: str, msg: str) -> None:
@@ -673,3 +744,41 @@ class TestRealRepo:
         # name is absent from the tree. Fail open rather than invent a hold.
         assert "a_foo" not in details
         assert "foo_bar" not in details
+
+    def test_grep_formatting_config_does_not_defeat_batch_grep(self, tmp_path):
+        repo = init_worktree(tmp_path)
+        _commit(
+            repo, "pkg/a.py",
+            "def moved_one():\n    return 1\n\ndef moved_two():\n    return 2\n",
+            "add both",
+        )
+        git_in(repo, "rm", "--", "pkg/a.py")
+        git_in(repo, "-c", "user.email=t@example.com", "-c", "user.name=T",
+               "commit", "-m", "drop both")
+        _commit(
+            repo, "pkg/b.py",
+            "def moved_one():\n    return 1\n\ndef moved_two():\n    return 2\n",
+            "move both",
+        )
+        git_in(repo, "checkout", "-b", "feat")
+        _commit(
+            repo, "pkg/a.py",
+            "def moved_one():\n    return 1\n\ndef moved_two():\n    return 2\n",
+            "restore both",
+        )
+        git_in(repo, "config", "grep.lineNumber", "true")
+        git_in(repo, "config", "grep.column", "true")
+        git_in(repo, "config", "color.grep", "always")
+        greps = []
+        real_run = git.client.run
+
+        def spy(*args, **kwargs):
+            if args and args[0] == "grep":
+                greps.append(args)
+            return real_run(*args, **kwargs)
+
+        with patch.object(git.client, "run", side_effect=spy):
+            verdict = pr.supersession.detect(repo, "owner/repo", base="main")
+        assert [s.kind for s in verdict.signals] == []
+        assert verdict.complete is True
+        assert len(greps) == 1

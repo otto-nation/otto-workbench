@@ -263,14 +263,23 @@ def _branch_added_symbols(
     added: list[tuple[str, str]] = []
     removed: set[tuple[str, str]] = set()
     path = ""
+    in_hunk = False
     for line in r.stdout.splitlines():
         if line.startswith("diff --git "):
             path = ""
+            in_hunk = False
             continue
-        if line.startswith("+++ "):
+        if line.startswith("@@"):
+            in_hunk = True
+            continue
+        # Header `+++ ` only before the first `@@` of this file. An added
+        # content line that begins with `++ ` is rendered `+++ ...` and must
+        # not rewrite `path`. Header-only synthetic diffs omit `@@`, so
+        # `+++ b/` still sets the path when no hunk has started.
+        if not in_hunk and line.startswith("+++ "):
             path = line[len("+++ b/"):] if line.startswith("+++ b/") else ""
             continue
-        if line.startswith("--- "):
+        if not in_hunk and line.startswith("--- "):
             continue
         if not path or len(line) < 2 or line[0] not in "+-":
             continue
@@ -414,18 +423,24 @@ def _single_absent(
 def _absent_from_base(
     wt_path: Path, base: str, names: list[str], trail: Trail | None,
 ) -> _BaseAbsence:
-    """Names proved absent from the base tree, in at most two whole-tree greps.
+    """Names proved absent from the base tree.
 
     Zero names costs nothing. One name uses `-q`. Several share one
     `-h -o -F` pass; unmatched names are confirmed with `-q -F` so an
     overlapping substring cannot silently drop a deletion or invent one.
+    Two whole-tree greps is the bound when names do not overlap: the batch
+    pass, then one confirmation. Overlapping substrings (or a binary hit
+    that makes `-o` unusable) fall back to one `-q` grep per unmatched name.
     """
     if not names:
         return _BaseAbsence()
     if len(names) == 1:
         return _single_absent(wt_path, base, names[0], trail)
 
-    args: list[str] = ["grep", "-h", "-o", "-F"]
+    args: list[str] = [
+        "grep", "-h", "-o", "-F",
+        "--no-line-number", "--no-column", "--no-color",
+    ]
     for name in names:
         args.extend(["-e", name])
     args.extend([base, "--"])
@@ -440,6 +455,8 @@ def _absent_from_base(
     unmatched = [name for name in names if name not in present]
     if not unmatched:
         return _BaseAbsence()
+    if len(unmatched) == 1:
+        return _single_absent(wt_path, base, unmatched[0], trail)
 
     confirm: list[str] = ["grep", "-q", "-F"]
     for name in unmatched:

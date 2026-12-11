@@ -300,9 +300,14 @@ class TestAnsweredCommentSources:
             pr.attribution.CommitPushResult("", CommitStatus.NO_CHANGES, ""),
             "owner/repo", 42, {}, has_comment_items=True, wt_path=None)
         assert "#pullrequestreview-88" in body
-        with _fetches([{"user": "me", "body": body}]):
+        with _fetches([{
+            "user": "me", "body": body,
+            "created_at": "2026-01-03T00:00:00Z",
+        }]):
             answered = pr.settlement.answered_comment_sources(
-                self._outcomes(iid="rb-88-1"), "owner/repo", 42, "me")
+                self._outcomes(iid="rb-88-1"), "owner/repo", 42, "me",
+                review_written_at={"88": "2026-01-02T00:00:00Z"},
+            )
         assert answered == {"88": FixOutcome.SETTLED_ELSEWHERE}
 
     def test_a_dismissal_only_block_settles_nothing_of_its_review(self, content):
@@ -337,7 +342,9 @@ class TestAnsweredCommentSources:
             {"user": "me", "body": later, "created_at": "2026-01-03T00:00:00Z"},
         ]):
             answered = pr.settlement.answered_comment_sources(
-                self._outcomes(iid="rb-88-1"), "owner/repo", 42, "me")
+                self._outcomes(iid="rb-88-1"), "owner/repo", 42, "me",
+                review_written_at={"88": "2026-01-01T00:00:00Z"},
+            )
         assert answered == {"88": FixOutcome.SETTLED_ELSEWHERE}
 
     def test_a_stale_reply_block_does_not_settle_an_edited_review(self, content):
@@ -354,6 +361,27 @@ class TestAnsweredCommentSources:
                 review_written_at={"88": "2026-01-03T00:00:00Z"},
             )
         assert answered == {}
+
+    def test_a_reply_block_without_review_write_stamp_does_not_settle(self, content):
+        body = pr.summary_render.build_summary_body(
+            content(source_replies={"rb-88": "Done."}),
+            pr.attribution.CommitPushResult("", CommitStatus.NO_CHANGES, ""),
+            "owner/repo", 42, {}, has_comment_items=True, wt_path=None)
+        with _fetches([{
+            "user": "me", "body": body,
+            "created_at": "2026-01-03T00:00:00Z",
+        }]):
+            omitted = pr.settlement.answered_comment_sources(
+                self._outcomes(iid="rb-88-1"), "owner/repo", 42, "me",
+                review_written_at={},
+            )
+        assert omitted == {}
+        with _fetches([{"user": "me", "body": body}]):
+            unstamped = pr.settlement.answered_comment_sources(
+                self._outcomes(iid="rb-88-1"), "owner/repo", 42, "me",
+                review_written_at={"88": "2026-01-01T00:00:00Z"},
+            )
+        assert unstamped == {}
 
 
 class TestCommentItemsSettleThroughTheirSource:

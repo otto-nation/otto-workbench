@@ -255,6 +255,10 @@ def settlement_for(thread: ReportThread | None) -> FixOutcome | None:
 
 def _comment_stamp(comment: dict) -> str:
     """When this issue comment last changed: its edit stamp, else its created stamp."""
+    # ceiling: a reply block is dated by its whole comment's edit stamp, so an
+    # unrelated in-place edit of the summary comment can un-stale an older block
+    # whose review body was edited after we answered. Upgrade trigger: once the
+    # review-reply marker carries a per-block stamp, date each block by it.
     return str(comment.get("last_edited_at") or comment.get("created_at") or "")
 
 

@@ -679,9 +679,6 @@ restated on a fresh comment only when the block changed; unlike a row, there
 is no activity test. A hand-edited block is kept with a warning unless `--reply`
 for that review replaces it. A dismissal reason (operator, fix pass or triage)
 adds `Dismissed: <finding> — <reason>`, making a block even with no reply.
-A prose `--reply` to a review body also settles that review's open questions
-(`needs_human` / declined) as settled elsewhere; deferred items stay outstanding
-so `--track` still files them.
 
 ### Running from a different directory
 

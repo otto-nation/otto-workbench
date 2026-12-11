@@ -44,6 +44,54 @@ def test_read_header_is_none_for_a_file_that_is_not_a_session(tmp_path):
     assert pi_sessions.session_file.read_header(path) is None
 
 
+def _user_msg(content):
+    return {"type": "message", "id": "u1", "parentId": None, "timestamp": "t",
+            "message": {"role": "user", "content": content}}
+
+
+def test_read_head_reads_string_and_multipart_user_prompts(tmp_path):
+    str_path = _write(tmp_path / "d" / "1_s1.jsonl", [HEADER, _user_msg("fix the cache")])
+    head = pi_sessions.session_file.read_head(str_path)
+    assert head == pi_sessions.session_file.Head(
+        header=pi_sessions.session_file.Header(id="s1", cwd="/w/a", timestamp="2026-11-17T10:00:00.000Z"),
+        first_prompt="fix the cache")
+
+    parts = [{"type": "text", "text": "part one"},
+             {"type": "image", "source": "x"},
+             {"type": "text", "text": "part two"}]
+    list_path = _write(tmp_path / "d" / "2_s1.jsonl", [HEADER, _user_msg(parts)])
+    assert pi_sessions.session_file.read_head(list_path).first_prompt == "part one part two"
+
+
+def test_read_head_finds_prompt_after_large_system_message(tmp_path):
+    system = {"type": "message", "id": "sys", "parentId": None, "timestamp": "t",
+              "message": {"role": "system", "content": "s" * (300 * 1024)}}
+    path = _write(tmp_path / "d" / "x_s1.jsonl", [HEADER, system, _user_msg("after big system")])
+    assert pi_sessions.session_file.read_head(path).first_prompt == "after big system"
+
+
+def test_read_head_collapses_whitespace_and_truncates_to_prompt_chars(tmp_path):
+    messy = "  hello \n\t  world  " + ("abcd " * 50)
+    path = _write(tmp_path / "d" / "x_s1.jsonl", [HEADER, _user_msg(messy)])
+    got = pi_sessions.session_file.read_head(path).first_prompt
+    assert len(got) <= pi_sessions.session_file.PROMPT_CHARS
+    assert got.endswith("…")
+    assert not got[:-1].endswith(" ")
+    assert got.startswith("hello world abcd")
+
+
+def test_read_head_returns_empty_prompt_when_no_user_message_in_reach(tmp_path):
+    filler = [_msg(i) for i in range(20)]
+    path = _write(tmp_path / "d" / "x_s1.jsonl", [HEADER, *filler, _user_msg("too deep")])
+    assert pi_sessions.session_file.read_head(path).first_prompt == ""
+
+
+def test_read_head_is_none_for_non_session_or_missing_file(tmp_path):
+    bad = _write(tmp_path / "d" / "x.jsonl", [_user_msg("hi")])
+    assert pi_sessions.session_file.read_head(bad) is None
+    assert pi_sessions.session_file.read_head(tmp_path / "missing.jsonl") is None
+
+
 def test_read_tail_takes_the_last_brief_and_its_recorded_name(tmp_path):
     path = _write(tmp_path / "d" / "x_s1.jsonl",
                   [HEADER, _brief(tldr="old", name="A"), _msg(1), _brief(tldr="new", name="B"), _msg(2)])

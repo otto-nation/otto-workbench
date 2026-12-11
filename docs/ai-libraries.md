@@ -9120,20 +9120,23 @@ container). A path nothing exists above returns *path* unchanged.
 
 ### pi_sessions/session_file.py
 
-Reading pi's session files: the header, the tail, every entry, and lookup by id.
+Reading pi's session files: the header, first prompt, tail, every entry, and lookup by id.
 
 A session is ``<root>/<cwd-slug>/<timestamp>_<id>.jsonl``. Its first line is the
 header (``type: session``, ``id``, ``cwd``, ``timestamp``); every other line is
 an entry. ``sessions_root(env)`` is ``$PI_CODING_AGENT_SESSION_DIR`` when set and
 non-empty, else ``~/.pi/agent/sessions``. ``session_files(root)`` lists every
-session file, sorted. ``read_header(path)`` returns a ``Header`` or None.
-``read_tail(path, limit=)`` scans backwards from the end, at most *limit* bytes,
-to the last ``session-brief`` custom entry and returns a ``Tail``: that entry's
-data, and the session name — a ``session_info`` after the brief wins (a cleared
-one is None), else the name the brief recorded; with no brief in reach, the
-latest ``session_info`` seen. ``iter_entries(path)`` yields every entry, skipping
-the header and lines that do not parse. ``find_session(root, key)`` takes an
-absolute path or a session id.
+session file, sorted. ``read_header(path)`` returns a ``Header`` or None;
+``read_head(path)`` opens the file once and returns a ``Head`` (the ``Header``
+plus ``first_prompt``, the first user message's text within the first
+``HEAD_LINES`` entries, whitespace-collapsed and cut to ``PROMPT_CHARS``) or
+None. ``read_tail(path, limit=)`` scans backwards from the end, at most *limit*
+bytes, to the last ``session-brief`` custom entry and returns a ``Tail``: that
+entry's data, and the session name — a ``session_info`` after the brief wins (a
+cleared one is None), else the name the brief recorded; with no brief in reach,
+the latest ``session_info`` seen. ``iter_entries(path)`` yields every entry,
+skipping the header and lines that do not parse. ``find_session(root, key)``
+takes an absolute path or a session id.
 
 ### pr/finish_offer.py
 

@@ -90,7 +90,10 @@ Plans describe *what* and *why* — not implementation details.
 Plans and specs go in the repository's **workspace**, which is not inside any
 checkout. Run `resolve-workspace` for the path — it prints `<container>/workspace`,
 the directory holding the bare `.git` that every worktree is a peer of — and write
-plans to `plans/<slug>.md` and specs to `specs/<slug>.md` under it. Never derive
+plans to `plans/<slug>.md` and specs to `specs/<slug>.md` under it. Prototype mocks
+go there too, as `mocks/<topic>/v<N>/` folders made by `mocks new` (see the `prototype`
+skill); they are the one thing in the workspace that is not a document, and `mocks gc`
+deletes stale rounds. Never derive
 the path yourself; one script owns it and the guards below refuse what disagrees
 with it. Nothing else goes in `<container>/workspace`: PR descriptions, review
 replies, issue bodies, patches and scratch files go under `/tmp/workbench/`
@@ -113,8 +116,8 @@ This is enforced rather than asked for. `claude-edit-guard` under Claude Code an
 the `workspace-guard` extension under Pi both refuse a plan or spec write landing
 inside a worktree — including the `docs/superpowers/specs/` the brainstorming
 skill defaults to, which this rule overrides by the skill's own terms — and refuse
-any write inside `<container>/workspace` outside `plans/<slug>.md` and
-`specs/<slug>.md`.
+any write inside `<container>/workspace` outside `plans/<slug>.md`,
+`specs/<slug>.md` and `mocks/<topic>/v<N>/<file>`.
 
 Every plan and spec is named `<slug>.md` (lowercase kebab-case `a-z0-9` and hyphens;
 no `YYYY-MM-DD-` date prefix and no `-plan`, `-spec` or `-design` suffix, since the

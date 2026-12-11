@@ -7976,10 +7976,13 @@ only, no filesystem. `derive` reads what a document says about itself outside it
 its first heading and its checkbox counts — so a lister shows them without storing a second copy
 that could disagree.
 
+The workspace also holds prototype mocks, `mocks/<topic>/v<N>/...` — whole folders of plain web files,
+not documents, so they carry no frontmatter. `mock_path` judges only where such a file may sit.
+
 Public: `Kind`, `Status`, `DocMeta`, `Problem`, `Parsed`, `Tasks`, `Derived`, `WORKSPACE_DIRNAME`,
-`ARCHIVE_DIRNAME`, `TMP_SCRATCH_DIR`, `ARCHIVABLE`, `FRONTMATTER_DELIMITER`, `NOT_CREATED`,
-`NOT_APPLICABLE`, `parse`, `check_name`, `normalize_name`, `kind_of`, `is_archived`,
-`in_workspace`, `derive`, `lacks_frontmatter`.
+`ARCHIVE_DIRNAME`, `MOCKS_DIRNAME`, `TMP_SCRATCH_DIR`, `ARCHIVABLE`, `FRONTMATTER_DELIMITER`,
+`NOT_CREATED`, `NOT_APPLICABLE`, `parse`, `check_name`, `normalize_name`, `kind_of`, `is_archived`,
+`in_workspace`, `in_mocks`, `is_slug`, `mock_path`, `round_number`, `derive`, `lacks_frontmatter`.
 
 ### fix/baseline.py
 
@@ -9864,6 +9867,42 @@ finished work does not crowd out live work. It still counts when documents are l
 spec has been archived has a spec that exists, and an archived plan still names its spec's
 `linked_plans`.
 
+### workspace/mock_serve.py
+
+Show a mock round: open it in a local browser, or serve it on the host's tailnet address.
+
+`has_browser(platform, env, which)` decides which: a desktop with a way to open a page has one, and a
+session reached over SSH or on a host with no display does not. Without a browser, `tailnet_endpoint`
+asks the local `tailscale` for this host's tailnet IPv4 address and MagicDNS name, and `serve` runs a
+static server on that address alone — never on all interfaces, and never through `tailscale serve`,
+which takes over the host's HTTPS listener. The server has no authentication: reaching it takes a
+device on the same tailnet, and the tailnet's access rules decide which devices those are. It stops
+after a time limit, so a forgotten one does not stay up.
+
+A host with no tailnet address is an error, not a reason to bind somewhere wider.
+
+Public: `Endpoint`, `TailnetError`, `has_browser`, `tailnet_endpoint`, `serve`.
+
+### workspace/mocks.py
+
+Prototype mocks in a repository's workspace: rounds, the grounding contract, and garbage collection.
+
+A mock is a folder of plain web files at `<workspace>/mocks/<topic>/v<N>/`. Each round is a whole
+prototype; a new round starts as a copy of the last one and earlier rounds are never overwritten
+(`new_round`). The workspace sits at the repository's container, outside every checkout, so mocks
+never reach a pull request and `gc` can delete a stale round without touching any branch.
+
+A round is *grounded*: `grounding.md` lists what the mock copied from the real product (styling
+tokens, components, data shapes, the capabilities a control relies on) and what it proposes that
+the product does not have today. `grounding_problem` is what `mocks serve` checks before showing a
+round, so a mock cannot reach a reviewer without saying which of its parts are real.
+
+`stale(workspace, age_days, now)` names the rounds nothing has written to for that long and
+`remove` deletes them, refusing any path that is not a round directory inside the mocks root.
+
+Public: `GROUNDING_FILE`, `GROUNDING_TEMPLATE`, `INDEX_FILE`, `Round`, `workspace_of`, `rounds`,
+`new_round`, `resolve_round`, `grounding_problem`, `stale`, `remove`.
+
 ### workspace/origin.py
 
 Which GitHub repository a bare-repo container's `origin` names, without asking GitHub.
@@ -10204,6 +10243,30 @@ No ``output_schema`` is declared. A declared one makes the server treat a call
 that prints no JSON object as a contract breach, and most subcommands print
 prose unless asked for ``--schema-version``.
 
+### cli/mocks.py
+
+``mocks`` — prototype mocks in a repository's workspace, behind one command.
+
+```
+mocks new | list | serve | gc [flags]
+```
+
+A mock is a working prototype of a screen, flow or service, kept as plain web files at
+`<workspace>/mocks/<topic>/v<N>/` — the workspace `resolve-workspace` prints, outside every
+checkout, so a mock never reaches a pull request and can be deleted without touching a branch.
+`mocks <command> --help` prints that command's flags.
+
+- `new TOPIC` makes the next round: a copy of the last one, or an empty folder holding the
+  `grounding.md` template for a topic's first round. It prints the path.
+- `list` names every round, newest touch last.
+- `serve TOPIC [vN]` shows a round: opened in a local browser, or — on a host with none — served
+  on the host's tailnet address (`workspace.mock_serve`). It refuses a round whose `grounding.md`
+  does not say what the mock copied from the product and what it proposes.
+- `gc` deletes rounds nothing has written to for `--age` days. A dry run until `--apply`.
+
+Exit codes: 0 done; 1 failed (no workspace, no such round); 2 usage error; 4 refused (a round with
+no grounding); 69 no tailnet address to serve on.
+
 ### cli/needs.py
 
 What a `pr` subcommand needs of dispatch before its handler runs.
@@ -10373,8 +10436,9 @@ plans check --workspace DIR --path FILE < content
 Reads the content a Write is about to put at FILE from stdin. Every path inside `DIR` is
 checked (`core.workspace_docs.in_workspace`): a `.md` directly inside `DIR/plans`, `DIR/specs`
 or their `archive/` (`core.workspace_docs.kind_of`) must have a valid `<slug>.md` filename and
-valid frontmatter; any other path inside `DIR` (PR bodies, comment replies, scratch files) is
-refused and directed to `/tmp/workbench/`. Anything outside `DIR` is none of this command's
+valid frontmatter; a path inside `DIR/mocks` must be `<topic>/v<N>/<file>` and its content is not
+judged (prototype mocks are plain web files); any other path inside `DIR` (PR bodies, comment
+replies, scratch files) is refused and directed to `/tmp/workbench/`. Anything outside `DIR` is none of this command's
 business and passes. Both write guards call it with the workspace `resolve-workspace` printed,
 so neither restates the contract.
 

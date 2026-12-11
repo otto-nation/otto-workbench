@@ -139,6 +139,18 @@ _pi_guard() {
   run -0 _claude_guard Write "$CONTAINER/feat/x/workspace/notes.md" "$NO_FRONTMATTER"
 }
 
+@test "both guards accept a mock file at mocks/<topic>/v<N>/ and refuse one anywhere else under mocks/" {
+  run -0 _claude_guard Write "$CONTAINER/workspace/mocks/loan-screen/v1/index.html" "$NO_FRONTMATTER"
+  run -0 _pi_guard "$CONTAINER/workspace/mocks/loan-screen/v1/index.html" "$NO_FRONTMATTER"
+  run -0 _pi_guard "$CONTAINER/workspace/mocks/loan-screen/v2/css/app.css" "a { color: red }"
+
+  run -2 _claude_guard Write "$CONTAINER/workspace/mocks/loan-screen/index.html" "$NO_FRONTMATTER"
+  [[ "$output" == *"mocks new"* ]]
+  run -2 _pi_guard "$CONTAINER/workspace/mocks/loan-screen/index.html" "$NO_FRONTMATTER"
+  [[ "$output" == *"mocks new"* ]]
+  run -2 _pi_guard "$CONTAINER/workspace/mocks/Loan_Screen/v1/index.html" "$NO_FRONTMATTER"
+}
+
 # ─── Content and path shapes both halves must read alike ────────────────────
 
 @test "both guards accept a BOM-prefixed and a CRLF plan" {

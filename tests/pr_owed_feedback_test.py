@@ -358,7 +358,8 @@ def test_comments_need_keeps_seen_review_body_owed_when_summary_deferred():
         fix=FixRecord(items=[ItemOutcome(id="rb-1-0", outcome=FixOutcome.FIXED)]),
         summary_deferred=True,
     )
-    owed = pr.owed_feedback.comments_need(_node(reviews=[_review(1)]), "me", state)
+    owed = pr.owed_feedback.comments_need(
+        _node(reviews=[_review(1)]), "me", state, require_published=True)
     assert owed == OwedFeedback(review_bodies=1)
 
 
@@ -377,7 +378,8 @@ def test_comments_need_keeps_seen_review_body_owed_when_item_needs_human():
         ]),
         summary_deferred=False,
     )
-    owed = pr.owed_feedback.comments_need(_node(reviews=[_review(1)]), "me", state)
+    owed = pr.owed_feedback.comments_need(
+        _node(reviews=[_review(1)]), "me", state, require_published=True)
     assert owed == OwedFeedback(review_bodies=1)
 
 
@@ -391,7 +393,8 @@ def test_comments_need_keeps_seen_issue_comment_owed_when_item_unsettled():
     state.fix = FixSummary(
         fix=FixRecord(items=[ItemOutcome(id="ic-21-0", outcome=FixOutcome.DECLINED)]),
     )
-    owed = pr.owed_feedback.comments_need(_node(comments=[_comment(21)]), "me", state)
+    owed = pr.owed_feedback.comments_need(
+        _node(comments=[_comment(21)]), "me", state, require_published=True)
     assert owed == OwedFeedback(issue_comments=1)
 
 
@@ -407,7 +410,8 @@ def test_comments_need_clears_seen_review_body_once_items_settled_and_published(
         fix=FixRecord(items=[ItemOutcome(id="rb-1-0", outcome=FixOutcome.FIXED)]),
         summary_deferred=False,
     )
-    owed = pr.owed_feedback.comments_need(_node(reviews=[_review(1)]), "me", state)
+    owed = pr.owed_feedback.comments_need(
+        _node(reviews=[_review(1)]), "me", state, require_published=True)
     assert owed == OwedFeedback()
 
 
@@ -423,7 +427,66 @@ def test_comments_need_keeps_settled_thread_owed_while_replies_pending():
         replies_pending=True,
     )
     thread = _thread("T1", [_tcomment("rev", created="2026-01-01T00:00:00Z")])
-    owed = pr.owed_feedback.comments_need(_node(threads=[thread]), "me", state)
+    owed = pr.owed_feedback.comments_need(
+        _node(threads=[thread]), "me", state, require_published=True)
     assert owed == OwedFeedback(threads=1)
 
 
+def test_comments_need_default_ignores_pending_closeout_and_unsettled_items():
+    import pr.state
+    from pr.comments_fix import FixSummary
+    from pr.fix import FixOutcome, FixRecord, ItemOutcome
+    thread = _thread("T1", [_tcomment("rev", created="2026-01-01T00:00:00Z")])
+    pending = pr.state.new_state("o/a", "b", None, "h", "/repos/a")
+    pending.fix = FixSummary(
+        fix=FixRecord(items=[ItemOutcome(
+            id="T1", outcome=FixOutcome.FIXED, decided_at="2026-03-01T12:00:00Z",
+        )]),
+        replies_pending=True,
+    )
+    assert pr.owed_feedback.comments_need(
+        _node(threads=[thread]), "me", pending) == OwedFeedback()
+    deferred = pr.state.new_state("o/a", "b", None, "h", "/repos/a")
+    deferred.comments = CommentsSummary(
+        seen_review_body_comments={1: ""}, updated_at="2026-01-01T00:00:00Z")
+    deferred.fix = FixSummary(
+        fix=FixRecord(items=[ItemOutcome(id="rb-1-0", outcome=FixOutcome.FIXED)]),
+        summary_deferred=True,
+    )
+    assert pr.owed_feedback.comments_need(
+        _node(reviews=[_review(1)]), "me", deferred) == OwedFeedback()
+    unsettled = pr.state.new_state("o/a", "b", None, "h", "/repos/a")
+    unsettled.comments = CommentsSummary(
+        seen_issue_comments={21: ""}, updated_at="2026-01-01T00:00:00Z")
+    unsettled.fix = FixSummary(
+        fix=FixRecord(items=[ItemOutcome(id="ic-21-0", outcome=FixOutcome.DECLINED)]),
+    )
+    assert pr.owed_feedback.comments_need(
+        _node(comments=[_comment(21)]), "me", unsettled) == OwedFeedback()
+
+
+def test_comments_need_clears_seen_comment_when_settled_elsewhere_or_skipped():
+    import pr.state
+    from pr.comments_fix import FixSummary
+    from pr.fix import FixOutcome, FixRecord, ItemOutcome
+    for outcome in (FixOutcome.SETTLED_ELSEWHERE, FixOutcome.SKIPPED):
+        review_state = pr.state.new_state("o/a", "b", None, "h", "/repos/a")
+        review_state.comments = CommentsSummary(
+            seen_review_body_comments={1: ""}, updated_at="2026-01-01T00:00:00Z")
+        review_state.fix = FixSummary(
+            fix=FixRecord(items=[ItemOutcome(id="rb-1-0", outcome=outcome)]),
+            summary_deferred=False,
+        )
+        assert pr.owed_feedback.comments_need(
+            _node(reviews=[_review(1)]), "me", review_state,
+            require_published=True) == OwedFeedback()
+        comment_state = pr.state.new_state("o/a", "b", None, "h", "/repos/a")
+        comment_state.comments = CommentsSummary(
+            seen_issue_comments={21: ""}, updated_at="2026-01-01T00:00:00Z")
+        comment_state.fix = FixSummary(
+            fix=FixRecord(items=[ItemOutcome(id="ic-21-0", outcome=outcome)]),
+            summary_deferred=False,
+        )
+        assert pr.owed_feedback.comments_need(
+            _node(comments=[_comment(21)]), "me", comment_state,
+            require_published=True) == OwedFeedback()

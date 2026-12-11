@@ -52,12 +52,17 @@ def test_list_json_prints_schema_window_and_sessions(tmp_path, monkeypatch, caps
 
 def test_list_defaults_to_nine_days_and_all_adds_unbriefed(tmp_path, monkeypatch, capsys):
     _env(tmp_path, monkeypatch)
-    _session(tmp_path, sid="bare", entries=())
+    user = {"type": "message", "message": {"role": "user", "content": "check the cache"}}
+    _session(tmp_path, sid="bare", entries=(user,))
     assert cli.pi_sessions.main(["list", "--json"]) == 0
     doc = json.loads(capsys.readouterr().out)
     assert (doc["since_days"], doc["sessions"]) == (9, [])
     assert cli.pi_sessions.main(["list", "--json", "--all"]) == 0
-    assert [s["id"] for s in json.loads(capsys.readouterr().out)["sessions"]] == ["bare"]
+    listed = json.loads(capsys.readouterr().out)["sessions"]
+    assert [(s["id"], s["first_prompt"]) for s in listed] == [("bare", "check the cache")]
+    assert cli.pi_sessions.main(["show", "bare", "--json"]) == 0
+    shown = json.loads(capsys.readouterr().out)
+    assert (shown["id"], shown["first_prompt"]) == ("bare", "check the cache")
 
 
 def test_show_unknown_id_exits_1(tmp_path, monkeypatch, capsys):

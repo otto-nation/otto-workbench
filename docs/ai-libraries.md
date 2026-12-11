@@ -9081,8 +9081,8 @@ any older session that is live (*live*, keyed by session file, from
 ``pi_sessions.live.running``) or named by a person (a name other than the auto
 title its last brief recorded), newest first. ``show(root, key, live=)``
 is one session by id or path, whatever its age. A ``SessionRow`` carries the
-header, the tail's name and brief (``title_set``, ``tldr``, ``worktrees``,
-``prs``, ``spend``) and the ``Live`` facts; ``to_json()`` is the row
+header, ``first_prompt``, the tail's name and brief (``title_set``, ``tldr``,
+``worktrees``, ``prs``, ``spend``) and the ``Live`` facts; ``to_json()`` is the row
 ``pi-sessions list --json`` prints. ``harness`` says which tool owns the session
 (``pi`` or ``claude``). ``list_claude(root, now=, since_days=, live=, include_all=)``
 and ``show_claude(root, key, live=)`` are the same two reads over Claude Code's

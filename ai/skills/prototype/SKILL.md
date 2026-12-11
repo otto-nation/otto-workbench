@@ -116,8 +116,12 @@ checkout. The write guards accept a file only at that shape; make the folder wit
 
 - When the prototype belongs to a plan or spec, add `prototypes: <topic>` to that document's frontmatter
   so the design and its prototype find each other (`plans list --json` reports it).
-- `prototype list` names every round. `prototype gc` lists rounds nothing has written to for 30
-  days, and `prototype gc --apply` deletes them.
+- `prototype list` names every round. The maintenance cycle runs `prototype gc` for you: it
+  deletes a prototype once every plan or spec naming it in `prototypes:` has shipped (and a week
+  has passed), never one a live document names, and never one no document names. A prototype
+  nothing names is warned about after 30 days, so link it from its plan or spec; the explicit
+  `prototype gc --age 30 --apply` deletes unreferenced ones on request. `prototype gc` is a dry
+  run until `--apply`.
 
 ## Showing a prototype
 

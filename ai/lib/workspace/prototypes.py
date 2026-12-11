@@ -10,11 +10,10 @@ tokens, components, data shapes, the capabilities a control relies on) and what 
 the product does not have today. `grounding_problem` is what `prototype serve` checks before showing a
 round, so a prototype cannot reach a reviewer without saying which of its parts are real.
 
-`stale(workspace, age_days, now)` names the rounds nothing has written to for that long and
-`remove` deletes them, refusing any path that is not a round directory inside the prototypes root.
+`remove` deletes rounds, refusing any path that is not a round directory inside the prototypes root.
 
 Public: `GROUNDING_FILE`, `GROUNDING_TEMPLATE`, `INDEX_FILE`, `Round`, `workspace_of`, `rounds`,
-`new_round`, `resolve_round`, `grounding_problem`, `stale`, `remove`.
+`new_round`, `resolve_round`, `grounding_problem`, `remove`.
 """
 
 # doc-group: platform
@@ -184,12 +183,6 @@ def grounding_problem(round_dir: Path) -> str | None:
     if UNFILLED in text:
         return f"{path} still has the {UNFILLED} placeholders: say where each part of the prototype came from"
     return None
-
-
-def stale(workspace_dir: Path, age_days: float, now: float) -> list[Round]:
-    """The rounds nothing under them has been written to for *age_days* as of *now* (epoch seconds)."""
-    cutoff = now - age_days * 86400
-    return [r for r in rounds(workspace_dir) if r.touched < cutoff]
 
 
 def remove(workspace_dir: Path, victims: list[Round]) -> None:

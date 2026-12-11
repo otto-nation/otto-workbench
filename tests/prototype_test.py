@@ -1,4 +1,4 @@
-"""Tests for prototypes: the workspace contract, rounds, grounding, gc and serving
+"""Tests for prototypes: the workspace contract, rounds, grounding, removal and serving
 (ai/lib/workspace/prototypes.py, ai/lib/workspace/prototype_serve.py, ai/lib/cli/prototype.py)."""
 
 from __future__ import annotations
@@ -8,7 +8,6 @@ import socket
 import subprocess
 import sys
 import threading
-import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -30,7 +29,6 @@ import workspace.prototype_serve  # noqa: E402
 import workspace.prototypes  # noqa: E402
 
 WS = "/repo/workspace"
-DAY = 86400
 
 
 @pytest.fixture(scope="module")
@@ -177,45 +175,7 @@ def test_serve_refuses_an_ungrounded_round_before_binding_anything(container):
     assert "placeholders" in done.stderr
 
 
-# ── gc ────────────────────────────────────────────────────────────────────
-
-
-def _age(path: Path, days: float) -> None:
-    then = time.time() - days * DAY
-    for base, dirs, files in os.walk(path):
-        for name in (*dirs, *files):
-            os.utime(os.path.join(base, name), (then, then))
-    os.utime(path, (then, then))
-
-
-def test_stale_names_only_rounds_untouched_for_the_age(container):
-    ws = container / "workspace"
-    old = workspace.prototypes.new_round(ws, "old")
-    new = workspace.prototypes.new_round(ws, "new")
-    _age(old, 40)
-    assert [r.path for r in workspace.prototypes.stale(ws, 30, time.time())] == [old]
-    assert new.exists()
-
-
-def test_a_recent_write_deep_in_a_round_keeps_it(container):
-    ws = container / "workspace"
-    old = workspace.prototypes.new_round(ws, "t")
-    (old / "css").mkdir()
-    (old / "css" / "app.css").write_text("x")
-    _age(old, 40)
-    (old / "css" / "app.css").write_text("edited")
-    assert workspace.prototypes.stale(ws, 30, time.time()) == []
-
-
-def test_gc_is_a_dry_run_until_apply(container):
-    ws = container / "workspace"
-    old = workspace.prototypes.new_round(ws, "t")
-    _age(old, 40)
-    dry = run_prototype(container, "gc")
-    assert dry.returncode == 0 and "would delete" in dry.stdout and old.exists()
-    done = run_prototype(container, "gc", "--apply")
-    assert done.returncode == 0 and not old.exists()
-    assert not (ws / "prototypes" / "t").exists()
+# ── removal guard ─────────────────────────────────────────────────────────
 
 
 def test_remove_refuses_a_path_that_is_not_a_round_inside_the_prototypes_root(container, tmp_path):
@@ -366,28 +326,6 @@ def test_serve_refuses_symlinks_outside_the_round(container, tmp_path):
         proc.wait()
 
 
-def test_gc_apply_continues_past_a_failed_deletion_and_exits_nonzero(container, monkeypatch, capsys):
-    ws = container / "workspace"
-    first = workspace.prototypes.new_round(ws, "a")
-    second = workspace.prototypes.new_round(ws, "b")
-    _age(first, 40)
-    _age(second, 40)
-    real = workspace.prototypes.remove
-
-    def flaky(w, victims):
-        if victims[0].topic == "a":
-            raise OSError("boom")
-        real(w, victims)
-
-    monkeypatch.setattr(workspace.prototypes, "remove", flaky)
-    code = cli.prototype.main(["gc", "--apply", "--repo-dir", str(container / "main")])
-    out = capsys.readouterr()
-    assert code == 1
-    assert "boom" in out.err
-    assert first.exists() and not second.exists()
-    assert "1 deleted" in out.out
-
-
 def test_new_round_cleans_up_partial_directory_when_population_fails(container, monkeypatch):
     ws = container / "workspace"
     workspace.prototypes.new_round(ws, "t")
@@ -417,12 +355,3 @@ def test_rounds_and_remove_reject_symlinked_topic_directories(container, tmp_pat
     bad = workspace.prototypes.Round("Bad_Topic", 1, ws / "prototypes" / "Bad_Topic" / "v1", 0.0)
     with pytest.raises(ValueError):
         workspace.prototypes.remove(ws, [bad])
-
-
-def test_new_round_copied_from_an_old_round_is_not_stale(container):
-    ws = container / "workspace"
-    old = workspace.prototypes.new_round(ws, "t")
-    _age(old, 40)
-    new = workspace.prototypes.new_round(ws, "t")
-    assert [r.path for r in workspace.prototypes.stale(ws, 30, time.time())] == [old]
-    assert new.exists()

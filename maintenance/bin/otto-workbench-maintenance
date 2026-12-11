@@ -147,6 +147,13 @@ log "Repo maintenance: ${maintain_result:-failed}"
 plans_result="$("$MAIN_WORKTREE/maintenance/bin/sync-plans")" || plans_result="failed"
 [[ -z "$plans_result" ]] || log "Plan sync: $plans_result"
 
+# After the plan sync: a prototype is deleted only once every plan and spec naming it has
+# shipped, so it decides on the statuses `plans sync` just wrote. Before the worktree sweep,
+# for the same reason sync-plans is: the sweep can remove the only registered worktree of a
+# repo. A machine without the `prototype` command prints nothing here, which is a skip.
+prototypes_result="$("$MAIN_WORKTREE/maintenance/bin/sweep-prototypes")" || prototypes_result="failed"
+[[ -z "$prototypes_result" ]] || log "Prototype sweep: $prototypes_result"
+
 log "Sweeping merged worktrees in every registered repo"
 sweep_result="$("$MAIN_WORKTREE/maintenance/bin/sweep-worktrees")" || sweep_result=""
 log "Worktree sweep: ${sweep_result:-failed}"

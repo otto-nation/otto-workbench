@@ -6,9 +6,14 @@ One builder: `build` is the whole report.
 |---|---|
 | `run` | `id`, `status`, `active` (an indexed job is RUNNING in otto-queue, not a driver lock), `exit_hint`, `hint`, `pending_requests` (requests waiting in its inbox), `failed_requests` (`name` and `error` of each request a drain rejected) |
 | `counts` | items by status |
-| `items` | non-terminal items only: worktree, branch, `remote_sha`, `pre_rebase_head`, `stacked_on`, `base_ref`, step statuses, `wait_reason` |
+| `items` | non-terminal items only: worktree, branch, `remote_sha`, `pre_rebase_head`, `stacked_on`, `base_ref`, step statuses, `wait_reason`; `pr batch status` adds `stages` |
 | `github` | `pr batch status` only: what GitHub says about the run's repos now (see `batch.live`) |
 | `sessions` | `pr batch report` only: per-PR findings and session commands (`batch.session_report`) |
+
+`items[].stages` is `{step: {name, index, total}}`, the stage each *running* step is in
+(`batch.step_stages`). It is optional and additive, so `schema_version` does not move:
+a consumer that does not know it ignores it, a step with no open stage has no entry, and
+a run whose trail was pruned has none. The `pr` side ships first.
 
 `exit_hint` is what `run`/`--continue` exit with for the run as it stands: 0 once
 it is `done` or `cancelled`, 1 when it stopped without settling (interrupted —
@@ -21,12 +26,13 @@ continued, and null while an indexed job is RUNNING.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 import batch.live
 from batch.model import Item, ItemStatus, Run, RunStatus
 from batch.store import FailedRequest
 import core.exit_codes
+from core.stages import OpenStage
 
 SCHEMA_VERSION = 2
 EXIT_OK = core.exit_codes.ExitCode.OK
@@ -73,24 +79,30 @@ def _hint(run: Run, active: bool, github: dict | None = None,
     return f"the run is {run.status.value}; nothing is left to answer"
 
 
-def _item_view(item: Item) -> dict:
-    return {"pr": item.key, "status": item.status.value, "worktree": item.worktree,
+def _item_view(item: Item, stages: Mapping[str, Mapping[str, OpenStage]] | None = None) -> dict:
+    view = {"pr": item.key, "status": item.status.value, "worktree": item.worktree,
             "branch": item.branch, "remote_sha": item.remote_sha,
             "pre_rebase_head": item.pre_rebase_head, "stacked_on": item.stacked_on,
             "base_ref": item.base_ref, "wait_reason": item.wait_reason,
             "steps": {r.step.value: r.status.value for r in item.steps}}
+    if stages is not None and stages.get(item.key):
+        view["stages"] = {step: found.to_dict() for step, found in stages[item.key].items()}
+    return view
 
 
 def build(run: Run, *, active: bool,
           pending_requests: int = 0,
           failed_requests: Sequence[FailedRequest] = (),
           github: dict | None = None,
-          sessions: list | None = None) -> dict:
+          sessions: list | None = None,
+          stages: Mapping[str, Mapping[str, OpenStage]] | None = None) -> dict:
     """The whole report. *active* is whether an indexed job is RUNNING, not a driver.
 
     *github* is the `batch.live` section; None leaves the key out, which is
     what a `run_summary` event carries.
     *sessions* is the per-PR session list; None leaves the key out.
+    *stages* is item key -> step -> open stage (`batch.step_stages.current`);
+    None, or an item with no entry, leaves `stages` out of that item.
 
     *pending_requests* is how many requests wait in the run's inbox, and
     *failed_requests* lists the ones a drain rejected. Both are reported under
@@ -105,7 +117,7 @@ def build(run: Run, *, active: bool,
                 "failed_requests": [{"name": f.name, "error": f.error}
                                     for f in failed_requests]},
         "counts": {"items": dict(Counter(i.status.value for i in run.items))},
-        "items": [_item_view(i) for i in run.items if not i.terminal],
+        "items": [_item_view(i, stages) for i in run.items if not i.terminal],
     }
     if github is not None:
         report["github"] = github

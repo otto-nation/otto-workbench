@@ -24,7 +24,8 @@ while ``--invocation`` still addresses one process on its own.
 
 Every event also carries ``origin``: the pid, the parent pid, the parent's
 program name, the terminal (``""`` when there is none), the harness the run
-started under, and the run's own command line, bounded at
+started under, the otto-queue entry it runs under (``queue_entry``, an integer,
+when the worker exported one), and the run's own command line, bounded at
 ``ORIGIN_COMMAND_LIMIT``. It is read once per process in ``Trail.start`` and
 copied onto each record, because a launcher can only be named while it is still
 alive — a fix pass that wrote into an actively edited worktree could not be
@@ -131,6 +132,11 @@ _ROOT_FORMAT = re.compile(r"[0-9a-f]{1,32}\Z")
 # some entry points as an argument. Enough to read the subcommand and its
 # flags; a reader needing the rest has the pid to correlate on.
 ORIGIN_COMMAND_LIMIT = 300
+
+# The otto-queue entry a process runs under, exported by the worker to the job
+# and inherited by every process in its tree. core cannot import otto_queue, so
+# the name is restated here; `trail_queue_entry_test` fails if the two drift.
+QUEUE_ENTRY_ENV = "OTTO_QUEUE_ENTRY"
 
 # How the parent is named. `comm=` rather than `args=`: a parent's own argv can
 # carry an agent prompt, and the question this answers is which program spawned
@@ -337,6 +343,10 @@ def process_origin() -> dict:
     harness = _harness()
     if harness:
         origin["harness"] = harness
+    # Only a well-formed id: a stray export must not put a non-integer on the wire.
+    entry = os.environ.get(QUEUE_ENTRY_ENV, "")
+    if entry.isascii() and entry.isdigit():
+        origin["queue_entry"] = int(entry)
     if sys.argv:
         origin["command"] = " ".join(sys.argv)[:ORIGIN_COMMAND_LIMIT]
     return origin

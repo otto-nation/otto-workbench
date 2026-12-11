@@ -26,13 +26,14 @@ export would be a mapping.
 from __future__ import annotations
 
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from enum import StrEnum
 
 import core.log
 import core.suite_watch
-from core.trail import NS_PER_MS, Trail, tspan
+from core.trail import NS_PER_MS, EventType, Trail, tspan
 
 # The key a stage's index and total ride under in a span's `data`.
 STAGE_KEY = "stage"
@@ -86,6 +87,55 @@ def stage(
         raise
     elapsed_ms = (time.monotonic_ns() - start_ns) // NS_PER_MS
     core.log.ok(stage_line(label, index, total, StageState.DONE, elapsed_ms))
+
+
+@dataclass(frozen=True)
+class OpenStage:
+    """A stage that has started and not ended."""
+
+    name: str
+    index: int
+    total: int
+
+    def to_dict(self) -> dict:
+        return {"name": self.name, "index": self.index, "total": self.total}
+
+
+def _stage_event(event: dict) -> tuple[bool, tuple, OpenStage] | None:
+    """(is an end, pairing key, the stage) for a stage span event; None for any other."""
+    info = (event.get("data") or {}).get(STAGE_KEY)
+    kind = event.get("event_type")
+    if not isinstance(info, dict) or kind not in (EventType.SPAN_START, EventType.SPAN_END):
+        return None
+    name = event.get("span") or event.get("action", "")
+    found = OpenStage(name, info.get("index", 0), info.get("total", 0))
+    key = (event.get("invocation"), name, found.index, found.total)
+    return kind == EventType.SPAN_END, key, found
+
+
+def open_stage(events: Iterable[dict]) -> OpenStage | None:
+    """The most recently started stage in *events* that has no end yet.
+
+    *events* are trail events in the order they were written. A stage's end
+    closes the latest open start of the same invocation, name and position, so
+    a repeated label never closes a different stage; a stage whose process died
+    leaves its start open, which is why the caller picks the events of the run
+    it is asking about rather than trusting the whole trail.
+    """
+    still_open: list[tuple[tuple, OpenStage]] = []
+    for event in events:
+        parsed = _stage_event(event)
+        if parsed is None:
+            continue
+        ended, key, found = parsed
+        if not ended:
+            still_open.append((key, found))
+            continue
+        match = next((i for i in range(len(still_open) - 1, -1, -1)
+                      if still_open[i][0] == key), None)
+        if match is not None:
+            del still_open[match]
+    return still_open[-1][1] if still_open else None
 
 
 class Stages:

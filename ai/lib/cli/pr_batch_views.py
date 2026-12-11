@@ -15,9 +15,11 @@ from pathlib import Path
 import batch.live
 import batch.plan
 import batch.publish
+import batch.queue_entries
 import batch.report
 import batch.report_md
 import batch.session_report
+import batch.step_stages
 import batch.store
 import cli.pr_batch_common
 import core.report
@@ -36,12 +38,12 @@ def offline(p: argparse.ArgumentParser) -> None:
 
 
 def report(run: Run, active: bool, github: dict | None = None,
-           sessions: list | None = None) -> dict:
+           sessions: list | None = None, stages: dict | None = None) -> dict:
     """The whole report for *run*, with what its inbox still holds and what it rejected."""
     return batch.report.build(run, active=active,
                               pending_requests=batch.store.pending_requests(run.id),
                               failed_requests=batch.store.failed_requests(run.id),
-                              github=github, sessions=sessions)
+                              github=github, sessions=sessions, stages=stages)
 
 
 def run_list() -> dict:
@@ -85,8 +87,16 @@ def cmd_status(args) -> int:
                                "run_dir": str(batch.store.run_dir(run.id)),
                                "run": core.serde.to_dict(run)})
         return EXIT_OK
-    core.report.emit_json(report(run, active, _github(run, args.offline)))
+    core.report.emit_json(report(run, active, _github(run, args.offline),
+                                 stages=_stages(run)))
     return EXIT_OK
+
+
+def _stages(run: Run) -> dict:
+    """The stage each running step is in: the queue says which are running, the trail says where."""
+    entries = [job.entry_id for item in run.items for job in item.jobs]
+    states = batch.queue_entries.QueueEntries().states(entries) if entries else {}
+    return batch.step_stages.current(run, states)
 
 
 def _github(run: Run, offline: bool) -> dict:

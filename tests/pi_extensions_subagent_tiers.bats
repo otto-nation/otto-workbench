@@ -207,7 +207,7 @@ _seed_router_tiers() {
   run node --input-type=module -e '
     const { wire: register } = await import(process.argv[1]);
     const handlers = {};
-    register({ registerVirtualModel() {}, on(event, fn) { handlers[event] = fn; } });
+    register({ registerVirtualModel() {}, registerCommand() {}, on(event, fn) { handlers[event] = fn; } });
     const event = {
       messageType: "user",
       prompt: "review the plan",
@@ -230,7 +230,7 @@ _seed_router_tiers() {
   run node --input-type=module -e '
     const { wire: register } = await import(process.argv[1]);
     const handlers = {};
-    register({ registerVirtualModel() {}, on(event, fn) { handlers[event] = fn; } });
+    register({ registerVirtualModel() {}, registerCommand() {}, on(event, fn) { handlers[event] = fn; } });
     await handlers.before_agent_start({
       messageType: "user",
       prompt: "use opus for the plan review",

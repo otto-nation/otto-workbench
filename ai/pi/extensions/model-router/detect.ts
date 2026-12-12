@@ -14,6 +14,19 @@ export {
   type AssistantModelRef,
   type Vendor,
 } from "./vendor.ts";
+export {
+  HANDOFF_STASH_KEY,
+  buildHandoffSystemPrompt,
+  buildHandoffUserPrompt,
+  clearHandoffTarget,
+  consumeHandoffTarget,
+  getHandoffMessages,
+  parseHandoffArgs,
+  resolveHandoffTarget,
+  stashHandoffTarget,
+  type HandoffStash,
+  type ResolvedHandoffTarget,
+} from "./handoff.ts";
 export { UnresolvedModelError, type ModelRef } from "./latest.ts";
 export { formatSpend, spendFromEntries } from "../_shared/spend.ts";
 export { loadPartialTiers, loadTiers, parseTiers, type TierRef, type Tiers } from "../_shared/tiers.ts";

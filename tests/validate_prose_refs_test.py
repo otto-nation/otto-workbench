@@ -268,3 +268,7 @@ def test_a_skill_heading_follows_the_heading_boundary_rule(tmp_path, tools, name
     assert _reasons(
         tmp_path, "`demo/SKILL.md` § Pushing the PR\n", tools, names,
         headings) == ["`demo/SKILL.md` § Pushing the PR: no such heading"]
+
+
+def test_pi_extension_registered_slash_command_resolves(tmp_path, tools, names):
+    assert _reasons(tmp_path, "run `/handoff standard` to cross vendors\n", tools, names) == []

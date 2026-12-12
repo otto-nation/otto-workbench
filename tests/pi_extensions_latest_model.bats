@@ -423,7 +423,7 @@ _fire_tool_call() {
   node --input-type=module -e '
     const { wire: register } = await import(process.argv[1]);
     const handlers = {};
-    register({ registerVirtualModel() {}, on(event, fn) { handlers[event] = fn; } });
+    register({ registerVirtualModel() {}, registerCommand() {}, on(event, fn) { handlers[event] = fn; } });
     await handlers.before_agent_start({ messageType: "user", prompt: process.argv[3], systemPromptOptions: {} });
     const models = JSON.parse(process.argv[4]);
     const ctx = { modelRegistry: { getAvailable: () => models } };

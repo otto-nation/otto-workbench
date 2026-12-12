@@ -10,16 +10,25 @@ import {
   type TierRef,
   type Tiers,
   UnresolvedModelError,
+  buildHandoffSystemPrompt,
+  buildHandoffUserPrompt,
+  clearHandoffTarget,
+  consumeHandoffTarget,
   decide,
   formatSpend,
+  getHandoffMessages,
   isAutoModel,
+  latestSuccessfulAssistant,
   loadPartialTiers,
   loadTiers,
   mutatingBashTest,
+  parseHandoffArgs,
   planFileTest,
+  resolveHandoffTarget,
   rewriteSubagentInput,
   sessionVendor,
   spendFromEntries,
+  stashHandoffTarget,
   stripVendorGuidelines,
   subagentTierGuidelines,
   vendorOf,
@@ -32,11 +41,20 @@ import { injectThoughtSignatures } from "./thought.ts";
  * imports.
  */
 
+export interface HandoffLoader {
+  signal: AbortSignal;
+  onAbort?: () => void;
+}
+
 export interface ModelRouterDeps {
   loadTiers: () => Tiers;
   loadPartialTiers: () => ReturnType<typeof loadPartialTiers>;
   planFileTest: (cwd: string) => (path: string) => boolean;
   mutatingBashTest: (isPlan: (path: string) => boolean) => (command: string) => boolean;
+  convertToLlm: (messages: readonly unknown[]) => unknown[];
+  serializeConversation: (messages: readonly unknown[]) => string;
+  newLoader: (tui: unknown, theme: unknown, message: string) => HandoffLoader;
+  uuid: () => string;
 }
 
 const DEFAULT_DEPS: ModelRouterDeps = {
@@ -44,6 +62,10 @@ const DEFAULT_DEPS: ModelRouterDeps = {
   loadPartialTiers,
   planFileTest,
   mutatingBashTest,
+  convertToLlm: (messages) => [...messages],
+  serializeConversation: () => "",
+  newLoader: () => ({ signal: new AbortController().signal }),
+  uuid: () => "handoff",
 };
 
 const FALLBACK_ORDER: Record<Tier, readonly Tier[]> = {
@@ -104,8 +126,17 @@ function findTierModel(ctx: ExtensionContext, tier: Tier, ref: TierRef) {
 export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): void {
   const deps: ModelRouterDeps = { ...DEFAULT_DEPS, ...overrides };
   const notifiedSubstitutions = new Set<string>();
+  let reverting = false;
 
-  pi.on("session_start", (_event, ctx) => {
+  pi.on("session_start", async (event, ctx) => {
+    const stashed = consumeHandoffTarget(event.reason, event.previousSessionFile);
+    if (stashed) {
+      const model = ctx.modelRegistry?.find(stashed.provider, stashed.id);
+      if (model) {
+        await pi.setModel(model);
+        if (stashed.thinkingLevel) pi.setThinkingLevel(stashed.thinkingLevel as never);
+      }
+    }
     applySpend(ctx);
     if (!isAutoModel(ctx.model)) return;
     const vendors = distinctTierVendors(deps.loadPartialTiers);
@@ -116,7 +147,38 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
       );
     }
   });
-  pi.on("model_select", (_event, ctx) => applySpend(ctx));
+  pi.on("model_select", async (event, ctx) => {
+    applySpend(ctx);
+    if (reverting) {
+      reverting = false;
+      return;
+    }
+    if (event.source === "restore" || !event.model) return;
+    const branch = ctx.sessionManager?.getBranch?.() ?? [];
+    const pinned = sessionVendor(branch);
+    if (pinned === undefined) return;
+    const target = vendorOf(event.model);
+    if (target === undefined || target === pinned) return;
+    const previous = event.previousModel;
+    const previousVendor = previous ? vendorOf(previous) : undefined;
+    let revertTarget = previous && (previousVendor === pinned || previousVendor === undefined) ? previous : undefined;
+    if (!revertTarget) {
+      const latest = latestSuccessfulAssistant(branch);
+      revertTarget = latest ? ctx.modelRegistry?.find(latest.provider, latest.id) : undefined;
+    }
+    if (revertTarget) {
+      reverting = true;
+      try {
+        await pi.setModel(revertTarget);
+      } finally {
+        reverting = false;
+      }
+    }
+    ctx.ui?.notify?.(
+      `Cannot switch vendors mid-conversation (${pinned} → ${target}) — run /handoff ${target} for a fresh session, or ask for a subagent.`,
+      "warning",
+    );
+  });
   pi.on("agent_end", (_event, ctx) => applySpend(ctx));
   // turn_end, not message_end: Pi emits message_end before it appends the
   // assistant entry, so getEntries() would still be one message behind.
@@ -297,6 +359,131 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
         thinkingLevel: (chosenRef.level ?? request.thinkingLevel) as ModelRoute["thinkingLevel"],
         state: decision.state,
       };
+    },
+  });
+
+  type SummaryOutcome =
+    | { status: "cancelled" }
+    | { status: "failed"; reason: string }
+    | { status: "ok"; text: string };
+
+  pi.registerCommand("handoff", {
+    description: "Continue in a fresh session on another model or tier",
+    handler: async (args, ctx) => {
+      if (ctx.mode !== "tui") {
+        ctx.ui.notify("handoff requires interactive mode", "error");
+        return;
+      }
+      if (!ctx.model) {
+        ctx.ui.notify("No model selected", "error");
+        return;
+      }
+      const parsed = parseHandoffArgs(args);
+      if (!parsed) {
+        ctx.ui.notify("Usage: /handoff <tier|model> [goal]", "error");
+        return;
+      }
+      await ctx.waitForIdle();
+      const tiers = deps.loadPartialTiers();
+      const configured = TIER_NAMES.flatMap((tier) => {
+        const ref = tiers[tier];
+        return ref?.provider ? [{ provider: ref.provider, id: ref.id }] : [];
+      });
+      let resolved;
+      try {
+        resolved = resolveHandoffTarget(parsed.target, tiers, ctx.modelRegistry.getAvailable(), configured);
+      } catch (error) {
+        ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
+        return;
+      }
+      const targetModel = ctx.modelRegistry.find(resolved.provider, resolved.id);
+      if (!targetModel) {
+        ctx.ui.notify(
+          `${resolved.provider}/${resolved.id} is not listed by Pi — run \`pi --list-models\` to see available models.`,
+          "error",
+        );
+        return;
+      }
+      const branch = ctx.sessionManager.getBranch();
+      if (sessionVendor(branch) === undefined) {
+        await pi.setModel(targetModel);
+        if (resolved.thinkingLevel) pi.setThinkingLevel(resolved.thinkingLevel as never);
+        if (parsed.goal) ctx.ui.setEditorText(parsed.goal);
+        ctx.ui.notify(`Switched to ${targetModel.provider}/${targetModel.id}.`, "info");
+        return;
+      }
+      let summaryModel = ctx.model;
+      if (isAutoModel(ctx.model)) {
+        const latest = latestSuccessfulAssistant(branch);
+        summaryModel = (latest && ctx.modelRegistry.find(latest.provider, latest.id)) || ctx.model;
+      }
+      const conversationText = deps.serializeConversation(deps.convertToLlm(getHandoffMessages(branch)));
+      const outcome = await ctx.ui.custom<SummaryOutcome>((tui, theme, _kb, done) => {
+        const loader = deps.newLoader(tui, theme, "Generating handoff summary...");
+        loader.onAbort = () => done({ status: "cancelled" });
+        const userMessage = {
+          role: "user" as const,
+          content: [{ type: "text" as const, text: buildHandoffUserPrompt(conversationText, parsed.goal) }],
+          timestamp: Date.now(),
+        };
+        ctx.modelRegistry
+          .complete(
+            summaryModel!,
+            { systemPrompt: buildHandoffSystemPrompt(Boolean(parsed.goal)), messages: [userMessage] },
+            { signal: loader.signal, cacheRetention: "none", sessionId: deps.uuid() },
+          )
+          .then((response) => {
+            if (response.stopReason === "aborted") {
+              done({ status: "cancelled" });
+              return;
+            }
+            if (response.stopReason === "error") {
+              done({ status: "failed", reason: response.errorMessage || "error" });
+              return;
+            }
+            const text = response.content
+              .filter((block): block is { type: "text"; text: string } => block.type === "text")
+              .map((block) => block.text)
+              .join("\n");
+            done({ status: "ok", text });
+          })
+          .catch((error: unknown) => {
+            done({ status: "failed", reason: error instanceof Error ? error.message : String(error) });
+          });
+        return loader;
+      });
+      if (outcome.status === "cancelled") {
+        ctx.ui.notify("Handoff cancelled.", "info");
+        return;
+      }
+      let prompt = "";
+      if (outcome.status === "failed") {
+        ctx.ui.notify(
+          `Summary failed (${outcome.reason}) — opening a fresh session with the goal only.`,
+          "warning",
+        );
+        prompt = parsed.goal;
+      } else {
+        prompt = outcome.text;
+      }
+      const currentFile = ctx.sessionManager.getSessionFile();
+      stashHandoffTarget({
+        previousSessionFile: currentFile,
+        provider: targetModel.provider,
+        id: targetModel.id,
+        thinkingLevel: resolved.thinkingLevel,
+      });
+      const created = await ctx.newSession({
+        parentSession: currentFile,
+        withSession: async (rctx) => {
+          if (prompt) rctx.ui.setEditorText(prompt);
+          rctx.ui.notify(
+            `Handoff ready on ${targetModel.provider}/${targetModel.id}. Review and press Enter.`,
+            "info",
+          );
+        },
+      });
+      if (created.cancelled) clearHandoffTarget();
     },
   });
 }

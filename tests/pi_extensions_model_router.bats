@@ -429,7 +429,7 @@ _route() {
   node --input-type=module -e "
     const { wire: register } = await import('$ROUTER/wire.ts');
     let definition;
-    register({ registerVirtualModel: (d) => { definition = d; }, on() {} });
+    register({ registerVirtualModel: (d) => { definition = d; }, registerCommand() {}, on() {} });
     const ctx = {
       cwd: process.argv[2],
       modelRegistry: { find: (provider, id) => provider === 'nowhere' ? undefined : { provider, id, contextWindow: id.endsWith('luna') ? 200000 : 1000000 } },
@@ -487,7 +487,7 @@ _seed_tiers() {
   run node --input-type=module -e "
     const { wire: register } = await import('$ROUTER/wire.ts');
     let definition;
-    register({ registerVirtualModel: (d) => { definition = d; }, on() {} });
+    register({ registerVirtualModel: (d) => { definition = d; }, registerCommand() {}, on() {} });
     console.log(definition.thinkingLevels.join(','));
   "
   [ "$output" = "off,minimal,low,medium,high,xhigh,max" ]
@@ -537,7 +537,7 @@ print(','.join(Thinking))
     const { wire: register } = await import(process.argv[1]);
     const handlers = {};
     const calls = [];
-    register({ registerVirtualModel() {}, on(event, fn) { handlers[event] = fn; } });
+    register({ registerVirtualModel() {}, registerCommand() {}, on(event, fn) { handlers[event] = fn; } });
     const sessionManager = { getEntries: () => [
       { message: { role: "assistant", model: "claude-opus-5-5", usage: { cost: { total: 1.5 } } } },
     ] };
@@ -564,7 +564,7 @@ print(','.join(Thinking))
     const { wire: register } = await import(process.argv[1]);
     const handlers = {};
     const calls = [];
-    register({ registerVirtualModel() {}, on(event, fn) { handlers[event] = fn; } });
+    register({ registerVirtualModel() {}, registerCommand() {}, on(event, fn) { handlers[event] = fn; } });
     const entries = [];
     const sessionManager = { getEntries: () => entries };
     const ui = { setStatus: (key, text) => { calls.push([key, text]); } };
@@ -647,7 +647,7 @@ _inject() {
   run node --input-type=module -e '
     const { wire: register } = await import(process.argv[1]);
     const handlers = {};
-    register({ registerVirtualModel() {}, on(event, fn) { handlers[event] = fn; } });
+    register({ registerVirtualModel() {}, registerCommand() {}, on(event, fn) { handlers[event] = fn; } });
     const payload = { model: "gemini-4-neon", contents: [{ role: "model", parts: [{ functionCall: { name: "read", args: {} } }] }] };
     const result = await handlers.before_provider_request({ type: "before_provider_request", payload }, {});
     console.log(JSON.stringify(result?.contents?.[0]?.parts?.[0]?.thoughtSignature ?? null));

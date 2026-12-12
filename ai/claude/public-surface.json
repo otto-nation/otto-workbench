@@ -27,6 +27,7 @@
     "command:owners-check",
     "command:pi-sessions",
     "command:plans",
+    "command:postmortem-scan",
     "command:pr",
     "command:pr-describe",
     "command:promote-scan",

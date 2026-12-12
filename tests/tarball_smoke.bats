@@ -141,6 +141,12 @@ teardown() {
   [[ "$output" == *"dream-scan"* ]]
 }
 
+@test "postmortem-scan runs from the tarball layout" {
+  run "$TARBALL_ROOT/bin/postmortem-scan" --version
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"postmortem-scan"* ]]
+}
+
 @test "promote-scan refuses without a workbench in the tarball layout" {
   run env -u OTTO_WORKBENCH "$TARBALL_ROOT/bin/promote-scan"
   [ "$status" -eq 2 ]

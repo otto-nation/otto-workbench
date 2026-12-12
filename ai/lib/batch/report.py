@@ -10,8 +10,8 @@ One builder: `build` is the whole report.
 | `github` | `pr batch status` only: what GitHub says about the run's repos now (see `batch.live`) |
 | `sessions` | `pr batch report` only: per-PR findings and session commands (`batch.session_report`) |
 
-On a schema-3 run `pr batch status` reports `counts`, `items[].status` and `items[].steps` as
-the queue reads them (`batch.live_status`): a step whose newest job is RUNNING is `running`, a
+On a schema-3 run `pr batch status` and `pr batch report` report `counts`, `items[].status`,
+`items[].steps` and each session's `state` as the queue reads them (`batch.live_status`): a step whose newest job is RUNNING is `running`, a
 finished one `done` or `failed`, and an item with a running step is `running`. The run's own
 state records none of that. `--full` stays the raw run and carries the same reading as `live`.
 It is built from the queue, not from `state.json`, so a consumer watching that file sees no
@@ -37,7 +37,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 
 import batch.live
-from batch.live_status import LiveItem
+from batch.live_status import LiveItem, status_of
 from batch.model import Item, ItemStatus, Run, RunStatus
 from batch.store import FailedRequest
 import core.exit_codes
@@ -88,15 +88,10 @@ def _hint(run: Run, active: bool, github: dict | None = None,
     return f"the run is {run.status.value}; nothing is left to answer"
 
 
-def _status_of(item: Item, live: Mapping[str, LiveItem] | None) -> ItemStatus:
-    seen = (live or {}).get(item.key)
-    return seen.status if seen else item.status
-
-
 def _item_view(item: Item, stages: Mapping[str, Mapping[str, OpenStage]] | None = None,
                live: Mapping[str, LiveItem] | None = None) -> dict:
     seen = (live or {}).get(item.key)
-    view = {"pr": item.key, "status": _status_of(item, live).value, "worktree": item.worktree,
+    view = {"pr": item.key, "status": status_of(item, live).value, "worktree": item.worktree,
             "branch": item.branch, "remote_sha": item.remote_sha,
             "pre_rebase_head": item.pre_rebase_head, "stacked_on": item.stacked_on,
             "base_ref": item.base_ref, "wait_reason": item.wait_reason,
@@ -144,7 +139,7 @@ def build(run: Run, *, active: bool,
                 "pending_requests": pending_requests,
                 "failed_requests": [{"name": f.name, "error": f.error}
                                     for f in failed_requests]},
-        "counts": {"items": dict(Counter(_status_of(i, live).value for i in run.items))},
+        "counts": {"items": dict(Counter(status_of(i, live).value for i in run.items))},
         "items": [_item_view(i, stages, live) for i in run.items if not i.terminal],
     }
     if github is not None:

@@ -4878,8 +4878,8 @@ One builder: `build` is the whole report.
 | `github` | `pr batch status` only: what GitHub says about the run's repos now (see `batch.live`) |
 | `sessions` | `pr batch report` only: per-PR findings and session commands (`batch.session_report`) |
 
-On a schema-3 run `pr batch status` reports `counts`, `items[].status` and `items[].steps` as
-the queue reads them (`batch.live_status`): a step whose newest job is RUNNING is `running`, a
+On a schema-3 run `pr batch status` and `pr batch report` report `counts`, `items[].status`,
+`items[].steps` and each session's `state` as the queue reads them (`batch.live_status`): a step whose newest job is RUNNING is `running`, a
 finished one `done` or `failed`, and an item with a running step is `running`. The run's own
 state records none of that. `--full` stays the raw run and carries the same reading as `live`.
 It is built from the queue, not from `state.json`, so a consumer watching that file sees no

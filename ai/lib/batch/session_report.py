@@ -36,7 +36,7 @@ no `cd`, no `&&`, no `;`. Push `--expect` is the full 40-hex SHA.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -53,6 +53,7 @@ import review.finding_issue
 import review.issue
 import review.paths
 from batch.findings import findings_from_decisions
+from batch.live_status import LiveItem, status_of
 from batch.model import (Finding, FindingReason, Item, ItemStatus, Run, RunStatus, Severity,
                          severity_of)
 from batch.publish import Refusal, TreeState
@@ -176,8 +177,13 @@ class SessionEntry:
 
 
 def sessions(run: Run, *, closeout: CloseoutFn | None = None,
-             tree: TreeFn | None = None) -> list[SessionEntry]:
-    """Focused-session entries. Schema 2 hides in-flight items while the run is active."""
+             tree: TreeFn | None = None,
+             live: Mapping[str, LiveItem] | None = None) -> list[SessionEntry]:
+    """Focused-session entries. Schema 2 hides in-flight items while the run is active.
+
+    *live* is item key -> status as the queue reads it (`batch.live_status.current`); an entry's
+    `state` uses it, and None leaves what the run recorded.
+    """
     items = run.items
     if run.schema_version < 3 and run.status in _ACTIVE:
         items = [item for item in items if item.terminal]
@@ -188,12 +194,14 @@ def sessions(run: Run, *, closeout: CloseoutFn | None = None,
     with ThreadPoolExecutor(max_workers=min(8, len(wanted))) as pool:
         # Collect futures in submit order: simpler than as_completed, and a
         # worker exception surfaces deterministically (first item in input order).
-        futures = [pool.submit(_session, run, item, reader, tree) for item in wanted]
+        futures = [pool.submit(_session, run, item, reader, tree, status_of(item, live))
+                   for item in wanted]
         entries = [future.result() for future in futures]
     return _order([e for e in entries if e.findings or e.commands])
 
 
-def _session(run: Run, item: Item, closeout: CloseoutFn, tree: TreeFn | None) -> SessionEntry:
+def _session(run: Run, item: Item, closeout: CloseoutFn, tree: TreeFn | None,
+             status: ItemStatus) -> SessionEntry:
     findings = list(item.findings) + findings_from_decisions(run, item)
     debt = closeout(item.repo_dir, item.branch)
     if debt.owed:
@@ -215,7 +223,7 @@ def _session(run: Run, item: Item, closeout: CloseoutFn, tree: TreeFn | None) ->
     return SessionEntry(
         pr=item.key, url=f"https://github.com/{item.repo}/pull/{item.pr}",
         branch=item.branch, base_ref=item.base_ref, after=after, is_draft=item.is_draft,
-        state=item.status.value, severity=severity, worktree=item.worktree,
+        state=status.value, severity=severity, worktree=item.worktree,
         remote_sha=item.remote_sha, local_sha=local, findings=findings, commands=commands,
         notes=notes, logs=[r.log_path for r in item.steps if r.log_path],
     )

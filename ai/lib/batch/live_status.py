@@ -79,6 +79,12 @@ def _item_view(item: Item, states: Mapping[int, EntryState]) -> LiveItem:
     return LiveItem(_item_status(item, steps), steps)
 
 
+def status_of(item: Item, live: Mapping[str, LiveItem] | None) -> ItemStatus:
+    """*item*'s status as the queue reads it in *live*, else as the run recorded it."""
+    seen = (live or {}).get(item.key)
+    return seen.status if seen else item.status
+
+
 def current(run: Run, states: Mapping[int, EntryState]) -> dict[str, LiveItem]:
     """Item key -> its status and step statuses as the queue reads, for every item of *run*.
 

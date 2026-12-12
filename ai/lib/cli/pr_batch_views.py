@@ -73,6 +73,8 @@ def cmd_status(args) -> int:
             return cli.pr_batch_common.fail("--list takes no run id, no --full and no --offline")
         core.report.emit_json(run_list())
         return EXIT_OK
+    if args.stages and not args.full:
+        return cli.pr_batch_common.fail("--stages adds to --full; the report already carries stages")
     run_id = cli.pr_batch_common.resolve_run_id(args.run_id)
     if not run_id:
         return cli.pr_batch_common.fail("no batch runs yet")
@@ -84,16 +86,20 @@ def cmd_status(args) -> int:
     states = _queue_states(run)
     live = batch.live_status.current(run, states)
     if args.full:
-        core.report.emit_json({"schema_version": run.schema_version, "active": active,
-                               # Where the run's state.json and logs live, so a
-                               # consumer can watch it without deriving the path.
-                               # Optional, so the schema does not bump.
-                               "run_dir": str(batch.store.run_dir(run.id)),
-                               "run": core.serde.to_dict(run),
-                               # What the queue says each item and step is doing, by
-                               # item key; `run` stays as recorded. Optional, so the
-                               # schema does not bump.
-                               "live": {key: item.to_dict() for key, item in live.items()}})
+        doc = {"schema_version": run.schema_version, "active": active,
+               # Where the run's state.json and logs live, so a
+               # consumer can watch it without deriving the path.
+               # Optional, so the schema does not bump.
+               "run_dir": str(batch.store.run_dir(run.id)),
+               "run": core.serde.to_dict(run),
+               # What the queue says each item and step is doing, by
+               # item key; `run` stays as recorded. Optional, so the
+               # schema does not bump.
+               "live": {key: item.to_dict() for key, item in live.items()}}
+        if args.stages:
+            # Opt-in: it parses the trail, which a poll of every run should not pay for.
+            doc["stages"] = batch.report.stages_view(batch.step_stages.current(run, states))
+        core.report.emit_json(doc)
         return EXIT_OK
     core.report.emit_json(report(run, active, _github(run, args.offline),
                                  stages=batch.step_stages.current(run, states), live=live))

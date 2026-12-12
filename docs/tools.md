@@ -1284,6 +1284,7 @@ Exit codes: `0` ok · `1` failure · `2` usage — writes nothing remotely; [con
 |------|-------------|
 | `[<run-id>]` | Run to show (default: this repo's newest unfinished covering run, else its newest covering, else the latest). |
 | `--full` | Print the raw run state, with the queue's reading as `live`, instead of the report. |
+| `--stages` | With --full, add the stage each running step is in as `stages` (reads the trail, so it is opt-in). |
 | `--list` | List this machine's runs, newest first, instead of one run's report. |
 | `--offline` | Skip the `github` section: report only what this machine saved, without asking GitHub for the run's repos' open PRs. Without it, a read runs `git fetch` in every repo and a GraphQL search (slower, uses API quota), even while a job is RUNNING. |
 

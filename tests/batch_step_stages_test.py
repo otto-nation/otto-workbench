@@ -1,5 +1,6 @@
 """`pr batch status` names the stage each running step is in."""
 
+import json
 import sys
 from pathlib import Path
 
@@ -8,10 +9,16 @@ LIB_DIR = REPO_ROOT / "ai" / "lib"
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
+import batch.queue_entries  # noqa: E402
 import batch.report  # noqa: E402
+import batch.scheduler  # noqa: E402
 import batch.step_stages  # noqa: E402
+import cli.pr  # noqa: E402
+import core.trail_query  # noqa: E402
 from batch.model import (STEP_ORDER, Item, ItemStatus, Job, Run,  # noqa: E402
                          RunStatus, Step, StepRecord)
+from batch.plan import PlanRow, StepNeed  # noqa: E402
+from batch_session_support import seed  # noqa: E402
 from core.stages import OpenStage  # noqa: E402
 from otto_queue.model import EntryState  # noqa: E402
 
@@ -90,3 +97,42 @@ def test_the_report_has_no_stages_key_without_them():
     run = _run(_item(1, []))
     assert "stages" not in batch.report.build(run, active=True)["items"][0]
     assert "stages" not in batch.report.build(run, active=True, stages={})["items"][0]
+
+
+def _main(argv):
+    try:
+        return cli.pr.main(list(argv), bin_dir=REPO_ROOT / "ai" / "bin")
+    except SystemExit as exc:
+        return exc.code
+
+
+def _saved_run_with_a_running_comments_job(monkeypatch):
+    rows = [PlanRow("o/r", "/r", 1, "t", "b", "h", False, {Step.COMMENTS: StepNeed(True, "x")})]
+    run = batch.scheduler.new_run(rows, steps=[Step.COMMENTS], selected=None, pool=1)
+    run.id = "stg1"
+    run.status = RunStatus.WAITING
+    run.items[0].jobs = [Job(step=Step.COMMENTS, entry_id=11, submitted_at="t")]
+    monkeypatch.setattr(batch.queue_entries.QueueEntries, "states",
+                        lambda self, ids: {i: EntryState.RUNNING for i in ids})
+    monkeypatch.setattr(core.trail_query, "discover_trails", lambda since: [])
+    monkeypatch.setattr(core.trail_query, "load_events", lambda trails: _stage_events(11))
+    return seed(run)
+
+
+def test_status_full_stages_adds_the_running_steps_stage(monkeypatch, capsys):
+    run = _saved_run_with_a_running_comments_job(monkeypatch)
+    assert _main(["batch", "status", run.id, "--full", "--stages"]) == 0
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["stages"] == {run.items[0].key: {"comments": {"name": "Triage", "index": 2, "total": 4}}}
+
+
+def test_status_full_leaves_the_trail_unread_without_stages(monkeypatch, capsys):
+    run = _saved_run_with_a_running_comments_job(monkeypatch)
+    assert _main(["batch", "status", run.id, "--full"]) == 0
+    assert "stages" not in json.loads(capsys.readouterr().out)
+
+
+def test_stages_without_full_is_refused(monkeypatch, capsys):
+    run = _saved_run_with_a_running_comments_job(monkeypatch)
+    assert _main(["batch", "status", run.id, "--stages"]) != 0
+    assert "--stages adds to --full" in capsys.readouterr().err

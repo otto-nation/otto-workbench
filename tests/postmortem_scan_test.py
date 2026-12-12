@@ -1,5 +1,6 @@
 """pi_sessions.postmortem_scan: friction detectors, timeline spine, and slice reader."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -295,3 +296,85 @@ def test_read_slice_strips_base64_and_caps_tool_output(tmp_path):
     joined = "\n".join(entry.text for entry in sliced.entries)
     assert "[base64 omitted]" in joined
     assert blob not in joined
+
+
+def test_render_markdown_has_required_headings_and_window_note():
+    from pi_sessions.postmortem_render import render_json, render_markdown
+
+    result = scan_session(_session(
+        _human(1, "start"),
+        _asst(2, stop="error", error="boom"),
+        _life(3, LifecycleKind.GUARD_NOTICE, detail="timeout"),
+        _human(4, "next"),
+    ), since_line=2)
+    text = render_markdown(result)
+    for heading in (
+        "# Postmortem scan — s1",
+        "## Hard Errors & Aborts",
+        "## Guard & Harness Friction",
+        "## Churn",
+        "## Human Turns",
+        "## Timeline Spine",
+        "Postmortem:",
+        "Window:",
+    ):
+        assert heading in text
+    payload = json.loads(render_json(result))
+    assert payload["schema"] == 1
+    assert payload["truncated"] is False
+    assert payload["since_line"] == 2
+
+
+def test_render_markdown_truncates_and_names_slice_commands():
+    from pi_sessions.postmortem_render import render_json, render_markdown
+
+    events = [_human(1, "start")]
+    for i in range(2, 40):
+        events.append(_asst(i, stop="error", error="x" * 400))
+        events.append(_human(i + 40, f"turn {i}"))
+    result = scan_session(_session(*events, total_lines=80))
+    text = render_markdown(result, max_chars=2500)
+    assert "## Truncation Notice" in text
+    assert "postmortem-scan s1 --slice" in text
+    payload = json.loads(render_json(result, max_chars=800))
+    assert payload["truncated"] is True
+
+
+def test_cli_version_and_flag_errors(tmp_path, monkeypatch, capsys):
+    import json as json_mod
+    import subprocess
+    import sys
+
+    from cli.postmortem_scan import main
+
+    monkeypatch.delenv("PI_SESSION_ID", raising=False)
+    monkeypatch.setenv("WORKBENCH_STATE_DIR", str(tmp_path / "state"))
+
+    assert main(["--version"]) == 0
+    assert "postmortem-scan" in capsys.readouterr().out
+    assert main(["--slice", "0:3"]) == 2
+    assert main(["--slice", "2:4", "--since-line", "1"]) == 2
+    assert main(["--since-line", "0"]) == 2
+    assert main(["--max-chars", "0"]) == 2
+    assert main([]) == 1
+
+    header = {"type": "session", "version": 3, "id": "cli1", "timestamp": "t", "cwd": "/w"}
+    path = tmp_path / "cli.jsonl"
+    path.write_text(json_mod.dumps(header) + "\n" + json_mod.dumps({
+        "type": "message", "timestamp": "t",
+        "message": {"role": "user", "content": "hello"},
+    }) + "\n")
+    assert main([str(path)]) == 0
+    out = capsys.readouterr().out
+    assert "# Postmortem scan — cli1" in out
+    assert main([str(path), "--json"]) == 0
+    payload = json_mod.loads(capsys.readouterr().out)
+    assert payload["schema"] == 1
+    junk = tmp_path / "notes.txt"
+    junk.write_text("nope\n")
+    assert main([str(junk)]) == 1
+
+    shim = Path(__file__).resolve().parents[1] / "ai" / "bin" / "postmortem-scan"
+    proc = subprocess.run([sys.executable, str(shim), "--version"], capture_output=True, text=True)
+    assert proc.returncode == 0
+    assert "postmortem-scan" in proc.stdout

@@ -205,7 +205,7 @@ _seed_router_tiers() {
 @test "tool_call rewrites a subagent opus model onto models.deep" {
   _seed_router_tiers
   run node --input-type=module -e '
-    const { default: register } = await import(process.argv[1]);
+    const { wire: register } = await import(process.argv[1]);
     const handlers = {};
     register({ registerVirtualModel() {}, on(event, fn) { handlers[event] = fn; } });
     const event = {
@@ -218,7 +218,7 @@ _seed_router_tiers() {
     await handlers.tool_call({ toolName: "subagent", input }, { modelRegistry: { getAvailable: () => [] } });
     const g = event.systemPromptOptions.promptGuidelines.join("\n");
     console.log(JSON.stringify({ model: input.model, strippedVendor: !g.includes("Prefer grok"), namesDeep: g.includes("models.deep") }));
-  ' -- "$ROUTER/index.ts"
+  ' -- "$ROUTER/wire.ts"
   [ "$status" -eq 0 ]
   [[ "$output" == *'"model":"google-vertex/gemini-4-neon"'* ]]
   [[ "$output" == *'"strippedVendor":true'* ]]
@@ -228,7 +228,7 @@ _seed_router_tiers() {
 @test "a custom-message turn does not keep the previous user prompt for the escape hatch" {
   _seed_router_tiers
   run node --input-type=module -e '
-    const { default: register } = await import(process.argv[1]);
+    const { wire: register } = await import(process.argv[1]);
     const handlers = {};
     register({ registerVirtualModel() {}, on(event, fn) { handlers[event] = fn; } });
     await handlers.before_agent_start({
@@ -244,7 +244,7 @@ _seed_router_tiers() {
     const input = { model: "opus" };
     await handlers.tool_call({ toolName: "subagent", input }, { modelRegistry: { getAvailable: () => [] } });
     console.log(input.model);
-  ' -- "$ROUTER/index.ts"
+  ' -- "$ROUTER/wire.ts"
   [ "$status" -eq 0 ]
   [ "$output" = "google-vertex/gemini-4-neon" ]
 }

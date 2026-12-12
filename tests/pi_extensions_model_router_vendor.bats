@@ -151,3 +151,154 @@ _session_vendor() {
   [ "$status" -eq 0 ]
   [ "$output" = '{"vendor":"google","latest":{"provider":"google-vertex","id":"gemini-4-neon"}}' ]
 }
+
+# Incident 01a2661a tier set: deep=google, standard=anthropic, light=anthropic.
+INCIDENT_TIERS_JSON='{"deep":{"provider":"google-vertex","id":"gemini-4-neon","level":"high"},"standard":{"provider":"google-vertex-claude","id":"claude-sonnet-5-5","level":"medium"},"light":{"provider":"google-vertex-claude","id":"claude-haiku-5-5","level":"low"}}'
+ALL_CLAUDE_TIERS_JSON='{"deep":{"provider":"google-vertex-claude","id":"claude-opus-5-5","level":"high"},"standard":{"provider":"google-vertex-claude","id":"claude-sonnet-5-5","level":"medium"},"light":{"provider":"google-vertex-claude","id":"claude-haiku-5-5","level":"low"}}'
+
+EDIT_CODE='{"role":"assistant","provider":"google-vertex","model":"gemini-4-neon","stopReason":"toolUse","content":[{"type":"toolCall","id":"e1","name":"edit","arguments":{"path":"src/app.py"}}]}'
+EDIT_CODE_OK='{"role":"toolResult","toolCallId":"e1","isError":false,"content":[]}'
+CLAUDE_REPLY='{"role":"assistant","provider":"google-vertex-claude","model":"claude-sonnet-5-5","stopReason":"stop","content":[{"type":"text","text":"ok"}]}'
+SKILL_COMMAND='{"role":"user","content":"<skill name=\"brainstorming\" location=\"/s/brainstorming/SKILL.md\">\nbody\n</skill>"}'
+
+_route_vendor() {
+  node --input-type=module -e '
+    const { wire } = await import(process.argv[1]);
+    const tiers = JSON.parse(process.argv[2]);
+    const requests = JSON.parse(process.argv[3]);
+    const startModel = process.argv[4] ? JSON.parse(process.argv[4]) : null;
+    let definition;
+    const handlers = {};
+    wire(
+      {
+        registerVirtualModel(d) { definition = d; },
+        on(event, fn) { handlers[event] = fn; },
+        registerCommand() {},
+        async setModel() { return true; },
+        setThinkingLevel() {},
+        sendUserMessage() {},
+      },
+      {
+        loadTiers: () => tiers,
+        loadPartialTiers: () => tiers,
+        planFileTest: () => () => false,
+        mutatingBashTest: () => () => false,
+      },
+    );
+    const notices = [];
+    const ui = {
+      setStatus() {},
+      notify(msg, level) { notices.push({ msg, level }); },
+    };
+    const ctx = {
+      cwd: "/tmp",
+      ui,
+      model: startModel ?? { provider: "workbench", id: "auto" },
+      sessionManager: { getEntries: () => [], getBranch: () => [] },
+      modelRegistry: {
+        find(provider, id) {
+          return { provider, id, contextWindow: id.includes("haiku") ? 200000 : 1000000 };
+        },
+      },
+    };
+    if (startModel && handlers.session_start) {
+      await handlers.session_start({ type: "session_start", reason: "startup" }, ctx);
+    }
+    const startNotices = notices.splice(0);
+    const routes = [];
+    for (const req of requests) {
+      try {
+        const res = definition.route({ thinkingLevel: "medium", messages: [], ...req }, ctx);
+        routes.push({
+          model: `${res.model.provider}/${res.model.id}`,
+          thinkingLevel: res.thinkingLevel,
+          state: res.state ?? null,
+        });
+      } catch (error) {
+        routes.push({ error: error.message });
+      }
+    }
+    console.log(JSON.stringify({ startNotices, routes, routeNotices: notices }));
+  ' -- "$ROUTER/wire.ts" "$1" "$2" "${3:-}"
+}
+
+@test "incident 01a2661a regression: Google-pinned branch flipping to building stays on gemini-4-neon" {
+  local req="[{\"reason\":\"continuation\",\"state\":{\"phase\":\"planning\"},\"messages\":[$EDIT_CODE,$EDIT_CODE_OK]}]"
+  run _route_vendor "$INCIDENT_TIERS_JSON" "$req"
+  [ "$status" -eq 0 ]
+  node --input-type=module -e '
+    const out = JSON.parse(process.argv[1]);
+    if (out.routes[0].model !== "google-vertex/gemini-4-neon") process.exit(11);
+    if (out.routes[0].state?.phase !== "building") process.exit(12);
+  ' "$output"
+}
+
+@test "Claude-pinned branch flipping to planning stays on Claude while storing phase planning" {
+  local req="[{\"reason\":\"user\",\"messages\":[$CLAUDE_REPLY,$SKILL_COMMAND]}]"
+  run _route_vendor "$INCIDENT_TIERS_JSON" "$req"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"model":"google-vertex-claude/claude-sonnet-5-5"'* ]]
+  [[ "$output" == *'"state":{"phase":"planning"}'* ]]
+}
+
+@test "all-Claude tier set still routes planning to deep and building to standard" {
+  local opus_edit='{"role":"assistant","provider":"google-vertex-claude","model":"claude-opus-5-5","stopReason":"toolUse","content":[{"type":"toolCall","id":"e2","name":"edit","arguments":{"path":"src/app.py"}}]}'
+  local opus_ok='{"role":"toolResult","toolCallId":"e2","isError":false,"content":[]}'
+  local req="[{\"reason\":\"user\",\"messages\":[$CLAUDE_REPLY,$SKILL_COMMAND]},{\"reason\":\"continuation\",\"state\":{\"phase\":\"planning\"},\"messages\":[$CLAUDE_REPLY,$opus_edit,$opus_ok]}]"
+  run _route_vendor "$ALL_CLAUDE_TIERS_JSON" "$req"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"model":"google-vertex-claude/claude-opus-5-5","thinkingLevel":"high","state":{"phase":"planning"}'* ]]
+  [[ "$output" == *'"model":"google-vertex-claude/claude-sonnet-5-5","thinkingLevel":"medium","state":{"phase":"building"}'* ]]
+  [[ "$output" == *'"routeNotices":[]'* ]]
+}
+
+@test "direct compaction on a Google-pinned branch with a Claude light tier stays on Google" {
+  local req="[{\"reason\":\"direct\",\"previous\":{\"model\":{\"provider\":\"google-vertex\",\"id\":\"gemini-4-neon\",\"contextWindow\":1000000},\"thinkingLevel\":\"high\"},\"messages\":[$EDIT_CODE]}]"
+  run _route_vendor "$INCIDENT_TIERS_JSON" "$req"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"model":"google-vertex/gemini-4-neon"'* ]]
+  [[ "$output" == *'"routeNotices":[]'* ]]
+}
+
+@test "turn 0 with an empty branch uses the decided tier regardless of vendor" {
+  local req="[{\"reason\":\"user\",\"messages\":[$SKILL_COMMAND]}]"
+  run _route_vendor "$INCIDENT_TIERS_JSON" "$req"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"model":"google-vertex/gemini-4-neon"'* ]]
+}
+
+@test "a failed model of another vendor is not kept on retry" {
+  local req="[{\"reason\":\"retry\",\"state\":{\"phase\":\"building\"},\"failed\":{\"model\":{\"provider\":\"google-vertex-claude\",\"id\":\"claude-sonnet-5-5\"},\"thinkingLevel\":\"medium\"},\"messages\":[$EDIT_CODE]}]"
+  run _route_vendor "$INCIDENT_TIERS_JSON" "$req"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"model":"google-vertex/gemini-4-neon"'* ]]
+}
+
+@test "no same-vendor tier falls back to previous, and throws naming /handoff when previous is absent" {
+  local xai_msg='{"role":"assistant","provider":"xai","model":"grok-4.6","stopReason":"stop","content":[]}'
+  local with_prev="[{\"reason\":\"user\",\"previous\":{\"model\":{\"provider\":\"xai\",\"id\":\"grok-4.6\"},\"thinkingLevel\":\"high\"},\"messages\":[$xai_msg]}]"
+  run _route_vendor "$INCIDENT_TIERS_JSON" "$with_prev"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"model":"xai/grok-4.6"'* ]]
+
+  local no_prev="[{\"reason\":\"user\",\"messages\":[$xai_msg]}]"
+  run _route_vendor "$INCIDENT_TIERS_JSON" "$no_prev"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"error":"workbench/auto: this conversation is on xai, and no models.* tier is — run /handoff standard to continue on another vendor."'* ]]
+}
+
+@test "substitution notice fires once per (phase, vendor) pair; session_start notice fires only for mixed vendors" {
+  local req="[{\"reason\":\"user\",\"messages\":[$CLAUDE_REPLY,$SKILL_COMMAND]},{\"reason\":\"user\",\"state\":{\"phase\":\"planning\"},\"messages\":[$CLAUDE_REPLY,$SKILL_COMMAND]}]"
+  run _route_vendor "$INCIDENT_TIERS_JSON" "$req" '{"provider":"workbench","id":"auto"}'
+  [ "$status" -eq 0 ]
+  node --input-type=module -e '
+    const out = JSON.parse(process.argv[1]);
+    if (out.startNotices.length !== 1) process.exit(11);
+    if (!out.startNotices[0].msg.includes("tiers span") || !out.startNotices[0].msg.includes("/handoff <tier>")) process.exit(12);
+    if (out.routeNotices.length !== 1) process.exit(13);
+  ' "$output"
+
+  run _route_vendor "$ALL_CLAUDE_TIERS_JSON" '[]' '{"provider":"workbench","id":"auto"}'
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"startNotices":[]'* ]]
+}

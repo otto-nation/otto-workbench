@@ -421,7 +421,7 @@ _seed_router_tiers() {
 # Prints {"result":<handler return>,"input":<input after the call>}.
 _fire_tool_call() {
   node --input-type=module -e '
-    const { default: register } = await import(process.argv[1]);
+    const { wire: register } = await import(process.argv[1]);
     const handlers = {};
     register({ registerVirtualModel() {}, on(event, fn) { handlers[event] = fn; } });
     await handlers.before_agent_start({ messageType: "user", prompt: process.argv[3], systemPromptOptions: {} });
@@ -430,7 +430,7 @@ _fire_tool_call() {
     const input = JSON.parse(process.argv[5]);
     const result = await handlers.tool_call({ toolName: process.argv[2], input }, ctx);
     console.log(JSON.stringify({ result: result ?? null, input }));
-  ' -- "$ROUTER/index.ts" "$1" "$2" "$3" "$4"
+  ' -- "$ROUTER/wire.ts" "$1" "$2" "$3" "$4"
 }
 
 @test "tool_call sets a named opus to the newest opus the registry serves" {

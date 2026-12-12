@@ -118,7 +118,25 @@ RUNS_EXEC='
       active: store.activeRuns().map((r) => [r.run.id, r.progress]), bar: store.barRun().run.id }));
   '
   [ "$status" -eq 0 ]
-  [ "$output" = '{"seen":["batch status --list","batch status R1 --full --offline","batch status R2 --full --offline"],"pulled":[2],"owner":"R2","pin":{"on":null,"id":"R1"},"pinnedOwner":"R1","again":null,"active":[["R2",{"done":2,"total":2}]],"bar":"R1"}' ]
+  [ "$output" = '{"seen":["batch status --list","batch status R1 --full --offline","batch status R2 --full --stages --offline"],"pulled":[2],"owner":"R2","pin":{"on":null,"id":"R1"},"pinnedOwner":"R1","again":null,"active":[["R2",{"done":2,"total":2}]],"bar":"R1"}' ]
+}
+
+@test "runs: a pr that rejects --stages is read again without it" {
+  _run "$RUNS_EXEC"'
+    const old = async (cmd, args, opts) => {
+      const full = args.join(" ");
+      if (!full.includes("--stages")) return prExec(cmd, args, opts);
+      seen.push("rejected " + full.slice(full.indexOf("sh pr ") + 6).replace("--schema-version 2 ", ""));
+      return { code: 2, stdout: "", stderr: "pr: unrecognized arguments: --stages" };
+    };
+    const store = R.createRunStore({ exec: old, machinesOf: () => [{ on: null, cwd: "/w/box" }] });
+    store.prune();
+    store.refreshOne(cx, "", { on: null, cwd: "/w/box" });
+    await new Promise((r) => setTimeout(r, 20));
+    process.stdout.write(JSON.stringify({ seen, owner: store.ownerOf("o/n#8").run.id, error: [...store.machines.values()][0].error }));
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"seen":["batch status --list","batch status R1 --full --offline","rejected batch status R2 --full --stages --offline","batch status R2 --full --offline"],"owner":"R2","error":null}' ]
 }
 
 @test "runs: cancel runs pr batch cancel with --kill only when asked" {

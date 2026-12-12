@@ -109,7 +109,11 @@ export function createRunStore({ exec, machinesOf, onPulled = () => {} }) {
       const next = new Map();
       let err = null;
       await Promise.all([...store.wantedIds(m)].map(async (id) => {
-        const doc = await prParse(exec, m.ctx, statusArgv(id), parseRunDoc);
+        // Stages cost a trail read, so only an active run asks. An older `pr` rejects the
+        // flag; that read is retried plain, so the run still shows without stages.
+        const active = m.runs.some((r) => r.id === id && r.active);
+        let doc = await prParse(exec, m.ctx, statusArgv(id, { stages: active }), parseRunDoc);
+        if (!doc.ok && active) doc = await prParse(exec, m.ctx, statusArgv(id), parseRunDoc);
         if (doc.ok) { next.set(id, doc); return; }
         err = { message: doc.error.message };
         if (m.docs.has(id)) next.set(id, m.docs.get(id));

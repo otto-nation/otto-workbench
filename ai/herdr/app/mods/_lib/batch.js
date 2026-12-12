@@ -1,7 +1,8 @@
 /**
  * `pr batch status --full --offline` JSON (`cli.pr_batch_views.cmd_status`).
  *
- * Document: {schema_version, active, run_dir, run, live}. Items live at run.items.
+ * Document: {schema_version, active, run_dir, run, live, stages?}. Items live at run.items.
+ * `stages` (asked for with --stages) is item key -> step -> {name, index, total}.
  * Identity is item.key ("owner/name#N"); state is item.status (ItemStatus), shown
  * as live[key].status when `live` has the item (what the queue says; a schema-3
  * run's recorded statuses never leave pending/queued).
@@ -34,9 +35,14 @@ export function listArgv() {
   return ['--schema-version', '2', 'batch', 'status', '--list'];
 }
 
-export function statusArgv(runId) {
-  return ['--schema-version', '2', 'batch', 'status', ...(runId ? [runId] : []), '--full', '--offline'];
+// `stages` asks for the stage each running step is in; it reads the trail, so a caller
+// passes it only for a run that is active.
+export function statusArgv(runId, { stages = false } = {}) {
+  return ['--schema-version', '2', 'batch', 'status', ...(runId ? [runId] : []), '--full', ...(stages ? ['--stages'] : []), '--offline'];
 }
+
+// "Triage 2/4": the stage a running step announces.
+export const stageText = (stage) => (stage ? `${stage.name} ${stage.index}/${stage.total}` : '');
 
 export function reportArgv(runId) {
   return ['--schema-version', '2', 'batch', 'report', '--format', 'json', '--offline', runId];
@@ -106,15 +112,22 @@ function stepRec(s) {
 
 // `live` is the document's `live[item key].steps`: what the queue says each step is
 // doing, which the recorded status (pending for a whole schema-3 run) does not.
-function itemSteps(arr, live) {
+// `stages` is the document's `stages[item key]`: step -> {name, index, total}, present only
+// when `pr` was asked for it and the step has an open stage.
+function itemSteps(arr, live, stages) {
   const out = Object.fromEntries(STEP_ORDER.map((n) => [n, null]));
   if (!Array.isArray(arr)) return out;
   for (const s of arr) {
     if (!isObj(s) || typeof s.step !== 'string') continue;
-    out[s.step] = stepRec(s);
+    out[s.step] = { ...stepRec(s), stage: stageRec(stages?.[s.step]) };
     if (typeof live?.[s.step] === 'string') out[s.step].status = live[s.step];
   }
   return out;
+}
+
+function stageRec(raw) {
+  if (!isObj(raw) || typeof raw.name !== 'string') return null;
+  return { name: raw.name, index: raw.index ?? null, total: raw.total ?? null };
 }
 
 function findingRec(f) {
@@ -180,8 +193,9 @@ export function writesGitHub(cmd) {
 
 // `lives` is the document's `live`: item key -> {status, steps} as the queue reads them.
 // A document without it (an older `pr`) shows what the run recorded.
-function parseItem(raw, lives) {
+function parseItem(raw, lives, stages) {
   const live = isObj(lives) && isObj(lives[raw.key]) ? lives[raw.key] : null;
+  const itemStages = isObj(stages) && isObj(stages[raw.key]) ? stages[raw.key] : null;
   return {
     key: raw.key ?? null,
     repo: raw.repo ?? null,
@@ -191,7 +205,7 @@ function parseItem(raw, lives) {
     worktree: raw.worktree ?? null,
     waitReason: raw.wait_reason ?? null,
     headMoved: Boolean(raw.head_moved),
-    steps: itemSteps(raw.steps, live?.steps),
+    steps: itemSteps(raw.steps, live?.steps, itemStages),
     findings: Array.isArray(raw.findings) ? raw.findings.filter(isObj).map(findingRec) : [],
   };
 }
@@ -213,7 +227,7 @@ export function parseRunDoc(doc) {
       startedAt: raw.started_at ?? null,
       schemaVersion: doc.schema_version ?? null,
     },
-    items: Array.isArray(raw.items) ? raw.items.filter(isObj).map((i) => parseItem(i, doc.live)) : [],
+    items: Array.isArray(raw.items) ? raw.items.filter(isObj).map((i) => parseItem(i, doc.live, doc.stages)) : [],
   };
 }
 
@@ -259,7 +273,8 @@ export function cardState(item) {
   if (laneOf(item) === 'attention') return { text: 'needs you', tone: 'attention' };
   if (item.status === 'running') {
     const running = STEP_ORDER.find((s) => item.steps?.[s]?.status === 'running');
-    return { text: running ? `running ${running}` : 'running', tone: 'busy' };
+    const stage = running ? stageText(item.steps[running].stage) : '';
+    return { text: running ? `running ${running}${stage ? ` · ${stage}` : ''}` : 'running', tone: 'busy' };
   }
   if (laneOf(item) === 'waiting') return { text: 'queued', tone: 'busy' };
   if (item.status === 'done') return { text: 'done', tone: 'done' };

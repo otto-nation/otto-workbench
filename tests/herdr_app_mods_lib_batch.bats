@@ -93,6 +93,33 @@ _parse() {
   jq -e '.items[0].status == "queued" and .items[0].steps.ci.status == "pending"' <<<"$output"
 }
 
+@test "statusArgv asks for stages only when told to, after --full" {
+  _js 'm.statusArgv("run-1", {stages: true})'
+  [ "$status" -eq 0 ]
+  [ "$output" = '["--schema-version","2","batch","status","run-1","--full","--stages","--offline"]' ]
+  _js 'm.statusArgv("run-1", {stages: false})'
+  [ "$output" = '["--schema-version","2","batch","status","run-1","--full","--offline"]' ]
+}
+
+@test "parseRunDoc puts a step's stage on the step and cardState names it" {
+  _parse parseRunDoc '{"run":{"id":"r","items":[{"key":"o/r#1","status":"queued","steps":[{"step":"ci","status":"pending"},{"step":"review","status":"pending"}]}]},"live":{"o/r#1":{"status":"running","steps":{"ci":"running"}}},"stages":{"o/r#1":{"ci":{"name":"Triage","index":2,"total":4}}}}'
+  [ "$status" -eq 0 ]
+  jq -e '.items[0].steps.ci.stage == {"name":"Triage","index":2,"total":4} and .items[0].steps.review.stage == null' <<<"$output"
+  _js 'm.cardState({status:"running",steps:{ci:{status:"running",stage:{name:"Triage",index:2,total:4}}}})'
+  [ "$output" = '{"text":"running ci · Triage 2/4","tone":"busy"}' ]
+  _js 'm.cardState({status:"running",steps:{ci:{status:"running",stage:null}}})'
+  [ "$output" = '{"text":"running ci","tone":"busy"}' ]
+}
+
+@test "parseRunDoc without stages, or with malformed ones, leaves every step stage null" {
+  _parse parseRunDoc '{"run":{"id":"r","items":[{"key":"o/r#1","status":"queued","steps":[{"step":"ci","status":"pending"}]}]}}'
+  [ "$status" -eq 0 ]
+  jq -e '.items[0].steps.ci.stage == null' <<<"$output"
+  _parse parseRunDoc '{"run":{"id":"r","items":[{"key":"o/r#1","status":"queued","steps":[{"step":"ci","status":"pending"}]}]},"stages":{"o/r#1":{"ci":"Triage"}}}'
+  [ "$status" -eq 0 ]
+  jq -e '.items[0].steps.ci.stage == null' <<<"$output"
+}
+
 @test "findingRec copies jobs from data and defaults to empty" {
   _parse parseRunDoc '{"run":{"id":"r","items":[{"key":"o/r#1","status":"needs_session","findings":[{"reason":"ci_failing","data":{"jobs":["a","b"]}},{"reason":"x"},{"reason":"y","data":{"jobs":"no"}}]}]}}'
   [ "$status" -eq 0 ]

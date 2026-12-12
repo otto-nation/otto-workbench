@@ -127,6 +127,16 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
   const deps: ModelRouterDeps = { ...DEFAULT_DEPS, ...overrides };
   const notifiedSubstitutions = new Set<string>();
   let reverting = false;
+  interface PendingOffer {
+    phase: Phase;
+    tier: Tier;
+    targetProvider: string;
+    targetId: string;
+    targetVendor: string;
+    pinnedVendor: string;
+  }
+  let pendingOffer: PendingOffer | undefined;
+  const declinedOffers = new Set<string>();
 
   pi.on("session_start", async (event, ctx) => {
     const stashed = consumeHandoffTarget(event.reason, event.previousSessionFile);
@@ -183,6 +193,33 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
   // turn_end, not message_end: Pi emits message_end before it appends the
   // assistant entry, so getEntries() would still be one message behind.
   pi.on("turn_end", (_event, ctx) => applySpend(ctx));
+  pi.on("agent_settled", (_event, ctx) => {
+    if (!pendingOffer) return;
+    if (ctx.mode !== "tui" || ctx.hasPendingMessages()) return;
+    const offer = pendingOffer;
+    pendingOffer = undefined;
+    const key = `${offer.phase}:${offer.tier}`;
+    if (declinedOffers.has(key)) return;
+    void ctx.ui
+      .confirm(
+        `Hand off to ${offer.tier}?`,
+        `${offer.phase} wants models.${offer.tier} (${offer.targetProvider}/${offer.targetId}), on ${offer.targetVendor}; this conversation is on ${offer.pinnedVendor}. Open a fresh session there with a summary?`,
+      )
+      .then((accepted) => {
+        if (!accepted) {
+          declinedOffers.add(key);
+          return;
+        }
+        if (!ctx.isIdle()) {
+          ctx.ui.notify("Handoff skipped: a turn started.", "info");
+          return;
+        }
+        pi.sendUserMessage(`/handoff ${offer.tier}`, { expandPromptTemplates: true });
+      })
+      .catch(() => {
+        // UI dismissed or unavailable; leave unanswered rather than failing settlement.
+      });
+  });
 
   pi.on("before_provider_request", (event) => injectThoughtSignatures(event.payload));
 
@@ -289,6 +326,7 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
         kept = undefined;
       }
       if (kept) {
+        if (request.reason !== "direct") pendingOffer = undefined;
         return {
           model: kept.model,
           thinkingLevel: kept.thinkingLevel ?? request.thinkingLevel,
@@ -305,9 +343,21 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
       let chosenRef: TierRef = desiredRef;
 
       if (pinned !== undefined && desiredVendor !== pinned) {
+        const recordOffer = () => {
+          if (request.reason === "direct" || desiredVendor === undefined) return;
+          pendingOffer = {
+            phase: effectivePhase,
+            tier: decision.tier,
+            targetProvider: desiredRef.provider,
+            targetId: desiredRef.id,
+            targetVendor: desiredVendor,
+            pinnedVendor: pinned,
+          };
+        };
         const match = FALLBACK_ORDER[decision.tier].find((candidate) => vendorOf(tiers[candidate]) === pinned);
         if (!match) {
           if (request.previous) {
+            recordOffer();
             if (request.reason !== "direct") {
               notifySubstitution(
                 ctx,
@@ -332,6 +382,7 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
         }
         chosenTier = match;
         chosenRef = tiers[match];
+        recordOffer();
         if (request.reason !== "direct") {
           notifySubstitution(
             ctx,
@@ -343,6 +394,8 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
             pinned,
           );
         }
+      } else if (request.reason !== "direct") {
+        pendingOffer = undefined;
       }
 
       const model = findTierModel(ctx, chosenTier, chosenRef);

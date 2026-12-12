@@ -302,3 +302,118 @@ _route_vendor() {
   [ "$status" -eq 0 ]
   [[ "$output" == *'"startNotices":[]'* ]]
 }
+
+_run_offer() {
+  node --input-type=module -e '
+    const { wire } = await import(process.argv[1]);
+    const spec = JSON.parse(process.argv[2]);
+    const tiers = JSON.parse(process.argv[3]);
+    let definition;
+    const handlers = {};
+    const sent = [];
+    const notices = [];
+    const confirms = [];
+    let idle = spec.idleAfterConfirm ?? true;
+    wire(
+      {
+        registerVirtualModel(d) { definition = d; },
+        registerCommand() {},
+        on(event, fn) { handlers[event] = fn; },
+        async setModel() { return true; },
+        setThinkingLevel() {},
+        sendUserMessage(msg, opts) { sent.push({ msg, opts }); },
+      },
+      {
+        loadTiers: () => tiers,
+        loadPartialTiers: () => tiers,
+        planFileTest: () => () => false,
+        mutatingBashTest: () => () => false,
+      },
+    );
+    const ctx = {
+      cwd: "/tmp",
+      mode: spec.mode ?? "tui",
+      isIdle: () => idle,
+      hasPendingMessages: () => spec.pending ?? false,
+      ui: {
+        setStatus() {},
+        notify(msg, level) { notices.push({ msg, level }); },
+        async confirm(title, body) {
+          confirms.push({ title, body });
+          const idx = confirms.length - 1;
+          return spec.answers ? Boolean(spec.answers[idx]) : true;
+        },
+      },
+      sessionManager: { getEntries: () => [], getBranch: () => [] },
+      modelRegistry: {
+        find(provider, id) { return { provider, id, contextWindow: 1000000 }; },
+      },
+    };
+    const confirmCountsBeforeSettle = [];
+    for (const step of spec.steps) {
+      if (step.type === "route") {
+        definition.route({ thinkingLevel: "medium", messages: [], ...step.req }, ctx);
+        confirmCountsBeforeSettle.push(confirms.length);
+      } else if (step.type === "settle") {
+        await handlers.agent_settled({ type: "agent_settled", aborted: false }, ctx);
+        await new Promise((r) => setImmediate(r));
+      }
+    }
+    console.log(JSON.stringify({ confirmCountsBeforeSettle, confirms, sent, notices }));
+  ' -- "$ROUTER/wire.ts" "$1" "$2"
+}
+
+@test "phase-boundary offer never confirms from route and sends /handoff deep on yes while idle" {
+  local spec="{\"answers\":[true],\"steps\":[{\"type\":\"route\",\"req\":{\"reason\":\"user\",\"messages\":[$CLAUDE_REPLY,$SKILL_COMMAND]}},{\"type\":\"settle\"}]}"
+  run _run_offer "$spec" "$INCIDENT_TIERS_JSON"
+  [ "$status" -eq 0 ]
+  node --input-type=module -e '
+    const out = JSON.parse(process.argv[1]);
+    if (out.confirmCountsBeforeSettle[0] !== 0) process.exit(11);
+    if (out.confirms.length !== 1) process.exit(12);
+    if (out.confirms[0].title !== "Hand off to deep?") process.exit(13);
+    if (out.sent.length !== 1) process.exit(14);
+    if (out.sent[0].msg !== "/handoff deep") process.exit(15);
+    if (out.sent[0].opts?.expandPromptTemplates !== true) process.exit(16);
+  ' "$output"
+}
+
+@test "phase-boundary offer skips without declining when a turn started before yes" {
+  local spec="{\"idleAfterConfirm\":false,\"answers\":[true,true],\"steps\":[{\"type\":\"route\",\"req\":{\"reason\":\"user\",\"messages\":[$CLAUDE_REPLY,$SKILL_COMMAND]}},{\"type\":\"settle\"},{\"type\":\"route\",\"req\":{\"reason\":\"user\",\"messages\":[$CLAUDE_REPLY,$SKILL_COMMAND]}},{\"type\":\"settle\"}]}"
+  run _run_offer "$spec" "$INCIDENT_TIERS_JSON"
+  [ "$status" -eq 0 ]
+  node --input-type=module -e '
+    const out = JSON.parse(process.argv[1]);
+    if (out.confirms.length !== 2) process.exit(11);
+    if (out.sent.length !== 0) process.exit(12);
+    if (!out.notices.some((n) => n.msg === "Handoff skipped: a turn started.")) process.exit(13);
+  ' "$output"
+}
+
+@test "phase-boundary offer remembers declined (phase, tier) but still offers a different pair" {
+  local dig_deeper='{"role":"user","content":"dig deeper into this"}'
+  local spec="{\"answers\":[false,true],\"steps\":[{\"type\":\"route\",\"req\":{\"reason\":\"user\",\"messages\":[$CLAUDE_REPLY,$SKILL_COMMAND]}},{\"type\":\"settle\"},{\"type\":\"route\",\"req\":{\"reason\":\"user\",\"state\":{\"phase\":\"planning\"},\"messages\":[$CLAUDE_REPLY,$SKILL_COMMAND]}},{\"type\":\"settle\"},{\"type\":\"route\",\"req\":{\"reason\":\"user\",\"state\":{\"phase\":\"building\"},\"messages\":[$CLAUDE_REPLY,$dig_deeper]}},{\"type\":\"settle\"}]}"
+  run _run_offer "$spec" "$INCIDENT_TIERS_JSON"
+  [ "$status" -eq 0 ]
+  node --input-type=module -e '
+    const out = JSON.parse(process.argv[1]);
+    if (out.confirms.length !== 2) process.exit(11);
+    if (out.sent.length !== 1 || out.sent[0].msg !== "/handoff deep") process.exit(12);
+  ' "$output"
+}
+
+@test "phase-boundary offer does not prompt on all-Claude tiers, non-TUI mode, or pending messages" {
+  local base_steps="[{\"type\":\"route\",\"req\":{\"reason\":\"user\",\"messages\":[$CLAUDE_REPLY,$SKILL_COMMAND]}},{\"type\":\"settle\"}]"
+
+  run _run_offer "{\"steps\":$base_steps}" "$ALL_CLAUDE_TIERS_JSON"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"confirms":[]'* ]]
+
+  run _run_offer "{\"mode\":\"print\",\"steps\":$base_steps}" "$INCIDENT_TIERS_JSON"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"confirms":[]'* ]]
+
+  run _run_offer "{\"pending\":true,\"steps\":$base_steps}" "$INCIDENT_TIERS_JSON"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"confirms":[]'* ]]
+}

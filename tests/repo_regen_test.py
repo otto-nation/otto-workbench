@@ -183,6 +183,23 @@ def test_queue_repo_regeneration_ignores_unspecified_attr(tmp_path):
     assert list(queue) == []
 
 
+def test_queue_repo_regeneration_ignores_unset_attr(tmp_path):
+    repo = _attr_repo(
+        tmp_path,
+        "a.txt linguist-generated=true regenerate=./regen.py\n"
+        "exempt.txt -regenerate\n",
+        files=("a.txt", "exempt.txt"),
+    )
+    queue = git.regenerate.RegenQueue()
+    with _repo_declaring([], root=repo, mise_task=False):
+        assert rebase.repo_regen.regenerate_attr("exempt.txt", str(repo)) is None
+        assert not rebase.repo_regen.queue_repo_regeneration(
+            "exempt.txt", str(repo), queue,
+        )
+
+    assert list(queue) == []
+
+
 class TestMiseHasTask:
     """The conventional-task fallback only fires when the repo really has one.
 

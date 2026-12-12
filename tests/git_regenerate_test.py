@@ -188,6 +188,31 @@ class TestRunRegeneration:
         assert ["pnpm", "install"] in cmds
         assert ["git", "add", "pnpm-lock.yaml"] in cmds
 
+    def testrun_regeneration_logs_stderr_on_success(self, tmp_path):
+        lockfile = tmp_path / "pnpm-lock.yaml"
+        lockfile.write_text("old content")
+
+        def fake_run(cmd, **kwargs):
+            if cmd[0] in ("pnpm", "mise"):
+                return subprocess.CompletedProcess(
+                    args=cmd, returncode=0, stdout="", stderr="warning: kept feature",
+                )
+            return subprocess.CompletedProcess(args=cmd, returncode=0, stdout="", stderr="")
+
+        with mock.patch("subprocess.run", side_effect=fake_run), \
+             mock.patch.object(git.regenerate, "detect_mise", return_value=False), \
+             mock.patch("core.log.dim") as dim:
+            result = git.regenerate.run_regeneration(
+                git.regenerate.RegenJob(
+                    regen_dir=str(tmp_path), cmd=("pnpm", "install"), files=["pnpm-lock.yaml"],
+                ),
+                cwd=str(tmp_path),
+            )
+
+        assert result is True
+        dim.assert_called()
+        assert "warning: kept feature" in dim.call_args[0][0]
+
     def testrun_regeneration_with_mise(self, tmp_path):
         lockfile = tmp_path / "pnpm-lock.yaml"
         lockfile.write_text("old content")

@@ -388,7 +388,7 @@ def _collect_busy_items(run: Run, ref: RepoRef, found: set[int], schema3: list[I
 
 
 def _note_busy_item(run: Run, item: Item, found: set[int], schema3: list[Item]) -> None:
-    if run.schema_version < 3:
+    if not run.queue_backed:
         if item.status in BUSY_ITEM:
             found.add(item.pr)
         return

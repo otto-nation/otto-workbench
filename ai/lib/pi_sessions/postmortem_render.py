@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import json
 
-from pi_sessions.postmortem_scan import ScanResult, SliceResult
+from pi_sessions.postmortem_scan import HumanTurnSummary, ScanResult, SliceResult
 
 DEFAULT_MAX_CHARS = 32000
 JSON_SCHEMA = 1
@@ -134,20 +134,26 @@ def _dossier(result: ScanResult, excerpts: int | None, drop_beats: int) -> str:
     lines.extend(["", "## Churn"])
     lines.extend(_churn_lines(result))
     lines.extend(["", "## Human Turns"])
-    if result.human_turns:
-        for turn in result.human_turns:
-            tags = []
-            if turn.skill_name:
-                tags.append(f"[skill: {turn.skill_name}]")
-            if turn.is_correction:
-                tags.append("[CORRECTION]")
-            hint = f" (`postmortem-scan {meta.id} --slice {turn.line}:{turn.line}`)" if turn.truncated else ""
-            lines.append(f"- L{turn.line} {' '.join(tags)} {turn.preview}{hint}".rstrip())
-    else:
-        lines.append("- none")
+    lines.extend(_human_lines(result, meta.id))
     lines.extend(["", "## Timeline Spine"])
     lines.extend(_timeline_lines(result, drop_beats))
     return "\n".join(lines) + "\n"
+
+
+def _human_lines(result: ScanResult, session_id: str) -> list[str]:
+    if not result.human_turns:
+        return ["- none"]
+    return [_format_human(turn, session_id) for turn in result.human_turns]
+
+
+def _format_human(turn: HumanTurnSummary, session_id: str) -> str:
+    tags = []
+    if turn.skill_name:
+        tags.append(f"[skill: {turn.skill_name}]")
+    if turn.is_correction:
+        tags.append("[CORRECTION]")
+    hint = f" (`postmortem-scan {session_id} --slice {turn.line}:{turn.line}`)" if turn.truncated else ""
+    return f"- L{turn.line} {' '.join(tags)} {turn.preview}{hint}".rstrip()
 
 
 def _hard_errors(result: ScanResult, excerpts: int | None) -> list[str]:

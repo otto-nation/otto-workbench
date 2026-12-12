@@ -254,13 +254,9 @@ def load_events(target: ResolvedTarget) -> NormalizedSession:
         if header is not None:
             acc.cwd = header.cwd
             acc.started_at = header.timestamp
-    try:
-        with target.path.open("rb") as fh:
-            for raw in fh:
-                acc.total += 1
-                _take_line(acc, target, acc.total, raw)
-    except OSError:
-        acc.total = 0
+    for raw in _iter_lines(target.path):
+        acc.total += 1
+        _take_line(acc, target, acc.total, raw)
     sid = target.session_id
     return NormalizedSession(
         meta=SessionMeta(
@@ -288,29 +284,37 @@ def _sniff_path(path: Path) -> ResolvedTarget | None:
 
 
 def _sniff_claude(path: Path) -> ResolvedTarget | None:
-    session_id = ""
-    is_subagent = False
-    try:
-        with path.open("rb") as fh:
-            for raw in fh:
-                entry = parse_entry(raw)
-                if entry is None:
-                    continue
-                if not _is_claude_record(entry):
-                    continue
-                if entry.get("isSidechain") is True and entry.get("agentId"):
-                    is_subagent = True
-                sid = entry.get("sessionId")
-                if isinstance(sid, str) and sid:
-                    session_id = sid
-                break
-            else:
-                return None
-    except OSError:
+    entry = _first_claude_entry(path)
+    if entry is None:
         return None
+    is_subagent = entry.get("isSidechain") is True and bool(entry.get("agentId"))
+    sid = entry.get("sessionId")
+    session_id = sid if isinstance(sid, str) and sid else path.stem
     if is_subagent:
         return ResolvedTarget(path=path, harness=Harness.CLAUDE, session_id=path.stem, is_subagent=True)
-    return ResolvedTarget(path=path, harness=Harness.CLAUDE, session_id=session_id or path.stem)
+    return ResolvedTarget(path=path, harness=Harness.CLAUDE, session_id=session_id)
+
+
+def _first_claude_entry(path: Path) -> dict | None:
+    for raw in _iter_lines(path):
+        entry = _parsed_claude(raw)
+        if entry is not None:
+            return entry
+    return None
+
+
+def _parsed_claude(raw: bytes) -> dict | None:
+    entry = parse_entry(raw)
+    if entry is None or not _is_claude_record(entry):
+        return None
+    return entry
+
+
+def _iter_lines(path: Path) -> list[bytes]:
+    try:
+        return path.read_bytes().splitlines(True)
+    except OSError:
+        return []
 
 
 def _is_claude_record(entry: dict) -> bool:

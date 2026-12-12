@@ -270,18 +270,16 @@ def scan_session(session: NormalizedSession, *, since_line: int | None = None) -
 def read_slice(target: ResolvedTarget, start_line: int, end_line: int) -> SliceResult:
     """Render JSONL lines *start_line*..*end_line* (inclusive, 1-based)."""
     session = load_events(target)
-    entries: list[SliceEntry] = []
-    try:
-        with target.path.open("rb") as fh:
-            for index, raw in enumerate(fh, start=1):
-                if index < start_line:
-                    continue
-                if index > end_line:
-                    break
-                entries.append(_slice_entry(index, raw))
-    except OSError:
-        entries = []
+    entries = [_slice_entry(index, raw) for index, raw in _window_lines(target.path, start_line, end_line)]
     return SliceResult(meta=session.meta, start_line=start_line, end_line=end_line, entries=tuple(entries))
+
+
+def _window_lines(path: Path, start_line: int, end_line: int) -> list[tuple[int, bytes]]:
+    try:
+        rows = path.read_bytes().splitlines(True)
+    except OSError:
+        return []
+    return [(index, raw) for index, raw in enumerate(rows, start=1) if start_line <= index <= end_line]
 
 
 def _is_kind(event: Event, kind: LifecycleKind) -> bool:
@@ -305,32 +303,44 @@ def _api_errors(events: tuple[Event, ...]) -> tuple[ApiErrorItem, ...]:
     pending: ApiErrorItem | None = None
     pending_life = False
     for event in events:
-        current = _api_item(event)
-        is_life = _is_kind(event, LifecycleKind.API_ERROR)
-        if current is None:
-            if pending is not None:
-                items.append(pending)
-                pending = None
-            continue
-        can_merge = (
-            pending is not None and pending.kind == current.kind
-            and pending.end_line + 1 == current.start_line
-            and pending_life and is_life
+        pending, pending_life = _fold_api(items, pending, pending_life, event)
+    _flush(items, pending)
+    return tuple(items)
+
+
+def _fold_api(
+    items: list[ApiErrorItem], pending: ApiErrorItem | None, pending_life: bool, event: Event,
+) -> tuple[ApiErrorItem | None, bool]:
+    current = _api_item(event)
+    is_life = _is_kind(event, LifecycleKind.API_ERROR)
+    if current is None:
+        _flush(items, pending)
+        return None, False
+    if _can_merge_api(pending, current, pending_life, is_life):
+        assert pending is not None
+        merged = ApiErrorItem(
+            start_line=pending.start_line, end_line=current.end_line,
+            count=pending.count + 1, kind=pending.kind, model=pending.model,
+            detail=pending.detail,
         )
-        if can_merge:
-            pending = ApiErrorItem(
-                start_line=pending.start_line, end_line=current.end_line,
-                count=pending.count + 1, kind=pending.kind, model=pending.model,
-                detail=pending.detail,
-            )
-            continue
-        if pending is not None:
-            items.append(pending)
-        pending = current
-        pending_life = is_life
+        return merged, pending_life
+    _flush(items, pending)
+    return current, is_life
+
+
+def _can_merge_api(
+    pending: ApiErrorItem | None, current: ApiErrorItem, pending_life: bool, is_life: bool,
+) -> bool:
+    return (
+        pending is not None and pending.kind == current.kind
+        and pending.end_line + 1 == current.start_line
+        and pending_life and is_life
+    )
+
+
+def _flush(items: list, pending: object | None) -> None:
     if pending is not None:
         items.append(pending)
-    return tuple(items)
 
 
 def _api_item(event: Event) -> ApiErrorItem | None:
@@ -346,22 +356,21 @@ def _tool_error_groups(events: tuple[Event, ...]) -> tuple[ErrorGroup, ...]:
     groups: list[ErrorGroup] = []
     pending: ErrorGroup | None = None
     for event in events:
-        if not isinstance(event, ToolOutcome) or event.is_guard:
-            if pending is not None:
-                groups.append(pending)
-                pending = None
-            continue
-        key = (event.tool_name, event.target, event.text)
-        if pending is not None and (pending.tool_name, pending.target, pending.excerpt) == key:
-            pending = ErrorGroup(pending.start_line, event.line, pending.count + 1,
-                                 pending.tool_name, pending.target, pending.excerpt)
-            continue
-        if pending is not None:
-            groups.append(pending)
-        pending = ErrorGroup(event.line, event.line, 1, event.tool_name, event.target, event.text)
-    if pending is not None:
-        groups.append(pending)
+        pending = _fold_tool_error(groups, pending, event)
+    _flush(groups, pending)
     return tuple(groups)
+
+
+def _fold_tool_error(groups: list[ErrorGroup], pending: ErrorGroup | None, event: Event) -> ErrorGroup | None:
+    if not isinstance(event, ToolOutcome) or event.is_guard:
+        _flush(groups, pending)
+        return None
+    key = (event.tool_name, event.target, event.text)
+    if pending is not None and (pending.tool_name, pending.target, pending.excerpt) == key:
+        return ErrorGroup(pending.start_line, event.line, pending.count + 1,
+                          pending.tool_name, pending.target, pending.excerpt)
+    _flush(groups, pending)
+    return ErrorGroup(event.line, event.line, 1, event.tool_name, event.target, event.text)
 
 
 def _job_failures(events: tuple[Event, ...]) -> tuple[JobFailureItem, ...]:
@@ -406,19 +415,46 @@ def _churn(events: tuple[Event, ...], cwd: str) -> ChurnReport:
     )
 
 
+def _take_edit(
+    event: Event, cwd: str, lines_by_path: dict[str, list[int]], mismatches: dict[str, int],
+) -> None:
+    if isinstance(event, AssistantTurn):
+        _take_edit_calls(event, cwd, lines_by_path)
+        return
+    if isinstance(event, ToolOutcome) and event.tool_name in EDIT_TOOLS and _MISMATCH.search(event.text):
+        path = normalize_path(event.target, cwd)
+        mismatches[path] = mismatches.get(path, 0) + 1
+
+
+def _take_edit_calls(event: AssistantTurn, cwd: str, lines_by_path: dict[str, list[int]]) -> None:
+    for call in event.tool_calls:
+        if call.name not in EDIT_TOOLS:
+            continue
+        path = normalize_path(call.target, cwd)
+        lines_by_path.setdefault(path, []).append(event.line)
+
+
+def _take_reads(event: Event, cwd: str, windows: dict[str, list[_ReadWindow]]) -> None:
+    if not isinstance(event, AssistantTurn):
+        return
+    for call in event.tool_calls:
+        _record_read(event.line, call, cwd, windows)
+
+
+def _record_read(line: int, call: ToolCallRef, cwd: str, windows: dict[str, list[_ReadWindow]]) -> None:
+    if call.name not in READ_TOOLS:
+        return
+    path = normalize_path(call.target, cwd)
+    start = 0 if call.offset is None else call.offset
+    end = None if call.limit is None else start + call.limit - 1
+    windows.setdefault(path, []).append(_ReadWindow(line, start, end))
+
+
 def _edit_churn(events: tuple[Event, ...], cwd: str) -> tuple[FileChurnItem, ...]:
     lines_by_path: dict[str, list[int]] = {}
     mismatches: dict[str, int] = {}
     for event in events:
-        if isinstance(event, AssistantTurn):
-            for call in event.tool_calls:
-                if call.name not in EDIT_TOOLS:
-                    continue
-                path = normalize_path(call.target, cwd)
-                lines_by_path.setdefault(path, []).append(event.line)
-        elif isinstance(event, ToolOutcome) and event.tool_name in EDIT_TOOLS and _MISMATCH.search(event.text):
-            path = normalize_path(event.target, cwd)
-            mismatches[path] = mismatches.get(path, 0) + 1
+        _take_edit(event, cwd, lines_by_path, mismatches)
     items = [
         FileChurnItem(path, len(lines), tuple(lines), mismatches.get(path, 0))
         for path, lines in sorted(lines_by_path.items())
@@ -431,15 +467,7 @@ def _read_churn(events: tuple[Event, ...], cwd: str) -> tuple[FileChurnItem, ...
     windows: dict[str, list[_ReadWindow]] = {}
     compaction_lines = [e.line for e in events if _is_kind(e, LifecycleKind.COMPACTION)]
     for event in events:
-        if not isinstance(event, AssistantTurn):
-            continue
-        for call in event.tool_calls:
-            if call.name not in READ_TOOLS:
-                continue
-            path = normalize_path(call.target, cwd)
-            start = 0 if call.offset is None else call.offset
-            end = None if call.limit is None else start + call.limit - 1
-            windows.setdefault(path, []).append(_ReadWindow(event.line, start, end))
+        _take_reads(event, cwd, windows)
     items: list[FileChurnItem] = []
     for path, reads in sorted(windows.items()):
         counted = _overlapping_reads(reads)
@@ -494,87 +522,131 @@ def _command_loops(events: tuple[Event, ...]) -> tuple[CommandLoopItem, ...]:
 
 def _rabbit_holes(events: tuple[Event, ...]) -> tuple[RabbitHoleItem, ...]:
     items: list[RabbitHoleItem] = []
-    start = 0
-    tools = 0
-    errors = 0
-    targets: list[str] = []
-    begin = 0
+    acc = _HoleAcc()
     for event in events:
-        if isinstance(event, HumanTurn):
-            if tools >= RABBIT_HOLE_MIN_TOOLS and errors >= RABBIT_HOLE_MIN_ERRORS:
-                items.append(RabbitHoleItem(begin, start, tools, errors, tuple(targets[:5])))
-            tools, errors, targets, begin = 0, 0, [], 0
-            continue
-        if isinstance(event, AssistantTurn):
-            tools += len(event.tool_calls)
-            targets.extend(call.target for call in event.tool_calls if call.target)
-            if not begin:
-                begin = event.line
-            start = event.line
-        elif isinstance(event, ToolOutcome):
-            errors += 1
-            start = event.line
-            if not begin:
-                begin = event.line
-    if tools >= RABBIT_HOLE_MIN_TOOLS and errors >= RABBIT_HOLE_MIN_ERRORS:
-        items.append(RabbitHoleItem(begin, start, tools, errors, tuple(targets[:5])))
+        _take_hole(items, acc, event)
+    acc.flush(items)
     return tuple(items)
+
+
+@dataclass
+class _HoleAcc:
+    start: int = 0
+    tools: int = 0
+    errors: int = 0
+    targets: list[str] = field(default_factory=list)
+    begin: int = 0
+
+    def reset(self) -> None:
+        self.start = self.tools = self.errors = self.begin = 0
+        self.targets = []
+
+    def flush(self, items: list[RabbitHoleItem]) -> None:
+        if self.tools < RABBIT_HOLE_MIN_TOOLS or self.errors < RABBIT_HOLE_MIN_ERRORS:
+            return
+        items.append(RabbitHoleItem(self.begin, self.start, self.tools, self.errors, tuple(self.targets[:5])))
+
+    def add_tools(self, event: AssistantTurn) -> None:
+        self.tools += len(event.tool_calls)
+        self.targets.extend(call.target for call in event.tool_calls if call.target)
+        if not self.begin:
+            self.begin = event.line
+        self.start = event.line
+
+    def add_error(self, event: ToolOutcome) -> None:
+        self.errors += 1
+        self.start = event.line
+        if not self.begin:
+            self.begin = event.line
+
+
+def _take_hole(items: list[RabbitHoleItem], acc: _HoleAcc, event: Event) -> None:
+    if isinstance(event, HumanTurn):
+        acc.flush(items)
+        acc.reset()
+        return
+    if isinstance(event, AssistantTurn):
+        acc.add_tools(event)
+        return
+    if isinstance(event, ToolOutcome):
+        acc.add_error(event)
 
 
 def _timeline(events: tuple[Event, ...]) -> tuple[TimelineBeat, ...]:
     beats: list[TimelineBeat] = []
     bucket: list[Event] = []
     for event in events:
-        if isinstance(event, HumanTurn):
-            if bucket:
-                beats.append(_beat_from(bucket))
-                bucket = []
-            preview = event.text[:80]
-            beats.append(TimelineBeat("human", event.line, event.line, preview, False))
-            continue
-        bucket.append(event)
+        _take_timeline(beats, bucket, event)
     if bucket:
         beats.append(_beat_from(bucket))
     return tuple(beats)
 
 
+def _take_timeline(beats: list[TimelineBeat], bucket: list[Event], event: Event) -> None:
+    if not isinstance(event, HumanTurn):
+        bucket.append(event)
+        return
+    if bucket:
+        beats.append(_beat_from(list(bucket)))
+        bucket.clear()
+    beats.append(TimelineBeat("human", event.line, event.line, event.text[:80], False))
+
+
+@dataclass
+class _BeatAcc:
+    tools: int = 0
+    errors: list[int] = field(default_factory=list)
+    guards: int = 0
+    comps: int = 0
+    models: list[str] = field(default_factory=list)
+    targets: list[str] = field(default_factory=list)
+
+
 def _beat_from(events: list[Event]) -> TimelineBeat:
-    tools = 0
-    errors: list[int] = []
-    guards = 0
-    comps = 0
-    models: list[str] = []
-    targets: list[str] = []
+    acc = _BeatAcc()
     for event in events:
-        if isinstance(event, AssistantTurn):
-            tools += len(event.tool_calls)
-            targets.extend(call.target for call in event.tool_calls if call.target)
-            if event.stop_reason in {"error", "aborted", "length"} or event.error_message:
-                errors.append(event.line)
-        elif isinstance(event, ToolOutcome):
-            if event.is_guard:
-                guards += 1
-            else:
-                errors.append(event.line)
-        elif _is_kind(event, LifecycleKind.COMPACTION):
-            comps += 1
-        elif _is_kind(event, LifecycleKind.MODEL_CHANGE):
-            assert isinstance(event, LifecycleEvent)
-            models.append(event.detail)
-    start = events[0].line
-    end = events[-1].line
-    parts = [f"{tools} tools"]
-    if errors:
-        parts.append("errors " + ", ".join(f"L{n}" for n in errors[:6]))
-    if guards:
-        parts.append(f"{guards} guards")
-    if comps:
-        parts.append(f"{comps} compactions")
-    if models:
-        parts.append("models " + ", ".join(models[:3]))
-    if targets:
-        parts.append("targets " + ", ".join(targets[:3]))
-    return TimelineBeat("beat", start, end, "; ".join(parts), bool(errors))
+        _take_beat(acc, event)
+    parts = [f"{acc.tools} tools"]
+    if acc.errors:
+        parts.append("errors " + ", ".join(f"L{n}" for n in acc.errors[:6]))
+    if acc.guards:
+        parts.append(f"{acc.guards} guards")
+    if acc.comps:
+        parts.append(f"{acc.comps} compactions")
+    if acc.models:
+        parts.append("models " + ", ".join(acc.models[:3]))
+    if acc.targets:
+        parts.append("targets " + ", ".join(acc.targets[:3]))
+    return TimelineBeat("beat", events[0].line, events[-1].line, "; ".join(parts), bool(acc.errors))
+
+
+def _take_beat(acc: _BeatAcc, event: Event) -> None:
+    if isinstance(event, AssistantTurn):
+        _take_beat_asst(acc, event)
+        return
+    if isinstance(event, ToolOutcome):
+        _take_beat_out(acc, event)
+        return
+    if _is_kind(event, LifecycleKind.COMPACTION):
+        acc.comps += 1
+        return
+    if _is_kind(event, LifecycleKind.MODEL_CHANGE):
+        assert isinstance(event, LifecycleEvent)
+        acc.models.append(event.detail)
+
+
+def _take_beat_asst(acc: _BeatAcc, event: AssistantTurn) -> None:
+    acc.tools += len(event.tool_calls)
+    acc.targets.extend(call.target for call in event.tool_calls if call.target)
+    if event.stop_reason in {"error", "aborted", "length"} or event.error_message:
+        acc.errors.append(event.line)
+
+
+def _take_beat_out(acc: _BeatAcc, event: ToolOutcome) -> None:
+    if event.is_guard:
+        acc.guards += 1
+        return
+    acc.errors.append(event.line)
 
 
 def _slice_entry(line: int, raw: bytes) -> SliceEntry:

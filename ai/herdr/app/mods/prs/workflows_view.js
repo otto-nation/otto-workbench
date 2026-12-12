@@ -3,7 +3,7 @@ import { div } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import { theme } from "herdr";
 import {
-  STEP_ORDER, durationText, laneOf, shortKey, runStatus, stepStatus, words, actionLabel,
+  STEP_ORDER, durationText, laneOf, shortKey, runStatus, stepStatus, stageText, words, actionLabel,
   trailArgv,
 } from "./_lib/batch.js";
 import { summaryLine } from "./_lib/run_output.js";
@@ -195,6 +195,7 @@ function renderStepCard(item, name, state) {
   const head = h_flex().gap(SP.sm).items_center()
     .child(text("title", name))
     .child(badge(stepStatus(rec.status)))
+    .when(Boolean(rec.stage), (e) => e.child(caption(stageText(rec.stage))))
     .when(Boolean(dur), (e) => e.child(caption(dur)))
     .when(rec.exitCode != null, (e) => e.child(
       caption(`exit ${rec.exitCode}`, rec.exitCode !== 0 ? dangerColor() : t.muted)));

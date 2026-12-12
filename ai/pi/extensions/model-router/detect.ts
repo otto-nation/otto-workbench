@@ -7,6 +7,13 @@ import { nearestExistingDir, workspaceFor } from "../_shared/workspace.ts";
 import { ROUTER_ID, ROUTER_PROVIDER } from "./route.ts";
 
 export * from "./route.ts";
+export {
+  latestSuccessfulAssistant,
+  sessionVendor,
+  vendorOf,
+  type AssistantModelRef,
+  type Vendor,
+} from "./vendor.ts";
 export { UnresolvedModelError, type ModelRef } from "./latest.ts";
 export { formatSpend, spendFromEntries } from "../_shared/spend.ts";
 export { loadPartialTiers, loadTiers, parseTiers, type TierRef, type Tiers } from "../_shared/tiers.ts";

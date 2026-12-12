@@ -9,8 +9,8 @@ from datetime import datetime, timezone
 
 import batch.events
 import batch.store
-from batch.model import (STEP_ORDER, Item, RebaseWhen, Run, Step, StepRecord,
-                         StepStatus)
+from batch.model import (QUEUE_SCHEMA, STEP_ORDER, Item, RebaseWhen, Run, Step,
+                         StepRecord, StepStatus)
 from batch.plan import PlanRow
 from batch.requests import Cancel, Outcome, Release
 
@@ -55,7 +55,7 @@ def new_run(rows: list[PlanRow], *, steps: list[Step], selected: dict[str, list[
                steps=list(steps), pool=pool, auto_publish=[], items=items,
                ref_namespace=ref_namespace, ref_dirs=list(ref_dirs or []),
                no_verify=no_verify, focus=list(focus), with_ai=with_ai,
-               schema_version=3, auto_publish_ff=auto_publish_ff,
+               schema_version=QUEUE_SCHEMA, auto_publish_ff=auto_publish_ff,
                rebase_when=rebase_when, checkouts=list(checkouts))
 
 

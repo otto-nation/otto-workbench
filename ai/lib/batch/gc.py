@@ -86,7 +86,7 @@ def _expired_run(run: Run, now: float) -> bool:
     except OSError as exc:
         core.log.warn(f"GC: could not read batch run {run.id} ({exc}) — leaving it in place")
         return False
-    if run.schema_version >= 3 and run.status not in FINISHED_RUN:
+    if run.queue_backed and run.status not in FINISHED_RUN:
         return False
     return age >= retention_days(run) * DAY_SECONDS
 

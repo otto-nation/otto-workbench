@@ -24,6 +24,10 @@ class Step(StrEnum):
 
 STEP_ORDER: tuple[Step, ...] = (Step.REBASE, Step.CI, Step.COMMENTS, Step.REVIEW)
 
+# The `Run.schema_version` from which the orchestrator submits otto-queue jobs and exits: the
+# queue, not the recorded statuses, then says what each step is doing (`Run.queue_backed`).
+QUEUE_SCHEMA = 3
+
 
 class RebaseWhen(StrEnum):
     """Which PRs the rebase step takes: only conflicting ones, or every one behind its base."""
@@ -361,7 +365,7 @@ class Run:
     ref_namespace: str = ""
     ref_dirs: list[str] = field(default_factory=list)
     cancel: CancelState | None = None
-    schema_version: int = 3
+    schema_version: int = QUEUE_SCHEMA
     # None is a run saved before this field existed and means every step runs
     # with AI. An empty list is a default unattended run: no step uses AI.
     with_ai: list[Step] | None = None
@@ -375,6 +379,11 @@ class Run:
     # the field loads empty, and `batch.run_session` falls back to its items'
     # repo_dir.
     checkouts: list[str] = field(default_factory=list)
+
+    @property
+    def queue_backed(self) -> bool:
+        """True when the otto-queue says what each step is doing (`QUEUE_SCHEMA` and later)."""
+        return self.schema_version >= QUEUE_SCHEMA
 
     def uses_ai(self, step: Step) -> bool:
         return self.with_ai is None or step in self.with_ai

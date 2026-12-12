@@ -29,8 +29,6 @@ from dataclasses import dataclass
 from batch.model import BUSY_ITEM, Item, ItemStatus, Run, Step, StepStatus
 from otto_queue.model import EntryState
 
-_SCHEMA_WITH_QUEUE_STATUS = 3
-
 _STEP_FOR_ENTRY = {
     EntryState.RUNNING: StepStatus.RUNNING,
     EntryState.DONE: StepStatus.DONE,
@@ -84,6 +82,6 @@ def current(run: Run, states: Mapping[int, EntryState]) -> dict[str, LiveItem]:
 
     Empty for a run saved before schema 3, which leaves every status as recorded.
     """
-    if run.schema_version < _SCHEMA_WITH_QUEUE_STATUS:
+    if not run.queue_backed:
         return {}
     return {item.key: _item_view(item, states) for item in run.items}

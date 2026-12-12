@@ -185,10 +185,10 @@ _resolve() {
   [ "$output" = "google-vertex/gemini-4-neon" ]
 }
 
-@test "a family with no table entry and no configured model in it throws" {
+@test "a nickname with no configured match resolves to a lone served candidate" {
   run _resolve gemini '[{"provider":"google-vertex","id":"gemini-4-neon"}]' '[{"provider":"xai","id":"grok-4.6"}]'
-  [ "$status" -eq 3 ]
-  [ "$output" = 'ERR:No available model matches "gemini". Pass a provider/id from `pi --list-models`, or omit `model`.' ]
+  [ "$status" -eq 0 ]
+  [ "$output" = "google-vertex/gemini-4-neon" ]
 }
 
 @test "a family with no table entry throws naming two distinct configured models" {
@@ -201,6 +201,36 @@ _resolve() {
   run _resolve gemini '[{"provider":"xai","id":"grok-4.6"}]' '[{"provider":"google-vertex","id":"gemini-4-neon"}]'
   [ "$status" -eq 3 ]
   [ "$output" = 'ERR:No available model matches "gemini". Pass a provider/id from `pi --list-models`, or omit `model`.' ]
+}
+
+@test "a trailing hyphen-bounded nickname like neon resolves to gemini-4-neon" {
+  run _resolve neon '[{"provider":"google-vertex","id":"gemini-4-neon"},{"provider":"xai","id":"grok-4.6"}]' '[]'
+  [ "$status" -eq 0 ]
+  [ "$output" = "google-vertex/gemini-4-neon" ]
+}
+
+@test "a configured nickname match beats an unconfigured served candidate" {
+  run _resolve neon \
+    '[{"provider":"google-vertex","id":"gemini-4-neon"},{"provider":"other","id":"other-neon"}]' \
+    '[{"provider":"google-vertex","id":"gemini-4-neon"}]'
+  [ "$status" -eq 0 ]
+  [ "$output" = "google-vertex/gemini-4-neon" ]
+}
+
+@test "an ambiguous served nickname throws listing all matching candidates" {
+  run _resolve neon \
+    '[{"provider":"google-vertex","id":"gemini-4-neon"},{"provider":"other","id":"other-neon"}]' \
+    '[]'
+  [ "$status" -eq 3 ]
+  [[ "$output" == *'"neon"'* ]]
+  [[ "$output" == *"google-vertex/gemini-4-neon"* ]]
+  [[ "$output" == *"other/other-neon"* ]]
+}
+
+@test "a non-boundary substring does not match as a nickname" {
+  run _resolve eon '[{"provider":"google-vertex","id":"gemini-4-neon"}]' '[{"provider":"google-vertex","id":"gemini-4-neon"}]'
+  [ "$status" -eq 3 ]
+  [ "$output" = 'ERR:No available model matches "eon". Pass a provider/id from `pi --list-models`, or omit `model`.' ]
 }
 
 @test "a user-named gemini resolves to the configured gemini tier" {
@@ -245,6 +275,12 @@ _subagent() {
   run _subagent opus "review these with an opus subagent" "$AVAILABLE_JSON"
   [ "$status" -eq 0 ]
   [ "$output" = "anthropic/claude-opus-5-5" ]
+}
+
+@test "subagent resolves a hyphen-bounded nickname like neon" {
+  run _subagent neon "use neon to investigate" "$AVAILABLE_JSON"
+  [ "$status" -eq 0 ]
+  [ "$output" = "google-vertex/gemini-4-neon" ]
 }
 
 @test "an article after the verb still counts as naming opus" {

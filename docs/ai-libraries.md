@@ -9180,6 +9180,22 @@ is still alive is excluded from that fallback even before its session file exist
 ``CLOSE_RSS_MB`` (200 MB). ``close(pid)`` sends SIGTERM to a live pi after
 re-checking its command name; the session file stays.
 
+### pi_sessions/postmortem_events.py
+
+Harness resolution and JSONL normalization for session postmortems.
+
+``resolve_target`` sniffs a Pi or Claude Code transcript from a path or session
+id. ``load_events`` streams the file line-by-line into frozen event dataclasses
+with 1-based line numbers. Guard classification uses explicit positive matchers.
+
+### pi_sessions/postmortem_render.py
+
+Bounded markdown dossier and JSON serializer for postmortem-scan.
+
+### pi_sessions/postmortem_scan.py
+
+Deterministic friction detectors, timeline spine, and JSONL slice reader.
+
 ### pi_sessions/repo.py
 
 Which repository a session belongs to, so the Sessions panel groups by repo, not by worktree.
@@ -10606,6 +10622,16 @@ Exit codes: 0 done, including documents reported as ambiguous, conflicting or in
 otherwise make the timer warn every cycle); 1 a lookup failed, a workspace could not be read, or a
 write was refused; 2 usage error; 75 stopped early because GitHub or `gh` said the next call would
 fail too (a throttle, no login, a timeout, a server error), so a later run may finish it.
+
+### cli/postmortem_scan.py
+
+Scan a Pi or Claude Code session transcript for friction signals.
+
+```
+postmortem-scan [-V|--version]
+postmortem-scan [ID_OR_PATH] [--json] [--since-line N] [--max-chars N]
+postmortem-scan [ID_OR_PATH] --slice START:END [--json] [--max-chars N]
+```
 
 ### cli/pr.py
 

@@ -1,94 +1,121 @@
 ---
 name: session-postmortem
-description: "Write a living local session postmortem on this machine. TRIGGER when: the user asks for a local or session postmortem, living notes for this session, or runs /session-postmortem. SKIP: Grafana IRM or production-incident writeups (repo postmortem skill; incident for triage); knowledge-base log lines (wiki-capture)."
+description: "Write a friction-only local session postmortem grounded in the JSONL transcript. TRIGGER when: the user asks for a local or session postmortem, living or final postmortem for this or a past session, or runs /session-postmortem. SKIP: Grafana IRM or production-incident writeups (repo postmortem skill; incident for triage); knowledge-base log lines (wiki-capture)."
 source: otto-workbench/ai/skills/session-postmortem/SKILL.md
 invocation: "/session-postmortem"
-trigger: "Use when the user asks for a local or session postmortem, living notes for this session, or runs /session-postmortem."
+trigger: "Use when the user asks for a local or session postmortem, living or final notes for this session or a past session by id or transcript path, or runs /session-postmortem."
 skip: "Do not use for Grafana IRM or production-incident writeups — that is the repo postmortem skill, or incident for triage. Do not use for knowledge-base log lines — that is wiki-capture."
 output: "~/.local/state/workbench/sessions/<id>/POSTMORTEM.md"
 ---
 
 # Session postmortem
 
-A living write-up of **this session**, on this machine. Not Grafana. Not a
-production incident. The file is local state; it is never committed.
+A transcript-grounded, **friction-only** postmortem for a Pi or Claude Code
+session on this machine. Local state only; never committed. Not a Grafana IRM
+postmortem.
 
-Maximum's `postmortem` skill drafts a Linear issue from a resolved Grafana IRM
-incident. This skill does not call it, does not read IRM, and does not mention
-Grafana in the file beyond the header line that says this is not that.
+## Steps
 
-## Where the file goes
+1. **Resolve the target and mode.**
+   - If the user passed a session id or transcript path, use it as `<target>`.
+     `is_self` is true only when the resolved id equals the active session id.
+   - If no argument was passed, use the active session (`$PI_SESSION_ID` under
+     Pi, or the Claude session uuid). If neither is known, ask; never invent an
+     id or substitute a branch name, PR number, or date.
+   - Set `status` to `final` when the user asked to finalize or when inspecting
+     a past/closed session (`is_self` is false); otherwise `living`.
+2. **Synthesize with a fresh reader.**
+   - **In-session (`is_self` is true) and a subagent tool is available:**
+     Dispatch an isolated read-only subagent with `model: standard`. Pass the
+     target id, `status`, existing `POSTMORTEM.md` path (if any), and any
+     specific incident the operator pointed out. Instruct it to run:
+     ```bash
+     postmortem-scan <id>
+     postmortem-scan <id> --slice <START:END>
+     ```
+     read the existing `POSTMORTEM.md` if present, read referenced repo or skill
+     files to confirm root causes, and return the complete `POSTMORTEM.md`
+     content. The parent writes the returned content to
+     `~/.local/state/workbench/sessions/<id>/POSTMORTEM.md`.
+   - **Cross-session (`is_self` is false) or no subagent tool is available:**
+     Run `postmortem-scan <id>` (always from line 1 so full-session churn and
+     pre-compaction context stay intact) and `postmortem-scan <id> --slice
+     <START:END>` as needed directly, verify root causes against the referenced
+     files, and write `~/.local/state/workbench/sessions/<id>/POSTMORTEM.md`.
+3. **Update in place on living re-runs.**
+   - Read any existing `~/.local/state/workbench/sessions/<id>/POSTMORTEM.md`
+     before writing. Advance `scanned_through_line`, upgrade resolved
+     `Inference:` / `Needs a human:` items with confirmed facts, preserve
+     operator-noted incidents, avoid duplicating existing incidents, and flip
+     `status: living` to `final` when finalizing.
+   - Populate `branch` from `postmortem-scan`'s `Branch:` metadata when present,
+     otherwise `git -C <worktree> branch --show-current` (fallback `unknown`).
+4. **Report and stop.**
+   - Create `~/.local/state/workbench/sessions/<id>` if absent and write the
+     single `POSTMORTEM.md` there. Never copy it into a worktree, `workspace/`,
+     or the repo, and leave `pr gc`'s `pr/*/POSTMORTEM.md` and
+     `batch/*/POSTMORTEM.md` untouched.
+   - Never implement fixes or file tracker issues from this skill. Report the
+     written path and a concise list of incidents found.
 
-```bash
-mkdir -p ~/.local/state/workbench/sessions/<id>
-```
-
-Then write `~/.local/state/workbench/sessions/<id>/POSTMORTEM.md`.
-
-`<id>` is the harness session id: `$PI_SESSION_ID` under Pi, otherwise the
-Claude session uuid. If neither is known, ask. Do not invent an id, and do not
-use the branch name, the PR number, or a date as a stand-in.
-
-One file per session. If that path already exists, update it in place — do not
-start a second file, and do not copy it into a worktree, `workspace/`, or the
-repo.
-
-`pr gc` already removes `~/.local/state/workbench/pr/*/POSTMORTEM.md` with the
-PR target (merged or closed) and `~/.local/state/workbench/batch/*/POSTMORTEM.md`
-with the batch run (7 days, or 30 when the run kept unpublished work). Leave
-those files where they are. Do not copy them here. Operator-placed notes under
-`workspace/ops` or `workspace/plans` stay there too.
-
-## Living vs final
-
-The same file. Create it as living the first time this skill runs in the
-session. Keep updating it. When the session's work is clean, replace the
-living sentence in the header with `Final.` Do not write a second copy.
-
-## What to record
+## `POSTMORTEM.md` contract
 
 ```markdown
-# Session postmortem — <short title>
+---
+session: <id>
+harness: pi | claude
+status: living | final
+date: <YYYY-MM-DD>
+worktree: <path>
+branch: <branch>
+scanned_through_line: <N>
+incidents: <count>
+categories: [<distinct categories used, sorted>]
+---
 
-Living notes. Local to this machine. Not a Grafana IRM postmortem.
+# Session postmortem — <short friction summary>
 
-Session: `<id>`
-Date: <ISO date>
-Worktree: `<path>` (`<branch>`)
-Prompt: <what was asked>
+Local to this machine. Not a Grafana IRM postmortem.
 
-## Operator directions
+**Session goal:** <1–2 sentences of context so a follow-up session understands the incidents>
+**Transcript:** `<jsonl-path>` (lines 1–<N>, <C> compactions, <T> human turns)
 
-## Work log
+## Incidents
 
-## Remaining after this session
+### 1. [<category>] <short title>
+- **Impact:** <high | medium | low> — <concrete cost>
+- **Where:** `<file / skill / rule / tool / guard>` (transcript `L33`, `L114`)
+- **What happened:** <factual sequence>
+- **Root cause:** <verified cause, or `Inference:` / `Needs a human:`>
+- **Fix target:** `<exact path or component>` — <behavior to change>, or `None (transient)`
 
-## Changes needed after this session
-
-## Findings
+## Fix targets
+- [ ] `<path or component>` — <one-line remediation> (Incident #1)
 ```
 
-- **Operator directions** — constraints the user set this session (models,
-  `--no-verify`, one PR at a time). Facts, not restated rules.
-- **Work log** — what actually happened, with SHAs, PR URLs, and commands that
-  mattered. Status of each PR if this session touched any.
-- **Remaining** — work this session did not finish. Named, not a backlog dump.
-- **Changes needed** — durable follow-ups (a skill, a rule, a product change).
-  Each one names what was observed and what should change. Do not implement
-  them from this skill, and do not file issues unless the user asked.
-- **Findings** — facts that are not follow-ups (a wrong diagnosis, a flag that
-  does not mean what a doc said).
+### Incident categories
 
-A **fact** is something this session did or read. An **inference** starts with
-`Inference:`. A gap is `Needs a human:` plus what is missing. Do not fill a gap
-with a plausible story.
+| Category | Meaning |
+|---|---|
+| `error` | API, provider, tool, or command failure that blocked or derailed work |
+| `misdirection` | Pursued the wrong approach, violated a constraint, or worked on the wrong thing before redirection |
+| `confusion` | Misread a contract/flag/output, lost context across compaction, or needed repeated user clarification |
+| `churn` | Thrashing edits, repeated re-reads, retry loops, or long fruitless tool streaks |
+| `guard-friction` | Tripped a guard, hook, timeout, or queue rule (agent broke a rule, or a skill conflicted with a guard) |
+| `tooling-gap` | Missing capability, silent truncation, or broken workbench/harness behavior forcing a manual workaround |
 
-Do not invent Grafana fields, Linear issues, or customer impact. Do not mention
-that an agent wrote the file.
+### Content rules
 
-## When to write
-
-The first time the user asks, create the file. Later asks in the same session
-update it. "Keep a postmortem" mid-session means write the living file now, not
-at exit. A session that produced nothing still gets the header and prompt if
-the user asked — an empty capture is `wiki-capture`'s rule, not this one's.
+- **Friction-only:** No `Work log`, `Remaining`, or `Operator directions`
+  section. Mention a user direction only inside an incident where violating or
+  clarifying it caused friction.
+- **Root-cause grouping:** Collapse related errors and retries into one incident
+  citing all relevant transcript lines.
+- **Filter routine noise:** Expected TDD red→green failures (such as `pytest`
+  failing twice while writing code, even when listed in `## Churn`) and a single
+  self-corrected `ENOENT` are not incidents. If no material friction occurred,
+  write `No material friction observed.` under `## Incidents` and omit
+  `## Fix targets`.
+- **Epistemic discipline:** Facts cite line numbers, files, or outputs;
+  hypotheses begin with `Inference:`; unverified gaps begin with
+  `Needs a human:`. Never mention that an agent wrote the file.

@@ -284,14 +284,14 @@ Run self-review and auto-fix findings. Wraps pr review --self --fix --push. Can 
 
 ### `/session-postmortem`
 
-Write a living local session postmortem on this machine. TRIGGER when: the user asks for a local or session postmortem, living notes for this session, or runs /session-postmortem. SKIP: Grafana IRM or production-incident writeups (repo postmortem skill; incident for triage); knowledge-base log lines (wiki-capture).
+Write a friction-only local session postmortem grounded in the JSONL transcript. TRIGGER when: the user asks for a local or session postmortem, living or final postmortem for this or a past session, or runs /session-postmortem. SKIP: Grafana IRM or production-incident writeups (repo postmortem skill; incident for triage); knowledge-base log lines (wiki-capture).
 
 ```
 /session-postmortem
 ```
 
 **Output:** `~/.local/state/workbench/sessions/<id>/POSTMORTEM.md`
-**Trigger:** Use when the user asks for a local or session postmortem, living notes for this session, or runs /session-postmortem.
+**Trigger:** Use when the user asks for a local or session postmortem, living or final notes for this session or a past session by id or transcript path, or runs /session-postmortem.
 **Skip:** Do not use for Grafana IRM or production-incident writeups — that is the repo postmortem skill, or incident for triage. Do not use for knowledge-base log lines — that is wiki-capture.
 
 ### `/standup`

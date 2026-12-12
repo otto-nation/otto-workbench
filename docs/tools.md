@@ -24,6 +24,7 @@ Complete catalog of workbench scripts, installed tools, and shell aliases. Gener
 | `ceiling-scan` | Scan for ceiling: and ceiling-permanent: markers and produce a structured debt ledger |
 | `dream-scan` | Scan session transcripts and memory state for dream consolidation |
 | `dream-verify` | Verify dream memory file integrity across all projects |
+| `postmortem-scan` | Scan a Pi or Claude Code session transcript for errors, guard friction, churn, and timeline spine |
 | `promote-scan` | Scan memories and workbench artifacts for promotion evaluation |
 | `retro-scan` | Scan PR review comments and cross-reference against coding rules |
 | `retro-consume` | Delete the local reviews a retro consumed, for the scan ID that recorded them |
@@ -1024,6 +1025,27 @@ The plans and specs in a repository's workspace — see ai/lib/cli/plans.py.
 | `-V`, `--version` | print version and exit. |
 | `--workspace` `<workspace>` | the repository's workspace directory (resolve-workspace). |
 | `--path` `<path>` | absolute path the content will be written to. |
+
+### `postmortem-scan`
+
+Scan a Pi or Claude Code session transcript for friction signals.
+
+```
+postmortem-scan [-V|--version]
+postmortem-scan [ID_OR_PATH] [--json] [--since-line N] [--max-chars N]
+postmortem-scan [ID_OR_PATH] --slice START:END [--json] [--max-chars N]
+```
+
+**Flags**
+
+| Flag | Description |
+|------|-------------|
+| `-V`, `--version` | print version and exit. |
+| `[<target>]` | session id or transcript path (default: $PI_SESSION_ID). |
+| `--json` | emit the versioned JSON envelope. |
+| `--since-line` `<n>` | filter detail listings to line >= N. |
+| `--max-chars` `<n>` | truncate rendered output (default: 32000). |
+| `--slice` `<start:end>` | render JSONL lines START..END (inclusive, 1-based). |
 
 ### `pr`
 

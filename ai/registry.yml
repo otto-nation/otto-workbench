@@ -103,6 +103,12 @@ tools:
     visibility: brief
     description: "Verify dream memory file integrity across all projects"
 
+  - name: postmortem-scan
+    parser: cli.postmortem_scan:build_parser
+    permission: true
+    visibility: brief
+    description: "Scan a Pi or Claude Code session transcript for errors, guard friction, churn, and timeline spine"
+
   - name: promote-scan
     parser: cli.promote_scan:build_parser
     permission: true

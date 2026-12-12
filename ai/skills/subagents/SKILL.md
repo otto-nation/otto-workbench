@@ -18,7 +18,11 @@ user named on this turn: it goes in bare (`opus`, `opus-5.5`, an id) and the
 workbench resolves it to the newest model Pi serves for an unversioned family,
 or exactly the named version otherwise, blocking the call with a reason when
 nothing matches. A `provider/id` is passed through unchanged. Where the user
-named no model, use the tier name. Rebase-output, fix-pass, and test specifics live with their
+named no model, use the tier name. When the user asks for a different model mid-conversation
+("use opus to review", "use neon to investigate", "use grok for implementation"),
+dispatch that work through `subagent` — never expect or attempt an in-thread switch
+to another vendor. When the user wants a multi-turn conversation on another vendor,
+point them to `/handoff <tier|model> [goal]`. Rebase-output, fix-pass, and test specifics live with their
 owners (pointers below).
 
 ## Implementation

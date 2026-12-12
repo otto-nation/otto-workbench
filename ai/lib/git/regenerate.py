@@ -400,11 +400,11 @@ def run_regeneration(
             core.log.dim(r.stderr.strip()[:core.proc.DETAIL_LIMIT])
         return False
 
+    if r.stderr.strip():
+        core.log.dim(r.stderr.strip()[:core.proc.DETAIL_LIMIT])
     if not _stage_regenerated(job, cwd=cwd, trail=trail):
         return False
 
-    if r.stderr.strip():
-        core.log.dim(r.stderr.strip()[:core.proc.DETAIL_LIMIT])
     if trail:
         trail.info("regeneration", f"regenerated {', '.join(job.files)}",
                    data={"cmd": cmd, "dir": job.regen_dir, "mise": use_mise})

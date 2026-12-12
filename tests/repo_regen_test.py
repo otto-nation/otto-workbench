@@ -186,12 +186,13 @@ def test_queue_repo_regeneration_ignores_unspecified_attr(tmp_path):
 def test_queue_repo_regeneration_ignores_unset_attr(tmp_path):
     repo = _attr_repo(
         tmp_path,
-        "a.txt linguist-generated=true regenerate=./regen.py\n"
+        "*.txt linguist-generated=true regenerate=./regen.py\n"
         "exempt.txt -regenerate\n",
         files=("a.txt", "exempt.txt"),
     )
     queue = git.regenerate.RegenQueue()
     with _repo_declaring([], root=repo, mise_task=False):
+        assert rebase.repo_regen.regenerate_attr("a.txt", str(repo)) == "./regen.py"
         assert rebase.repo_regen.regenerate_attr("exempt.txt", str(repo)) is None
         assert not rebase.repo_regen.queue_repo_regeneration(
             "exempt.txt", str(repo), queue,

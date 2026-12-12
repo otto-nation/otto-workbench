@@ -65,7 +65,7 @@ CONTRACT = core.command_contract.CommandContract(
         core.command_contract.FlagGroup(
             "cancel", ("cancel run_id", "cancel --kill")),
         core.command_contract.FlagGroup(
-            "status/report", ("status run_id", "status --full", "status --list",
+            "status/report", ("status run_id", "status --full", "status --stages", "status --list",
                                "status --offline", "report run_id",
                                "report --format", "report --offline")),
         core.command_contract.FlagGroup(

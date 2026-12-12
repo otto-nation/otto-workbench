@@ -4,7 +4,7 @@
     pr batch run    --checkout DIR … [opts]    start a run; NDJSON events on stdout
     pr batch watch  --once [--checkout DIR]    one poll; submit ready, page new holds
     pr batch cancel [RUN_ID] [--kill]          stop the run; a recorded cancel is final
-    pr batch status [RUN_ID] [--full] [--offline]   the run report (JSON)
+    pr batch status [RUN_ID] [--full [--stages]] [--offline]   the run report (JSON)
     pr batch report [RUN_ID] [--offline] [--format json|md]         per-PR session commands
 
 Omitting RUN_ID on cancel picks this checkout's newest unfinished covering run, else its newest covering, and refuses when none covers this repo or more than one unfinished run does. status/report fall back to the newest run on the machine and say so on stderr.
@@ -65,7 +65,7 @@ CONTRACT = core.command_contract.CommandContract(
         core.command_contract.FlagGroup(
             "cancel", ("cancel run_id", "cancel --kill")),
         core.command_contract.FlagGroup(
-            "status/report", ("status run_id", "status --full", "status --list",
+            "status/report", ("status run_id", "status --full", "status --stages", "status --list",
                                "status --offline", "report run_id",
                                "report --format", "report --offline")),
         core.command_contract.FlagGroup(
@@ -248,6 +248,9 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("run_id", nargs="?", help=f"Run to show (default: {_DEFAULT_RUN})")
     s.add_argument("--full", action="store_true",
                    help="Print the raw run state, with the queue's reading as `live`, instead of the report")
+    s.add_argument("--stages", action="store_true",
+                   help="With --full, add the stage each running step is in as `stages` "
+                        "(reads the trail, so it is opt-in)")
     s.add_argument("--list", action="store_true",
                    help="List this machine's runs, newest first, instead of one run's report")
     cli.pr_batch_views.offline(s)

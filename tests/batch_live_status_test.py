@@ -13,13 +13,16 @@ if str(LIB_DIR) not in sys.path:
 
 import batch.live_status  # noqa: E402
 import batch.model  # noqa: E402
+import batch.plan  # noqa: E402
 import batch.queue_entries  # noqa: E402
 import batch.report  # noqa: E402
 import batch.scheduler  # noqa: E402
+import batch.session_report  # noqa: E402
 import cli.pr  # noqa: E402
 from batch.model import (STEP_ORDER, Item, ItemStatus, Job, Run, RunStatus,  # noqa: E402
                          Step, StepRecord, StepStatus)
 from batch.plan import PlanRow, StepNeed  # noqa: E402
+from batch_report_support import make_item, make_run, no_debt  # noqa: E402
 from batch_session_support import seed  # noqa: E402
 from otto_queue.model import EntryState  # noqa: E402
 
@@ -140,12 +143,16 @@ def _main(argv):
         return exc.code
 
 
-def _saved_run_with_a_running_ci_job(monkeypatch):
+def _saved_run_with_a_running_ci_job(monkeypatch, *, held_in=None):
     rows = [PlanRow("o/r", "/r", 1, "t", "b", "h", False, {Step.CI: StepNeed(True, "x")})]
     run = batch.scheduler.new_run(rows, steps=[Step.CI], selected=None, pool=1)
     run.id = "live1"
     run.status = RunStatus.WAITING
     run.items[0].jobs = [Job(step=Step.CI, entry_id=7, submitted_at="t")]
+    if held_in is not None:
+        run.items[0].worktree = str(held_in)
+        run.items[0].pre_rebase_head = "p0"
+        run.items[0].findings = [_stale_finding()]
     monkeypatch.setattr(batch.queue_entries.QueueEntries, "states",
                         lambda self, ids: {i: EntryState.RUNNING for i in ids})
     return seed(run)
@@ -165,3 +172,28 @@ def test_status_full_keeps_the_run_raw_and_adds_the_reading_beside_it(monkeypatc
     recorded = doc["run"]["items"][0]
     assert (recorded["status"], recorded["steps"][0]["status"]) == ("queued", "pending")
     assert doc["live"] == {recorded["key"]: {"status": "running", "steps": {"ci": "running"}}}
+
+
+def _stale_finding():
+    return batch.model.Finding(reason=batch.model.FindingReason.STALE_GENERATED, step="rebase",
+                               files=["a.pb.go"])
+
+
+def test_a_session_entry_states_what_the_queue_reads(tmp_path):
+    item = make_item(1, worktree=str(tmp_path), pre_rebase_head="p0", status=ItemStatus.QUEUED,
+                     findings=[_stale_finding()])
+    live = {item.key: batch.live_status.LiveItem(ItemStatus.RUNNING, {})}
+    seen = batch.session_report.sessions(make_run([item]), closeout=no_debt, tree=None, live=live)
+    assert seen[0].state == "running"
+    recorded = batch.session_report.sessions(make_run([item]), closeout=no_debt, tree=None)
+    assert recorded[0].state == "queued"
+
+
+def test_batch_report_states_what_the_queue_reads(monkeypatch, capsys, tmp_path):
+    run = _saved_run_with_a_running_ci_job(monkeypatch, held_in=tmp_path)
+    monkeypatch.setattr(batch.plan, "closeout_debt", no_debt)
+    assert _main(["batch", "report", run.id, "--format", "json", "--offline"]) == 0
+    doc = json.loads(capsys.readouterr().out)
+    assert doc["counts"]["items"] == {"running": 1}
+    assert doc["items"][0]["steps"] == {"ci": "running"}
+    assert [s["state"] for s in doc["sessions"]] == ["running"]

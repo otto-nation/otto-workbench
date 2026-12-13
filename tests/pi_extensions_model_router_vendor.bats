@@ -133,6 +133,8 @@ _session_vendor() {
 
 @test "sessionVendor skips error and aborted assistant turns and handles both entry and message shapes" {
   local entries='[
+    {"type":"message","message":{"role":"assistant","provider":"google-vertex-claude","model":"claude-sonnet-5-5","stopReason":"error"}},
+    {"type":"message","message":{"role":"assistant","provider":"google-vertex","model":"gemini-4-neon","stopReason":"aborted"}},
     {"type":"message","message":{"role":"assistant","provider":"google-vertex-claude","model":"claude-sonnet-5-5","stopReason":"stop"}},
     {"type":"message","message":{"role":"assistant","provider":"google-vertex","model":"gemini-4-neon","stopReason":"toolUse"}},
     {"type":"message","message":{"role":"assistant","provider":"google-vertex-claude","model":"claude-sonnet-5-5","stopReason":"error"}},
@@ -140,16 +142,17 @@ _session_vendor() {
   ]'
   run _session_vendor "$entries"
   [ "$status" -eq 0 ]
-  [ "$output" = '{"vendor":"google","latest":{"provider":"google-vertex","id":"gemini-4-neon"}}' ]
+  [ "$output" = '{"vendor":"anthropic","latest":{"provider":"google-vertex","id":"gemini-4-neon"}}' ]
 
   local raw='[
+    {"role":"assistant","provider":"google-vertex","model":"gemini-4-neon","stopReason":"error"},
     {"role":"assistant","provider":"google-vertex-claude","model":"claude-sonnet-5-5","stopReason":"stop"},
     {"role":"assistant","provider":"google-vertex","model":"gemini-4-neon","stopReason":"stop"},
     {"role":"assistant","provider":"google-vertex-claude","model":"claude-sonnet-5-5","stopReason":"error"}
   ]'
   run _session_vendor "$raw"
   [ "$status" -eq 0 ]
-  [ "$output" = '{"vendor":"google","latest":{"provider":"google-vertex","id":"gemini-4-neon"}}' ]
+  [ "$output" = '{"vendor":"anthropic","latest":{"provider":"google-vertex","id":"gemini-4-neon"}}' ]
 }
 
 # Incident 01a2661a tier set: deep=google, standard=anthropic, light=anthropic.
@@ -167,6 +170,7 @@ _route_vendor() {
     const tiers = JSON.parse(process.argv[2]);
     const requests = JSON.parse(process.argv[3]);
     const startModel = process.argv[4] ? JSON.parse(process.argv[4]) : null;
+    const branchEntries = process.argv[5] ? JSON.parse(process.argv[5]) : [];
     let definition;
     const handlers = {};
     wire(
@@ -194,7 +198,7 @@ _route_vendor() {
       cwd: "/tmp",
       ui,
       model: startModel ?? { provider: "workbench", id: "auto" },
-      sessionManager: { getEntries: () => [], getBranch: () => [] },
+      sessionManager: { getEntries: () => branchEntries, getBranch: () => branchEntries },
       modelRegistry: {
         find(provider, id) {
           return { provider, id, contextWindow: id.includes("haiku") ? 200000 : 1000000 };
@@ -219,7 +223,7 @@ _route_vendor() {
       }
     }
     console.log(JSON.stringify({ startNotices, routes, routeNotices: notices }));
-  ' -- "$ROUTER/wire.ts" "$1" "$2" "${3:-}"
+  ' -- "$ROUTER/wire.ts" "$1" "$2" "${3:-}" "${4:-}"
 }
 
 @test "incident 01a2661a regression: Google-pinned branch flipping to building stays on gemini-4-neon" {
@@ -363,6 +367,20 @@ _run_offer() {
   ' -- "$ROUTER/wire.ts" "$1" "$2"
 }
 
+@test "phase-boundary offer survives keep-previous continuations and retries before settle" {
+  local spec="{\"answers\":[true],\"steps\":[{\"type\":\"route\",\"req\":{\"reason\":\"user\",\"messages\":[$CLAUDE_REPLY,$SKILL_COMMAND]}},{\"type\":\"route\",\"req\":{\"reason\":\"continuation\",\"state\":{\"phase\":\"planning\"},\"previous\":{\"model\":{\"provider\":\"google-vertex-claude\",\"id\":\"claude-sonnet-5-5\"},\"thinkingLevel\":\"medium\"},\"messages\":[$CLAUDE_REPLY,$SKILL_COMMAND]}},{\"type\":\"route\",\"req\":{\"reason\":\"retry\",\"failed\":{\"model\":{\"provider\":\"google-vertex-claude\",\"id\":\"claude-sonnet-5-5\"},\"thinkingLevel\":\"medium\"},\"messages\":[$CLAUDE_REPLY,$SKILL_COMMAND]}},{\"type\":\"settle\"}]}"
+  run _run_offer "$spec" "$INCIDENT_TIERS_JSON"
+  [ "$status" -eq 0 ]
+  node --input-type=module -e '
+    const out = JSON.parse(process.argv[1]);
+    if (out.confirmCountsBeforeSettle[0] !== 0) process.exit(11);
+    if (out.confirms.length !== 1) process.exit(12);
+    if (out.confirms[0].title !== "Hand off to deep?") process.exit(13);
+    if (out.sent.length !== 1) process.exit(14);
+    if (out.sent[0].msg !== "/handoff deep") process.exit(15);
+  ' "$output"
+}
+
 @test "phase-boundary offer never confirms from route and sends /handoff deep on yes while idle" {
   local spec="{\"answers\":[true],\"steps\":[{\"type\":\"route\",\"req\":{\"reason\":\"user\",\"messages\":[$CLAUDE_REPLY,$SKILL_COMMAND]}},{\"type\":\"settle\"}]}"
   run _run_offer "$spec" "$INCIDENT_TIERS_JSON"
@@ -416,4 +434,14 @@ _run_offer() {
   run _run_offer "{\"pending\":true,\"steps\":$base_steps}" "$INCIDENT_TIERS_JSON"
   [ "$status" -eq 0 ]
   [[ "$output" == *'"confirms":[]'* ]]
+}
+
+@test "route preserves vendor pin from sessionManager.getBranch after compaction drops earlier replies from request.messages" {
+  local user='{"role":"user","content":"continue"}'
+  local summary='{"role":"user","content":"COMPACTION_SUMMARY"}'
+  local req="[{\"reason\":\"user\",\"messages\":[$summary,$user]}]"
+  local branch="[$EDIT_CODE,{\"type\":\"compaction\",\"id\":\"c1\",\"firstKeptEntryId\":\"u1\",\"summary\":\"COMPACTION_SUMMARY\",\"tokensBefore\":100,\"timestamp\":\"2026-12-12T00:00:00Z\"}]"
+  run _route_vendor "$INCIDENT_TIERS_JSON" "$req" "" "$branch"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"model":"google-vertex/gemini-4-neon"'* ]]
 }

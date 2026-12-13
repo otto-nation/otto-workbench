@@ -377,7 +377,7 @@ def check_slash(text: str, names: frozenset[str]) -> list[str]:
     m = SLASH_REF.match(text)
     if not m or m.group(1) in names:
         return []
-    return [f"`/{m.group(1)}`: no skill, hook command or harness built-in has that name"]
+    return [f"`/{m.group(1)}`: no skill, hook command, Pi extension command or harness built-in has that name"]
 
 
 def _line_reasons(line: str, in_fence: bool, tools: dict[str, ToolFlags],

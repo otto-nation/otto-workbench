@@ -158,8 +158,17 @@ _run_model_select() {
     run _run_model_select "{\"reemitOnSetModel\":true,\"branch\":$branch,\"event\":{\"model\":{\"provider\":\"xai\",\"id\":\"grok-4.6\"},\"previousModel\":{\"provider\":\"google-vertex\",\"id\":\"gemini-4-neon\"},\"source\":\"$src\"}}"
     [ "$status" -eq 0 ]
     [[ "$output" == *'"setModelCalls":["google-vertex/gemini-4-neon"]'* ]]
-    [[ "$output" == *'Cannot switch vendors mid-conversation (google → xai) — run /handoff xai for a fresh session, or ask for a subagent.'* ]]
+    [[ "$output" == *'Cannot switch vendors mid-conversation (google → xai) — run /handoff xai/grok-4.6 for a fresh session, or ask for a subagent.'* ]]
   done
+  run node --input-type=module -e "
+    const { resolveHandoffTarget } = await import('$ROUTER/handoff.ts');
+    const tiers = JSON.parse(process.argv[1]);
+    const available = JSON.parse(process.argv[2]);
+    const configured = Object.values(tiers).filter((t) => t.provider).map(({ provider, id }) => ({ provider, id }));
+    console.log(JSON.stringify(resolveHandoffTarget('xai/grok-4.6', tiers, available, configured)));
+  " "$TIERS_JSON" "$AVAILABLE_JSON"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"provider":"xai","id":"grok-4.6"}' ]
 }
 
 @test "model_select falls back to latest successful assistant when previousModel is absent" {
@@ -192,6 +201,7 @@ _run_handoff() {
       notices: [],
       editorText: [],
       completeModels: [],
+      completePrompt: null,
       newSessionCalls: [],
       freshSetModel: [],
       freshThinking: [],
@@ -207,8 +217,22 @@ _run_handoff() {
     const deps = {
       loadTiers: () => tiers,
       loadPartialTiers: () => tiers,
-      convertToLlm: (msgs) => msgs,
-      serializeConversation: (msgs) => `SERIALIZED(${msgs.length})`,
+      convertToLlm: (msgs) => msgs.map((m) => {
+        if (m && typeof m === "object" && m.role === "compactionSummary") {
+          return { role: "user", content: typeof m.summary === "string" ? m.summary : "" };
+        }
+        return m;
+      }),
+      serializeConversation: (msgs) => msgs
+        .filter((m) => m && (m.role === "user" || m.role === "assistant" || m.role === "toolResult"))
+        .map((m) => {
+          if (typeof m.content === "string") return m.content;
+          if (Array.isArray(m.content)) {
+            return m.content.map((b) => (b && b.type === "text" ? b.text : "")).join("");
+          }
+          return "";
+        })
+        .join("\n"),
       newLoader: () => {
         const controller = new AbortController();
         return { signal: controller.signal, abort: () => controller.abort() };
@@ -232,8 +256,15 @@ _run_handoff() {
           if (provider === "workbench" && id === "auto") return { provider, id };
           return available.find((m) => m.provider === provider && m.id === id);
         },
-        async complete(model, _prompt, _opts) {
+        async complete(model, prompt, _opts) {
           log.completeModels.push(`${model.provider}/${model.id}`);
+          const user = prompt?.messages?.[0];
+          const content = user?.content;
+          log.completePrompt = typeof content === "string"
+            ? content
+            : Array.isArray(content)
+              ? content.map((b) => (b && b.type === "text" ? b.text : "")).join("")
+              : "";
           if (spec.completeBehavior === "throw") throw new Error("provider 503");
           if (spec.completeBehavior === "error") return { stopReason: "error", errorMessage: "refused", content: [] };
           if (spec.completeBehavior === "abort") return { stopReason: "aborted", content: [] };
@@ -310,6 +341,22 @@ _run_handoff() {
   [[ "$output" == *'"newSessionCalls":[]'* ]]
 }
 
+@test "handoff switches in place on user-only and failed-first-reply branches" {
+  local user_only='[{"type":"message","message":{"role":"user","content":"hi"}}]'
+  run _run_handoff "{\"args\":\"standard build it\",\"branch\":$user_only}"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"setModel":["google-vertex-claude/claude-sonnet-5-5"]'* ]]
+  [[ "$output" == *'"editorText":["build it"]'* ]]
+  [[ "$output" == *'"newSessionCalls":[]'* ]]
+
+  local failed='[{"type":"message","message":{"role":"assistant","provider":"google-vertex","model":"gemini-4-neon","stopReason":"error"}},{"type":"message","message":{"role":"assistant","provider":"google-vertex","model":"gemini-4-neon","stopReason":"aborted"}}]'
+  run _run_handoff "{\"args\":\"standard build it\",\"branch\":$failed}"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"setModel":["google-vertex-claude/claude-sonnet-5-5"]'* ]]
+  [[ "$output" == *'"editorText":["build it"]'* ]]
+  [[ "$output" == *'"newSessionCalls":[]'* ]]
+}
+
 @test "handoff summarizes on current physical model, stashes target, applies it in session_start, and seeds editor" {
   local branch='[{"type":"message","message":{"role":"assistant","provider":"google-vertex","model":"gemini-4-neon","stopReason":"stop","content":[{"type":"text","text":"plan"}]}}]'
   run _run_handoff "{\"args\":\"standard implement\",\"currentModel\":{\"provider\":\"workbench\",\"id\":\"auto\"},\"branch\":$branch}"
@@ -349,4 +396,60 @@ _run_handoff() {
   [ "$status" -eq 0 ]
   [[ "$output" == *'"freshSetModel":[]'* ]]
   [[ "$output" == *'"stashAfter":null'* ]]
+}
+
+@test "handoff serializes compacted branch summary into the summarization prompt" {
+  local branch='[
+    {"type":"message","id":"m1","message":{"role":"user","content":"PRE_COMPACTION_SHOULD_NOT_APPEAR"}},
+    {"type":"message","id":"m2","message":{"role":"user","content":"POST_COMPACTION_KEPT"}},
+    {"type":"compaction","id":"c1","firstKeptEntryId":"m2","summary":"COMPACTION_SUMMARY_TEXT","tokensBefore":100,"timestamp":"2026-12-12T00:00:00Z"},
+    {"type":"message","id":"m3","message":{"role":"assistant","provider":"google-vertex","model":"gemini-4-neon","stopReason":"stop","content":[{"type":"text","text":"POST_COMPACTION_ASSISTANT"}]}}
+  ]'
+  run _run_handoff "{\"args\":\"standard implement\",\"currentModel\":{\"provider\":\"workbench\",\"id\":\"auto\"},\"branch\":$branch}"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'COMPACTION_SUMMARY_TEXT'* ]]
+  [[ "$output" == *'POST_COMPACTION_KEPT'* ]]
+  [[ "$output" == *'POST_COMPACTION_ASSISTANT'* ]]
+  [[ "$output" != *'PRE_COMPACTION_SHOULD_NOT_APPEAR'* ]]
+}
+
+# _pi_package — the installed Pi SDK's directory, or empty. The managed install
+# keeps it under the agent dir's current release; an npm-global install under
+# `npm root -g`. CI has neither, so the cases that need Pi skip there.
+_pi_package() {
+  local launcher agent version
+  launcher="$(command -v pi 2>/dev/null)" || true
+  if [[ -n "$launcher" ]]; then
+    agent="$(dirname "$(dirname "$launcher")")"
+    version="$(cat "$agent/install/current-version" 2>/dev/null)" || true
+    local managed="$agent/install/releases/$version/node_modules/@earendil-works/pi-coding-agent"
+    [[ -n "$version" && -f "$managed/package.json" ]] && { printf '%s' "$managed"; return 0; }
+  fi
+  local global
+  global="$(npm root -g 2>/dev/null)/@earendil-works/pi-coding-agent"
+  [[ -f "$global/package.json" ]] && printf '%s' "$global"
+  return 0
+}
+
+@test "handoff preserves compaction summary through real Pi convertToLlm and serializeConversation" {
+  local pkg
+  pkg="$(_pi_package)"
+  [[ -n "$pkg" ]] || skip "pi not installed — nothing to ask about convertToLlm"
+  run node --input-type=module -e "
+    const { convertToLlm, serializeConversation } = await import(process.argv[1]);
+    const { getHandoffMessages } = await import(process.argv[2]);
+    const branch = [
+      { type: 'message', id: 'm1', message: { role: 'user', content: 'PRE_COMPACTION_SHOULD_NOT_APPEAR' } },
+      { type: 'message', id: 'm2', message: { role: 'user', content: 'POST_COMPACTION_KEPT' } },
+      { type: 'compaction', id: 'c1', firstKeptEntryId: 'm2', summary: 'COMPACTION_SUMMARY_TEXT', tokensBefore: 100, timestamp: '2026-12-12T00:00:00Z' },
+      { type: 'message', id: 'm3', message: { role: 'assistant', provider: 'google-vertex', model: 'gemini-4-neon', stopReason: 'stop', content: [{ type: 'text', text: 'POST_COMPACTION_ASSISTANT' }] } },
+    ];
+    const text = serializeConversation(convertToLlm(getHandoffMessages(branch)));
+    console.log(text);
+  " -- "$pkg/dist/index.js" "$ROUTER/handoff.ts"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'COMPACTION_SUMMARY_TEXT'* ]]
+  [[ "$output" == *'POST_COMPACTION_KEPT'* ]]
+  [[ "$output" == *'POST_COMPACTION_ASSISTANT'* ]]
+  [[ "$output" != *'PRE_COMPACTION_SHOULD_NOT_APPEAR'* ]]
 }

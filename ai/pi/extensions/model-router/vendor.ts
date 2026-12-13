@@ -53,25 +53,38 @@ function unwrapMessage(entry: unknown): Record<string, unknown> | undefined {
  * raw `Message[]` (`ModelRouteRequest.messages`) and `SessionEntry[]`
  * (`sessionManager.getBranch()`).
  */
+function successfulAssistantAt(entries: readonly unknown[], index: number): AssistantModelRef | undefined {
+  const msg = unwrapMessage(entries[index]);
+  if (!msg || msg.role !== "assistant") return undefined;
+  if (msg.stopReason === "error" || msg.stopReason === "aborted") return undefined;
+  if (typeof msg.provider !== "string" || !msg.provider) return undefined;
+  if (typeof msg.model !== "string" || !msg.model) return undefined;
+  if (vendorOf({ provider: msg.provider, id: msg.model }) === undefined) return undefined;
+  return { provider: msg.provider, id: msg.model };
+}
+
 export function latestSuccessfulAssistant(entries: readonly unknown[]): AssistantModelRef | undefined {
   for (let i = entries.length - 1; i >= 0; i--) {
-    const msg = unwrapMessage(entries[i]);
-    if (!msg || msg.role !== "assistant") continue;
-    if (msg.stopReason === "error" || msg.stopReason === "aborted") continue;
-    if (typeof msg.provider !== "string" || !msg.provider) continue;
-    if (typeof msg.model !== "string" || !msg.model) continue;
-    if (vendorOf({ provider: msg.provider, id: msg.model }) === undefined) continue;
-    return { provider: msg.provider, id: msg.model };
+    const found = successfulAssistantAt(entries, i);
+    if (found) return found;
+  }
+  return undefined;
+}
+
+function firstSuccessfulAssistant(entries: readonly unknown[]): AssistantModelRef | undefined {
+  for (let i = 0; i < entries.length; i++) {
+    const found = successfulAssistantAt(entries, i);
+    if (found) return found;
   }
   return undefined;
 }
 
 /**
- * Vendor of the latest completed assistant turn in ENTRIES, or undefined on an
+ * Vendor of the first completed assistant reply in ENTRIES, or undefined on an
  * empty / turn-0 branch. Skipping error and aborted turns ensures a refusal
  * from a wrong vendor cannot pin the session to the refusing vendor.
  */
 export function sessionVendor(entries: readonly unknown[]): Vendor | undefined {
-  const latest = latestSuccessfulAssistant(entries);
-  return latest ? vendorOf(latest) : undefined;
+  const first = firstSuccessfulAssistant(entries);
+  return first ? vendorOf(first) : undefined;
 }

@@ -185,7 +185,7 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
       }
     }
     ctx.ui?.notify?.(
-      `Cannot switch vendors mid-conversation (${pinned} → ${target}) — run /handoff ${target} for a fresh session, or ask for a subagent.`,
+      `Cannot switch vendors mid-conversation (${pinned} → ${target}) — run /handoff ${event.model.provider}/${event.model.id} for a fresh session, or ask for a subagent.`,
       "warning",
     );
   });
@@ -314,7 +314,10 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
         isPlanFile: isPlanFileIn(ctx.cwd),
         isMutatingBash: isMutatingBashIn(ctx.cwd),
       });
-      const pinned = sessionVendor(request.messages);
+      const branch = ctx.sessionManager?.getBranch?.();
+      const pinned = sessionVendor(
+        Array.isArray(branch) && branch.length > 0 ? branch : request.messages,
+      );
 
       let kept =
         decision.keep === "failed"
@@ -326,7 +329,6 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
         kept = undefined;
       }
       if (kept) {
-        if (request.reason !== "direct") pendingOffer = undefined;
         return {
           model: kept.model,
           thinkingLevel: kept.thinkingLevel ?? request.thinkingLevel,

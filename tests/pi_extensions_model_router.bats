@@ -421,8 +421,8 @@ _mutating() {
 
 # ── The registered model, end to end ─────────────────────────────────────────
 
-# _route REQUEST_JSON — loads index.ts with a stand-in `pi` and `ctx`, routes
-# REQUEST_JSON, and prints the provider/id and level it went to. index.ts
+# _route REQUEST_JSON — loads wire.ts with a stand-in `pi` and `ctx`, routes
+# REQUEST_JSON, and prints the provider/id and level it went to. wire.ts
 # imports only types from the SDK, so node loads it; the tiers come from the
 # real `config models` against the sandbox config.
 _route() {

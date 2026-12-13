@@ -71,20 +71,14 @@ export function latestSuccessfulAssistant(entries: readonly unknown[]): Assistan
   return undefined;
 }
 
-function firstSuccessfulAssistant(entries: readonly unknown[]): AssistantModelRef | undefined {
-  for (let i = 0; i < entries.length; i++) {
-    const found = successfulAssistantAt(entries, i);
-    if (found) return found;
-  }
-  return undefined;
-}
-
 /**
- * Vendor of the first completed assistant reply in ENTRIES, or undefined on an
+ * Vendor of the latest completed assistant turn in ENTRIES, or undefined on an
  * empty / turn-0 branch. Skipping error and aborted turns ensures a refusal
- * from a wrong vendor cannot pin the session to the refusing vendor.
+ * from a wrong vendor cannot pin the session to the refusing vendor. In a
+ * coherent session every successful turn shares a vendor, so latest equals the
+ * first reply; mixed legacy transcripts continue on whoever last answered.
  */
 export function sessionVendor(entries: readonly unknown[]): Vendor | undefined {
-  const first = firstSuccessfulAssistant(entries);
-  return first ? vendorOf(first) : undefined;
+  const latest = latestSuccessfulAssistant(entries);
+  return latest ? vendorOf(latest) : undefined;
 }

@@ -142,7 +142,7 @@ _session_vendor() {
   ]'
   run _session_vendor "$entries"
   [ "$status" -eq 0 ]
-  [ "$output" = '{"vendor":"anthropic","latest":{"provider":"google-vertex","id":"gemini-4-neon"}}' ]
+  [ "$output" = '{"vendor":"google","latest":{"provider":"google-vertex","id":"gemini-4-neon"}}' ]
 
   local raw='[
     {"role":"assistant","provider":"google-vertex","model":"gemini-4-neon","stopReason":"error"},
@@ -152,7 +152,7 @@ _session_vendor() {
   ]'
   run _session_vendor "$raw"
   [ "$status" -eq 0 ]
-  [ "$output" = '{"vendor":"anthropic","latest":{"provider":"google-vertex","id":"gemini-4-neon"}}' ]
+  [ "$output" = '{"vendor":"google","latest":{"provider":"google-vertex","id":"gemini-4-neon"}}' ]
 }
 
 # Incident 01a2661a tier set: deep=google, standard=anthropic, light=anthropic.

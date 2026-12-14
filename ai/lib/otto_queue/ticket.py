@@ -57,6 +57,14 @@ it a job: it waits for a slot holding no lease, so a ticket killed before the jo
 starts leaves it queued; once admitted it takes the job's own lease and runs the
 command in this process group, output to the job's log.
 
+A `lockless` light ticket (a command that takes no lock, so nothing joins or
+shows its row: the board's listing poll) that gets a slot at once runs without a
+ledger row: `_run_light` claims the slot, runs the command and releases it, so a
+poll costs no SQLite write. It sees no `OTTO_QUEUE_ENTRY`, as under an
+unopenable ledger. A light ticket that holds a lock, that finds every slot
+taken, or that names an idempotency key takes the ledger path below, which
+queues, joins and reuses as before.
+
 The command sees `OTTO_QUEUE_ENTRY`, its entry id, and `OTTO_QUEUE_CLASS`.
 A ticket whose parent already covers its class (`nested_bypasses`) runs its
 command directly: a nested heavy ticket under a light parent still queues.
@@ -150,6 +158,8 @@ class TicketRequest:
     label: str | None = None
     subject: str | None = None
     action: str | None = None
+    # The command takes no lock: nothing joins or displays its run, so a light one may skip the ledger.
+    lockless: bool = False
 
     def entry(self) -> NewEntry:
         return NewEntry(argv=self.argv, cwd=self.cwd, entry_class=self.entry_class,
@@ -186,6 +196,9 @@ def run_ticket(request: TicketRequest, policy: otto_queue.slots.Policy, *,
     """Run *request* once the queue admits it; see the module docstring."""
     if nested_bypasses(request.entry_class, os.environ):
         return TicketResult(_run(request, None), TicketOutcome.NESTED)
+    unledgered = _run_light(request, policy, root)
+    if unledgered is not None:
+        return unledgered
     try:
         ledger = otto_queue.ledger.Ledger.open(root)
     except otto_queue.ledger.LedgerBusy as exc:
@@ -207,6 +220,35 @@ def run_ticket(request: TicketRequest, policy: otto_queue.slots.Policy, *,
         if joined is not None:
             return joined
         notify(f"otto-queue: entry {res.entry.id} ended without a result; queuing again")
+
+
+def _run_light(request: TicketRequest, policy: otto_queue.slots.Policy,
+               root: Path | None) -> TicketResult | None:
+    """Run a light *request* under a slot with no ledger row, or None when it must queue.
+
+    None for a request that is not a lockless light one, for one with an
+    idempotency key (a key is matched through the ledger), and when no slot is
+    free right now: the caller then records a queued row and waits, so waiting
+    work stays visible. A command that holds a lock always has a row: its subject
+    and action are what the board and the Queue panel show running.
+
+    A light ticket that takes a free slot may pass an older queued light ticket
+    that has not yet polled. Light work has been seen to wait at most seconds;
+    upgrade trigger: if light entries are seen waiting minutes, take the
+    ledger path whenever any light entry is queued.
+    """
+    if not request.lockless or request.entry_class is not EntryClass.LIGHT:
+        return None
+    if request.idem_key is not None:
+        return None
+    admission = otto_queue.slots.try_admit(
+        root or otto_queue.paths.queue_root(), policy, EntryClass.LIGHT, host_room=False)
+    if admission.slot is None:
+        return None
+    try:
+        return TicketResult(_run(request, None), TicketOutcome.RAN)
+    finally:
+        admission.slot.release()
 
 
 class AdoptRefused(RuntimeError):

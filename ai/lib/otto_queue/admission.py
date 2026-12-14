@@ -253,6 +253,9 @@ def admit_entry(sample: HostSample, *, entry_class: EntryClass,
     if entry_class is EntryClass.LIGHT:
         return Verdict(True, "light work is bounded by count alone")
     if entry_class is EntryClass.AGENT:
+        # An agent run spends its time waiting on a model, so it claims little host memory
+        # itself; the heavy work inside it (builds, pushes, verification) takes its own
+        # heavy ticket, which is where `room` is checked.
         return Verdict(True, "agent work is bounded by count alone")
     if not host_room:
         return Verdict(True, "in-process work is bounded by count alone")

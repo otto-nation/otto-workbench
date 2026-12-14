@@ -163,6 +163,28 @@ export function filterAction(filters, action) {
   return next;
 }
 
+/**
+ * The targets a manual Refresh reads: those whose repo the Repo filter leaves showing. `slugOf(target)`
+ * is the repo slug a target's last pull found, or null for one never pulled, which is always kept
+ * (its repo is not known yet). An include naming no known repo is ignored, as `filterRepos` does,
+ * and a filter that would leave nothing reads everything rather than refreshing no one.
+ */
+export function refreshTargets(targets, filters, slugOf) {
+  const f = normalizeFilters(filters);
+  const all = targets ?? [];
+  const slugs = all.map((t) => fold(slugOf(t)));
+  const known = new Set(slugs.filter(Boolean));
+  const include = new Set(f.repos.map(fold).filter((r) => known.has(r)));
+  const exclude = new Set(f.excludeRepos.map(fold));
+  const kept = all.filter((_, i) => {
+    const slug = slugs[i];
+    if (!slug) return true;
+    if (exclude.has(slug)) return false;
+    return include.size === 0 || include.has(slug);
+  });
+  return kept.length ? kept : all;
+}
+
 function dropExcluded(prs, exclude, field) {
   const drop = new Set(exclude);
   if (drop.size === 0) return prs;

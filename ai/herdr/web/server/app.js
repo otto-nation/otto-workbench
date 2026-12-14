@@ -154,7 +154,11 @@ export function createApp({
       if (!sameOrigin(request, config.origin) || !isJson(request)) return json({ error: 'forbidden' }, 403);
       if (pathname === '/logout') return respond('', { status: 204, type: HTML, headers: { 'set-cookie': clearedCookie() } });
       if (pathname === '/api/refresh') {
-        board.refresh({ fresh: true });
+        // The page's filters ride the click (an empty or unreadable body reads everything).
+        const body = await readBody(request);
+        let doc = null;
+        if (body.ok) { try { doc = JSON.parse(body.text); } catch { doc = null; } }
+        board.refresh({ fresh: true, filters: doc?.filters ?? null });
         return json({ ok: true }, 202);
       }
       if (pathname === '/api/action') return startAction(request);

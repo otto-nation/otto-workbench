@@ -46,6 +46,23 @@ const withPr = (rows, slugOf = () => "acme/box", extra = {}, answer = () => null
   [ "$output" = '{"me":"me","slugs":["acme/box"],"n":4,"cwd":false,"checkout":true,"errors":[],"at":5,"rec":"/w/box","root":"/r","cols":16,"owed":{"state":"idle","error":null},"phases":["listing:60000","status:180000"]}' ]
 }
 
+@test "board: a manual refresh reads only the repos the page's Repo filter leaves; the background pull reads all" {
+  _web "$BOARD_TABLE
+        const { createBoard } = await import(W + '/server/board.js');
+        const slugOf = (cwd) => (cwd === '/w/one' ? 'acme/one' : 'acme/two');
+        const base = withPr(table([{ address: 't1', cwd: '/w/one', state: 'live' }, { address: 't2', cwd: '/w/two', state: 'live' }]), slugOf);
+        // The checkout rides the pr board argv, so the slug is answered from it.
+        const exec = (cmd, args, opts = {}) => base(cmd, args, { ...opts, cwd: ['/w/one', '/w/two'].find((d) => args.join(' ').includes(d)) ?? opts.cwd });
+        const b = createBoard({ exec, name: 'srv', version: 'v1', now: () => 5 });
+        const cwds = () => { const x = [...new Set(calls.filter((c) => c.cmd === 'pr').map((c) => c.args[c.args.indexOf('--checkout') + 1]))].sort(); calls.length = 0; return x; };
+        await b.refresh(); const first = cwds();
+        await b.refresh({ fresh: true, filters: { excludeRepos: ['acme/two'] } }); const filtered = cwds();
+        await b.refresh({ fresh: true }); const unfiltered = cwds();
+        out({ first, filtered, unfiltered });"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"first":["/w/one","/w/two"],"filtered":["/w/one"],"unfiltered":["/w/one","/w/two"]}' ]
+}
+
 @test "board: while a page wants owed it is read, then again only once a minute" {
   _web "$BOARD_TABLE
         const { createBoard } = await import(W + '/server/board.js');

@@ -7,8 +7,10 @@ import { enterPlan, exitSteps, escOverlaySpec, FS_ESC_OVERLAY_KEY } from "./full
 
 function closeEscOverlay() {
   const id = shared(FS_ESC_OVERLAY_KEY);
-  if (id) closeOverlay(id);
-  setShared(FS_ESC_OVERLAY_KEY, null);
+  if (id) {
+    closeOverlay(id);
+    setShared(FS_ESC_OVERLAY_KEY, null);
+  }
 }
 
 export function enterFullscreen() {

@@ -182,10 +182,11 @@ teardown() {
   [ "$status" -eq 1 ]
 }
 
-@test "PR search is a Search PRs input at the start of the filter bar" {
-  grep -q 'placeholder: "Search PRs"' "$MODS/prs/filter_bar.js"
-  grep -q 'id("prs-query")' "$MODS/prs/filter_bar.js"
-  awk '/return v_flex\(\)\.id\("prs-filters"\)/,/\.children\(\(model\.facets/' "$MODS/prs/filter_bar.js" | grep -q 'this.queryField'
+@test "PR search is a Search PRs input at the start of the shared filter bar" {
+  grep -q 'placeholder: "Search PRs"' "$MODS/prs/board_view.js"
+  grep -q 'id(`${this.id}-query`)' "$MODS/_ui/filter_bar.js"
+  grep -q 'this.queryField' "$MODS/_ui/filter_bar.js"
+  grep -q 'export { FilterBar }' "$MODS/prs/filter_bar.js"
 }
 
 @test "board load line is one statusRow used by both the wide and compact headers" {
@@ -367,6 +368,14 @@ teardown() {
   [ "$status" -eq 1 ]
 }
 
+@test "Hosts empty process list uses filterModel.emptyLabel" {
+  grep -q 'filterModel?.emptyLabel' "$MODS/hosts/view.js"
+}
+
+@test "Settings models card captions the selected host, not this computer only" {
+  grep -q 'Defaults on \${host} via otto-workbench' "$MODS/settings/view.js"
+}
+
 @test "Hosts draws machines through the shared machine pieces" {
   local view="$MODS/hosts/view.js"
   grep -q 'machineCard(' "$view"
@@ -467,21 +476,21 @@ teardown() {
 }
 
 @test "PR search grows with the filter row; chips sit with Clear, no flex_1 spacer" {
-  grep -q 'id("prs-query").flex_1()' "$MODS/prs/filter_bar.js"
-  grep -q 'textInput(this.prSearch).flex_1().min_w(0)' "$MODS/prs/filter_bar.js"
-  grep -q 'button("filters-clear", "Clear"' "$MODS/prs/filter_bar.js"
-  run grep -nF 'div().flex_1()' "$MODS/prs/filter_bar.js"
+  grep -q 'id(`${this.id}-query`).flex_1()' "$MODS/_ui/filter_bar.js"
+  grep -q 'textInput(this.mainSearch).flex_1().min_w(0)' "$MODS/_ui/filter_bar.js"
+  grep -q 'button(clearId, "Clear"' "$MODS/_ui/filter_bar.js"
+  run grep -nF 'div().flex_1()' "$MODS/_ui/filter_bar.js"
   [ "$status" -eq 1 ]
-  run grep -nF 'Clear filters' "$MODS/prs/filter_bar.js"
+  run grep -nF 'Clear filters' "$MODS/_ui/filter_bar.js"
   [ "$status" -eq 1 ]
 }
 
 @test "one menuButton draws facet and Models triggers; Models always shows its value" {
   grep -qF 'export function menuButton(' "$MODS/_ui/ui.js"
-  grep -qF 'menuButton(f.label, { active: f.active })' "$MODS/prs/filter_bar.js"
+  grep -qF 'menuButton(f.label, { active: f.active })' "$MODS/_ui/filter_bar.js"
   grep -qF 'menuButton("Models"' "$MODS/prs/model_picker.js"
   grep -qF '"Configured defaults"' "$MODS/prs/model_picker.js"
-  run grep -nF '.rounded(RADIUS.control).border_1().border_color(t.border)' "$MODS/prs/filter_bar.js"
+  run grep -nF '.rounded(RADIUS.control).border_1().border_color(t.border)' "$MODS/_ui/filter_bar.js"
   [ "$status" -eq 1 ]
   run grep -nF '.rounded(RADIUS.control).border_1().border_color(t.border)' "$MODS/prs/model_picker.js"
   [ "$status" -eq 1 ]

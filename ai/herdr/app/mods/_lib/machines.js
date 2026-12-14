@@ -1,4 +1,4 @@
-// Names of the remote machines herdr can reach; the Queue and Hosts panels poll these.
+// Names of the remote machines herdr can reach; machine-drill panels pull this computer and these.
 import { spaces } from "herdr";
 import * as herdr from "herdr";
 
@@ -27,4 +27,9 @@ export function remoteOns() {
   return uniqueOns(list
     .filter((m) => m != null && m.name != null && m.layout !== "unavailable")
     .map((m) => m.name));
+}
+
+// This machine first (on: null), then every reachable remote. Single owner for machine-drill mods.
+export function machineTargets() {
+  return [{ on: null, cwd: null }, ...remoteOns().map((on) => ({ on, cwd: null }))];
 }

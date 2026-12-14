@@ -213,3 +213,24 @@ _js() {
   [ "$status" -eq 0 ]
   [ "$output" = '["claude","pi","pi","pi"]' ]
 }
+
+@test "filterAction and barModel: Automated is filter state and clear resets both query and all" {
+  _js '
+    const q = s.filterAction(s.defaultFilters(), "query:fix");
+    const toggled = s.filterAction(q, "all");
+    const bar = s.barModel({ all: true });
+    const cleared = s.filterAction(toggled, "clear:sessions");
+    out([q.query, toggled.all, bar.facets[0].rows[0], bar.clear, cleared]);
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '["fix",true,{"key":"all","label":"Automated","on":true,"action":"all"},"clear:sessions",{"query":"","all":false}]' ]
+}
+
+@test "groupsOf: a query hides non-matching sessions" {
+  _js '
+    const sessions = [sess({ id: "keep", name: "Keep me", worktrees: ["/w/x"] }), sess({ id: "drop", name: "Other", worktrees: ["/w/x"] })];
+    out(s.groupsOf(sessions, null, NOW, "keep").map((g) => g.rows.map((r) => r.id)));
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '[["keep"]]' ]
+}

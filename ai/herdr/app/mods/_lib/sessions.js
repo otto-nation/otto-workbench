@@ -6,6 +6,7 @@
  */
 
 import { invoke, readJson } from './board_data.js';
+import { filterBarModel, matchesText, showFacet } from './filter_core.js';
 
 export const SINCE_STEP_DAYS = 9;
 export const SESSIONS_SCHEMA = 1;
@@ -107,22 +108,56 @@ function byPriority(a, b) {
   return (Number(b.candidate) - Number(a.candidate)) || (b.lastMs - a.lastMs);
 }
 
-export function groupsOf(sessions, on, nowMs) {
+function rowMatches(row, query) {
+  return matchesText([row.title, row.tldr, row.id, row.cwd, row.harness], query);
+}
+
+export function groupsOf(sessions, on, nowMs, query = '') {
   const byKey = new Map();
   for (const session of sessions ?? []) {
     const key = groupLabel(session);
+    const row = rowModel(session, on, nowMs);
+    if (!rowMatches(row, query)) continue;
     if (!byKey.has(key)) byKey.set(key, []);
-    byKey.get(key).push(rowModel(session, on, nowMs));
+    byKey.get(key).push(row);
   }
   const groups = [...byKey.entries()].map(([key, rows]) => ({ key, label: key, rows: rows.sort(byPriority) }));
   return groups.sort((a, b) => byPriority(a.rows[0], b.rows[0]));
 }
 
-export function machineSessions({ key, on = null, title, result, since, all = false }, nowMs) {
-  const base = { key, on, title, since, all, error: null, groups: [] };
+export function machineSessions({ key, on, title, result, since, all = false, query = '' }, nowMs) {
+  const base = { key, on: on ?? null, title, since, all, error: null, groups: [] };
   if (result == null) return { ...base, status: 'loading' };
   if (!result.ok) return { ...base, status: 'error', error: result.error?.message ?? 'failed' };
-  return { ...base, status: 'ready', groups: groupsOf(result.doc.sessions, on, nowMs) };
+  return { ...base, status: 'ready', groups: groupsOf(result.doc.sessions, on, nowMs, query) };
+}
+
+export function defaultFilters() {
+  return { query: '', all: false };
+}
+
+export function filterAction(filters, action) {
+  const cur = { ...defaultFilters(), ...(filters ?? {}) };
+  const name = String(action ?? '');
+  if (name === 'all') return { ...cur, all: !cur.all };
+  if (name.startsWith('query:')) return { ...cur, query: name.slice(6) };
+  if (name === 'clear:sessions') return defaultFilters();
+  return cur;
+}
+
+export function barModel(filters) {
+  const f = { ...defaultFilters(), ...(filters ?? {}) };
+  const rows = [{ key: 'all', label: 'Automated', on: Boolean(f.all), action: 'all' }];
+  return filterBarModel({
+    facets: [showFacet(rows)],
+    tags: [],
+    query: f.query,
+    clearAction: 'clear:sessions',
+    activeFlagCount: rows.filter((r) => r.on).length,
+    emptyLabel: 'No sessions in this window',
+    matchNoun: 'sessions',
+    clearFlags: true,
+  });
 }
 
 export function folderBasename(key) {

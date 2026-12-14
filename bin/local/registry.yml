@@ -119,6 +119,11 @@ tools:
     visibility: brief
     description: "Fails when herdr JS or a pr help string spells a --schema-version call that pr does not serve for that command"
 
+  - name: validate-herdr-mods
+    permission: false
+    visibility: brief
+    description: "Fails when a herdr-app panel that imports exec does not use machineTargets or spaceTargets, or hardcodes a local-only { on: null } target"
+
   - name: validate-import-form
     permission: false
     visibility: brief

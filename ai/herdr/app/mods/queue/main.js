@@ -7,7 +7,7 @@ import { eachByMachine, machineOf } from "./_lib/board_pull.js";
 import { parsePrKey } from "./_lib/launch.js";
 import { LOAD_DELAY_MS } from "./_lib/load_state.js";
 import { clearMachine, navStateOf, pageOf, selectMachine } from "./_lib/machine_nav.js";
-import { remoteOns } from "./_lib/machines.js";
+import { machineTargets } from "./_lib/machines.js";
 import { cancelEntry, loadLog, loadStatus, logNote } from "./_lib/queue.js";
 import { homeModel, machinePage } from "./_lib/queue_home.js";
 import { refreshSpinning, staleness } from "./_lib/queue_lanes.js";
@@ -40,9 +40,8 @@ export default class Queue extends View {
     this.refresh(cx);
   }
 
-  // This machine first (on: null), then every reachable remote.
   targets() {
-    return [{ on: null, cwd: null }, ...remoteOns().map((on) => ({ on, cwd: null }))];
+    return machineTargets();
   }
 
   refresh(cx) {

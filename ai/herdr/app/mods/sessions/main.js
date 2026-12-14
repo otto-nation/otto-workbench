@@ -9,13 +9,15 @@ import { LOAD_DELAY_MS } from "./_lib/load_state.js";
 import { clearMachine, navStateOf, pageOf, selectMachine } from "./_lib/machine_nav.js";
 import { panelOn } from "./_lib/panel_toggle.js";
 import { COPIED_MS } from "./_lib/pr_link.js";
-import { remoteOns } from "./_lib/machines.js";
+import { machineFiltersOf, withMachineFilters } from "./_lib/filter_core.js";
+import { machineTargets } from "./_lib/machines.js";
 import { refreshSpinning } from "./_lib/queue_lanes.js";
 import {
-  SINCE_STEP_DAYS, ensureOpenState, homeCards, isFolderOpen, loadSessions, machineSessions,
-  toggleFolder as foldToggle,
+  SINCE_STEP_DAYS, barModel, defaultFilters, ensureOpenState, filterAction, homeCards, isFolderOpen,
+  loadSessions, machineSessions, toggleFolder as foldToggle,
 } from "./_lib/sessions.js";
 import { closePiSession, openPiSession } from "./_lib/sessions_open.js";
+import { FilterBar } from "./_ui/filter_bar.js";
 import { renderSessions } from "./view.js";
 
 const PANEL = "sessions-panel";
@@ -28,7 +30,6 @@ export default class Sessions extends View {
     this.acx = cx;
     this.byOn = new Map();
     this.sinceByOn = new Map();
-    this.allByOn = new Map();
     this.notes = new Map();
     this.renaming = null;
     this.renameInput = InputState.new({ placeholder: "Session name" });
@@ -36,6 +37,7 @@ export default class Sessions extends View {
     this.again = false;
     this.refreshSince = null;
     this.shown = panelOn(layout(), PANEL);
+    this.filterBar = new FilterBar(cx, { id: "sessions", placeholder: "Search sessions" });
     // Not a poll: it spawns nothing and reads only the layout, so the panel loads once each time
     // it comes on screen. herdr re-runs no render on a layout click (mods/AGENTS.md § Full screen).
     cx.timer.every(WATCH_MS, (cx) => {
@@ -46,17 +48,16 @@ export default class Sessions extends View {
     this.refresh(cx);
   }
 
-  // This machine first (on: null), then every reachable remote.
   targets() {
-    return [{ on: null }, ...remoteOns().map((on) => ({ on }))];
+    return machineTargets();
+  }
+
+  filtersOf(key) {
+    return machineFiltersOf(shared("sessions.filters"), key, defaultFilters());
   }
 
   sinceOf(key) {
     return this.sinceByOn.get(key) ?? SINCE_STEP_DAYS;
-  }
-
-  allOf(key) {
-    return this.allByOn.get(key) ?? false;
   }
 
   refresh(cx) {
@@ -96,7 +97,7 @@ export default class Sessions extends View {
     await eachByMachine(wanted, (t) => t.on, async (t) => {
       const key = machineOf(t.on);
       this.byOn.set(key, await loadSessions(
-        exec, { on: t.on, cwd: null }, { sinceDays: this.sinceOf(key), all: this.allOf(key) },
+        exec, t, { sinceDays: this.sinceOf(key), all: this.filtersOf(key).all },
       ));
     });
   }
@@ -107,9 +108,13 @@ export default class Sessions extends View {
     this.refreshNow();
   }
 
-  toggleAll(key) {
-    this.allByOn.set(key, !this.allOf(key));
-    this.refreshNow();
+  applyFilter(action) {
+    const key = navState().machine ?? "";
+    const prev = this.filtersOf(key);
+    const next = filterAction(prev, action);
+    setShared("sessions.filters", withMachineFilters(shared("sessions.filters"), key, next));
+    if (next.all !== prev.all) this.refreshNow();
+    else this.acx.notify();
   }
 
   openMachine(key) {
@@ -188,25 +193,29 @@ export default class Sessions extends View {
     this.act(row, (cx) => openPiSession(this.deps(cx), row, { name }));
   }
 
-  machines(nowMs) {
+  machines(nowMs, queryFor) {
     return this.targets().map((t) => {
       const key = machineOf(t.on);
+      const f = this.filtersOf(key);
+      const query = queryFor ? queryFor(key) : f.query;
       return machineSessions({
         key, on: t.on, title: t.on ?? "This computer", result: this.byOn.get(key),
-        since: this.sinceOf(key), all: this.allOf(key),
+        since: this.sinceOf(key), all: f.all, query,
       }, nowMs);
     });
   }
 
   render(_cx) {
     const nowMs = Date.now();
+    const cards = homeCards(this.machines(nowMs, () => ""));
     const machines = this.machines(nowMs);
     const page = pageOf(navState(), machines);
-    const cards = homeCards(machines);
     const groups = page?.groups ?? [];
     const allKeys = groups.map((g) => g.key);
     const open = ensureOpenState(shared("sessions.open"), allKeys);
     if (open != null && shared("sessions.open") == null) setShared("sessions.open", open);
+    const filters = this.filtersOf(page?.key ?? navState().machine ?? "");
+    this.filterBar.setQuery(filters.query);
     return renderSessions({
       cards,
       page,
@@ -215,13 +224,15 @@ export default class Sessions extends View {
       renameInput: this.renameInput,
       noteOf: (key) => this.notes.get(key) ?? null,
       isOpen: (key) => isFolderOpen(open ?? shared("sessions.open"), key, groups.length),
+      filterBar: this.filterBar,
+      filterModel: barModel(filters),
+      onFilter: (action) => this.applyFilter(action),
       onSelectMachine: (key) => this.openMachine(key),
       onBack: () => this.back(),
       onHub: () => run("layout.select", { stack: "panel-body", child: "workbench-panel" }),
       onToggleFolder: (key) => this.toggleFolder(key, groups.length, allKeys),
       onRefresh: () => this.refreshNow(),
       onOlder: (key) => this.older(key),
-      onAll: (key) => this.toggleAll(key),
       onOpen: (row) => this.open(row),
       onClose: (row) => this.close(row),
       copied: this.copied ?? null,

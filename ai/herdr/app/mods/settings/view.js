@@ -9,7 +9,7 @@ import {
   previewModel, syncBarModel, targetOptions,
 } from "./_lib/settings.js";
 import {
-  actionBar, button, caption, card, crumbs, errorLine, hoverRow, keyValue, menuButton,
+  actionBar, button, caption, card, crumbs, errorLine, hoverRow, keyValue, machineCard, menuButton,
   laneTitle, pane, paneHeader, placeholder, popoverSurface, scrollBody, scrollBox, sectionLabel,
   solidButton, statusText, text, textInput,
 } from "./_ui/ui.js";
@@ -104,9 +104,10 @@ function renderTargetRow(target, current, props) {
 }
 
 function renderModelsCard(values, props) {
+  const host = props.page?.title ?? "this machine";
   return card("settings-models", { linked: false }).gap(SP.sm)
     .child(laneTitle("Models"))
-    .child(caption("Machine-wide defaults (~/.config/workbench/config.yml)"))
+    .child(caption(`Defaults on ${host} via otto-workbench (~/.config/workbench/config.yml)`))
     .children(SETTINGS_TARGETS.map((t) => renderTargetRow(t, values[t], props)));
 }
 
@@ -133,36 +134,47 @@ function renderSyncBar(props) {
       .child(slot));
 }
 
+function renderHome(props) {
+  return scrollBody().p(SP.md).gap(SP.lg)
+    .children((props.cards ?? []).map((c) =>
+      machineCard(
+        `settings-machine-${c.key || "local"}`,
+        { title: c.title, counts: c.counts, status: c.status },
+        () => props.onSelectMachine(c.key),
+      )));
+}
+
+function renderMachine(props) {
+  if (props.models == null) {
+    return scrollBody().p(SP.lg).child(placeholder("Loading…"));
+  }
+  if (!props.models.ok) {
+    return scrollBody().p(SP.lg).gap(SP.sm)
+      .child(errorLine(props.models.error?.message ?? "Could not read config models"))
+      .child(div().flex_none().child(button("settings-retry", "Retry", () => props.onRefresh())));
+  }
+  const values = currentValues(props.models.doc);
+  return scrollBody().p(SP.lg).gap(SP.md)
+    .child(renderModelsCard(values, props))
+    .child(renderPreviewCard(props.models.doc));
+}
+
 export function renderSettings(props) {
+  const machine = props.page?.title;
   const header = paneHeader("Settings", {
     spinning: props.spinning,
     onRefresh: () => props.onRefresh(),
     id: "settings-refresh",
     trail: crumbs([
       { id: "crumb-hub", label: "Workbench", onClick: props.onHub },
-      { id: "crumb-settings", label: "Settings" },
+      machine
+        ? { id: "crumb-settings", label: "Settings", onClick: props.onBack }
+        : { id: "crumb-settings", label: "Settings" },
+      ...(machine ? [{ id: "crumb-machine", label: machine }] : []),
     ]),
   });
-
-  if (props.models == null) {
-    return pane("settings")
-      .child(header)
-      .child(scrollBody().p(SP.lg).child(placeholder("Loading…")));
-  }
-
-  if (!props.models.ok) {
-    return pane("settings")
-      .child(header)
-      .child(scrollBody().p(SP.lg).gap(SP.sm)
-        .child(errorLine(props.models.error?.message ?? "Could not read config models"))
-        .child(div().flex_none().child(button("settings-retry", "Retry", () => props.onRefresh()))));
-  }
-
-  const values = currentValues(props.models.doc);
   return pane("settings")
     .child(header)
-    .child(scrollBody().p(SP.lg).gap(SP.md)
-      .child(renderModelsCard(values, props))
-      .child(renderPreviewCard(props.models.doc)))
-    .child(renderSyncBar(props));
+    .child(props.page == null ? renderHome(props) : renderMachine(props))
+    .when(props.page != null, (e) => e.child(renderSyncBar(props)));
 }

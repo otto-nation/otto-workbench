@@ -20,15 +20,16 @@ This file is agent identity and herdr IA, not that doc.
 
 - Layout owner: `ai/herdr/app/layouts/workbench.jq`. Herdr's tabs mod
   hard-codes Files/Changes; workbench injects one sibling toggle
-  (`workbench-button`) in `tabs-row` and six `panel-body` children
+  (`workbench-button`) in `tabs-row` and seven `panel-body` children
   (`workbench-panel`, `prs-panel`, `queue-panel`, `hosts-panel`,
-  `sessions-panel`, `settings-panel`). Hub tiles in `workbench/` select the
+  `sessions-panel`, `plans-panel`, `settings-panel`). Hub tiles in `workbench/` select the
   destination children; the sticky toggle stays selected on any of them
   (`_lib/panel_button.js` group helpers).
-- Queue, Hosts, and Sessions drill: machines home (`machineCard`, this
-  computer first) → machine page (`‹ Machines`). Nav is
-  `shared("queue.machine")` / `shared("hosts.machine")` /
-  `shared("sessions.machine")` over `_lib/machine_nav.js`.
+- Queue, Hosts, Sessions, Plans and Settings drill: machines home
+  (`machineCard`, this computer first, `_lib/machines.js` `machineTargets`)
+  → machine page. Nav is `shared("<mod>.machine")` over `_lib/machine_nav.js`.
+  `bin/local/validate-herdr-mods` refuses an `exec` panel that uses neither
+  `machineTargets` nor `spaceTargets` (PRs).
 - Sessions groups rows on a machine page by first worktree else cwd
   (`_lib/sessions.js` `groupsOf`).
 - Sessions lists Pi and Claude Code sessions per machine, not Pi-only.
@@ -42,8 +43,8 @@ This file is agent identity and herdr IA, not that doc.
   beside it unless the PR is expanded (then the window is that PR).
   Open session is Mine only.
   <!-- added by /architecture 2026-12-03 -->
-- Settings edits this machine's model config. Picker writes mark the
-  pane dirty; `Sync` (`otto-workbench ai sync`) applies them.
+- Settings edits the chosen host's model config. Picker writes mark that
+  machine dirty; `Sync` (`otto-workbench ai sync`) runs on that host.
   <!-- added by /architecture 2026-11-27 -->
 - Mods have no cross-mod navigation (`mods/AGENTS.md` § Queue). Panel switches
   are the hub tiles plus the one tab-bar toggle.

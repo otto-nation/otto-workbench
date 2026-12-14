@@ -2,13 +2,15 @@
 import { View } from "gpui-kit";
 import { exec, shared, setShared, layout, run } from "herdr";
 import { eachByMachine, machineOf } from "./_lib/board_pull.js";
+import { filterBarModel, matchesText } from "./_lib/filter_core.js";
 import { hostPage, hostsModel } from "./_lib/hosts.js";
 import { loadHealth } from "./_lib/hosts_load.js";
 import { LOAD_DELAY_MS } from "./_lib/load_state.js";
 import { clearMachine, navStateOf, pageOf, selectMachine } from "./_lib/machine_nav.js";
 import { panelOn } from "./_lib/panel_toggle.js";
-import { remoteOns } from "./_lib/machines.js";
+import { machineTargets } from "./_lib/machines.js";
 import { refreshSpinning } from "./_lib/queue_lanes.js";
+import { FilterBar } from "./_ui/filter_bar.js";
 import { renderHosts } from "./view.js";
 
 const navState = () => navStateOf(shared("hosts.machine"));
@@ -23,13 +25,18 @@ export default class Hosts extends View {
     this.again = false;
     this.refreshSince = null;
     this.by = "cpu";
+    this.filterBar = new FilterBar(cx, { id: "hosts", placeholder: "Search processes" });
     cx.timer.every(15000, (cx) => { if (panelOn(layout(), "hosts-panel")) this.refresh(cx); });
     this.refresh(cx);
   }
 
-  // This machine first (on: null), then every reachable remote.
   targets() {
-    return [{ on: null }, ...remoteOns().map((on) => ({ on }))];
+    return machineTargets();
+  }
+
+  queryOf() {
+    const raw = shared("hosts.filters");
+    return typeof raw?.query === "string" ? raw.query : "";
   }
 
   refresh(cx) {
@@ -69,7 +76,7 @@ export default class Hosts extends View {
     await eachByMachine(wanted, (t) => t.on, async (t) => {
       const key = machineOf(t.on);
       const prev = this.byOn.get(key);
-      const result = await loadHealth(exec, { on: t.on, cwd: null });
+      const result = await loadHealth(exec, t);
       const at = result.ok ? Date.now() : prev?.at;
       const health = result.ok ? result.health : prev?.health;
       this.byOn.set(key, { result, at, health });
@@ -91,6 +98,16 @@ export default class Hosts extends View {
     this.acx.notify();
   }
 
+  applyFilter(action) {
+    const name = String(action ?? "");
+    if (name.startsWith("query:")) {
+      setShared("hosts.filters", { query: name.slice(6) });
+    } else if (name === "clear:hosts") {
+      setShared("hosts.filters", { query: "" });
+    }
+    this.acx.notify();
+  }
+
   entries() {
     return this.targets().map((t) => {
       const key = machineOf(t.on);
@@ -109,9 +126,14 @@ export default class Hosts extends View {
   model(nowMs) {
     const entries = this.entries();
     const current = pageOf(navState(), entries);
+    const page = current == null ? null : hostPage(current, nowMs, this.by);
+    const query = this.queryOf();
+    if (page != null && query) {
+      page.processes = (page.processes ?? []).filter((p) => matchesText([p.command, p.meta], query));
+    }
     return {
       cards: hostsModel(entries, nowMs),
-      page: current == null ? null : hostPage(current, nowMs, this.by),
+      page,
       key: current == null ? "" : current.key,
     };
   }
@@ -119,10 +141,20 @@ export default class Hosts extends View {
   render(_cx) {
     const nowMs = Date.now();
     const model = this.model(nowMs);
+    const query = this.queryOf();
+    this.filterBar.setQuery(query);
     return renderHosts({
       ...model,
       by: this.by,
       spinning: refreshSpinning(this.refreshSince, nowMs),
+      filterBar: this.filterBar,
+      filterModel: filterBarModel({
+        query,
+        clearAction: "clear:hosts",
+        emptyLabel: "No process data",
+        matchNoun: "processes",
+      }),
+      onFilter: (action) => this.applyFilter(action),
       onSelectMachine: (key) => this.openMachine(key),
       onBack: () => this.closeMachine(),
       onHub: () => run("layout.select", { stack: "panel-body", child: "workbench-panel" }),

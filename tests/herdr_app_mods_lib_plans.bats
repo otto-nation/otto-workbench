@@ -140,7 +140,7 @@ _js() {
       plan({ name: "ok.md", status: "approved" }),
       plan({ name: "bad.md", status: null, problems: [{ field: "f", message: "m" }] }),
     ];
-    out(p.groupsOf(docs, {}, NOW).groups[0].rows.map((r) => r.key.split(":")[2]));
+    out(p.groupsOf(docs, {}, NOW).groups[0].rows.map((r) => r.name));
   '
   [ "$status" -eq 0 ]
   [ "$output" = '["bad.md","new.md","old.md","ok.md","draft.md","park.md"]' ]
@@ -209,7 +209,7 @@ _js() {
 @test "groupsOf: an unrecognised status ranks with invalid rows, ahead of in-progress" {
   _js '
     const docs = [plan({ name: "a.md", status: "in-progress" }), plan({ name: "b.md", status: "weird" })];
-    out(p.groupsOf(docs, {}, NOW).groups[0].rows.map((r) => [r.key.split(":")[2], r.problems]));
+    out(p.groupsOf(docs, {}, NOW).groups[0].rows.map((r) => [r.name, r.problems]));
   '
   [ "$status" -eq 0 ]
   [ "$output" = '[["b.md",[]],["a.md",[]]]' ]
@@ -219,4 +219,44 @@ _js() {
   _js 'out([p.docNote({ ok: true, opened: "focused" }), p.docNote({ ok: true, opened: "started" }), p.docNote({ ok: false, message: "no" })])'
   [ "$status" -eq 0 ]
   [ "$output" = '[null,null,{"kind":"fail","message":"no"}]' ]
+}
+
+@test "rowModel keys include the machine; a query hides non-matching rows" {
+  _js '
+    const row = p.rowModel({ plan: plan({ name: "a.md" }), spec: null }, NOW, "box");
+    const docs = [plan({ name: "keep.md", title: "Keep me" }), plan({ name: "drop.md", title: "Other" })];
+    const g = p.groupsOf(docs, { query: "keep" }, NOW, "box");
+    out([row.key, row.on, g.groups[0].rows.map((r) => r.name)]);
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '["box:r:plan:a.md","box",["keep.md"]]' ]
+}
+
+@test "filterAction and barModel: Finished is a Show flag; clear resets query" {
+  _js '
+    const next = p.filterAction(p.defaultFilters(), "finished");
+    const q = p.filterAction(next, "query:x");
+    const bar = p.barModel(q, { repos: ["r", "s"] });
+    const cleared = p.filterAction(q, "clear:plans");
+    out([next.finished, q.query, bar.facets.map((f) => f.key), bar.queryActive, cleared]);
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '[true,"x",["show","repos"],true,{"query":"","finished":false,"repos":[],"excludeRepos":[]}]' ]
+}
+
+@test "barModel enables clear when only Finished is active" {
+  _js 'out(p.barModel({ finished: true }).clear)'
+  [ "$status" -eq 0 ]
+  [ "$output" = '"clear:plans"' ]
+}
+
+@test "machinePlans and homeCards: loading, error, ready with counts" {
+  _js '
+    const loading = p.machinePlans({ key: "", on: null, title: "This computer", result: undefined, filters: p.defaultFilters() }, NOW);
+    const failed = p.machinePlans({ key: "h", on: "h", title: "box", result: { ok: false, error: { message: "boom" } }, filters: p.defaultFilters() }, NOW);
+    const ready = p.machinePlans({ key: "", on: null, title: "This computer", result: { ok: true, doc: { schema: 1, docs: [plan({ status: "in-progress" })], errors: [] } }, filters: p.defaultFilters() }, NOW);
+    out([loading.status, failed.status, failed.error, ready.status, p.homeCards([ready, failed]).map((c) => [c.key, c.counts, c.status ?? null])]);
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '["loading","error","boom","ready",[["","1 document",null],["h","",{"kind":"fail","word":"error"}]]]' ]
 }

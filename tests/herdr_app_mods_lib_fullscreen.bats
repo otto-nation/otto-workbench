@@ -95,3 +95,19 @@ _js() {
   grep -qF 'isEscCatcher(props())' "$REPO_ROOT/ai/herdr/app/mods/prs/main.js"
   grep -qF 'shouldExitOnKey(fullscreenState(layout()), e.key)' "$REPO_ROOT/ai/herdr/app/mods/prs/board_view.js"
 }
+
+@test "closeEscOverlay clears the overlay key only when an id is present" {
+  run grep -A6 'function closeEscOverlay' "$REPO_ROOT/ai/herdr/app/mods/_lib/fullscreen_run.js"
+  [ "$status" -eq 0 ]
+  echo "$output" | grep -qF 'if (id) {'
+  echo "$output" | grep -qF 'setShared(FS_ESC_OVERLAY_KEY, null)'
+  ! echo "$output" | grep -qE 'if \(id\) closeOverlay'
+}
+
+@test "the Esc catcher reclaims GPUI focus while it is open" {
+  run grep -A20 'isEscCatcher(props())' "$REPO_ROOT/ai/herdr/app/mods/prs/main.js"
+  [ "$status" -eq 0 ]
+  echo "$output" | grep -qF 'timer.every(100'
+  echo "$output" | grep -qF 'this.escHandle.is_focused()'
+  echo "$output" | grep -qF 'this.escHandle.focus()'
+}

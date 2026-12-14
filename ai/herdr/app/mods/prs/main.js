@@ -38,6 +38,11 @@ export default class PrsBoard extends Board {
       this.escCatcher = true;
       this.escHandle = cx.focus_handle();
       this.escHandle.focus();
+      // A window overlay does not keep GPUI focus after a click on the board.
+      // Reclaim it so Esc still exits; terminals are hidden for this copy's life.
+      cx.timer.every(100, () => {
+        if (!this.escHandle.is_focused()) this.escHandle.focus();
+      });
       return;
     }
     this.detail = null;

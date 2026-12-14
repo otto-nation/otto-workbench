@@ -83,10 +83,12 @@ _js() {
   [ "$output" = '[true,false,false,false,false]' ]
 }
 
-@test "escOverlaySpec is a 1x1 frameless window of prs with role fs-esc" {
-  _js 'm.escOverlaySpec()'
+@test "escOverlaySpec is a content-sized frameless window of prs with role fs-esc" {
+  # herdr reads overlay width/height <= 1 as a share of the window (1 = 100%).
+  # Omitting both sizes the window to its 1x1 catcher view instead of covering the board.
+  _js '(() => { const s = m.escOverlaySpec(); return [s, "width" in s || s.width <= 1, "height" in s || s.height <= 1]; })()'
   [ "$status" -eq 0 ]
-  [ "$output" = '{"mod":"prs","props":{"role":"fs-esc"},"kind":"window","frame":"none","width":1,"height":1,"at":{"x":0,"y":0}}' ]
+  [ "$output" = '[{"mod":"prs","props":{"role":"fs-esc"},"kind":"window","frame":"none","at":{"x":0,"y":0}},false,false]' ]
 }
 
 @test "enterFullscreen opens the Esc overlay and exitFullscreen closes it" {
@@ -101,7 +103,7 @@ _js() {
   [ "$status" -eq 0 ]
   echo "$output" | grep -qF 'if (id) {'
   echo "$output" | grep -qF 'setShared(FS_ESC_OVERLAY_KEY, null)'
-  ! echo "$output" | grep -qE 'if \(id\) closeOverlay'
+  run ! grep -qE 'if \(id\) closeOverlay' <<<"$output"
 }
 
 @test "the Esc catcher reclaims GPUI focus while it is open" {

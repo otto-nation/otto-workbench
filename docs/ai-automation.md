@@ -707,10 +707,20 @@ next write overwrites the edit; nothing reads it back.
   changed since the document that carried that stamp. `review.archive_keep`
   (default 3) is how many earlier runs `history` keeps.
 
-Questions post under the Summary and verified notes in a collapsed block after
-the findings; neither is a finding, so neither counts toward the verdict or
-reaches a fix pass. A malformed question or verified note is dropped with a
-warning.
+A question or verified note that names a file and a line inside the diff posts
+as an inline thread of its own, opened `[Q1]` or `[Verified]` and carrying a
+hidden marker for its kind and its stable ID. One with no anchor, or an anchor
+outside the diff, stays out of the threads: a question goes under the Summary,
+and a verified note stays in `review.md`. A note already on the PR from an
+earlier round is not posted again. Each post first resolves the `[Verified]`
+threads of earlier rounds, leaving open any the author replied to. Neither kind
+is a finding, so neither counts toward the verdict or reaches a fix pass. A
+malformed question or verified note is dropped with a warning.
+
+A re-review's prompt lists the previous round's questions with the author's
+replies, matched to the thread by stable ID, so an answered question is not
+asked again. A question posted in the body has no thread and is listed without a
+reply.
 
 ### How self-review rounds converge
 

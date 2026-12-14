@@ -3656,6 +3656,22 @@ Enforcement comes from the supported set being allowed to *shrink* —
 hand-stamps a version into the document: the field echoes back what the caller
 declared and this build agreed to serve, so it cannot go stale on its own.
 
+### review/notes.py
+
+Questions and Verified notes as inline review threads.
+
+A question or a verified note that names a file and a line inside the diff is
+posted as an inline comment of its own, so the author answers it where it
+applies; one with no anchor stays in the review body, where it has always been.
+`place_notes` splits a record that way: the comments to post, and the record
+the body is rendered from, minus every note now carried inline.
+
+A posted note opens with its tag (`posted_note_tag`) and carries two hidden
+markers, the stable ID a later round matches a reply thread back to (`note_stable_id`)
+and its kind (`review.grammar.note_marker`), which is what `resolve_verified_threads`
+reads. A note already on the PR from an earlier round is dropped, not posted
+again — `review.dedup` is the one comparison.
+
 ### review/post_file.py
 
 Post one review file to its PR: parse, check positions, and post as a PENDING review.

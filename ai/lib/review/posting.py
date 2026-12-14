@@ -22,6 +22,7 @@ import review.dedup
 import review.format
 import review.render
 import gh.pr_reads
+from review.notes import NotePlacement
 from review.record import ReviewRecord
 
 import core.log
@@ -200,11 +201,17 @@ def _reclassify_and_retry(
     pr_data: PRData | None = None,
     *, record: ReviewRecord, meta: ReviewMeta,
     publish: ReviewEvent | None = None,
+    notes: NotePlacement | None = None,
 ) -> tuple[list[dict], list[Finding], list[Finding], str, list[dict]]:
     """Re-fetch diff and reclassify findings after a LineResolutionError.
 
+    Inline questions and verified notes are re-anchored against the fresh diff
+    with the findings, and rejoin the body when inline posting is given up on.
+    `notes` is None when none were placed, and `record` is the body's record.
+
     Returns (inline_comments, inline, body_findings, body_text, results).
     """
+    placement = notes or NotePlacement.empty(record)
     core.log.warn("Inline comments could not be resolved — re-fetching diff and retrying")
     fresh_diff = gh.pr_reads._get_diff(args.repo, args.pr)
     all_findings = list(inline) + [
@@ -221,12 +228,14 @@ def _reclassify_and_retry(
     skipped_body = [f for f in body_findings if f.classification == review.format.CLASS_SKIPPED]
     new_body = new_file_level + new_skipped + skipped_body
 
-    if new_inline:
+    fresh_notes = placement.reanchor(fresh_diff)
+    if new_inline or fresh_notes.placed:
         core.log.info(f"Reclassified: {len(new_inline)} inline, {len(new_body)} body")
-        new_inline_comments = review.format.format_inline_comments(new_inline)
+        new_inline_comments = (
+            review.format.format_inline_comments(new_inline) + fresh_notes.comments)
         new_body_text = review.render.comment_body(
-            record, new_body, has_inline=True, severity_filter=severity_filter,
-            meta=meta,
+            fresh_notes.record, new_body, has_inline=bool(new_inline),
+            severity_filter=severity_filter, meta=meta,
         )
         try:
             results = _post_chunked_review(
@@ -240,7 +249,7 @@ def _reclassify_and_retry(
 
     new_body = list(inline) + list(body_findings)
     new_body_text = review.render.comment_body(
-        record, new_body, has_inline=False, severity_filter=severity_filter,
+        placement.full, new_body, has_inline=False, severity_filter=severity_filter,
         meta=meta,
     )
     results = _post_chunked_review(
@@ -321,6 +330,7 @@ def _post_and_track(
     pr_data: PRData | None = None,
     review_sha: str = "", sha_drifted: bool = False,
     *, record: ReviewRecord, meta: ReviewMeta,
+    notes: NotePlacement | None = None,
 ) -> int:
     publish = publish_event(args)
 
@@ -402,7 +412,7 @@ def _post_and_track(
         inline_comments, inline, body_findings, body_text, results = _reclassify_and_retry(
             args, inline, body_findings,
             commit_id, chunk_size, severity_filter, pr_data,
-            record=record, meta=meta, publish=publish,
+            record=record, meta=meta, publish=publish, notes=notes,
         )
 
     if not results:

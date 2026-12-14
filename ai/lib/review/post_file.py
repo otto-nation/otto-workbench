@@ -28,6 +28,7 @@ from review.format import (
     classify_findings, format_inline_comment, format_inline_comments,
     resolve_permalinks,
 )
+from review.notes import place_notes, resolve_verified_threads
 from review.render import comment_body
 from gh.pr_data import fetch_pr_data
 from gh.pr_reads import (
@@ -181,9 +182,13 @@ def run_post(trail, args, repo, sidecar: ReviewMeta, review_path) -> int:
     resolve_permalinks(findings_for_links, repo, diff_text, head_ref, base_ref,
                        sidecar.host)
 
-    inline_comments = format_inline_comments(inline)
+    # Questions and verified notes that anchor to the diff become inline threads
+    # of their own; the body is rendered from the record without them.
+    notes = place_notes(stored.record, diff_text, repo, args.pr, pr_data,
+                        dry_run=args.dry_run)
+    inline_comments = format_inline_comments(inline) + notes.comments
     body_text = comment_body(
-        stored.record, body_findings,
+        notes.record, body_findings,
         has_inline=len(inline) > 0, severity_filter=severity_filter,
         meta=stored.meta,
     )
@@ -211,10 +216,13 @@ def run_post(trail, args, repo, sidecar: ReviewMeta, review_path) -> int:
     trail.decision("post_mode", "posting to GitHub",
                    reason="not dry-run",
                    data={"inline_count": len(inline_comments), "has_body": bool(body_text)})
+    # One idempotent sweep before anything new is posted: last round's [Verified]
+    # threads are done with, and this round's are not yet on the PR to be swept.
+    resolve_verified_threads(repo, pr_data)
     return _post_and_track(
         args, inline_comments, body_text,
         inline, body_findings, duplicates,
         commit_id, head_sha, chunk_size, severity_filter, pr_data,
         review_sha=review_sha or head_sha, sha_drifted=sha_drifted,
-        record=stored.record, meta=stored.meta,
+        record=stored.record, meta=stored.meta, notes=notes,
     )

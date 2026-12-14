@@ -32,7 +32,7 @@ const HOST = new Set(["gpui-kit", "gpui-base", "herdr"]);
 const names = {};
 export async function initialize({ root }) {
   const re = /import\s*\{([^}]*)\}\s*from\s*["\x27](gpui-kit|gpui-base|herdr)["\x27]/gs;
-  for (const dir of [root, path.join(root, "_ui")]) {
+  for (const dir of [root, path.join(root, "_ui"), path.join(root, "_lib")]) {
     for (const f of fs.readdirSync(dir).filter((n) => n.endsWith(".js")).sort()) {
       for (const m of fs.readFileSync(path.join(dir, f), "utf8").matchAll(re)) {
         const set = (names[m[2]] ??= new Set());

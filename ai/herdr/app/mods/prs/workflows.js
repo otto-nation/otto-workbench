@@ -8,12 +8,18 @@ import {
 import { createRunStore, prParse } from "./_lib/batch_runs.js";
 import { invoke } from "./_lib/board_data.js";
 import { createGateMap } from "./_lib/load_backoff.js";
+import { sharedRuns } from "./_lib/runs_shared.js";
 import { keepStarted, notShownText, parseRunReply } from "./_lib/launch.js";
 import {
   openSession as openKindSession, sessionGate,
 } from "./_lib/run_session.js";
 
 const TARGET = "target";
+
+// A timer tick yields to one another copy ran within this long: half the poll interval, so two
+// copies ticking out of step still poll once per interval.
+const POLL_MS = 15000;
+const TICK_GAP_MS = POLL_MS / 2;
 
 function k(on) { return String(on ?? ""); }
 
@@ -27,9 +33,14 @@ export class Workflows {
   constructor(cx, machinesOf) {
     this.acx = cx;
     this.machinesOf = machinesOf;
+    // Every copy of the mod reads one set of runs: a copy that opens draws from what another read,
+    // and the poll below runs once per interval however many copies are open.
+    this.shared = sharedRuns();
     this.runs = createRunStore({
       exec,
       machinesOf,
+      shared: this.shared,
+      acx: cx,
       onPulled: (cx, m) => {
         this.ensureSession(cx);
         if (m.ctx.on != null) return;
@@ -58,9 +69,12 @@ export class Workflows {
     this.logInflight = null;
     this.preview = null;
     this.previewInflight = null;
-    this.watching = new Set();
+    this.watching = this.shared.watching;
     this.gateMap = createGateMap(exec);
-    cx.timer.every(15000, (cx) => { if (this.visible) this.refresh(cx, { gated: true }); });
+    this.shared.subscribe(() => cx.notify());
+    cx.timer.every(POLL_MS, (cx) => {
+      if (this.visible && this.shared.tick(TICK_GAP_MS)) this.refresh(cx, { gated: true });
+    });
     cx.timer.every(3000, (cx) => {
       if (!this.visible || !this.openKey) return;
       if (this.step && this.stepStatus() === "running") this.loadLog(cx);
@@ -79,9 +93,21 @@ export class Workflows {
     const keys = [...this.targets().keys()].sort().join("\0");
     if (this.keys == null || this.keys !== keys) {
       this.keys = keys;
+      // Another copy read these runs a moment ago: draw them rather than ask `pr` again.
+      if (this.warm()) return;
       // Render is already drawing this frame; skip the empty-set notify (herdr throws).
       this.refresh(this.acx, { fromShow: true });
     }
+  }
+
+  // True when every target already has runs pulled within one poll interval.
+  warm() {
+    const wanted = this.targets();
+    const now = Date.now();
+    return wanted.size > 0 && [...wanted.keys()].every((key) => {
+      const m = this.machines.get(key);
+      return m?.loaded && now - m.pulledAt < POLL_MS;
+    });
   }
 
   hide() { this.visible = false; }

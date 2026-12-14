@@ -36,9 +36,13 @@ export async function prParse(exec, ctx, argv, parse) {
 /**
  * `machinesOf()` lists the targets `{on, cwd}` to read; `onPulled(cx, machine)` runs after a pull
  * lands its runs and documents (a view starts its watches and dependent loads there).
+ *
+ * `shared` (_lib/runs_shared.js) lets several views keep one machine map: each view's store joins
+ * it, a pull reads every joined view's targets and pins, and `onPulled` runs for every joined view
+ * with that view's own `acx` rather than the puller's.
  */
-export function createRunStore({ exec, machinesOf, onPulled = () => {} }) {
-  const machines = new Map();
+export function createRunStore({ exec, machinesOf, onPulled = () => {}, shared = null, acx = null }) {
+  const machines = shared?.machines ?? new Map();
   const store = {
     machines,
     // The run a view pinned: {on, id}, or null.
@@ -54,10 +58,12 @@ export function createRunStore({ exec, machinesOf, onPulled = () => {} }) {
     },
 
     // Forgets a machine that left the targets, and a pin on one. Returns the targets still wanted.
+    // A shared map keeps a machine any joined view still reads.
     prune() {
       const wanted = store.targets();
+      const kept = shared ? shared.targets() : wanted;
       for (const key of [...machines.keys()]) {
-        if (!wanted.has(key)) machines.delete(key);
+        if (!kept.has(key)) machines.delete(key);
       }
       if (store.pinned && !wanted.has(k(store.pinned.on))) store.pinned = null;
       return wanted;
@@ -78,8 +84,10 @@ export function createRunStore({ exec, machinesOf, onPulled = () => {} }) {
         finally {
           m.inflight = false;
           m.loaded = true;
+          m.pulledAt = Date.now();
           if (machines.get(key) !== m) return;
           cx.notify();
+          shared?.changed();
           if (m.again) { m.again = false; store.refreshOne(cx, key, m.ctx); }
         }
       });
@@ -97,7 +105,9 @@ export function createRunStore({ exec, machinesOf, onPulled = () => {} }) {
           ids.add(r.id);
         }
       }
-      if (store.pinned && k(store.pinned.on) === k(m.ctx.on)) ids.add(store.pinned.id);
+      for (const pin of shared ? shared.pins() : [store.pinned]) {
+        if (pin && k(pin.on) === k(m.ctx.on)) ids.add(pin.id);
+      }
       return ids;
     },
 
@@ -121,7 +131,8 @@ export function createRunStore({ exec, machinesOf, onPulled = () => {} }) {
       if (machines.get(key) !== m) return;
       m.docs = next;
       m.error = err;
-      onPulled(cx, m);
+      if (shared) shared.pulled(m);
+      else onPulled(cx, m);
     },
 
     // The context a call for machine `on` runs in: the pulled machine's, else a bare one.
@@ -227,5 +238,10 @@ export function createRunStore({ exec, machinesOf, onPulled = () => {} }) {
       return { ok: ran.ok, message: ran.ok ? (ran.stdout ?? '') : ran.error.message };
     },
   };
+  shared?.join({
+    machinesOf,
+    pinned: () => store.pinned,
+    onPulled: (m) => onPulled(acx, m),
+  });
   return store;
 }

@@ -284,7 +284,27 @@ WF_JS
     out({ lines: seen.map((s) => s.line.replace(/--schema-version 2 /, '')), runs: m.runs.map((r) => [r.id, r.active, r.on]),
       docs: [...m.docs.keys()], loaded: m.loaded, error: m.error, every: timers.filter((x) => x.kind === 'every').map((x) => x.ms) });"
   [ "$status" -eq 0 ]
-  [ "$output" = '{"lines":["pr batch status --list","pr batch status R1 --full --offline","pr batch status R2 --full --offline"],"runs":[["R1",false,null],["R2",true,null]],"docs":["R1","R2"],"loaded":true,"error":null,"every":[15000,3000]}' ]
+  [ "$output" = '{"lines":["pr batch status --list","pr batch status R1 --full --offline","pr batch status R2 --full --stages --offline"],"runs":[["R1",false,null],["R2",true,null]],"docs":["R1","R2"],"loaded":true,"error":null,"every":[15000,3000]}' ]
+}
+
+@test "workflows: a second copy draws from the runs the first read, and one poll serves both timers" {
+  _host "$WORKFLOWS
+    const first = await loadWf();
+    const listCalls = () => seen.filter((s) => s.line.includes('batch status --list')).length;
+    const afterFirst = listCalls();
+    const second = fakeCx();
+    const w2 = new Workflows(second.cx, () => [{ on: null, cwd: '/w/box' }]);
+    w2.show();
+    await second.settle();
+    const afterOpen = listCalls();
+    const tick = (host) => host.timers.find((x) => x.kind === 'every' && x.ms === 15000).fn(host.cx);
+    await tick(first);
+    await first.settle();
+    await tick(second);
+    await second.settle();
+    out({ afterFirst, afterOpen, afterTicks: listCalls(), runs: w2.allRuns().map((r) => r.id) });"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"afterFirst":1,"afterOpen":1,"afterTicks":2,"runs":["R2","R1"]}' ]
 }
 
 @test "workflows: the active run owns a PR over a newer finished one; activeRuns carries progress; pin overrides" {

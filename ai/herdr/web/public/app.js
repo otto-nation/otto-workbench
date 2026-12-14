@@ -180,7 +180,7 @@ function refreshNow() {
   if (S.refreshing) return;
   const mine = { running: false, acked: false };
   S.refreshing = mine;
-  const asked = postJson('/api/refresh')
+  const asked = postJson('/api/refresh', { filters: S.ui.filters })
     .then(() => { mine.acked = true; })
     .catch((err) => { if (S.refreshing === mine) S.refreshing = null; toast(err.message, 'fail'); render(); });
   render();

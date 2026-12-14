@@ -69,7 +69,16 @@ const call = async (path, init = {}) => { const r = await app.fetch(new Request(
         const ok = await post({ 'content-type': 'application/json', origin: 'http://127.0.0.1:7330' });
         out([none.s, cross.s, form.s, ok.s, board.asked]);"
   [ "$status" -eq 0 ]
-  [ "$output" = '[403,403,403,202,{"fresh":true}]' ]
+  [ "$output" = '[403,403,403,202,{"fresh":true,"filters":null}]' ]
+}
+
+@test "app: a Refresh click carries the page's filters to the board; an unreadable body carries none" {
+  _web "$APP const post = (body) => call('/api/refresh', { method: 'POST', headers: { ...cookie, host: '127.0.0.1:7330', 'content-type': 'application/json', origin: 'http://127.0.0.1:7330' }, body });
+        const a = await post(JSON.stringify({ filters: { excludeRepos: ['acme/two'] } })); const withFilters = board.asked;
+        const b = await post('not json'); const garbled = board.asked;
+        out([a.s, withFilters, b.s, garbled]);"
+  [ "$status" -eq 0 ]
+  [ "$output" = '[202,{"fresh":true,"filters":{"excludeRepos":["acme/two"]}},202,{"fresh":true,"filters":null}]' ]
 }
 
 @test "app: POST /logout clears the cookie with an empty 204" {

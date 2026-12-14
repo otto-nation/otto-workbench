@@ -8,6 +8,7 @@
  * The snapshot's `refreshing` is true only for a manual (fresh) pull, running or queued.
  */
 import { NO_WANT, createBoardStore, ctxKey } from '../../app/mods/_lib/board_store.js';
+import { refreshTargets } from '../../app/mods/_lib/filters.js';
 import { readJson } from '../../app/mods/_lib/board_data.js';
 import { lsAllArgv, terminalTargets } from '../lib/targets.js';
 import { toSnapshot } from '../lib/snapshot.js';
@@ -31,6 +32,8 @@ export function createBoard({ exec, name, version, now = Date.now, onChange = ()
   // null: nothing queued; true: a listing-only pull; false: a full pull.
   let queued = null;
   let queuedFresh = false;
+  // The Repo filter of the manual refresh waiting behind the running pull.
+  let queuedFilters = null;
   // Whether the running pull is a manual one (a Refresh click): `refreshing` is that, not `inflight`,
   // so a background poll never spins the page's button.
   let inflightFresh = false;
@@ -54,9 +57,12 @@ export function createBoard({ exec, name, version, now = Date.now, onChange = ()
 
   const merged = () => store.view(store.active(targets), 'all');
 
-  async function pull(listingOnly, fresh) {
+  async function pull(listingOnly, fresh, filters) {
     await discover();
-    const done = await store.pull({ targets: store.active(targets), listingOnly, fresh, want, keep: () => targets }, {
+    // A manual refresh reads only the repos the page's Repo filter leaves showing.
+    const active = store.active(targets);
+    const reading = fresh ? refreshTargets(active, filters, (c) => store.stateOf(c).repo?.slug) : active;
+    const done = await store.pull({ targets: reading, listingOnly, fresh, want, keep: () => targets }, {
       onChange: () => { view = merged(); onChange(snapshot()); },
       onCommit: (state, ctx) => {
         if (state.reviewsRoot) reviewsRootByOn.set(ctx.on ?? '', state.reviewsRoot);
@@ -71,23 +77,24 @@ export function createBoard({ exec, name, version, now = Date.now, onChange = ()
     return toSnapshot(view, { name, version, updatedAt: pulledAt, refreshing: inflightFresh || (queued !== null && queuedFresh), discoveryError });
   }
 
-  function refresh({ listingOnly = false, fresh = false } = {}) {
+  function refresh({ listingOnly = false, fresh = false, filters = null } = {}) {
     if (inflight) {
       queued = queued === null ? listingOnly : queued && listingOnly;
       queuedFresh = queuedFresh || fresh;
+      if (fresh) queuedFilters = filters;
       return inflight;
     }
     // A manual refresh asks for every row, not for what the stamps say changed: on a full pull only,
     // as the mod's Refresh; a fresh ask queued behind a listing-only pull waits for the next full one.
     const runFresh = fresh && !listingOnly;
-    if (fresh && listingOnly) queuedFresh = true;
+    if (fresh && listingOnly) { queuedFresh = true; queuedFilters = filters; }
     // A manual pull is refreshing from the click until it is done, including while it waits queued
     // behind a background pull; the flag is set with `inflight` so the first onChange already reads it.
     inflightFresh = runFresh;
     inflight = Promise.resolve().then(async () => {
       try {
         onChange(snapshot());
-        await pull(listingOnly, runFresh);
+        await pull(listingOnly, runFresh, filters);
       } finally {
         inflight = null;
         inflightFresh = false;
@@ -95,9 +102,10 @@ export function createBoard({ exec, name, version, now = Date.now, onChange = ()
         // (queuedFresh), so the page's button does not flicker between the two pulls.
         onChange(snapshot());
         if (queued !== null) {
-          const next = { listingOnly: queued, fresh: queuedFresh };
+          const next = { listingOnly: queued, fresh: queuedFresh, filters: queuedFilters };
           queued = null;
           queuedFresh = false;
+          queuedFilters = null;
           refresh(next);
         }
       }

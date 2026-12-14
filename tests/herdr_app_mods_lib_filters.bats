@@ -20,6 +20,33 @@ _f() {
   "
 }
 
+@test "refreshTargets: a manual refresh reads the repos the Repo filter leaves, keeps unpulled ones, never none" {
+  _f '(() => {
+    const t = [{ id: "a" }, { id: "b" }, { id: "c" }, { id: "n" }];
+    const slug = { a: "Acme/One", b: "acme/two", c: "acme/three" };
+    const ids = (f) => m.refreshTargets(t, f, (x) => slug[x.id] ?? null).map((x) => x.id);
+    return {
+      none: ids({}),
+      include: ids({ repos: ["acme/one"] }),
+      exclude: ids({ excludeRepos: ["ACME/TWO"] }),
+      stale: ids({ repos: ["acme/gone"] }),
+      everything: ids({ excludeRepos: ["acme/one", "acme/two", "acme/three"] }),
+      allOut: m.refreshTargets(t.slice(0, 2), { excludeRepos: ["acme/one", "acme/two"] }, (x) => slug[x.id]).length,
+    };
+  })()'
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"none":["a","b","c","n"],"include":["a","n"],"exclude":["a","c","n"],"stale":["a","b","c","n"],"everything":["n"],"allOut":2}' ]
+}
+
+@test "refreshTargets: the mod's manual pull and the web page's Refresh click both use it" {
+  run grep -c "fresh ? refreshTargets(wanted, filtersOf()" "$REPO_ROOT/ai/herdr/app/mods/prs/board_view.js"
+  [ "$status" -eq 0 ]
+  [ "$output" = "1" ]
+  run grep -c "postJson('/api/refresh', { filters: S.ui.filters })" "$REPO_ROOT/ai/herdr/web/public/app.js"
+  [ "$status" -eq 0 ]
+  [ "$output" = "1" ]
+}
+
 @test "normalizeFilters: missing lists, mixed case/dupes, both sides, non-boolean flag, non-array list" {
   _f '(() => {
     const a = m.normalizeFilters({});

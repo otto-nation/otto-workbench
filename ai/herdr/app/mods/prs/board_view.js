@@ -18,7 +18,7 @@ import { sharedBoard } from "./_lib/board_shared.js";
 import { applyOverlay, reconcileOverlay } from "./_lib/board_overlay.js";
 import { createGateMap, createReaders } from "./_lib/load_backoff.js";
 import { boardModel, mineOpen, wantFor } from "./_lib/board_model.js";
-import { normalizeFilters, filterAction } from "./_lib/filters.js";
+import { normalizeFilters, filterAction, refreshTargets } from "./_lib/filters.js";
 import { railMaxW, shellOf } from "./_lib/compact.js";
 import { renderBoard } from "./board.js";
 import { loadPlaceholder, renderLoadLine, renderLoadProgress, renderLoadStrip } from "./load_status.js";
@@ -218,8 +218,11 @@ export default class PrsBoard extends View {
     if (!listingOnly) this.freshNext = false;
     this.pullStartedAt = Date.now();
     cx.timer.after(LOAD_DELAY_MS, (cx) => cx.notify());
+    // A manual Refresh reads only the repos the Repo filter leaves showing; the timers read them all.
+    const wanted = targets ?? this.activeTargets();
     await this.store.pull({
-      targets: targets ?? this.activeTargets(), listingOnly, fresh,
+      targets: fresh ? refreshTargets(wanted, filtersOf(), (c) => this.store.stateOf(c).repo?.slug) : wanted,
+      listingOnly, fresh,
       want: () => this.want(),
       isCurrent: (key) => this.same(key),
       keep: () => [ctxOf(), ...spaceTargets(spaces(), panes())],

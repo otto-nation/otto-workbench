@@ -96,6 +96,12 @@ export function currentValues(doc) {
   };
 }
 
+export function machineSummary(result) {
+  if (result == null) return { counts: "", status: { kind: "running", word: "loading" } };
+  if (!result.ok) return { counts: "", status: { kind: "fail", word: "error" } };
+  return { counts: displayValue(currentValues(result.doc).session) };
+}
+
 export function displayValue(ref) {
   const r = String(ref ?? "").trim();
   if (!r) return UNSET_LABEL;
@@ -239,7 +245,7 @@ export function syncBarModel({ dirty = false, saving = false, syncing = false } 
   return { disabled: false, reason: null, status: null, text: SYNC_CAPTION };
 }
 
-export async function loadConfigModels(exec, ctx = { on: null, cwd: null }) {
+export async function loadConfigModels(exec, ctx = {}) {
   const ran = await invoke(exec, ctx, "otto-workbench", configModelsArgv());
   if (!ran.ok) {
     return ran.error?.kind === "missing-tool"
@@ -251,7 +257,7 @@ export async function loadConfigModels(exec, ctx = { on: null, cwd: null }) {
   return parseConfigModels(parsed.value);
 }
 
-export async function loadModelChoices(exec, ctx = { on: null, cwd: null }) {
+export async function loadModelChoices(exec, ctx = {}) {
   const ran = await invoke(exec, ctx, "pr", ["models", "--json"], { timeout: CHOICES_TIMEOUT_MS });
   if (!ran.ok) return { ok: false, error: ran.error };
   const parsed = readJson(ran.stdout);
@@ -259,14 +265,14 @@ export async function loadModelChoices(exec, ctx = { on: null, cwd: null }) {
   return parseChoices(parsed.value);
 }
 
-export async function saveTarget(exec, target, value, ctx = { on: null, cwd: null }) {
+export async function saveTarget(exec, target, value, ctx = {}) {
   const argv = writeTargetArgv(target, value);
   if (!argv) return { ok: false, error: { kind: "usage", message: "Choose or enter a model first" } };
   const ran = await invoke(exec, ctx, "otto-workbench", argv);
   return ran.ok ? { ok: true } : { ok: false, error: ran.error };
 }
 
-export async function runAiSync(exec, ctx = { on: null, cwd: null }) {
+export async function runAiSync(exec, ctx = {}) {
   const ran = await invoke(exec, ctx, "otto-workbench", syncArgv(), { timeout: SYNC_TIMEOUT_MS });
   return ran.ok ? { ok: true } : { ok: false, error: ran.error };
 }

@@ -96,7 +96,6 @@ function renderMachinePage(props) {
     .children((page.groups ?? []).map((group) => renderFolder(group, props)))
     .child(h_flex().gap(SP.sm).items_center()
       .child(button(`sessions-older-${page.key || "local"}`, "Show older", () => props.onOlder(page.key)))
-      .child(button(`sessions-all-${page.key || "local"}`, page.all ? "Hide automated" : "Show automated", () => props.onAll(page.key)))
       .child(caption(`last ${page.since} days${page.all ? " · including automated" : ""}`)));
 }
 
@@ -113,5 +112,8 @@ export function renderSessions(props) {
   ]);
   return pane("sessions")
     .child(paneHeader("Sessions", { spinning: props.spinning, onRefresh: () => props.onRefresh(), id: "sessions-refresh", trail }))
+    .when(props.page != null && props.filterBar != null, (e) => e.child(
+      props.filterBar.render(props.filterModel, props.onFilter, { hairline: true }),
+    ))
     .child(body);
 }

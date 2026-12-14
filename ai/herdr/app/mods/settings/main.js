@@ -1,37 +1,41 @@
-// Settings: global models.session and models.{deep,standard,light} over `otto-workbench config`,
-// plus explicit `otto-workbench ai sync`. This machine only; no polling (loads on mount, when
+// Settings: models.session and models.{deep,standard,light} over `otto-workbench config`,
+// plus explicit `otto-workbench ai sync`, per machine. No polling (loads on mount, when
 // the panel comes on screen, and on Refresh).
 import { View } from "gpui-kit";
 import { InputState } from "gpui-base";
-import { exec, layout, run } from "herdr";
+import { exec, layout, run, shared, setShared } from "herdr";
+import { eachByMachine, machineOf } from "./_lib/board_pull.js";
 import { LOAD_DELAY_MS } from "./_lib/load_state.js";
+import { clearMachine, navStateOf, pageOf, selectMachine } from "./_lib/machine_nav.js";
+import { machineTargets } from "./_lib/machines.js";
 import { panelOn } from "./_lib/panel_toggle.js";
 import { refreshSpinning } from "./_lib/queue_lanes.js";
 import {
-  SETTINGS_TARGETS, loadConfigModels, loadModelChoices, runAiSync, saveTarget,
+  SETTINGS_TARGETS, currentValues, loadConfigModels, loadModelChoices, machineSummary,
+  runAiSync, saveTarget,
 } from "./_lib/settings.js";
 import { renderSettings } from "./view.js";
 
 const PANEL = "settings-panel";
 const WATCH_MS = 1000;
+const navState = () => navStateOf(shared("settings.machine"));
 
 export default class Settings extends View {
   // Handlers run after the render that built them, so they use the long-lived context init receives.
   init(_props, cx) {
     this.acx = cx;
-    this.models = null;
-    this.choices = null;
+    this.byOn = new Map();
+    this.dirtyByOn = new Set();
+    this.noteByOn = new Map();
+    this.writesByOn = new Map();
     this.choicesLoading = false;
     this.openTarget = null;
     this.customOpen = null;
     this.query = "";
-    this.dirty = false;
     this.saving = false;
     this.syncing = false;
-    this.note = null;
     this.inflight = false;
     this.again = false;
-    this.writes = 0;
     this.refreshSince = null;
     this.shown = panelOn(layout(), PANEL);
 
@@ -56,28 +60,36 @@ export default class Settings extends View {
     this.refresh(cx);
   }
 
+  targets() {
+    return machineTargets();
+  }
+
+  currentKey() {
+    const page = pageOf(navState(), this.entries());
+    return page == null ? null : page.key;
+  }
+
+  currentCtx() {
+    const page = pageOf(navState(), this.entries());
+    return page == null ? null : { on: page.on, cwd: page.cwd };
+  }
+
+  recOf(key) {
+    return this.byOn.get(key) ?? { models: null, choices: null };
+  }
+
   refresh(cx) {
     if (this.inflight) {
       this.again = true;
       return;
     }
     this.inflight = true;
-    // A write bumps `writes`; a load that started before it holds a pre-write read and is dropped.
-    const startedAt = this.writes;
+    const started = new Map(this.writesByOn);
     this.refreshSince = Date.now();
     cx.timer.after(LOAD_DELAY_MS, (cx) => { if (this.refreshSince != null) cx.notify(); });
     cx.spawn(async (cx) => {
       try {
-        const [models, choices] = await Promise.all([
-          loadConfigModels(exec),
-          loadModelChoices(exec),
-        ]);
-        if (startedAt === this.writes) {
-          this.models = models;
-          if (choices.ok || this.choices == null) this.choices = choices;
-        } else {
-          this.again = true;
-        }
+        await this.pull(started);
       } finally {
         this.inflight = false;
         this.refreshSince = null;
@@ -91,8 +103,69 @@ export default class Settings extends View {
   }
 
   refreshNow() {
-    this.note = null;
+    const key = this.currentKey();
+    if (key != null) this.noteByOn.delete(key);
     this.refresh(this.acx);
+    this.acx.notify();
+  }
+
+  async pull(started) {
+    const wanted = this.targets();
+    const keys = new Set(wanted.map((t) => machineOf(t.on)));
+    for (const key of [...this.byOn.keys()]) {
+      if (!keys.has(key)) this.byOn.delete(key);
+    }
+    await eachByMachine(wanted, (t) => t.on, async (t) => {
+      const key = machineOf(t.on);
+      const [models, choices] = await Promise.all([
+        loadConfigModels(exec, t),
+        loadModelChoices(exec, t),
+      ]);
+      if ((started.get(key) ?? 0) !== (this.writesByOn.get(key) ?? 0)) {
+        this.again = true;
+        return;
+      }
+      const prev = this.recOf(key);
+      this.byOn.set(key, {
+        models,
+        choices: choices.ok || prev.choices == null ? choices : prev.choices,
+      });
+    });
+  }
+
+  entries() {
+    return this.targets().map((t) => {
+      const key = machineOf(t.on);
+      return { ...t, key, title: t.on ?? "This computer" };
+    });
+  }
+
+  cards() {
+    return this.entries().map((e) => {
+      const rec = this.recOf(e.key);
+      const summary = machineSummary(rec.models);
+      return {
+        key: e.key,
+        title: e.title,
+        counts: this.dirtyByOn.has(e.key)
+          ? [summary.counts, "unsynced"].filter(Boolean).join(" · ")
+          : summary.counts,
+        status: summary.status,
+      };
+    });
+  }
+
+  openMachine(key) {
+    this.openTarget = null;
+    this.customOpen = null;
+    setShared("settings.machine", selectMachine(navState(), key).machine);
+    this.acx.notify();
+  }
+
+  back() {
+    this.openTarget = null;
+    this.customOpen = null;
+    setShared("settings.machine", clearMachine(navState()).machine);
     this.acx.notify();
   }
 
@@ -103,7 +176,8 @@ export default class Settings extends View {
       this.query = "";
       this.search.set_value("");
       this.customInputs.get(target)?.set_value(current || "");
-      if (this.choices == null && !this.choicesLoading) this.pullChoices();
+      const key = this.currentKey();
+      if (key != null && this.recOf(key).choices == null && !this.choicesLoading) this.pullChoices();
     } else if (this.openTarget === target) {
       this.openTarget = null;
       this.customOpen = null;
@@ -112,10 +186,15 @@ export default class Settings extends View {
   }
 
   pullChoices() {
+    const ctx = this.currentCtx();
+    const key = this.currentKey();
+    if (ctx == null || key == null) return;
     this.choicesLoading = true;
     this.acx.spawn(async (cx) => {
       try {
-        this.choices = await loadModelChoices(exec);
+        const choices = await loadModelChoices(exec, ctx);
+        const prev = this.recOf(key);
+        this.byOn.set(key, { ...prev, choices });
       } finally {
         this.choicesLoading = false;
         cx.notify();
@@ -129,33 +208,34 @@ export default class Settings extends View {
   }
 
   writeValue(target, value) {
-    if (this.saving || this.syncing) return;
+    const ctx = this.currentCtx();
+    const key = this.currentKey();
+    if (ctx == null || key == null || this.saving || this.syncing) return;
     this.saving = true;
-    this.note = null;
+    this.noteByOn.delete(key);
     this.openTarget = null;
     this.customOpen = null;
     this.acx.notify();
     this.acx.spawn(async (cx) => {
       try {
-        const saved = await saveTarget(exec, target, value);
+        const saved = await saveTarget(exec, target, value, ctx);
         if (!saved.ok) {
-          this.note = saved.error?.message ?? "Could not update setting";
+          this.noteByOn.set(key, saved.error?.message ?? "Could not update setting");
           return;
         }
-        this.dirty = true;
-        this.writes += 1;
+        this.dirtyByOn.add(key);
+        this.writesByOn.set(key, (this.writesByOn.get(key) ?? 0) + 1);
         const [models, choices] = await Promise.all([
-          loadConfigModels(exec),
-          loadModelChoices(exec),
+          loadConfigModels(exec, ctx),
+          loadModelChoices(exec, ctx),
         ]);
-        // Keep the last valid form mounted if a partial edit (e.g. Auto before all tiers name
-        // a provider) makes `config models` refuse, and surface its message in the action bar.
+        const prev = this.recOf(key);
         if (models.ok) {
-          this.models = models;
+          this.byOn.set(key, { models, choices: choices.ok || prev.choices == null ? choices : prev.choices });
         } else {
-          this.note = models.error?.message ?? "Config incomplete";
+          this.noteByOn.set(key, models.error?.message ?? "Config incomplete");
+          this.byOn.set(key, { ...prev, choices: choices.ok || prev.choices == null ? choices : prev.choices });
         }
-        if (choices.ok || this.choices == null) this.choices = choices;
       } finally {
         this.saving = false;
         cx.notify();
@@ -169,23 +249,26 @@ export default class Settings extends View {
   }
 
   syncNow() {
-    if (!this.dirty || this.saving || this.syncing) return;
+    const ctx = this.currentCtx();
+    const key = this.currentKey();
+    if (ctx == null || key == null || !this.dirtyByOn.has(key) || this.saving || this.syncing) return;
     this.syncing = true;
-    this.note = null;
+    this.noteByOn.delete(key);
     this.acx.notify();
     this.acx.spawn(async (cx) => {
       try {
-        const ran = await runAiSync(exec);
+        const ran = await runAiSync(exec, ctx);
         if (!ran.ok) {
-          this.note = ran.error?.message ?? "Sync failed";
+          this.noteByOn.set(key, ran.error?.message ?? "Sync failed");
           return;
         }
-        this.dirty = false;
-        const models = await loadConfigModels(exec);
+        this.dirtyByOn.delete(key);
+        const models = await loadConfigModels(exec, ctx);
+        const prev = this.recOf(key);
         if (models.ok) {
-          this.models = models;
+          this.byOn.set(key, { ...prev, models });
         } else {
-          this.note = models.error?.message ?? "Synced, but could not reload settings";
+          this.noteByOn.set(key, models.error?.message ?? "Synced, but could not reload settings");
         }
       } finally {
         this.syncing = false;
@@ -195,21 +278,27 @@ export default class Settings extends View {
   }
 
   render(_cx) {
+    const page = pageOf(navState(), this.entries());
+    const rec = page == null ? null : this.recOf(page.key);
     return renderSettings({
-      models: this.models,
-      choices: this.choices,
+      cards: this.cards(),
+      page,
+      models: rec?.models ?? null,
+      choices: rec?.choices ?? null,
       openTarget: this.openTarget,
       customOpen: this.customOpen,
       query: this.query,
       search: this.search,
       customInputs: this.customInputs,
-      dirty: this.dirty,
+      dirty: page != null && this.dirtyByOn.has(page.key),
       saving: this.saving,
       syncing: this.syncing,
       busy: this.saving || this.syncing,
-      note: this.note,
+      note: page == null ? null : (this.noteByOn.get(page.key) ?? null),
       spinning: refreshSpinning(this.refreshSince, Date.now()),
       onRefresh: () => this.refreshNow(),
+      onSelectMachine: (key) => this.openMachine(key),
+      onBack: () => this.back(),
       onHub: () => run("layout.select", { stack: "panel-body", child: "workbench-panel" }),
       onToggleTarget: (target, open, current) => this.toggleTarget(target, open, current),
       onPick: (target, ref) => this.writeValue(target, ref),

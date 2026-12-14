@@ -173,3 +173,17 @@ _js() {
   [ "$status" -eq 0 ]
   [ "$output" = '[true,true,true,[["otto-workbench",["config","models"],null],["otto-workbench",["config","set","models.session","auto"],null],["otto-workbench",["ai","sync"],null]]]' ]
 }
+
+@test "machineSummary: loading, error, and the session display value" {
+  _js '
+    const loading = s.machineSummary(null);
+    const failed = s.machineSummary({ ok: false });
+    const ready = s.machineSummary({
+      ok: true,
+      doc: { claude: {}, pi: { defaultModel: "auto", defaultProvider: "workbench" }, tiers: {} },
+    });
+    out([loading, failed, ready]);
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '[{"counts":"","status":{"kind":"running","word":"loading"}},{"counts":"","status":{"kind":"fail","word":"error"}},{"counts":"Auto (workbench tiers)"}]' ]
+}

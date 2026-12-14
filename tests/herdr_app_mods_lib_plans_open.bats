@@ -133,3 +133,25 @@ _js() {
   [ "$status" -eq 0 ]
   [ "$output" = '[{"ok":true,"opened":"focused"},0,[["terminal.keep",{"terminal":"T9"}]]]' ]
 }
+
+@test "openDoc: a remote machine is passed to hc run --on" {
+  _js '
+    const f = fake();
+    const res = await o.openDoc(f.d, "/w/plans/a.md", "box");
+    const started = f.calls.exec.find((c) => c[0] === "hc" && c[1] === "run");
+    out([res.ok, started.includes("--on"), started.includes("box")]);
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '[true,true,true]' ]
+}
+
+@test "openPlanSession: a row.on is passed to pr and hc" {
+  _js '
+    const f = fake();
+    await o.openPlanSession(f.d, row({ on: "box" }));
+    const started = f.calls.exec.find((c) => c[0] === "hc" && c[1] === "run");
+    out([f.calls.exec[0][0], started.includes("--on"), started.includes("box")]);
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '["pr",true,true]' ]
+}

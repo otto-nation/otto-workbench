@@ -213,3 +213,23 @@ _js() {
   [ "$status" -eq 0 ]
   [ "$output" = '["claude","pi","pi","pi"]' ]
 }
+
+@test "filterAction and barModel: query is client-side; Automated is a Show flag" {
+  _js '
+    const q = s.filterAction(s.defaultFilters(), "query:fix");
+    const bar = s.barModel(q, { all: true });
+    const cleared = s.filterAction(q, "clear:sessions");
+    out([q.query, bar.facets[0].rows[0], bar.queryActive, bar.emptyLabel, cleared]);
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '["fix",{"key":"all","label":"Automated","on":true,"action":"all"},true,"No sessions match \"fix\"",{"query":""}]' ]
+}
+
+@test "groupsOf: a query hides non-matching sessions" {
+  _js '
+    const sessions = [sess({ id: "keep", name: "Keep me", worktrees: ["/w/x"] }), sess({ id: "drop", name: "Other", worktrees: ["/w/x"] })];
+    out(s.groupsOf(sessions, null, NOW, "keep").map((g) => g.rows.map((r) => r.id)));
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '[["keep"]]' ]
+}

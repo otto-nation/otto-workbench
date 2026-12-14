@@ -1,7 +1,8 @@
 /**
- * Include/exclude filter actions, matching, and the compact filter-bar model.
+ * Include/exclude filter actions, matching, and the compact filter-bar model for the PRs board.
  *
- * Renderers (mod and web) only draw; this module owns the state transitions.
+ * Renderers (mod and web) only draw; this module owns the PR-specific state transitions.
+ * Shared primitives live in `_lib/filter_core.js`.
  */
 
 import {
@@ -12,8 +13,23 @@ import {
   filterRepos,
   isMine,
 } from './columns.js';
+import {
+  SEARCH_MIN,
+  applyFacetAction,
+  compareOption,
+  facetOptions,
+  filterBarModel,
+  fold,
+  minus,
+  normalizeList,
+  matchesText,
+  searchOptions,
+  showFacet,
+  valueFacet,
+  valueTags,
+} from './filter_core.js';
 
-export const SEARCH_MIN = 8;
+export { SEARCH_MIN, searchOptions };
 
 const FLAG_KEYS = Object.keys(DEFAULT_FILTERS);
 
@@ -47,34 +63,6 @@ const OTHER_OF = Object.freeze({
   'not-author': 'authors',
 });
 
-const FACET_META = Object.freeze({
-  repos: { key: 'repos', label: 'Repo', prefix: 'repo' },
-  labels: { key: 'labels', label: 'Label', prefix: 'label' },
-  authors: { key: 'authors', label: 'Author', prefix: 'author' },
-});
-
-function fold(s) {
-  return String(s ?? '').toLowerCase();
-}
-
-function normalizeList(raw) {
-  if (!Array.isArray(raw)) return [];
-  const out = [];
-  const seen = new Set();
-  for (const item of raw) {
-    const v = fold(item);
-    if (seen.has(v)) continue;
-    seen.add(v);
-    out.push(v);
-  }
-  return out;
-}
-
-function minus(include, exclude) {
-  const drop = new Set(exclude);
-  return include.filter((v) => !drop.has(v));
-}
-
 export function isBot(login) {
   return /\[bot\]$/i.test(String(login ?? ''));
 }
@@ -98,13 +86,10 @@ export function normalizeFilters(raw) {
 
 /** Case-folded substring match across number, title, repo, author, and head branch. */
 export function matchesQuery(pr, query) {
-  const q = fold(query).trim();
-  if (!q) return true;
-  const terms = q.split(/\s+/).filter(Boolean);
   const slug = String(pr?.repoSlug ?? '');
   const name = slug.split('/').pop() ?? '';
   const number = pr?.number == null ? '' : String(pr.number);
-  const fields = [
+  return matchesText([
     number,
     number ? `#${number}` : '',
     pr?.title,
@@ -112,12 +97,7 @@ export function matchesQuery(pr, query) {
     name,
     pr?.author,
     pr?.branch,
-  ].map(fold);
-  return terms.every((term) => fields.some((f) => f.includes(term)));
-}
-
-function toggleList(list, value) {
-  return list.includes(value) ? list.filter((v) => v !== value) : [...list, value];
+  ], query);
 }
 
 export function filterAction(filters, action) {
@@ -138,9 +118,8 @@ export function filterAction(filters, action) {
     next.query = nextQ;
     return next;
   }
-  const value = fold(name.slice(colon + 1));
-  if (!value) return filters;
   if (kind === 'clear') {
+    const value = fold(name.slice(colon + 1));
     if (value !== 'team' && value !== 'mine' && value !== 'batch') return filters;
     const next = normalizeFilters(filters);
     next.repos = [];
@@ -155,12 +134,13 @@ export function filterAction(filters, action) {
     }
     return next;
   }
-  const listKey = INCLUDE_OF[kind] ?? EXCLUDE_OF[kind];
-  if (!listKey) return filters;
-  const next = normalizeFilters(filters);
-  next[listKey] = toggleList(next[listKey], value);
-  next[OTHER_OF[kind]] = next[OTHER_OF[kind]].filter((v) => v !== value);
-  return next;
+  if (!fold(name.slice(colon + 1))) return filters;
+  const applied = applyFacetAction(normalizeFilters(filters), name, {
+    includeOf: INCLUDE_OF,
+    excludeOf: EXCLUDE_OF,
+    otherOf: OTHER_OF,
+  });
+  return applied ?? filters;
 }
 
 function dropExcluded(prs, exclude, field) {
@@ -218,53 +198,6 @@ function repoLabel(slug) {
   return parts[parts.length - 1] || String(slug ?? '');
 }
 
-function facetOptions(prefix, offered, includes, excludes, labelOf, counts) {
-  const includeSet = new Set(includes);
-  const excludeSet = new Set(excludes);
-  const rows = [];
-  const seen = new Set();
-  const counted = counts != null;
-  for (const raw of offered ?? []) {
-    const value = fold(raw);
-    if (!value || seen.has(value)) continue;
-    seen.add(value);
-    const state = excludeSet.has(value) ? 'exclude' : includeSet.has(value) ? 'include' : null;
-    const row = {
-      value,
-      label: labelOf(raw),
-      state,
-      include: `${prefix}:${value}`,
-      exclude: `not-${prefix}:${value}`,
-    };
-    if (counted) row.count = counts[value] ?? 0;
-    rows.push(row);
-  }
-  for (const value of excludes) {
-    if (seen.has(value)) continue;
-    seen.add(value);
-    const row = {
-      value,
-      label: labelOf(value),
-      state: 'exclude',
-      include: `${prefix}:${value}`,
-      exclude: `not-${prefix}:${value}`,
-    };
-    if (counted) row.count = counts[value] ?? 0;
-    rows.push(row);
-  }
-  rows.sort((a, b) => compareOption(a, b, counted));
-  return rows;
-}
-
-function compareOption(a, b, counted) {
-  const pin = Number(Boolean(b.state)) - Number(Boolean(a.state));
-  if (pin) return pin;
-  if (!counted) return 0;
-  const byCount = (b.count ?? 0) - (a.count ?? 0);
-  if (byCount) return byCount;
-  return fold(a.label).localeCompare(fold(b.label)) || a.value.localeCompare(b.value);
-}
-
 function authorGroups(rows, counted) {
   const people = [];
   const bots = [];
@@ -293,19 +226,6 @@ function showRows(f, tab) {
   return rows;
 }
 
-function valueTags(options, excludePrefix) {
-  const tags = [];
-  for (const o of options) {
-    if (o.state === 'include') tags.push({ text: o.label, action: o.include, excluded: false });
-  }
-  for (const o of options) {
-    if (o.state === 'exclude') {
-      tags.push({ text: `${excludePrefix}${o.label}`, action: o.exclude, excluded: true });
-    }
-  }
-  return tags;
-}
-
 export function barModel(filters, { tab = 'team', options = {} } = {}) {
   const f = normalizeFilters(filters);
   const reposOffered = options.repos ?? [];
@@ -321,13 +241,7 @@ export function barModel(filters, { tab = 'team', options = {} } = {}) {
       action: 'hideBots',
     }
     : null;
-  const facets = [{
-    key: 'show',
-    label: 'Show',
-    active: rows.some((r) => r.on) || Boolean(bots?.on),
-    rows,
-    bots,
-  }];
+  const facets = [showFacet(rows, bots)];
   const repoOpts = facetOptions('repo', reposOffered, f.repos, f.excludeRepos, repoLabel);
   const labelOpts = facetOptions('label', labelsOffered, f.labels, f.excludeLabels, (v) => String(v));
   const authorCounted = authorCounts != null;
@@ -342,30 +256,16 @@ export function barModel(filters, { tab = 'team', options = {} } = {}) {
   const authorFacetGroups = authorGroups(authorOpts, authorCounted);
   const authorOptsGrouped = authorFacetGroups.flatMap((g) => g.options);
   if (reposOffered.length > 1) {
-    facets.push({
-      key: 'repos',
-      label: 'Repo',
-      active: repoOpts.some((o) => o.state),
-      search: repoOpts.length > SEARCH_MIN,
-      options: repoOpts,
-    });
+    facets.push(valueFacet({ key: 'repos', label: 'Repo', options: repoOpts }));
   }
-  facets.push({
-    key: 'labels',
-    label: 'Label',
-    active: labelOpts.some((o) => o.state),
-    search: labelOpts.length > SEARCH_MIN,
-    options: labelOpts,
-  });
+  facets.push(valueFacet({ key: 'labels', label: 'Label', options: labelOpts }));
   if (tab === 'team') {
-    facets.push({
+    facets.push(valueFacet({
       key: 'authors',
       label: 'Author',
-      active: authorOptsGrouped.some((o) => o.state),
-      search: authorOptsGrouped.length > SEARCH_MIN,
       options: authorOptsGrouped,
       groups: authorFacetGroups,
-    });
+    }));
   }
   const tags = [
     ...valueTags(repoOpts, 'not '),
@@ -375,18 +275,13 @@ export function barModel(filters, { tab = 'team', options = {} } = {}) {
     tags.push(...valueTags(authorOptsGrouped, 'not '));
     if (bots?.on) tags.push({ text: 'Bots hidden', action: 'hideBots', excluded: false });
   }
-  const query = f.query;
-  const queryActive = fold(query).trim() !== '';
-  const clear = tags.length > 0 || queryActive ? `clear:${tab}` : null;
-  const count = tags.length + rows.filter((r) => r.on).length + (queryActive ? 1 : 0);
-  const emptyLabel = queryActive ? `No PRs match "${query.trim()}"` : 'No pull requests';
-  return { facets, tags, clear, count, query, queryActive, emptyLabel };
-}
-
-export function searchOptions(rows, query) {
-  const q = fold(query).trim();
-  if (!q) return rows ?? [];
-  return (rows ?? []).filter((r) => (
-    r.state || fold(r.label).includes(q) || fold(r.value).includes(q)
-  ));
+  return filterBarModel({
+    facets,
+    tags,
+    query: f.query,
+    clearAction: `clear:${tab}`,
+    activeFlagCount: rows.filter((r) => r.on).length,
+    emptyLabel: 'No pull requests',
+    matchNoun: 'PRs',
+  });
 }

@@ -1,13 +1,13 @@
-// Plans pane: one folder per repository, each plan or spec a card — title, kind and status tags,
-// task progress, branch, PR, when it changed, what is wrong with it — and Open session / Open plan /
-// Open spec. Draws only.
+// Plans pane: machines home, then one machine's folders of plans and specs — title, kind and
+// status tags, task progress, branch, PR, when it changed, what is wrong with it — and Open
+// session / Open plan / Open spec. Draws only.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { theme } from "herdr";
 import { SP } from "./_lib/tokens.js";
 import {
   pane, paneHeader, scrollBody, card, text, type, tag, hoverRow,
-  button, statusText, placeholder, caption, crumbs,
+  button, statusText, placeholder, machineCard, machineHeader, crumbs,
 } from "./_ui/ui.js";
 
 function renderActions(row, props) {
@@ -58,26 +58,47 @@ function renderFolder(group, props) {
   return el;
 }
 
-function renderPage(props) {
+function renderHome(props) {
+  return scrollBody().p(SP.md).gap(SP.lg)
+    .children((props.cards ?? []).map((c) =>
+      machineCard(
+        `plans-machine-${c.key || "local"}`,
+        { title: c.title, counts: c.counts, status: c.status },
+        () => props.onSelectMachine(c.key),
+      )));
+}
+
+function renderMachinePage(props) {
   const page = props.page;
-  if (page.status === "loading") return scrollBody().p(SP.md).gap(SP.md).child(placeholder("Loading…"));
-  if (page.status === "error") return scrollBody().p(SP.md).gap(SP.md).child(statusText("fail", page.error));
   const body = scrollBody().p(SP.md).gap(SP.md);
+  body.child(machineHeader({
+    title: page.title,
+    counts: null,
+    status: page.status === "error" ? { kind: "fail", word: "error" } : undefined,
+  }));
+  if (page.status === "loading") return body.child(placeholder("Loading…"));
+  if (page.status === "error") return body.child(statusText("fail", page.error));
   body.children(page.errors.map((e) => statusText("fail", e)));
-  if (!page.groups.length) body.child(placeholder(props.showFinished ? "No plans or specs" : "No plans or specs in progress"));
+  if (!page.groups.length) body.child(placeholder(props.filterModel?.emptyLabel ?? "No plans or specs"));
   body.children(page.groups.map((group) => renderFolder(group, props)));
-  return body.child(h_flex().gap(SP.sm).items_center()
-    .child(button("plans-finished", props.showFinished ? "Hide finished" : "Show finished", () => props.onToggleFinished()))
-    .when(!props.showFinished && page.finished > 0, (e) => e.child(caption(`${page.finished} finished hidden`))));
+  return body;
 }
 
 export function renderPlans(props) {
   const opts = { ...props, t: theme() };
+  const page = props.page;
+  const machine = page?.title;
   const trail = crumbs([
     { id: "crumb-hub", label: "Workbench", onClick: props.onHub },
-    { id: "crumb-plans", label: "Plans" },
+    machine
+      ? { id: "crumb-plans", label: "Plans", onClick: props.onBack }
+      : { id: "crumb-plans", label: "Plans" },
+    ...(machine ? [{ id: "crumb-machine", label: machine }] : []),
   ]);
   return pane("plans")
     .child(paneHeader("Plans", { spinning: props.spinning, onRefresh: () => props.onRefresh(), id: "plans-refresh", trail }))
-    .child(renderPage(opts));
+    .when(page != null && props.filterBar != null, (e) => e.child(
+      props.filterBar.render(props.filterModel, props.onFilter, { hairline: true }),
+    ))
+    .child(page == null ? renderHome(opts) : renderMachinePage(opts));
 }

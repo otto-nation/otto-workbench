@@ -115,7 +115,7 @@ export default class PrsBoard extends View {
       get: () => filtersOf(),
       toggle: (name) => this.toggleChip(name, this.acx),
     });
-    this.filterBar = new FilterBar(cx, filtersOf().query);
+    this.filterBar = new FilterBar(cx, { id: "prs", placeholder: "Search PRs", query: filtersOf().query });
     this.batchOpen = false;
     // PRs are being picked for a batch on Mine (the boxes and the selection bar show).
     this.selecting = false;
@@ -517,6 +517,7 @@ export default class PrsBoard extends View {
     return pane("prs")
       .on_size_change((size, cx) => this.onSize(size, cx))
       .child(this.compactHeader(state, tab, load))
+      .child(this.filterBar.render(model.bar, (a) => this.toggleChip(a, this.acx)))
       .when(Boolean(load.shown), (e) => e.child(renderLoadProgress(load)))
       .when(mine && this.selecting, (e) => e.child(this.selectionBar(model.sections)))
       .child(splitBody(renderCompact({

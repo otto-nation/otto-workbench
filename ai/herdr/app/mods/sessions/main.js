@@ -9,13 +9,14 @@ import { LOAD_DELAY_MS } from "./_lib/load_state.js";
 import { clearMachine, navStateOf, pageOf, selectMachine } from "./_lib/machine_nav.js";
 import { panelOn } from "./_lib/panel_toggle.js";
 import { COPIED_MS } from "./_lib/pr_link.js";
-import { remoteOns } from "./_lib/machines.js";
+import { machineTargets } from "./_lib/machines.js";
 import { refreshSpinning } from "./_lib/queue_lanes.js";
 import {
-  SINCE_STEP_DAYS, ensureOpenState, homeCards, isFolderOpen, loadSessions, machineSessions,
-  toggleFolder as foldToggle,
+  SINCE_STEP_DAYS, barModel, defaultFilters, ensureOpenState, filterAction, homeCards, isFolderOpen,
+  loadSessions, machineSessions, toggleFolder as foldToggle,
 } from "./_lib/sessions.js";
 import { closePiSession, openPiSession } from "./_lib/sessions_open.js";
+import { FilterBar } from "./_ui/filter_bar.js";
 import { renderSessions } from "./view.js";
 
 const PANEL = "sessions-panel";
@@ -36,6 +37,7 @@ export default class Sessions extends View {
     this.again = false;
     this.refreshSince = null;
     this.shown = panelOn(layout(), PANEL);
+    this.filterBar = new FilterBar(cx, { id: "sessions", placeholder: "Search sessions" });
     // Not a poll: it spawns nothing and reads only the layout, so the panel loads once each time
     // it comes on screen. herdr re-runs no render on a layout click (mods/AGENTS.md § Full screen).
     cx.timer.every(WATCH_MS, (cx) => {
@@ -46,9 +48,12 @@ export default class Sessions extends View {
     this.refresh(cx);
   }
 
-  // This machine first (on: null), then every reachable remote.
   targets() {
-    return [{ on: null }, ...remoteOns().map((on) => ({ on }))];
+    return machineTargets();
+  }
+
+  filtersOf() {
+    return { ...defaultFilters(), ...(shared("sessions.filters") ?? {}) };
   }
 
   sinceOf(key) {
@@ -96,7 +101,7 @@ export default class Sessions extends View {
     await eachByMachine(wanted, (t) => t.on, async (t) => {
       const key = machineOf(t.on);
       this.byOn.set(key, await loadSessions(
-        exec, { on: t.on, cwd: null }, { sinceDays: this.sinceOf(key), all: this.allOf(key) },
+        exec, t, { sinceDays: this.sinceOf(key), all: this.allOf(key) },
       ));
     });
   }
@@ -110,6 +115,15 @@ export default class Sessions extends View {
   toggleAll(key) {
     this.allByOn.set(key, !this.allOf(key));
     this.refreshNow();
+  }
+
+  applyFilter(action) {
+    if (action === "all") {
+      this.toggleAll(navState().machine ?? "");
+      return;
+    }
+    setShared("sessions.filters", filterAction(this.filtersOf(), action));
+    this.acx.notify();
   }
 
   openMachine(key) {
@@ -189,11 +203,12 @@ export default class Sessions extends View {
   }
 
   machines(nowMs) {
+    const query = this.filtersOf().query;
     return this.targets().map((t) => {
       const key = machineOf(t.on);
       return machineSessions({
         key, on: t.on, title: t.on ?? "This computer", result: this.byOn.get(key),
-        since: this.sinceOf(key), all: this.allOf(key),
+        since: this.sinceOf(key), all: this.allOf(key), query,
       }, nowMs);
     });
   }
@@ -207,6 +222,8 @@ export default class Sessions extends View {
     const allKeys = groups.map((g) => g.key);
     const open = ensureOpenState(shared("sessions.open"), allKeys);
     if (open != null && shared("sessions.open") == null) setShared("sessions.open", open);
+    const filters = this.filtersOf();
+    this.filterBar.setQuery(filters.query);
     return renderSessions({
       cards,
       page,
@@ -215,13 +232,15 @@ export default class Sessions extends View {
       renameInput: this.renameInput,
       noteOf: (key) => this.notes.get(key) ?? null,
       isOpen: (key) => isFolderOpen(open ?? shared("sessions.open"), key, groups.length),
+      filterBar: this.filterBar,
+      filterModel: barModel(filters, { all: page?.all ?? false }),
+      onFilter: (action) => this.applyFilter(action),
       onSelectMachine: (key) => this.openMachine(key),
       onBack: () => this.back(),
       onHub: () => run("layout.select", { stack: "panel-body", child: "workbench-panel" }),
       onToggleFolder: (key) => this.toggleFolder(key, groups.length, allKeys),
       onRefresh: () => this.refreshNow(),
       onOlder: (key) => this.older(key),
-      onAll: (key) => this.toggleAll(key),
       onOpen: (row) => this.open(row),
       onClose: (row) => this.close(row),
       copied: this.copied ?? null,

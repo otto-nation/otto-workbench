@@ -17,13 +17,9 @@ function renderHome(props) {
 
 function renderProcesses(page, props) {
   const t = props.t;
-  const by = props.by;
   const hostKey = props.key || "local";
   const el = card("hosts-processes", { linked: false }).gap(SP.xs)
-    .child(laneTitle("Processes", null, segmented([
-      segment("hosts-by-cpu", "CPU", by === "cpu", () => props.onBy("cpu")),
-      segment("hosts-by-mem", "Memory", by === "mem", () => props.onBy("mem")),
-    ])));
+    .child(laneTitle("Processes"));
   const rows = page.processes ?? [];
   if (!rows.length) return el.child(placeholder("No process data"));
   return el.children(rows.map((row) =>
@@ -66,7 +62,14 @@ export function renderHosts(props) {
       : { id: "crumb-hosts", label: "Hosts" },
     ...(machine ? [{ id: "crumb-machine", label: machine }] : []),
   ]);
+  const sort = segmented([
+    segment("hosts-by-cpu", "CPU", props.by === "cpu", () => props.onBy("cpu")),
+    segment("hosts-by-mem", "Memory", props.by === "mem", () => props.onBy("mem")),
+  ]);
   return pane("hosts")
     .child(paneHeader("Hosts", { spinning: props.spinning, onRefresh: () => props.onRefresh(), id: "hosts-refresh", trail }))
+    .when(props.page != null && props.filterBar != null, (e) => e.child(
+      props.filterBar.render(props.filterModel, props.onFilter, { trailing: sort, hairline: true }),
+    ))
     .child(body);
 }

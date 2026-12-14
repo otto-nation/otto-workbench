@@ -20,15 +20,16 @@ This file is agent identity and herdr IA, not that doc.
 
 - Layout owner: `ai/herdr/app/layouts/workbench.jq`. Herdr's tabs mod
   hard-codes Files/Changes; workbench injects one sibling toggle
-  (`workbench-button`) in `tabs-row` and six `panel-body` children
+  (`workbench-button`) in `tabs-row` and seven `panel-body` children
   (`workbench-panel`, `prs-panel`, `queue-panel`, `hosts-panel`,
-  `sessions-panel`, `settings-panel`). Hub tiles in `workbench/` select the
+  `sessions-panel`, `plans-panel`, `settings-panel`). Hub tiles in `workbench/` select the
   destination children; the sticky toggle stays selected on any of them
   (`_lib/panel_button.js` group helpers).
-- Queue, Hosts, and Sessions drill: machines home (`machineCard`, this
-  computer first) → machine page (`‹ Machines`). Nav is
-  `shared("queue.machine")` / `shared("hosts.machine")` /
-  `shared("sessions.machine")` over `_lib/machine_nav.js`.
+- Queue, Hosts, Sessions, Plans and Settings drill: machines home
+  (`machineCard`, this computer first, `_lib/machines.js` `machineTargets`)
+  → machine page. Nav is `shared("<mod>.machine")` over `_lib/machine_nav.js`.
+  `bin/local/validate-herdr-mods` refuses an `exec` panel that uses neither
+  `machineTargets` nor `spaceTargets` (PRs).
 - Sessions groups rows on a machine page by first worktree else cwd
   (`_lib/sessions.js` `groupsOf`).
 - Sessions lists Pi and Claude Code sessions per machine, not Pi-only.

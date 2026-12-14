@@ -8,6 +8,10 @@
  */
 
 import { invoke, readJson } from './board_data.js';
+import {
+  applyFacetAction, facetOptions, filterBarModel, filterByFacet, matchesText,
+  showFacet, valueFacet, valueTags,
+} from './filter_core.js';
 import { durationText } from './sessions.js';
 
 export const PLANS_SCHEMA = 1;
@@ -96,17 +100,20 @@ function formatPrs(pr) {
   return parts.length > 0 ? parts.map((p) => `#${p}`).join(', ') : null;
 }
 
-export function rowModel(item, nowMs) {
+export function rowModel(item, nowMs, on) {
   const primary = item.plan ?? item.spec;
   const status = primary.status ?? null;
   const updatedMs = Number(primary.mtime) * 1000;
   const known = Number.isFinite(updatedMs) && updatedMs > 0;
   const specStatus = item.plan && item.spec ? (item.spec.status ?? null) : null;
+  const machine = on ?? '';
   return {
-    key: `${primary.repo}:${primary.kind}:${primary.name}`,
+    key: `${machine}:${primary.repo}:${primary.kind}:${primary.name}`,
+    on: on ?? null,
     repo: primary.repo,
     kind: item.plan ? 'plan' : 'spec',
     title: primary.title || primary.name,
+    name: primary.name,
     status,
     // Shown only when the spec is at a different stage than its plan.
     specStatus: specStatus != null && specStatus !== status ? specStatus : null,
@@ -137,34 +144,112 @@ function byPriority(a, b) {
  * The repositories with their rows, in order. Finished rows are left out unless `showFinished`;
  * `finished` counts what that hides, so the toggle can say so beside it.
  */
-export function groupsOf(docs, { showFinished = false } = {}, nowMs = Date.now()) {
+function rowMatches(row, query) {
+  return matchesText([row.title, row.name, row.repo, row.status, row.branch, row.pr, row.kind], query);
+}
+
+export function groupsOf(docs, { showFinished = false, query = '', repos = [], excludeRepos = [] } = {}, nowMs = Date.now(), on) {
   const byRepo = new Map();
   let finished = 0;
   const queue = itemsOf(docs);
   while (queue.length > 0) {
     const item = queue.shift();
-    const row = rowModel(item, nowMs);
+    const row = rowModel(item, nowMs, on);
     if (row.finished && !showFinished) {
       finished += 1;
       // The hidden plan took its spec with it; a spec still open stays visible on its own.
       if (item.plan && item.spec && !FINISHED.includes(item.spec.status)) queue.push({ plan: null, spec: item.spec });
       continue;
     }
+    if (!rowMatches(row, query)) continue;
     if (!byRepo.has(row.repo)) byRepo.set(row.repo, []);
     byRepo.get(row.repo).push(row);
   }
-  const groups = [...byRepo.entries()].map(([key, rows]) => ({ key, rows: rows.sort(byPriority) }));
+  const kept = filterByFacet(
+    [...byRepo.entries()].flatMap(([, rows]) => rows),
+    repos, excludeRepos, (r) => r.repo,
+  );
+  const grouped = new Map();
+  for (const row of kept) {
+    if (!grouped.has(row.repo)) grouped.set(row.repo, []);
+    grouped.get(row.repo).push(row);
+  }
+  const groups = [...grouped.entries()].map(([key, rows]) => ({ key, rows: rows.sort(byPriority) }));
   return { groups: groups.sort((a, b) => byPriority(a.rows[0], b.rows[0])), finished };
 }
 
-export function plansPage({ result, showFinished }, nowMs) {
-  const empty = { error: null, groups: [], finished: 0, errors: [] };
+export function plansPage({ result, showFinished, query = '', repos = [], excludeRepos = [] }, nowMs, on) {
+  const empty = { error: null, groups: [], finished: 0, errors: [], repos: [] };
   if (result == null) return { ...empty, status: 'loading' };
   if (!result.ok) return { ...empty, status: 'error', error: result.error?.message ?? 'failed' };
-  const { groups, finished } = groupsOf(result.doc.docs, { showFinished }, nowMs);
+  const offered = [...new Set((result.doc.docs ?? []).map((d) => d.repo).filter(Boolean))].sort();
+  const { groups, finished } = groupsOf(
+    result.doc.docs, { showFinished, query, repos, excludeRepos }, nowMs, on,
+  );
   const errors = result.doc.errors.map((e) => `${e.path}: ${e.message}`);
-  return { ...empty, status: 'ready', groups, finished, errors };
+  return { ...empty, status: 'ready', groups, finished, errors, repos: offered };
 }
+
+export function machinePlans({ key, on, title, result, filters }, nowMs) {
+  const f = { ...defaultFilters(), ...(filters ?? {}) };
+  const page = plansPage({
+    result, showFinished: f.finished, query: f.query, repos: f.repos, excludeRepos: f.excludeRepos,
+  }, nowMs, on);
+  return { key, on, title, ...page };
+}
+
+export function machineCountsLine(machine) {
+  if (machine?.status !== 'ready') return '';
+  let n = 0;
+  for (const g of machine.groups ?? []) n += g.rows.length;
+  if (n === 0) return machine.finished > 0 ? `${machine.finished} finished hidden` : '';
+  return n === 1 ? '1 document' : `${n} documents`;
+}
+
+export function homeCards(machines) {
+  return (machines ?? []).map((m) => ({
+    key: m.key,
+    title: m.title,
+    counts: machineCountsLine(m),
+    status: m.status === 'error' ? { kind: 'fail', word: 'error' } : undefined,
+  }));
+}
+
+export function defaultFilters() {
+  return { query: '', finished: false, repos: [], excludeRepos: [] };
+}
+
+export function filterAction(filters, action) {
+  const cur = { ...defaultFilters(), ...(filters ?? {}) };
+  const name = String(action ?? '');
+  if (name === 'finished') return { ...cur, finished: !cur.finished };
+  if (name.startsWith('query:')) return { ...cur, query: name.slice(6) };
+  if (name === 'clear:plans') return defaultFilters();
+  const applied = applyFacetAction(cur, name, {
+    includeOf: { repo: 'repos' },
+    excludeOf: { 'not-repo': 'excludeRepos' },
+    otherOf: { repo: 'excludeRepos', 'not-repo': 'repos' },
+  });
+  return applied ?? cur;
+}
+
+export function barModel(filters, { repos = [] } = {}) {
+  const f = { ...defaultFilters(), ...(filters ?? {}) };
+  const rows = [{ key: 'finished', label: 'Finished', on: Boolean(f.finished), action: 'finished' }];
+  const repoOpts = facetOptions('repo', repos, f.repos, f.excludeRepos);
+  const facets = [showFacet(rows)];
+  if (repos.length > 1) facets.push(valueFacet({ key: 'repos', label: 'Repo', options: repoOpts }));
+  return filterBarModel({
+    facets,
+    tags: valueTags(repoOpts, 'not '),
+    query: f.query,
+    clearAction: 'clear:plans',
+    activeFlagCount: rows.filter((r) => r.on).length,
+    emptyLabel: f.finished ? 'No plans or specs' : 'No plans or specs in progress',
+    matchNoun: 'plans',
+  });
+}
+
 
 // What an Open session result says beside the row: nothing for a started session, and a plain
 // sentence when an already-open one was brought forward, since the documents were not attached to it.

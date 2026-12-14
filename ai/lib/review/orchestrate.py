@@ -476,7 +476,7 @@ def _expand_operator_focus(trail, texts, job):
     except review.focus_expand.FocusExpandError as exc:
         if exc.artifact is not None:
             core.log.dim(f"full output: {exc.artifact}")
-        core.log.error(f"focus expansion failed: {exc}")
+        core.log.error(str(exc))
         return None
 
 

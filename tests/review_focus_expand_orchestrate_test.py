@@ -85,11 +85,12 @@ def test_run_orchestrate_skips_expansion_when_the_flag_is_off(ro, monkeypatch, t
     assert [a.title for a in focus["focus"]] == ["auth races"]
 
 
-def test_run_orchestrate_fails_closed_on_expand_error(ro, monkeypatch, tmp_path):
+def test_run_orchestrate_fails_closed_on_expand_error(ro, monkeypatch, tmp_path, capsys):
+    artifact = tmp_path / "focus_expand.log"
     monkeypatch.setattr(
         review.focus_expand, "expand_focus_texts",
         lambda *a, **k: (_ for _ in ()).throw(
-            review.focus_expand.FocusExpandError("nope"),
+            review.focus_expand.FocusExpandError("nope", artifact=artifact),
         ),
     )
     monkeypatch.setattr(
@@ -118,6 +119,10 @@ def test_run_orchestrate_fails_closed_on_expand_error(ro, monkeypatch, tmp_path)
     assert ro.run_orchestrate(
         MagicMock(), args, "org/repo", str(review_dir / "session.jsonl"),
     ) == 1
+    non_blank = [line.strip() for line in capsys.readouterr().err.splitlines() if line.strip()]
+    assert any(str(artifact) in line for line in non_blank[:-1])
+    assert non_blank[-1].endswith("nope")
+    assert "focus expansion failed:" not in non_blank[-1]
 
 
 def test_expand_focus_preflight_includes_the_focus_model(ro, monkeypatch):

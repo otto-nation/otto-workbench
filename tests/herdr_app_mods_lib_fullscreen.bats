@@ -86,7 +86,7 @@ _js() {
 @test "escOverlaySpec is a content-sized frameless window of prs with role fs-esc" {
   # herdr reads overlay width/height <= 1 as a share of the window (1 = 100%).
   # Omitting both sizes the window to its 1x1 catcher view instead of covering the board.
-  _js '(() => { const s = m.escOverlaySpec(); return [s, "width" in s || s.width <= 1, "height" in s || s.height <= 1]; })()'
+  _js '(() => { const s = m.escOverlaySpec(); return [s, "width" in s, "height" in s]; })()'
   [ "$status" -eq 0 ]
   [ "$output" = '[{"mod":"prs","props":{"role":"fs-esc"},"kind":"window","frame":"none","at":{"x":0,"y":0}},false,false]' ]
 }

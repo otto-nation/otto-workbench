@@ -338,3 +338,44 @@ def test_preflight_gets_a_trail_with_info_and_warn(monkeypatch, tmp_path):
         original_repo_dir=str(tmp_path),
     )
     assert callable(got["trail"].info) and callable(got["trail"].warn)
+
+
+def test_cmd_focus_forwards_trail_to_expand_focus_text(monkeypatch, tmp_path):
+    seen = _stub_expand(monkeypatch)
+    _pr_view_ok(monkeypatch)
+    sentinel = object()
+    code = cli.pr_focus.cmd_focus(
+        ["--json", "--focus", "auth"], make_ctx(pr_number=7, repo="o/r", worktree_root=tmp_path),
+        trail=sentinel,
+    )
+    assert code == 0
+    assert seen["kwargs"]["trail"] is sentinel
+
+
+def test_expand_error_keeps_error_line_last_and_omits_model_output(monkeypatch, tmp_path, capsys):
+    monkeypatch.setattr("agent.backend.preflight", lambda *a, **k: True)
+    monkeypatch.setattr("agent.phases.reject_removed_provider_env", lambda: None)
+    _pr_view_ok(monkeypatch)
+    artifact = tmp_path / "focus_expand.log"
+    monkeypatch.setattr(
+        review.focus_expand, "expand_focus_text",
+        lambda *a, **k: (_ for _ in ()).throw(
+            FocusExpandError(
+                "focus expansion returned unusable output (over 4096 bytes: 5120 bytes)",
+                sample="RAW MODEL PREAMBLE THAT MUST NOT APPEAR IN UI",
+                artifact=artifact,
+            ),
+        ),
+    )
+    code = cli.pr_focus.cmd_focus(
+        ["--json", "--focus", "auth"], make_ctx(pr_number=7, repo="o/r", worktree_root=tmp_path),
+    )
+    captured = capsys.readouterr()
+    assert code == 1
+    assert captured.out == ""
+    assert "RAW MODEL PREAMBLE" not in captured.err
+    non_blank = [line.strip() for line in captured.err.splitlines() if line.strip()]
+    assert any(str(artifact) in line for line in non_blank[:-1])
+    assert non_blank[-1].endswith(
+        "focus expansion returned unusable output (over 4096 bytes: 5120 bytes)",
+    )

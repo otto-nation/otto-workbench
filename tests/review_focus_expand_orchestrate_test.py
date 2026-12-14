@@ -53,6 +53,7 @@ def test_run_orchestrate_expands_focus_before_collection(ro, monkeypatch, tmp_pa
         seen["cwd"] = kwargs["cwd"]
         seen["repo"] = kwargs["repo"]
         seen["pr"] = kwargs["pr"]
+        seen["trail"] = kwargs["trail"]
         return ("Auth races\nCheck both stores.",)
 
     monkeypatch.setattr(review.focus_expand, "expand_focus_texts", expand)
@@ -67,6 +68,7 @@ def test_run_orchestrate_expands_focus_before_collection(ro, monkeypatch, tmp_pa
     assert seen["cwd"] == str(tmp_path)
     assert seen["repo"] == "org/repo"
     assert seen["pr"] == "1"
+    assert seen["trail"] is not None
     assert [a.title for a in focus["focus"]] == ["Auth races"]
     assert focus["focus"][0].rationale == "Check both stores."
 

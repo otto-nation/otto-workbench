@@ -1,8 +1,8 @@
 /**
  * Vertex Gemini 4 rejects a request whose active-turn functionCall parts have
- * no thoughtSignature. Pi's convertMessages omits the field on cross-model
- * replay (a grok tool call handed to gemini-4-neon), which is the
- * workbench/auto standard→deep handoff.
+ * no thoughtSignature. Pi's transformMessages keeps a thoughtSignature only
+ * when provider, API and model ID all match, so a same-vendor cross-ID replay
+ * between two Gemini 4 models omits the field.
  *
  * Google documents `skip_thought_signature_validator` as the last-resort
  * marker for imported functionCall parts. Live Vertex (2026-12-04) accepts
@@ -14,10 +14,11 @@
  * requires a signature on the first functionCall of each model step.
  *
  * ceiling: Pi's google-shared convertMessages omits thoughtSignature on
- * cross-model functionCall parts, and Vertex Gemini 4 400s without one
- * (earendil-works/pi#12420). Upgrade when a live unsigned grok→gemini-4-neon
- * tool replay through @earendil-works/pi-ai completeSimple no longer 400s,
- * or when convertMessages itself attaches a signature for that handoff.
+ * cross-model functionCall parts (same-vendor cross-ID Gemini 4 replay), and
+ * Vertex Gemini 4 400s without one (earendil-works/pi#12420). Upgrade when a
+ * live unsigned cross-ID Gemini 4 tool replay through @earendil-works/pi-ai
+ * completeSimple no longer 400s, or when convertMessages itself attaches a
+ * signature for that handoff.
  */
 
 export const SKIP_THOUGHT_SIGNATURE = "skip_thought_signature_validator";

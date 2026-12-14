@@ -421,15 +421,15 @@ _mutating() {
 
 # ── The registered model, end to end ─────────────────────────────────────────
 
-# _route REQUEST_JSON — loads index.ts with a stand-in `pi` and `ctx`, routes
-# REQUEST_JSON, and prints the provider/id and level it went to. index.ts
+# _route REQUEST_JSON — loads wire.ts with a stand-in `pi` and `ctx`, routes
+# REQUEST_JSON, and prints the provider/id and level it went to. wire.ts
 # imports only types from the SDK, so node loads it; the tiers come from the
 # real `config models` against the sandbox config.
 _route() {
   node --input-type=module -e "
-    const { default: register } = await import('$ROUTER/index.ts');
+    const { wire: register } = await import('$ROUTER/wire.ts');
     let definition;
-    register({ registerVirtualModel: (d) => { definition = d; }, on() {} });
+    register({ registerVirtualModel: (d) => { definition = d; }, registerCommand() {}, on() {} });
     const ctx = {
       cwd: process.argv[2],
       modelRegistry: { find: (provider, id) => provider === 'nowhere' ? undefined : { provider, id, contextWindow: id.endsWith('luna') ? 200000 : 1000000 } },
@@ -485,9 +485,9 @@ _seed_tiers() {
 
 @test "the virtual model offers every level a tier may carry" {
   run node --input-type=module -e "
-    const { default: register } = await import('$ROUTER/index.ts');
+    const { wire: register } = await import('$ROUTER/wire.ts');
     let definition;
-    register({ registerVirtualModel: (d) => { definition = d; }, on() {} });
+    register({ registerVirtualModel: (d) => { definition = d; }, registerCommand() {}, on() {} });
     console.log(definition.thinkingLevels.join(','));
   "
   [ "$output" = "off,minimal,low,medium,high,xhigh,max" ]
@@ -534,10 +534,10 @@ print(','.join(Thinking))
 
 @test "Auto sets a spend status line; a pinned model clears it" {
   run node --input-type=module -e '
-    const { default: register } = await import(process.argv[1]);
+    const { wire: register } = await import(process.argv[1]);
     const handlers = {};
     const calls = [];
-    register({ registerVirtualModel() {}, on(event, fn) { handlers[event] = fn; } });
+    register({ registerVirtualModel() {}, registerCommand() {}, on(event, fn) { handlers[event] = fn; } });
     const sessionManager = { getEntries: () => [
       { message: { role: "assistant", model: "claude-opus-5-5", usage: { cost: { total: 1.5 } } } },
     ] };
@@ -554,17 +554,17 @@ print(','.join(Thinking))
       settled: calls[2],
       cleared: calls[3],
     }));
-  ' -- "$ROUTER/index.ts"
+  ' -- "$ROUTER/wire.ts"
   [ "$status" -eq 0 ]
-  [ "$output" = '{"events":["agent_end","before_agent_start","before_provider_request","model_select","session_start","tool_call","turn_end"],"start":["spend","opus $1.50"],"refreshed":["spend","opus $1.50"],"settled":["spend","opus $1.50"],"cleared":["spend",null]}' ]
+  [ "$output" = '{"events":["agent_end","agent_settled","before_agent_start","before_provider_request","model_select","session_start","tool_call","turn_end"],"start":["spend","opus $1.50"],"refreshed":["spend","opus $1.50"],"settled":["spend","opus $1.50"],"cleared":["spend",null]}' ]
 }
 
 @test "spend status on turn_end sees entries appended after message_end" {
   run node --input-type=module -e '
-    const { default: register } = await import(process.argv[1]);
+    const { wire: register } = await import(process.argv[1]);
     const handlers = {};
     const calls = [];
-    register({ registerVirtualModel() {}, on(event, fn) { handlers[event] = fn; } });
+    register({ registerVirtualModel() {}, registerCommand() {}, on(event, fn) { handlers[event] = fn; } });
     const entries = [];
     const sessionManager = { getEntries: () => entries };
     const ui = { setStatus: (key, text) => { calls.push([key, text]); } };
@@ -575,9 +575,9 @@ print(','.join(Thinking))
     entries.push({ message: { role: "assistant", model: "claude-opus-5-5", usage: { cost: { total: 1.5 } } } });
     await handlers.turn_end({}, auto);
     console.log(JSON.stringify({ events: Object.keys(handlers).sort(), beforeAppend, afterTurnEnd: calls[calls.length - 1] }));
-  ' -- "$ROUTER/index.ts"
+  ' -- "$ROUTER/wire.ts"
   [ "$status" -eq 0 ]
-  [ "$output" = '{"events":["agent_end","before_agent_start","before_provider_request","model_select","session_start","tool_call","turn_end"],"beforeAppend":["spend","$0.00"],"afterTurnEnd":["spend","opus $1.50"]}' ]
+  [ "$output" = '{"events":["agent_end","agent_settled","before_agent_start","before_provider_request","model_select","session_start","tool_call","turn_end"],"beforeAppend":["spend","$0.00"],"afterTurnEnd":["spend","opus $1.50"]}' ]
 }
 
 # ── Gemini 4 thought signatures ───────────────────────────────────────────────
@@ -645,13 +645,13 @@ _inject() {
 
 @test "before_provider_request injects the sentinel on a gemini-4 payload" {
   run node --input-type=module -e '
-    const { default: register } = await import(process.argv[1]);
+    const { wire: register } = await import(process.argv[1]);
     const handlers = {};
-    register({ registerVirtualModel() {}, on(event, fn) { handlers[event] = fn; } });
+    register({ registerVirtualModel() {}, registerCommand() {}, on(event, fn) { handlers[event] = fn; } });
     const payload = { model: "gemini-4-neon", contents: [{ role: "model", parts: [{ functionCall: { name: "read", args: {} } }] }] };
     const result = await handlers.before_provider_request({ type: "before_provider_request", payload }, {});
     console.log(JSON.stringify(result?.contents?.[0]?.parts?.[0]?.thoughtSignature ?? null));
-  ' -- "$ROUTER/index.ts"
+  ' -- "$ROUTER/wire.ts"
   [ "$status" -eq 0 ]
   [ "$output" = '"skip_thought_signature_validator"' ]
 }

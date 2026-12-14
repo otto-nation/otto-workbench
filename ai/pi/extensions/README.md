@@ -162,7 +162,18 @@ the exemption removes the guard against a fix pass committing over them.
 ## model-router
 
 `workbench/auto` routes each parent request to `models.deep` / `models.standard`
-/ `models.light`. The same extension also owns subagent model names: a `tool_call`
+/ `models.light`. Each conversation pins to the vendor of its first completed
+reply (`vendor.ts`): a phase that wants another vendor's tier stays on the first
+same-vendor fallback (`deep → standard → light`, `light → standard → deep`,
+`standard → deep → light`) or `previous`, never crossing mid-thread. A
+`session_start` notice fires when the tiers span vendors, and a substitution
+notice fires at most once per `(phase, vendor)` pair. `/model` and `Ctrl+P`
+revert a cross-vendor switch on a non-empty branch and point at `/handoff` or a
+subagent. `/handoff <target> [goal]` (`handoff.ts`) summarises on the current
+physical model and opens a fresh linked session on the target; an empty branch
+switches in place. After settlement, a substitution offers `/handoff <tier>`
+once per `(phase, tier)` pair. Hyphen-bounded nicknames in `latest.ts` resolve
+`neon` to `gemini-4-neon`. The same extension also owns subagent model names: a `tool_call`
 for `subagent` rewrites slash-free aliases (`opus`, `grok`, `gemini`, Superpowers
 tier words) onto the matching `models.*` target unless the user named that alias
 on this turn, and `before_agent_start` replaces the vendor grok/gemini/opus
@@ -171,6 +182,8 @@ turn (`opus`, `opus-5.5`, an id) resolves to the newest matching `provider/id`
 Pi serves, or exactly the named version, and blocks the call with a reason when
 none does (`model-router/latest.ts`). `provider/id` values pass through. The rewrite lives in `model-router/subagent.ts`; the `config models`
 reader is `_shared/tiers.ts`, which session-brief uses for the light tier too.
+`wire.ts` holds the handlers with SDK types only so the model-router bats suites
+load it under plain `node`; `index.ts` supplies Pi's runtime imports.
 
 ## session-brief
 

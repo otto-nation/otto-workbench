@@ -1,0 +1,544 @@
+import type { ExtensionAPI, ExtensionContext, ModelRoute } from "@earendil-works/pi-coding-agent";
+import {
+  ROUTER_ID,
+  ROUTER_PROVIDER,
+  type Phase,
+  type RouteMessage,
+  type RouterState,
+  type SubagentCallInput,
+  type Tier,
+  type TierRef,
+  type Tiers,
+  UnresolvedModelError,
+  buildHandoffSystemPrompt,
+  buildHandoffUserPrompt,
+  clearHandoffTarget,
+  consumeHandoffTarget,
+  decide,
+  formatSpend,
+  getHandoffMessages,
+  isAutoModel,
+  latestSuccessfulAssistant,
+  loadPartialTiers,
+  loadTiers,
+  mutatingBashTest,
+  parseHandoffArgs,
+  planFileTest,
+  resolveHandoffTarget,
+  rewriteSubagentInput,
+  sessionVendor,
+  spendFromEntries,
+  stashHandoffTarget,
+  stripVendorGuidelines,
+  subagentTierGuidelines,
+  vendorOf,
+} from "./detect.ts";
+import { injectThoughtSignatures } from "./thought.ts";
+
+/**
+ * Handlers for `model-router`, kept out of `index.ts` so tests load them under
+ * plain `node` with SDK types erased while `index.ts` supplies Pi runtime value
+ * imports.
+ */
+
+export interface HandoffLoader {
+  signal: AbortSignal;
+  onAbort?: () => void;
+}
+
+export interface ModelRouterDeps {
+  loadTiers: () => Tiers;
+  loadPartialTiers: () => ReturnType<typeof loadPartialTiers>;
+  planFileTest: (cwd: string) => (path: string) => boolean;
+  mutatingBashTest: (isPlan: (path: string) => boolean) => (command: string) => boolean;
+  convertToLlm: (messages: readonly unknown[]) => unknown[];
+  serializeConversation: (messages: readonly unknown[]) => string;
+  newLoader: (tui: unknown, theme: unknown, message: string) => HandoffLoader;
+  uuid: () => string;
+}
+
+const DEFAULT_DEPS: ModelRouterDeps = {
+  loadTiers,
+  loadPartialTiers,
+  planFileTest,
+  mutatingBashTest,
+  convertToLlm: (messages) => [...messages],
+  serializeConversation: () => "",
+  newLoader: () => ({ signal: new AbortController().signal }),
+  uuid: () => "handoff",
+};
+
+const FALLBACK_ORDER: Record<Tier, readonly Tier[]> = {
+  deep: ["deep", "standard", "light"],
+  light: ["light", "standard", "deep"],
+  standard: ["standard", "deep", "light"],
+};
+
+const TIER_NAMES: readonly Tier[] = ["deep", "standard", "light"];
+
+/** Whether a window of CANDIDATE tokens is known to be smaller than one of HOLDER. */
+function narrower(candidate: number | undefined, holder: number | undefined): boolean {
+  return Boolean(candidate && holder && candidate < holder);
+}
+
+function applySpend(ctx: ExtensionContext): void {
+  if (!ctx.ui?.setStatus) return;
+  if (!isAutoModel(ctx.model)) {
+    ctx.ui.setStatus("spend", undefined);
+    return;
+  }
+  const session = ctx.sessionManager as {
+    getBranch?: () => unknown[];
+    getEntries?: () => unknown[];
+  };
+  const entries = session.getEntries?.() ?? session.getBranch?.() ?? [];
+  ctx.ui.setStatus("spend", formatSpend(spendFromEntries(entries)) || "$0.00");
+}
+
+function distinctTierVendors(readPartialTiers: ModelRouterDeps["loadPartialTiers"]): string[] {
+  let partial: ReturnType<ModelRouterDeps["loadPartialTiers"]>;
+  try {
+    partial = readPartialTiers();
+  } catch {
+    return [];
+  }
+  const vendors: string[] = [];
+  for (const tier of TIER_NAMES) {
+    const ref = partial[tier];
+    if (!ref) continue;
+    const vendor = vendorOf({ provider: ref.provider ?? undefined, id: ref.id });
+    if (vendor && !vendors.includes(vendor)) vendors.push(vendor);
+  }
+  return vendors;
+}
+
+function findTierModel(ctx: ExtensionContext, tier: Tier, ref: TierRef) {
+  const model = ctx.modelRegistry.find(ref.provider, ref.id);
+  if (!model) {
+    throw new Error(
+      `models.${tier} is ${ref.provider}/${ref.id}, which pi does not list — ` +
+        `set it to a model \`pi --list-models\` shows`,
+    );
+  }
+  return model;
+}
+
+export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): void {
+  const deps: ModelRouterDeps = { ...DEFAULT_DEPS, ...overrides };
+  const notifiedSubstitutions = new Set<string>();
+  let reverting = false;
+  interface PendingOffer {
+    phase: Phase;
+    tier: Tier;
+    targetProvider: string;
+    targetId: string;
+    targetVendor: string;
+    pinnedVendor: string;
+  }
+  let pendingOffer: PendingOffer | undefined;
+  const declinedOffers = new Set<string>();
+
+  pi.on("session_start", async (event, ctx) => {
+    const stashed = consumeHandoffTarget(event.reason, event.previousSessionFile);
+    if (stashed) {
+      const model = ctx.modelRegistry?.find(stashed.provider, stashed.id);
+      if (model) {
+        await pi.setModel(model);
+        if (stashed.thinkingLevel) pi.setThinkingLevel(stashed.thinkingLevel as never);
+      }
+    }
+    applySpend(ctx);
+    if (!isAutoModel(ctx.model)) return;
+    const vendors = distinctTierVendors(deps.loadPartialTiers);
+    if (vendors.length > 1) {
+      ctx.ui?.notify?.(
+        `workbench/auto: tiers span ${vendors.join(", ")}; this session routes only within the vendor of its first reply — /handoff <tier> crosses vendors.`,
+        "info",
+      );
+    }
+  });
+  pi.on("model_select", async (event, ctx) => {
+    applySpend(ctx);
+    if (reverting) {
+      reverting = false;
+      return;
+    }
+    if (event.source === "restore" || !event.model) return;
+    const branch = ctx.sessionManager?.getBranch?.() ?? [];
+    const pinned = sessionVendor(branch);
+    if (pinned === undefined) return;
+    const target = vendorOf(event.model);
+    if (target === undefined || target === pinned) return;
+    const previous = event.previousModel;
+    const previousVendor = previous ? vendorOf(previous) : undefined;
+    let revertTarget = previous && (previousVendor === pinned || previousVendor === undefined) ? previous : undefined;
+    if (!revertTarget) {
+      const latest = latestSuccessfulAssistant(branch);
+      revertTarget = latest ? ctx.modelRegistry?.find(latest.provider, latest.id) : undefined;
+    }
+    if (revertTarget) {
+      reverting = true;
+      try {
+        await pi.setModel(revertTarget);
+      } finally {
+        reverting = false;
+      }
+    }
+    ctx.ui?.notify?.(
+      `Cannot switch vendors mid-conversation (${pinned} → ${target}) — run /handoff ${event.model.provider}/${event.model.id} for a fresh session, or ask for a subagent.`,
+      "warning",
+    );
+  });
+  pi.on("agent_end", (_event, ctx) => applySpend(ctx));
+  // turn_end, not message_end: Pi emits message_end before it appends the
+  // assistant entry, so getEntries() would still be one message behind.
+  pi.on("turn_end", (_event, ctx) => applySpend(ctx));
+  pi.on("agent_settled", (_event, ctx) => {
+    if (!pendingOffer) return;
+    if (ctx.mode !== "tui" || ctx.hasPendingMessages()) return;
+    const offer = pendingOffer;
+    pendingOffer = undefined;
+    const key = `${offer.phase}:${offer.tier}`;
+    if (declinedOffers.has(key)) return;
+    void ctx.ui
+      .confirm(
+        `Hand off to ${offer.tier}?`,
+        `${offer.phase} wants models.${offer.tier} (${offer.targetProvider}/${offer.targetId}), on ${offer.targetVendor}; this conversation is on ${offer.pinnedVendor}. Open a fresh session there with a summary?`,
+      )
+      .then((accepted) => {
+        if (!accepted) {
+          declinedOffers.add(key);
+          return;
+        }
+        if (!ctx.isIdle()) {
+          ctx.ui.notify("Handoff skipped: a turn started.", "info");
+          return;
+        }
+        pi.sendUserMessage(`/handoff ${offer.tier}`, { expandPromptTemplates: true });
+      })
+      .catch(() => {
+        // UI dismissed or unavailable; leave unanswered rather than failing settlement.
+      });
+  });
+
+  pi.on("before_provider_request", (event) => injectThoughtSignatures(event.payload));
+
+  // The vendor subagent tool names grok / gemini / opus in its schema and
+  // <rules>. Replace those bullets with the live models.* targets, and rewrite
+  // a dispatched alias onto the matching tier unless the user named it.
+  let lastUserPrompt = "";
+  pi.on("before_agent_start", (event) => {
+    lastUserPrompt = event.messageType === "user" ? (event.prompt ?? "") : "";
+    const extra = subagentTierGuidelines(deps.loadPartialTiers());
+    if (extra.length === 0) return;
+    const opts = event.systemPromptOptions;
+    if (opts.promptGuidelines) {
+      opts.promptGuidelines = stripVendorGuidelines(opts.promptGuidelines);
+    }
+    const current = opts.toolGuidelines?.subagent;
+    if (current) {
+      opts.toolGuidelines = { ...opts.toolGuidelines, subagent: [...stripVendorGuidelines(current), ...extra] };
+    } else {
+      opts.promptGuidelines = [...(opts.promptGuidelines ?? []), ...extra];
+    }
+  });
+  pi.on("tool_call", (event, ctx) => {
+    if (event.toolName !== "subagent") return;
+    try {
+      rewriteSubagentInput(
+        event.input as SubagentCallInput,
+        lastUserPrompt,
+        deps.loadPartialTiers(),
+        ctx.modelRegistry.getAvailable(),
+      );
+    } catch (error) {
+      if (error instanceof UnresolvedModelError) return { block: true, reason: error.message };
+      throw error;
+    }
+  });
+
+  // One predicate per working directory: resolving the workspace spawns git and
+  // resolve-workspace, and a session asks on every request.
+  const planTests = new Map<string, (path: string) => boolean>();
+  const isPlanFileIn = (cwd: string) => {
+    let test = planTests.get(cwd);
+    if (!test) {
+      test = deps.planFileTest(cwd);
+      planTests.set(cwd, test);
+    }
+    return test;
+  };
+  const mutatingTests = new Map<string, (command: string) => boolean>();
+  const isMutatingBashIn = (cwd: string) => {
+    let test = mutatingTests.get(cwd);
+    if (!test) {
+      test = deps.mutatingBashTest(isPlanFileIn(cwd));
+      mutatingTests.set(cwd, test);
+    }
+    return test;
+  };
+
+  const notifySubstitution = (
+    ctx: ExtensionContext,
+    phase: Phase,
+    desiredTier: Tier,
+    desiredRef: TierRef,
+    desiredVendor: string | undefined,
+    chosenLabel: string,
+    pinned: string,
+  ) => {
+    const key = `${phase}:${pinned}`;
+    if (notifiedSubstitutions.has(key)) return;
+    notifiedSubstitutions.add(key);
+    ctx.ui?.notify?.(
+      `workbench/auto: ${phase} wants models.${desiredTier} (${desiredRef.provider}/${desiredRef.id}, ${desiredVendor}); ` +
+        `staying on ${chosenLabel} (${pinned}) — /handoff ${desiredTier} crosses vendors.`,
+      "info",
+    );
+  };
+
+  pi.registerVirtualModel<RouterState>({
+    provider: ROUTER_PROVIDER,
+    id: ROUTER_ID,
+    name: "Auto (workbench tiers)",
+    // The selected level applies to a tier whose model names none of its own.
+    // The same vocabulary as a tier's `:level` (core.phases.Thinking).
+    thinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
+    route(request, ctx): ModelRoute<RouterState> {
+      const decision = decide({
+        reason: request.reason,
+        state: request.state,
+        messages: request.messages as readonly RouteMessage[],
+        hasPrevious: request.previous !== undefined,
+        hasFailed: request.failed !== undefined,
+        isPlanFile: isPlanFileIn(ctx.cwd),
+        isMutatingBash: isMutatingBashIn(ctx.cwd),
+      });
+      const branch = ctx.sessionManager?.getBranch?.();
+      const pinned = sessionVendor(
+        Array.isArray(branch) && branch.length > 0 ? branch : request.messages,
+      );
+
+      let kept =
+        decision.keep === "failed"
+          ? request.failed
+          : decision.keep === "previous"
+            ? request.previous
+            : undefined;
+      if (decision.keep === "failed" && kept && pinned !== undefined && vendorOf(kept.model) !== pinned) {
+        kept = undefined;
+      }
+      if (kept) {
+        return {
+          model: kept.model,
+          thinkingLevel: kept.thinkingLevel ?? request.thinkingLevel,
+          state: decision.state,
+        };
+      }
+
+      const tiers = deps.loadTiers();
+      const desiredRef = tiers[decision.tier];
+      const desiredVendor = vendorOf(desiredRef);
+      const effectivePhase: Phase = decision.state?.phase ?? request.state?.phase ?? "standard";
+
+      let chosenTier: Tier = decision.tier;
+      let chosenRef: TierRef = desiredRef;
+
+      if (pinned !== undefined && desiredVendor !== pinned) {
+        const recordOffer = () => {
+          if (request.reason === "direct" || desiredVendor === undefined) return;
+          pendingOffer = {
+            phase: effectivePhase,
+            tier: decision.tier,
+            targetProvider: desiredRef.provider,
+            targetId: desiredRef.id,
+            targetVendor: desiredVendor,
+            pinnedVendor: pinned,
+          };
+        };
+        const match = FALLBACK_ORDER[decision.tier].find((candidate) => vendorOf(tiers[candidate]) === pinned);
+        if (!match) {
+          if (request.previous) {
+            recordOffer();
+            if (request.reason !== "direct") {
+              notifySubstitution(
+                ctx,
+                effectivePhase,
+                decision.tier,
+                desiredRef,
+                desiredVendor,
+                `${request.previous.model.provider}/${request.previous.model.id}`,
+                pinned,
+              );
+            }
+            return {
+              model: request.previous.model,
+              thinkingLevel: request.previous.thinkingLevel ?? request.thinkingLevel,
+              state: request.reason === "direct" ? undefined : decision.state,
+            };
+          }
+          throw new Error(
+            `workbench/auto: this conversation is on ${pinned}, and no models.* tier is — ` +
+              `run /handoff ${decision.tier} to continue on another vendor.`,
+          );
+        }
+        chosenTier = match;
+        chosenRef = tiers[match];
+        recordOffer();
+        if (request.reason !== "direct") {
+          notifySubstitution(
+            ctx,
+            effectivePhase,
+            decision.tier,
+            desiredRef,
+            desiredVendor,
+            `models.${chosenTier} (${chosenRef.provider}/${chosenRef.id})`,
+            pinned,
+          );
+        }
+      } else if (request.reason !== "direct") {
+        pendingOffer = undefined;
+      }
+
+      const model = findTierModel(ctx, chosenTier, chosenRef);
+      // A compaction summary is sent the whole conversation. Light takes it only
+      // when its window is no smaller than the model holding the conversation;
+      // otherwise that model, which fits it by construction, does the summary.
+      const holder = request.previous;
+      if (request.reason === "direct" && holder && narrower(model.contextWindow, holder.model.contextWindow)) {
+        return { model: holder.model, thinkingLevel: holder.thinkingLevel ?? request.thinkingLevel };
+      }
+      // The level is one of Thinking's values: sync refuses any other.
+      return {
+        model,
+        thinkingLevel: (chosenRef.level ?? request.thinkingLevel) as ModelRoute["thinkingLevel"],
+        state: decision.state,
+      };
+    },
+  });
+
+  type SummaryOutcome =
+    | { status: "cancelled" }
+    | { status: "failed"; reason: string }
+    | { status: "ok"; text: string };
+
+  pi.registerCommand("handoff", {
+    description: "Continue in a fresh session on another model or tier",
+    handler: async (args, ctx) => {
+      if (ctx.mode !== "tui") {
+        ctx.ui.notify("handoff requires interactive mode", "error");
+        return;
+      }
+      if (!ctx.model) {
+        ctx.ui.notify("No model selected", "error");
+        return;
+      }
+      const parsed = parseHandoffArgs(args);
+      if (!parsed) {
+        ctx.ui.notify("Usage: /handoff <tier|model> [goal]", "error");
+        return;
+      }
+      await ctx.waitForIdle();
+      const tiers = deps.loadPartialTiers();
+      const configured = TIER_NAMES.flatMap((tier) => {
+        const ref = tiers[tier];
+        return ref?.provider ? [{ provider: ref.provider, id: ref.id }] : [];
+      });
+      let resolved;
+      try {
+        resolved = resolveHandoffTarget(parsed.target, tiers, ctx.modelRegistry.getAvailable(), configured);
+      } catch (error) {
+        ctx.ui.notify(error instanceof Error ? error.message : String(error), "error");
+        return;
+      }
+      const targetModel = ctx.modelRegistry.find(resolved.provider, resolved.id);
+      if (!targetModel) {
+        ctx.ui.notify(
+          `${resolved.provider}/${resolved.id} is not listed by Pi — run \`pi --list-models\` to see available models.`,
+          "error",
+        );
+        return;
+      }
+      const branch = ctx.sessionManager.getBranch();
+      if (sessionVendor(branch) === undefined) {
+        await pi.setModel(targetModel);
+        if (resolved.thinkingLevel) pi.setThinkingLevel(resolved.thinkingLevel as never);
+        if (parsed.goal) ctx.ui.setEditorText(parsed.goal);
+        ctx.ui.notify(`Switched to ${targetModel.provider}/${targetModel.id}.`, "info");
+        return;
+      }
+      let summaryModel = ctx.model;
+      if (isAutoModel(ctx.model)) {
+        const latest = latestSuccessfulAssistant(branch);
+        summaryModel = (latest && ctx.modelRegistry.find(latest.provider, latest.id)) || ctx.model;
+      }
+      const conversationText = deps.serializeConversation(deps.convertToLlm(getHandoffMessages(branch)));
+      const outcome = await ctx.ui.custom<SummaryOutcome>((tui, theme, _kb, done) => {
+        const loader = deps.newLoader(tui, theme, "Generating handoff summary...");
+        loader.onAbort = () => done({ status: "cancelled" });
+        const userMessage = {
+          role: "user" as const,
+          content: [{ type: "text" as const, text: buildHandoffUserPrompt(conversationText, parsed.goal) }],
+          timestamp: Date.now(),
+        };
+        ctx.modelRegistry
+          .complete(
+            summaryModel!,
+            { systemPrompt: buildHandoffSystemPrompt(Boolean(parsed.goal)), messages: [userMessage] },
+            { signal: loader.signal, cacheRetention: "none", sessionId: deps.uuid() },
+          )
+          .then((response) => {
+            if (response.stopReason === "aborted") {
+              done({ status: "cancelled" });
+              return;
+            }
+            if (response.stopReason === "error") {
+              done({ status: "failed", reason: response.errorMessage || "error" });
+              return;
+            }
+            const text = response.content
+              .filter((block): block is { type: "text"; text: string } => block.type === "text")
+              .map((block) => block.text)
+              .join("\n");
+            done({ status: "ok", text });
+          })
+          .catch((error: unknown) => {
+            done({ status: "failed", reason: error instanceof Error ? error.message : String(error) });
+          });
+        return loader;
+      });
+      if (outcome.status === "cancelled") {
+        ctx.ui.notify("Handoff cancelled.", "info");
+        return;
+      }
+      let prompt = "";
+      if (outcome.status === "failed") {
+        ctx.ui.notify(
+          `Summary failed (${outcome.reason}) — opening a fresh session with the goal only.`,
+          "warning",
+        );
+        prompt = parsed.goal;
+      } else {
+        prompt = outcome.text;
+      }
+      const currentFile = ctx.sessionManager.getSessionFile();
+      stashHandoffTarget({
+        previousSessionFile: currentFile,
+        provider: targetModel.provider,
+        id: targetModel.id,
+        thinkingLevel: resolved.thinkingLevel,
+      });
+      const created = await ctx.newSession({
+        parentSession: currentFile,
+        withSession: async (rctx) => {
+          if (prompt) rctx.ui.setEditorText(prompt);
+          rctx.ui.notify(
+            `Handoff ready on ${targetModel.provider}/${targetModel.id}. Review and press Enter.`,
+            "info",
+          );
+        },
+      });
+      if (created.cancelled) clearHandoffTarget();
+    },
+  });
+}

@@ -37,7 +37,7 @@ def test_the_repo_prose_resolves():
 
 def test_a_deleted_skill_named_as_a_slash_command_fails(tmp_path, tools, names):
     reasons = _reasons(tmp_path, "then use `/pr-review` to post it\n", tools, names)
-    assert reasons == ["`/pr-review`: no skill, hook command or harness built-in has that name"]
+    assert reasons == ["`/pr-review`: no skill, hook command, Pi extension command or harness built-in has that name"]
 
 
 @pytest.mark.parametrize("ref", ["`/wiki compile`", "`/reuse ultra`", "`/model`", "`/tmp`"])
@@ -268,3 +268,7 @@ def test_a_skill_heading_follows_the_heading_boundary_rule(tmp_path, tools, name
     assert _reasons(
         tmp_path, "`demo/SKILL.md` § Pushing the PR\n", tools, names,
         headings) == ["`demo/SKILL.md` § Pushing the PR: no such heading"]
+
+
+def test_pi_extension_registered_slash_command_resolves(tmp_path, tools, names):
+    assert _reasons(tmp_path, "run `/handoff standard` to cross vendors\n", tools, names) == []

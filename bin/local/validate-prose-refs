@@ -73,6 +73,8 @@ PROSE_FILES = ("AGENTS.md", "README.md", "CONTRIBUTING.md")
 # Slash commands a workbench hook answers rather than a skill.
 HOOK_COMMANDS = frozenset({config.reuse_levels.SLASH_COMMAND.lstrip("/")})
 
+PI_COMMAND = re.compile(r"""registerCommand\(\s*["']([A-Za-z][A-Za-z0-9_-]*)["']""")
+
 # ceiling: hand-listed harness built-ins. Upgrade trigger: once Claude Code or
 # Pi publishes its built-in slash commands machine-readably, read that instead.
 HARNESS_BUILTINS = frozenset({
@@ -163,10 +165,24 @@ def load_tools(root: Path) -> dict[str, ToolFlags]:
     return tools
 
 
+def _pi_extension_commands(root: Path) -> set[str]:
+    """Slash commands registered by installed Pi extensions under ai/pi/extensions/."""
+    ext_root = root / "ai" / "pi" / "extensions"
+    if not ext_root.is_dir():
+        return set()
+    found: set[str] = set()
+    for ext_dir in ext_root.iterdir():
+        if not ext_dir.is_dir() or ext_dir.name.startswith("_"):
+            continue
+        for source in ext_dir.rglob("*.ts"):
+            found.update(PI_COMMAND.findall(source.read_text(errors="replace")))
+    return found
+
+
 def load_slash_names(root: Path) -> frozenset[str]:
     """Every name a `/name` span may resolve to."""
     skills = {p.name for p in (root / "ai" / "skills").iterdir() if p.is_dir()}
-    return frozenset(skills) | HOOK_COMMANDS | HARNESS_BUILTINS | FILESYSTEM_ROOTS
+    return frozenset(skills) | _pi_extension_commands(root) | HOOK_COMMANDS | HARNESS_BUILTINS | FILESYSTEM_ROOTS
 
 
 def _tokens(text: str) -> list[str]:
@@ -361,7 +377,7 @@ def check_slash(text: str, names: frozenset[str]) -> list[str]:
     m = SLASH_REF.match(text)
     if not m or m.group(1) in names:
         return []
-    return [f"`/{m.group(1)}`: no skill, hook command or harness built-in has that name"]
+    return [f"`/{m.group(1)}`: no skill, hook command, Pi extension command or harness built-in has that name"]
 
 
 def _line_reasons(line: str, in_fence: bool, tools: dict[str, ToolFlags],

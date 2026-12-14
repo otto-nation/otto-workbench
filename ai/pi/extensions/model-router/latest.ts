@@ -123,26 +123,48 @@ function pickBest(name: string, candidates: Candidate[]): string {
 // What the model can do when a name it was given resolves to nothing.
 const UNRESOLVED_HINT = "Pass a provider/id from `pi --list-models`, or omit `model`.";
 
-// A name with no known family ("gemini") resolves only to a configured model
-// whose id starts with it, and only when Pi serves that model.
+// Matches NAME as a whole hyphen-delimited token of the model id's last path
+// segment: `neon` matches `gemini-4-neon` and `google/gemini-4-neon`, not `eon`.
+function matchesNicknameToken(rawId: string, lowerName: string): boolean {
+  const id = rawId.slice(rawId.lastIndexOf("/") + 1).toLowerCase();
+  return `-${id}-`.includes(`-${lowerName}-`);
+}
+
+// A name with no known family ("gemini", "neon") matches a hyphen-delimited
+// token of a served model id. Configured models are searched first; if none
+// match, all served candidates are searched.
 function resolveConfiguredFamily(
   name: string,
   candidates: Candidate[],
   configured: readonly { provider: string; id: string }[],
 ): string {
-  const prefix = `${name.toLowerCase()}-`;
+  const lower = name.toLowerCase();
   const served = new Set(candidates.map((candidate) => label(candidate.model)));
-  const labels = [
+  const configuredMatches = [
     ...new Set(
       configured
-        .filter((entry) => entry.id.toLowerCase().startsWith(prefix) && served.has(`${entry.provider}/${entry.id}`))
+        .filter((entry) => matchesNicknameToken(entry.id, lower) && served.has(`${entry.provider}/${entry.id}`))
         .map((entry) => `${entry.provider}/${entry.id}`),
     ),
   ];
-  if (labels.length === 1) return labels[0];
-  if (labels.length > 1) {
+  if (configuredMatches.length === 1) return configuredMatches[0];
+  if (configuredMatches.length > 1) {
     throw new UnresolvedModelError(
-      `"${name}" matches several configured models: ${labels.join(", ")}. ${UNRESOLVED_HINT}`,
+      `"${name}" matches several configured models: ${configuredMatches.join(", ")}. ${UNRESOLVED_HINT}`,
+    );
+  }
+
+  const servedMatches = [
+    ...new Set(
+      candidates
+        .filter((candidate) => matchesNicknameToken(candidate.model.id, lower))
+        .map((candidate) => label(candidate.model)),
+    ),
+  ];
+  if (servedMatches.length === 1) return servedMatches[0];
+  if (servedMatches.length > 1) {
+    throw new UnresolvedModelError(
+      `"${name}" matches several available models: ${servedMatches.join(", ")}. ${UNRESOLVED_HINT}`,
     );
   }
   throw new UnresolvedModelError(`No available model matches "${name}". ${UNRESOLVED_HINT}`);

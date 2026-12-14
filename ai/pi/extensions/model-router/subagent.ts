@@ -212,7 +212,11 @@ export function rewriteSubagentInput(
  * notice are kept.
  */
 export function isVendorSubagentGuideline(text: string): boolean {
-  if (/workbench tier|models\.deep|Do not pass opus|pins subagents to the parent model/i.test(text)) {
+  if (
+    /workbench tier|models\.deep|Do not pass opus|pins subagents to the parent model|in-thread switch to another vendor|\/handoff/i.test(
+      text,
+    )
+  ) {
     return false;
   }
   return /\b(opus|grok|gemini)\b/i.test(text);
@@ -250,5 +254,10 @@ export function subagentTierGuidelines(tiers: PartialTiers): string[] {
       "is an agentic loop: use standard, even where the skill says cheap. " +
       "light only for a single read-and-answer with no edits. " +
       "Pass `model` explicitly as a tier name for every such dispatch.",
+    "When the user asks for a different model mid-conversation (\"use opus to review\", " +
+      "\"use neon to investigate\", \"use grok for implementation\"), dispatch that work " +
+      "through `subagent`. Never expect, or try, an in-thread switch to another vendor.",
+    "When the user wants a multi-turn conversation on another vendor, point them to " +
+      "`/handoff <tier|model> [goal]`.",
   ];
 }

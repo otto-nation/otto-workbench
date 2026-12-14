@@ -1147,7 +1147,7 @@ Exit codes: `0` ok · `1` failure · `2` usage · `75` tempfail · `130` cancell
 | `-V`, `--version` | Print version and exit. |
 | `[<pr\|branch> ...]` | PR number, URL, or branch name. |
 | `--post` | Post the existing review to GitHub as a draft (a PENDING review only you can see); with --publish, post it published — a mode; excludes the other mode flags. |
-| `--publish` `<event>` | Publish on GitHub as EVENT: with --post, post the existing review published; alone, publish the draft recorded for the latest review (refused when none is pending or the PR head moved since it was posted) — a mode, or a modifier of --post; excludes the other mode flags. |
+| `--publish` `<event>` | Publish on GitHub as EVENT, or as the event the review's verdict maps to (`verdict`; a comment on your own PR): with --post, post the existing review published; alone, publish the draft recorded for the latest review (refused when none is pending or the PR head moved since it was posted) — a mode, or a modifier of --post; excludes the other mode flags. |
 | `--repair` | Repair broken review artifacts via summary or rebuild — a mode; excludes the other mode flags. |
 | `--summary` | Print a JSON summary of an existing review — a mode; excludes the other mode flags. |
 | `--dismiss` | Record the latest review as dismissed, posting nothing — a mode; excludes the other mode flags. |

@@ -22,8 +22,11 @@ import review.dedup
 import review.format
 import review.render
 import gh.pr_reads
+from pr.domains import ReviewVerdict
 from review.notes import NotePlacement
 from review.record import ReviewRecord
+from review.store import StoredReview
+from review.verdict import resolve_review_verdict
 
 import core.log
 from gh.client import LineResolutionError
@@ -56,10 +59,63 @@ class ReviewEvent(StrEnum):
         }[self]
 
 
+# What `--publish` takes besides an event: let the review's own verdict choose
+# one. Opt-in, because it changes what is posted on another person's PR and an
+# approve can satisfy branch protection.
+PUBLISH_VERDICT = "verdict"
+
+PUBLISH_CHOICES = (*(e.value for e in ReviewEvent), PUBLISH_VERDICT)
+
+_VERDICT_EVENTS = {
+    ReviewVerdict.APPROVE: ReviewEvent.APPROVE,
+    ReviewVerdict.CHANGES_REQUESTED: ReviewEvent.REQUEST_CHANGES,
+    ReviewVerdict.NEEDS_DISCUSSION: ReviewEvent.COMMENT,
+}
+
+
+def event_for_verdict(verdict: ReviewVerdict | None, *, own_pr: bool) -> ReviewEvent:
+    """The event a verdict publishes as.
+
+    A review that states no verdict (a self-review, an incomplete run) and one
+    on the reviewer's own PR publish as a comment: GitHub refuses an approve or
+    a request for changes from a PR's author, and a review that cannot vouch
+    for anything must not approve.
+    """
+    if verdict is None or own_pr:
+        return ReviewEvent.COMMENT
+    return _VERDICT_EVENTS[verdict]
+
+
+def resolve_publish(
+    requested: str, stored: StoredReview, pr_data: PRData | None,
+) -> ReviewEvent:
+    """The event `requested` (one of `PUBLISH_CHOICES`) publishes as.
+
+    `--publish verdict` is read off the stored review's own verdict and the PR's
+    author; every other value is the event it names. Without `pr_data` (a dry
+    run) the PR's author is unknown and the review is taken to be on another
+    person's PR.
+    """
+    if requested != PUBLISH_VERDICT:
+        return ReviewEvent(requested)
+    verdict = resolve_review_verdict(stored.record, stored.meta)
+    own_pr = (
+        pr_data is not None and bool(pr_data.viewer_login)
+        and pr_data.author.lower() == pr_data.viewer_login.lower()
+    )
+    event = event_for_verdict(verdict, own_pr=own_pr)
+    core.log.info(
+        f"--publish verdict: {verdict.prose if verdict else 'no verdict'}"
+        f"{' on your own PR' if own_pr else ''} → {event.value}")
+    return event
+
+
 def publish_event(args) -> ReviewEvent | None:
     """The event `review-post` should publish as, or None to leave a draft.
 
-    A namespace without the attribute, or with it empty, is a draft.
+    A namespace without the attribute, or with it empty, is a draft. `verdict`
+    is not an event: `resolve_publish` turns it into one before the namespace
+    reaches here.
     """
     value = getattr(args, "publish", None)
     if not value:

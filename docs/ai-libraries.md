@@ -11180,6 +11180,12 @@ published as E, and `--publish E` alone publishes the draft recorded in
 since the review was written; `--publish` alone is also refused when nothing
 is pending or the draft is no longer pending on GitHub.
 
+`--publish verdict` lets the review's own verdict choose E: approve for
+Approve, request_changes for Request changes, and a comment for Needs
+discussion, for a review that states no verdict, and for a PR the reviewer
+authored (GitHub refuses either call from a PR's author). The refusals above
+apply to the event it chose.
+
 Usage:
   review-post --pr NUMBER --review-file PATH
               [--severity M,S,N] [--dry-run] [--publish EVENT]

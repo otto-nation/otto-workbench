@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 from pathlib import Path
 
@@ -11,12 +12,16 @@ LIB_DIR = str(Path(__file__).resolve().parent.parent / "ai" / "lib")
 if LIB_DIR not in sys.path:
     sys.path.insert(0, LIB_DIR)
 
+import agent.backend
 import agent.invoke
+import core.proc
+import core.trail
 import review.focus_expand
 from agent.invoke import PromptResult
 from core.phases import Phase
 from gh.types import PRMetadata
 from review.budget import MAX_FOCUS_BYTES
+from review.focus_expand import FocusFailureKind
 
 
 def _meta(**over) -> PRMetadata:
@@ -146,6 +151,68 @@ def test_extracted_focus_accepts_valid_multiline_within_cap():
     assert review.focus_expand.extracted_focus(_wrap(text)) == text
 
 
+def test_extract_focus_classifies_missing_markers():
+    raw = "Auth races\nCheck the lock."
+    verdict = review.focus_expand.extract_focus(raw)
+    assert not verdict.ok
+    assert verdict.problem is not None
+    assert verdict.problem.kind is FocusFailureKind.MISSING_MARKERS
+    assert verdict.problem.reason == "missing FOCUS markers"
+    assert verdict.problem.byte_count == len(raw.encode("utf-8"))
+    assert "<<<FOCUS>>>" in verdict.problem.retry_hint
+    assert "<<<END_FOCUS>>>" in verdict.problem.retry_hint
+
+
+def test_extract_focus_classifies_truncated_without_end_marker_as_missing_markers():
+    raw = "<<<FOCUS>>>\nAuth races\nCheck the lock."
+    verdict = review.focus_expand.extract_focus(raw)
+    assert not verdict.ok
+    assert verdict.problem is not None
+    assert verdict.problem.kind is FocusFailureKind.MISSING_MARKERS
+    assert verdict.problem.reason == "missing FOCUS markers"
+
+
+def test_extract_focus_classifies_empty_marker_block():
+    verdict = review.focus_expand.extract_focus(_wrap("   \n\t  "))
+    assert not verdict.ok
+    assert verdict.problem is not None
+    assert verdict.problem.kind is FocusFailureKind.EMPTY
+    assert verdict.problem.reason == "empty FOCUS block"
+    assert verdict.problem.byte_count == 0
+    assert "empty" in verdict.problem.retry_hint.lower()
+
+
+def test_extract_focus_classifies_empty_response():
+    verdict = review.focus_expand.extract_focus("   \n  ")
+    assert not verdict.ok
+    assert verdict.problem is not None
+    assert verdict.problem.kind is FocusFailureKind.EMPTY
+    assert verdict.problem.reason == "empty response"
+    assert verdict.problem.byte_count == 0
+
+
+def test_extract_focus_classifies_oversized_body_with_shorten_hint():
+    payload = "Auth races\n" + ("x" * MAX_FOCUS_BYTES)
+    expected_bytes = len(payload.encode("utf-8"))
+    verdict = review.focus_expand.extract_focus(_wrap(payload))
+    assert not verdict.ok
+    assert verdict.problem is not None
+    assert verdict.problem.kind is FocusFailureKind.TOO_LARGE
+    assert verdict.problem.byte_count == expected_bytes
+    assert verdict.problem.reason == f"over {MAX_FOCUS_BYTES} bytes: {expected_bytes} bytes"
+    assert str(expected_bytes) in verdict.problem.retry_hint
+    assert "Shorten" in verdict.problem.retry_hint
+
+
+def test_extract_focus_classifies_untitled_body_with_title_hint():
+    verdict = review.focus_expand.extract_focus(_wrap("###\n---"))
+    assert not verdict.ok
+    assert verdict.problem is not None
+    assert verdict.problem.kind is FocusFailureKind.NO_TITLE
+    assert verdict.problem.reason == "no title"
+    assert "title" in verdict.problem.retry_hint.lower()
+
+
 # ── expand_focus_text ────────────────────────────────────────────────────────
 
 
@@ -162,6 +229,7 @@ def test_expand_focus_text_calls_run_prompt_and_returns_extracted(tmp_path, monk
     assert calls[0]["kwargs"]["pr"] == "7"
     assert "auth races" in calls[0]["prompt"]
     assert callable(calls[0]["kwargs"]["usable"])
+    assert callable(calls[0]["kwargs"]["retry_hint"])
 
 
 def test_expand_focus_text_raises_on_non_ok_result(tmp_path, monkeypatch):
@@ -170,10 +238,117 @@ def test_expand_focus_text_raises_on_non_ok_result(tmp_path, monkeypatch):
         review.focus_expand.expand_focus_text("auth races", _ctx(), cwd=tmp_path)
 
 
-def test_expand_focus_text_raises_on_unusable_ok_result(tmp_path, monkeypatch):
-    _stub(monkeypatch, "no markers here")
-    with pytest.raises(review.focus_expand.FocusExpandError, match="unusable"):
+def test_expand_focus_text_raises_with_reason_and_bounded_sample_not_in_message(tmp_path, monkeypatch):
+    raw = "preamble " + ("Z" * (core.proc.DETAIL_LIMIT + 80))
+    _stub(monkeypatch, raw)
+    with pytest.raises(review.focus_expand.FocusExpandError) as exc_info:
         review.focus_expand.expand_focus_text("auth races", _ctx(), cwd=tmp_path)
+    exc = exc_info.value
+    assert str(exc) == "focus expansion returned unusable output (missing FOCUS markers)"
+    assert "preamble" not in str(exc)
+    assert exc.problem is not None
+    assert exc.problem.kind is FocusFailureKind.MISSING_MARKERS
+    assert exc.sample == raw[: core.proc.DETAIL_LIMIT] + "…"
+
+
+def test_expand_focus_text_retries_with_failure_specific_hint_and_records_trail(
+    tmp_path, monkeypatch,
+):
+    monkeypatch.setenv("WORKBENCH_STATE_DIR", str(tmp_path / "state"))
+    oversized = "Auth races\n" + ("x" * MAX_FOCUS_BYTES)
+    oversized_bytes = len(oversized.encode("utf-8"))
+    responses = iter([
+        (_wrap(oversized), 0),
+        (_wrap("Auth races\nCheck the session lock."), 0),
+    ])
+    prompts: list[str] = []
+
+    def fake_prompt(prompt, **_kwargs):
+        prompts.append(prompt)
+        return next(responses)
+
+    monkeypatch.setattr(agent.backend, "prompt", fake_prompt)
+    monkeypatch.setattr(
+        review.focus_expand.agent.phases, "phase_model", lambda *a, **k: "gemini-4-neon",
+    )
+    trail = core.trail.Trail.start("pr", {"repo": "o/r", "pr": 7}, record=True)
+    got = review.focus_expand.expand_focus_text(
+        "auth races", _ctx(), cwd=tmp_path, repo="o/r", pr="7", trail=trail,
+    )
+    assert got.text == "Auth races\nCheck the session lock."
+    assert len(prompts) == 2
+    assert f"{oversized_bytes} UTF-8 bytes" in prompts[1]
+    assert "Shorten" in prompts[1]
+
+    records = [
+        json.loads(line)
+        for path in (tmp_path / "state" / "trail").glob("*.jsonl")
+        for line in path.read_text().splitlines()
+    ]
+    retry_events = [r for r in records if r["event_type"] == "decision" and r["action"] == "focus_expand"]
+    assert len(retry_events) == 1
+    assert retry_events[0]["data"]["reason"] == "too_large"
+    assert retry_events[0]["data"]["bytes"] == oversized_bytes
+    assert retry_events[0]["data"]["sample"].startswith("<<<FOCUS>>>")
+    assert len(retry_events[0]["data"]["sample"]) <= core.proc.DETAIL_LIMIT + 1
+
+
+def test_expand_focus_text_persists_unusable_output_artifact_on_final_failure(
+    tmp_path, monkeypatch,
+):
+    monkeypatch.setenv("WORKBENCH_STATE_DIR", str(tmp_path / "state"))
+    bad_first = _wrap("Auth races\n" + ("x" * MAX_FOCUS_BYTES))
+    bad_second = _wrap("###\n---")
+    responses = iter([(bad_first, 0), (bad_second, 0)])
+    monkeypatch.setattr(agent.backend, "prompt", lambda *_a, **_k: next(responses))
+    monkeypatch.setattr(
+        review.focus_expand.agent.phases, "phase_model", lambda *a, **k: "gemini-4-neon",
+    )
+    trail = core.trail.Trail.start("pr", {"repo": "o/r", "pr": 7}, record=True)
+    with pytest.raises(review.focus_expand.FocusExpandError) as exc_info:
+        review.focus_expand.expand_focus_text(
+            "auth races", _ctx(), cwd=tmp_path, repo="o/r", pr="7", trail=trail,
+        )
+    exc = exc_info.value
+    assert str(exc) == "focus expansion returned unusable output (no title)"
+    assert exc.problem is not None
+    assert exc.problem.kind is FocusFailureKind.NO_TITLE
+    assert exc.artifact is not None
+    assert exc.artifact.read_text() == bad_second
+
+    records = [
+        json.loads(line)
+        for path in (tmp_path / "state" / "trail").glob("*.jsonl")
+        for line in path.read_text().splitlines()
+    ]
+    err_events = [r for r in records if r["event_type"] == "error" and r["action"] == "focus_expand"]
+    assert len(err_events) == 1
+    assert err_events[0]["data"]["reason"] == "no_title"
+    assert err_events[0]["data"]["sample"] == bad_second
+    assert err_events[0]["data"]["log"]
+
+
+def test_expand_focus_text_records_trail_error_on_nonzero_exit(tmp_path, monkeypatch):
+    monkeypatch.setenv("WORKBENCH_STATE_DIR", str(tmp_path / "state"))
+    monkeypatch.setattr(agent.backend, "prompt", lambda *_a, **_k: ("provider 503", 1))
+    monkeypatch.setattr(
+        review.focus_expand.agent.phases, "phase_model", lambda *a, **k: "gemini-4-neon",
+    )
+    trail = core.trail.Trail.start("pr", {"repo": "o/r", "pr": 7}, record=True)
+    with pytest.raises(review.focus_expand.FocusExpandError, match="focus expansion failed") as exc_info:
+        review.focus_expand.expand_focus_text(
+            "auth races", _ctx(), cwd=tmp_path, repo="o/r", pr="7", trail=trail,
+        )
+    assert exc_info.value.sample == "provider 503"
+    records = [
+        json.loads(line)
+        for path in (tmp_path / "state" / "trail").glob("*.jsonl")
+        for line in path.read_text().splitlines()
+    ]
+    err_events = [r for r in records if r["event_type"] == "error" and r["action"] == "focus_expand"]
+    assert len(err_events) == 1
+    assert err_events[0]["data"]["exit_code"] == 1
+    assert err_events[0]["data"]["error"] == "provider 503"
 
 
 def test_expand_focus_text_never_returns_raw_operator_text(tmp_path, monkeypatch):

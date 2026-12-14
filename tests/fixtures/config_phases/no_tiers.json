@@ -546,6 +546,25 @@
         "via": null
       },
       "error": null
+    },
+    "explain": {
+      "domain": "explain",
+      "tier": "standard",
+      "model": null,
+      "model_source": {
+        "layer": "unset",
+        "key": "models.standard",
+        "scope": null,
+        "via": null
+      },
+      "thinking": null,
+      "thinking_source": {
+        "layer": "unset",
+        "key": null,
+        "scope": null,
+        "via": null
+      },
+      "error": null
     }
   }
 }

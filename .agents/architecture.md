@@ -43,8 +43,8 @@ This file is agent identity and herdr IA, not that doc.
   beside it unless the PR is expanded (then the window is that PR).
   Open session is Mine only.
   <!-- added by /architecture 2026-12-03 -->
-- Settings edits this machine's model config. Picker writes mark the
-  pane dirty; `Sync` (`otto-workbench ai sync`) applies them.
+- Settings edits the chosen host's model config. Picker writes mark that
+  machine dirty; `Sync` (`otto-workbench ai sync`) runs on that host.
   <!-- added by /architecture 2026-11-27 -->
 - Mods have no cross-mod navigation (`mods/AGENTS.md` § Queue). Panel switches
   are the hub tiles plus the one tab-bar toggle.

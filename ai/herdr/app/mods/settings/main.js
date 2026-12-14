@@ -11,7 +11,7 @@ import { machineTargets } from "./_lib/machines.js";
 import { panelOn } from "./_lib/panel_toggle.js";
 import { refreshSpinning } from "./_lib/queue_lanes.js";
 import {
-  SETTINGS_TARGETS, currentValues, loadConfigModels, loadModelChoices, machineSummary,
+  SETTINGS_TARGETS, createMachineBusy, loadConfigModels, loadModelChoices, machineSummary,
   runAiSync, saveTarget,
 } from "./_lib/settings.js";
 import { renderSettings } from "./view.js";
@@ -28,12 +28,10 @@ export default class Settings extends View {
     this.dirtyByOn = new Set();
     this.noteByOn = new Map();
     this.writesByOn = new Map();
-    this.choicesLoading = false;
+    this.machineBusy = createMachineBusy();
     this.openTarget = null;
     this.customOpen = null;
     this.query = "";
-    this.saving = false;
-    this.syncing = false;
     this.inflight = false;
     this.again = false;
     this.refreshSince = null;
@@ -177,7 +175,7 @@ export default class Settings extends View {
       this.search.set_value("");
       this.customInputs.get(target)?.set_value(current || "");
       const key = this.currentKey();
-      if (key != null && this.recOf(key).choices == null && !this.choicesLoading) this.pullChoices();
+      if (key != null && this.recOf(key).choices == null && !this.machineBusy.choicesLoading(key)) this.pullChoices();
     } else if (this.openTarget === target) {
       this.openTarget = null;
       this.customOpen = null;
@@ -189,14 +187,14 @@ export default class Settings extends View {
     const ctx = this.currentCtx();
     const key = this.currentKey();
     if (ctx == null || key == null) return;
-    this.choicesLoading = true;
+    this.machineBusy.setChoicesLoading(key, true);
     this.acx.spawn(async (cx) => {
       try {
         const choices = await loadModelChoices(exec, ctx);
         const prev = this.recOf(key);
         this.byOn.set(key, { ...prev, choices });
       } finally {
-        this.choicesLoading = false;
+        this.machineBusy.setChoicesLoading(key, false);
         cx.notify();
       }
     });
@@ -210,8 +208,8 @@ export default class Settings extends View {
   writeValue(target, value) {
     const ctx = this.currentCtx();
     const key = this.currentKey();
-    if (ctx == null || key == null || this.saving || this.syncing) return;
-    this.saving = true;
+    if (ctx == null || key == null || this.machineBusy.busy(key)) return;
+    this.machineBusy.setSaving(key, true);
     this.noteByOn.delete(key);
     this.openTarget = null;
     this.customOpen = null;
@@ -237,7 +235,7 @@ export default class Settings extends View {
           this.byOn.set(key, { ...prev, choices: choices.ok || prev.choices == null ? choices : prev.choices });
         }
       } finally {
-        this.saving = false;
+        this.machineBusy.setSaving(key, false);
         cx.notify();
       }
     });
@@ -251,8 +249,8 @@ export default class Settings extends View {
   syncNow() {
     const ctx = this.currentCtx();
     const key = this.currentKey();
-    if (ctx == null || key == null || !this.dirtyByOn.has(key) || this.saving || this.syncing) return;
-    this.syncing = true;
+    if (ctx == null || key == null || !this.dirtyByOn.has(key) || this.machineBusy.busy(key)) return;
+    this.machineBusy.setSyncing(key, true);
     this.noteByOn.delete(key);
     this.acx.notify();
     this.acx.spawn(async (cx) => {
@@ -271,7 +269,7 @@ export default class Settings extends View {
           this.noteByOn.set(key, models.error?.message ?? "Synced, but could not reload settings");
         }
       } finally {
-        this.syncing = false;
+        this.machineBusy.setSyncing(key, false);
         cx.notify();
       }
     });
@@ -291,9 +289,9 @@ export default class Settings extends View {
       search: this.search,
       customInputs: this.customInputs,
       dirty: page != null && this.dirtyByOn.has(page.key),
-      saving: this.saving,
-      syncing: this.syncing,
-      busy: this.saving || this.syncing,
+      saving: page != null && this.machineBusy.saving(page.key),
+      syncing: page != null && this.machineBusy.syncing(page.key),
+      busy: page != null && this.machineBusy.busy(page.key),
       note: page == null ? null : (this.noteByOn.get(page.key) ?? null),
       spinning: refreshSpinning(this.refreshSince, Date.now()),
       onRefresh: () => this.refreshNow(),

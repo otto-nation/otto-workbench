@@ -90,7 +90,7 @@ function renderMachinePage(props) {
   if (page.status === "error") {
     return scrollBody().p(SP.md).gap(SP.md).child(body).child(statusText("fail", page.error));
   }
-  if (!page.groups.length) body.child(placeholder("No sessions in this window"));
+  if (!page.groups.length) body.child(placeholder(props.filterModel?.emptyLabel ?? "No sessions in this window"));
   return scrollBody().p(SP.md).gap(SP.md)
     .child(body)
     .children((page.groups ?? []).map((group) => renderFolder(group, props)))

@@ -104,9 +104,10 @@ function renderTargetRow(target, current, props) {
 }
 
 function renderModelsCard(values, props) {
+  const host = props.page?.title ?? "this machine";
   return card("settings-models", { linked: false }).gap(SP.sm)
     .child(laneTitle("Models"))
-    .child(caption("Machine-wide defaults (~/.config/workbench/config.yml)"))
+    .child(caption(`Defaults on ${host} via otto-workbench (~/.config/workbench/config.yml)`))
     .children(SETTINGS_TARGETS.map((t) => renderTargetRow(t, values[t], props)));
 }
 

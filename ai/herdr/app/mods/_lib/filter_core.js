@@ -175,13 +175,34 @@ export function filterBarModel({
   activeFlagCount = 0,
   emptyLabel = 'Nothing to show',
   matchNoun = 'items',
+  clearFlags = false,
 }) {
   const q = String(query ?? '');
   const queryActive = fold(q).trim() !== '';
-  const clear = tags.length > 0 || queryActive ? clearAction : null;
+  const clear = tags.length > 0 || queryActive || (clearFlags && activeFlagCount > 0) ? clearAction : null;
   const count = tags.length + activeFlagCount + (queryActive ? 1 : 0);
   const resolvedEmpty = queryActive ? `No ${matchNoun} match "${q.trim()}"` : emptyLabel;
   return { facets, tags, clear, count, query: q, queryActive, emptyLabel: resolvedEmpty };
+}
+
+export function hasChipsRow(model) {
+  return (model?.tags?.length ?? 0) > 0 || Boolean(model?.queryActive) || Boolean(model?.clear);
+}
+
+function isFilterMap(stored) {
+  return stored != null && typeof stored === 'object' && !Array.isArray(stored)
+    && Object.values(stored).every((v) => v != null && typeof v === 'object' && !Array.isArray(v));
+}
+
+export function machineFiltersOf(stored, key, defaults) {
+  const base = defaults ?? {};
+  if (!isFilterMap(stored)) return { ...base };
+  return { ...base, ...(stored[key] ?? {}) };
+}
+
+export function withMachineFilters(stored, key, next) {
+  const map = isFilterMap(stored) ? stored : {};
+  return { ...map, [key]: next };
 }
 
 /** Filter popover option rows by a live search query, keeping any selected row visible. */

@@ -9,6 +9,7 @@ import { LOAD_DELAY_MS } from "./_lib/load_state.js";
 import { clearMachine, navStateOf, pageOf, selectMachine } from "./_lib/machine_nav.js";
 import { panelOn } from "./_lib/panel_toggle.js";
 import { COPIED_MS } from "./_lib/pr_link.js";
+import { machineFiltersOf, withMachineFilters } from "./_lib/filter_core.js";
 import { machineTargets } from "./_lib/machines.js";
 import { refreshSpinning } from "./_lib/queue_lanes.js";
 import {
@@ -29,7 +30,6 @@ export default class Sessions extends View {
     this.acx = cx;
     this.byOn = new Map();
     this.sinceByOn = new Map();
-    this.allByOn = new Map();
     this.notes = new Map();
     this.renaming = null;
     this.renameInput = InputState.new({ placeholder: "Session name" });
@@ -52,16 +52,12 @@ export default class Sessions extends View {
     return machineTargets();
   }
 
-  filtersOf() {
-    return { ...defaultFilters(), ...(shared("sessions.filters") ?? {}) };
+  filtersOf(key) {
+    return machineFiltersOf(shared("sessions.filters"), key, defaultFilters());
   }
 
   sinceOf(key) {
     return this.sinceByOn.get(key) ?? SINCE_STEP_DAYS;
-  }
-
-  allOf(key) {
-    return this.allByOn.get(key) ?? false;
   }
 
   refresh(cx) {
@@ -101,7 +97,7 @@ export default class Sessions extends View {
     await eachByMachine(wanted, (t) => t.on, async (t) => {
       const key = machineOf(t.on);
       this.byOn.set(key, await loadSessions(
-        exec, t, { sinceDays: this.sinceOf(key), all: this.allOf(key) },
+        exec, t, { sinceDays: this.sinceOf(key), all: this.filtersOf(key).all },
       ));
     });
   }
@@ -112,18 +108,13 @@ export default class Sessions extends View {
     this.refreshNow();
   }
 
-  toggleAll(key) {
-    this.allByOn.set(key, !this.allOf(key));
-    this.refreshNow();
-  }
-
   applyFilter(action) {
-    if (action === "all") {
-      this.toggleAll(navState().machine ?? "");
-      return;
-    }
-    setShared("sessions.filters", filterAction(this.filtersOf(), action));
-    this.acx.notify();
+    const key = navState().machine ?? "";
+    const prev = this.filtersOf(key);
+    const next = filterAction(prev, action);
+    setShared("sessions.filters", withMachineFilters(shared("sessions.filters"), key, next));
+    if (next.all !== prev.all) this.refreshNow();
+    else this.acx.notify();
   }
 
   openMachine(key) {
@@ -202,27 +193,28 @@ export default class Sessions extends View {
     this.act(row, (cx) => openPiSession(this.deps(cx), row, { name }));
   }
 
-  machines(nowMs) {
-    const query = this.filtersOf().query;
+  machines(nowMs, queryFor) {
     return this.targets().map((t) => {
       const key = machineOf(t.on);
+      const f = this.filtersOf(key);
+      const query = queryFor ? queryFor(key) : f.query;
       return machineSessions({
         key, on: t.on, title: t.on ?? "This computer", result: this.byOn.get(key),
-        since: this.sinceOf(key), all: this.allOf(key), query,
+        since: this.sinceOf(key), all: f.all, query,
       }, nowMs);
     });
   }
 
   render(_cx) {
     const nowMs = Date.now();
+    const cards = homeCards(this.machines(nowMs, () => ""));
     const machines = this.machines(nowMs);
     const page = pageOf(navState(), machines);
-    const cards = homeCards(machines);
     const groups = page?.groups ?? [];
     const allKeys = groups.map((g) => g.key);
     const open = ensureOpenState(shared("sessions.open"), allKeys);
     if (open != null && shared("sessions.open") == null) setShared("sessions.open", open);
-    const filters = this.filtersOf();
+    const filters = this.filtersOf(page?.key ?? navState().machine ?? "");
     this.filterBar.setQuery(filters.query);
     return renderSessions({
       cards,
@@ -233,7 +225,7 @@ export default class Sessions extends View {
       noteOf: (key) => this.notes.get(key) ?? null,
       isOpen: (key) => isFolderOpen(open ?? shared("sessions.open"), key, groups.length),
       filterBar: this.filterBar,
-      filterModel: barModel(filters, { all: page?.all ?? false }),
+      filterModel: barModel(filters),
       onFilter: (action) => this.applyFilter(action),
       onSelectMachine: (key) => this.openMachine(key),
       onBack: () => this.back(),

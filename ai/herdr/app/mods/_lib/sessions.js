@@ -133,20 +133,21 @@ export function machineSessions({ key, on, title, result, since, all = false, qu
 }
 
 export function defaultFilters() {
-  return { query: '' };
+  return { query: '', all: false };
 }
 
 export function filterAction(filters, action) {
   const cur = { ...defaultFilters(), ...(filters ?? {}) };
   const name = String(action ?? '');
+  if (name === 'all') return { ...cur, all: !cur.all };
   if (name.startsWith('query:')) return { ...cur, query: name.slice(6) };
   if (name === 'clear:sessions') return defaultFilters();
   return cur;
 }
 
-export function barModel(filters, { all = false } = {}) {
+export function barModel(filters) {
   const f = { ...defaultFilters(), ...(filters ?? {}) };
-  const rows = [{ key: 'all', label: 'Automated', on: Boolean(all), action: 'all' }];
+  const rows = [{ key: 'all', label: 'Automated', on: Boolean(f.all), action: 'all' }];
   return filterBarModel({
     facets: [showFacet(rows)],
     tags: [],
@@ -155,6 +156,7 @@ export function barModel(filters, { all = false } = {}) {
     activeFlagCount: rows.filter((r) => r.on).length,
     emptyLabel: 'No sessions in this window',
     matchNoun: 'sessions',
+    clearFlags: true,
   });
 }
 

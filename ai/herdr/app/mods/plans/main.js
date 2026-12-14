@@ -9,6 +9,7 @@ import { LOAD_DELAY_MS } from "./_lib/load_state.js";
 import { clearMachine, navStateOf, pageOf, selectMachine } from "./_lib/machine_nav.js";
 import { machineTargets } from "./_lib/machines.js";
 import { panelOn } from "./_lib/panel_toggle.js";
+import { machineFiltersOf, withMachineFilters } from "./_lib/filter_core.js";
 import {
   barModel, defaultFilters, docNote, filterAction, homeCards, loadPlans, machinePlans, sessionNote,
 } from "./_lib/plans.js";
@@ -48,8 +49,8 @@ export default class Plans extends View {
     return machineTargets();
   }
 
-  filtersOf() {
-    return { ...defaultFilters(), ...(shared("plans.filters") ?? {}) };
+  filtersOf(key) {
+    return machineFiltersOf(shared("plans.filters"), key, defaultFilters());
   }
 
   refresh(cx) {
@@ -98,7 +99,9 @@ export default class Plans extends View {
   }
 
   applyFilter(action) {
-    setShared("plans.filters", filterAction(this.filtersOf(), action));
+    const key = navState().machine ?? "";
+    const next = filterAction(this.filtersOf(key), action);
+    setShared("plans.filters", withMachineFilters(shared("plans.filters"), key, next));
     this.acx.notify();
   }
 
@@ -144,10 +147,10 @@ export default class Plans extends View {
     this.act(row, (cx) => openDoc(this.deps(cx), path, row.on), docNote);
   }
 
-  machines(nowMs) {
-    const filters = this.filtersOf();
+  machines(nowMs, filtersFor) {
     return this.targets().map((t) => {
       const key = machineOf(t.on);
+      const filters = filtersFor ? filtersFor(key) : this.filtersOf(key);
       return machinePlans({
         key, on: t.on, title: t.on ?? "This computer", result: this.byOn.get(key), filters,
       }, nowMs);
@@ -156,14 +159,14 @@ export default class Plans extends View {
 
   render(_cx) {
     const nowMs = Date.now();
+    const cards = homeCards(this.machines(nowMs, () => defaultFilters()));
     const machines = this.machines(nowMs);
     const page = pageOf(navState(), machines);
-    const cards = homeCards(machines);
     const groups = page?.groups ?? [];
     const allKeys = groups.map((g) => g.key);
     const open = ensureOpenState(shared("plans.open"), allKeys);
     if (open != null && shared("plans.open") == null) setShared("plans.open", open);
-    const filters = this.filtersOf();
+    const filters = this.filtersOf(page?.key ?? navState().machine ?? "");
     this.filterBar.setQuery(filters.query);
     return renderPlans({
       cards,

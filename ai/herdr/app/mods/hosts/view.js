@@ -21,7 +21,7 @@ function renderProcesses(page, props) {
   const el = card("hosts-processes", { linked: false }).gap(SP.xs)
     .child(laneTitle("Processes"));
   const rows = page.processes ?? [];
-  if (!rows.length) return el.child(placeholder("No process data"));
+  if (!rows.length) return el.child(placeholder(props.filterModel?.emptyLabel ?? "No process data"));
   return el.children(rows.map((row) =>
     v_flex().id(`hosts-proc-${hostKey}-${row.key}`).px(SP.sm).py(SP.xs)
       .child(h_flex().gap(SP.sm).items_center().min_w(0)

@@ -5,7 +5,7 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Popover, InputState } from "gpui-base";
 import { theme } from "herdr";
-import { searchOptions } from "../_lib/filter_core.js";
+import { hasChipsRow, searchOptions } from "../_lib/filter_core.js";
 import { SP, RADIUS, CONTROL } from "../_lib/tokens.js";
 import {
   button, iconButton, textInput, checkRow, popoverSurface, menuButton, pinned,
@@ -46,7 +46,7 @@ export class FilterBar {
     const t = theme();
     this._onAction = onAction;
     const tags = model.tags ?? [];
-    const showChips = tags.length > 0 || Boolean(model.queryActive);
+    const showChips = hasChipsRow(model);
     const clearId = this.id === "prs" ? "filters-clear" : `${this.id}-filters-clear`;
     const bar = v_flex().id(`${this.id}-filters`).flex_none().gap(SP.sm).px(SP.lg).py(SP.sm).bg(t.background)
       .child(h_flex().flex_none().flex_wrap().items_center().gap(SP.sm)
@@ -55,7 +55,7 @@ export class FilterBar {
         .when(trailing != null, (e) => e.child(trailing)))
       .when(showChips, (el) => el.child(
         h_flex().flex_none().flex_wrap().items_center().gap(SP.sm)
-          .child(this.tagsRow(tags, onAction))
+          .when(tags.length > 0, (row) => row.child(this.tagsRow(tags, onAction)))
           .when(Boolean(model.clear), (row) => row.child(
             button(clearId, "Clear", () => {
               this.mainSearch.set_value("");

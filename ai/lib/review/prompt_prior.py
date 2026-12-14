@@ -11,6 +11,10 @@ a whole, and the group holding that file is the one that can carry it forward
 or settle it. Left in no group's slice it was unaccounted on every incremental
 run, and synthesis was asked to settle it each time.
 
+The prior round's questions follow it with the author's replies, matched to the
+thread by stable ID, so an answered question is not asked again. A question
+posted in the body has no thread and is listed without a reply.
+
 `_LEDGER_FIELDS_INSTRUCTION` is the one place the ledger's shape is written
 down for an agent; both sections here interpolate it rather than restating it,
 and the strict reader is what checks it afterwards.

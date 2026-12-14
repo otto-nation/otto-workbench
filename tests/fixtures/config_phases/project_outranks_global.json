@@ -658,6 +658,29 @@
         "via": null
       },
       "error": null
+    },
+    "explain": {
+      "domain": "explain",
+      "tier": "standard",
+      "model": {
+        "provider": "openai",
+        "id": "gpt-6",
+        "level": null
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.standard",
+        "scope": "project",
+        "via": null
+      },
+      "thinking": null,
+      "thinking_source": {
+        "layer": "unset",
+        "key": null,
+        "scope": null,
+        "via": null
+      },
+      "error": null
     }
   }
 }

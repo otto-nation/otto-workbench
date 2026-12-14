@@ -1,11 +1,12 @@
 // The PR detail: header, review cards (History/Files toggles), a reading screen, and one file's diff.
 // Phase 2 adds the action bar and output panel through `slots`; Phase 4 the Batch tab.
 import { badge, copyable, h, setChildren, status, tag, trustedMarkdown } from './dom.js';
-import { emptyHistoryText, historyRows, listRows } from '../../app/mods/_lib/history.js';
+import { emptyHistoryText, historyRows, listRows, relativeTime } from '../../app/mods/_lib/history.js';
 import { MAX_LINES, summarize } from '../../app/mods/_lib/diff.js';
 import { prPresentation, statsText } from '../../app/mods/_lib/pr_status.js';
 import { fileMarkKind } from '../../app/mods/_lib/status.js';
 import { copyFields, shortSha } from '../../app/mods/_lib/pr_link.js';
+import { explainButtonState, explainViewState, renderExplainMarkdown } from '../../app/mods/_lib/pr_explain.js';
 import { renderMarkdown } from '../lib/markdown.js';
 import { prUrl, sortedFiles } from '../lib/view.js';
 
@@ -48,6 +49,45 @@ function historyCards(rows, { onToggleRun }) {
       h('div', { class: 'top' }, status(r.post.status, r.post.label), r.healthStatus ? status(r.healthStatus, r.health) : null,
         r.costText ? h('span', { class: 'meta-text' }, r.costText) : null),
       r.modelsText ? h('div', { class: 'meta-text' }, r.modelsText) : null));
+}
+
+function descriptionPane(desc, { onRefreshDescription }) {
+  const loading = desc == null || desc.loading;
+  const content = loading ? h('div', { class: 'none' }, 'Loading description…')
+    : desc.ok === false ? status('fail', desc.error?.message ?? 'Could not load PR description', { role: 'body' })
+    : !desc.body.trim() ? h('div', { class: 'none' }, 'No description provided.')
+    : trustedMarkdown(h('div', { class: 'inset body' }), renderMarkdown(desc.body));
+  return [
+    h('div', { class: 'row' }, h('button', { class: 'btn', type: 'button', disabled: loading, onclick: onRefreshDescription }, 'Refresh')),
+    content,
+  ];
+}
+
+function explainPane(pr, exp, state, { onGenerateExplain }) {
+  const loading = exp == null || exp.loading;
+  const running = Boolean(exp?.running);
+  const doc = exp?.doc ?? null;
+  const view = explainViewState({ doc, headSha: pr.headSha ?? '' });
+  const btn = explainButtonState({
+    features: pr.features ?? [], repoDir: pr.hasCheckout ? 'checkout' : null, running, hasDoc: Boolean(doc),
+  });
+  const metaParts = doc ? [
+    doc.model || null,
+    doc.head_sha ? shortSha(doc.head_sha) : null,
+    doc.generated_at ? relativeTime(doc.generated_at, state.now) : null,
+  ].filter(Boolean) : [];
+  return [
+    h('div', { class: 'row' },
+      h('button', { class: 'btn', type: 'button', disabled: loading || !btn.enabled, title: btn.reason ?? null, onclick: onGenerateExplain }, btn.label),
+      running ? status('running', 'Generating…', { role: 'body' }) : null,
+      !running && exp?.error ? status('fail', exp.error, { role: 'body' }) : null,
+      view.kind === 'stale' && view.staleNote ? status('warn', view.staleNote, { role: 'body' }) : null),
+    loading && !doc ? h('div', { class: 'none' }, 'Loading explanation…')
+      : !doc && !running ? h('div', { class: 'none' }, 'No explanation yet — click Generate to summarize before/after changes.')
+      : null,
+    doc ? trustedMarkdown(h('div', { class: 'inset body' }), renderMarkdown(renderExplainMarkdown(doc))) : null,
+    metaParts.length ? h('div', { class: 'meta-text' }, metaParts.join(' · ')) : null,
+  ];
 }
 
 function reviewPane(pr, state, handlers) {
@@ -98,9 +138,13 @@ export function renderDetail(el, pr, state, handlers) {
   const tab = state.tab === 'batch' && !batchTab ? 'review' : state.tab;
   const filesOn = tab === 'files';
   const batchOn = tab === 'batch';
-  const reading = !filesOn && !batchOn && Boolean(state.openKey);
+  const descOn = tab === 'description';
+  const explainOn = tab === 'explain';
+  const reading = !filesOn && !descOn && !explainOn && !batchOn && Boolean(state.openKey);
   const body = filesOn
     ? (state.openFile ? diffView(state.openFile, state.diff, handlers) : fileList(state.files, handlers))
+    : descOn ? descriptionPane(state.description, handlers)
+    : explainOn ? explainPane(pr, state.explain, state, handlers)
     : batchOn ? batchTab
       : reviewPane(pr, state, handlers);
   setChildren(el,
@@ -108,8 +152,10 @@ export function renderDetail(el, pr, state, handlers) {
     state.slots?.actionBar ?? null,
     state.slots?.output ?? null,
     reading ? null : h('div', { class: 'tabs' },
-      h('button', { class: `btn${state.historyOpen && !filesOn && !batchOn ? ' on' : ''}`, type: 'button', onclick: () => handlers.onToggleHistory() }, 'History'),
+      h('button', { class: `btn${state.historyOpen && !filesOn && !descOn && !explainOn && !batchOn ? ' on' : ''}`, type: 'button', onclick: () => handlers.onToggleHistory() }, 'History'),
       h('button', { class: `btn${filesOn ? ' on' : ''}`, type: 'button', onclick: () => handlers.onTab(filesOn ? 'review' : 'files') }, 'Files'),
+      h('button', { class: `btn${descOn ? ' on' : ''}`, type: 'button', onclick: () => handlers.onTab(descOn ? 'review' : 'description') }, 'Description'),
+      h('button', { class: `btn${explainOn ? ' on' : ''}`, type: 'button', onclick: () => handlers.onTab(explainOn ? 'review' : 'explain') }, 'Explain'),
       batchTab ? h('button', { class: `btn${batchOn ? ' on' : ''}`, type: 'button', onclick: () => handlers.onTab(batchOn ? 'review' : 'batch') }, 'Batch') : null),
     h('div', { class: 'scroll', dataset: { scroll: 'detail' } }, body),
   );

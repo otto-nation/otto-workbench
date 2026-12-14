@@ -2,7 +2,8 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, TextView } from "gpui-base";
 import { theme } from "herdr";
 import { STARTS_REVIEW } from "./_lib/actions.js";
-import { emptyHistoryText, historyRows, listRows, runKey } from "./_lib/history.js";
+import { emptyHistoryText, historyRows, listRows, runKey, relativeTime } from "./_lib/history.js";
+import { explainButtonState, explainViewState, renderExplainMarkdown } from "./_lib/pr_explain.js";
 import { outputModel } from "./_lib/run_output.js";
 import { SP, LAYOUT } from "./_lib/tokens.js";
 import { prPresentation } from "./_lib/pr_status.js";
@@ -184,27 +185,77 @@ function runCard(r, { onSelect }) {
     .when(Boolean(r.modelsText), (e) => e.child(caption(r.modelsText)));
 }
 
+
+function paneSlug(key) {
+  return String(key ?? "").replaceAll("\0", "-");
+}
+
+export function renderDescriptionPane(desc, { key, onRefresh }) {
+  const id = paneSlug(key);
+  const loading = desc == null || desc.loading;
+  const body = loading ? placeholder("Loading description…")
+    : desc.ok === false ? errorLine(desc.error?.message ?? "Could not load PR description")
+    : !desc.body.trim() ? placeholder("No description provided.")
+    : scrollInset(`desc-box-${id}`, TextView.markdown(`desc-md-${id}`, desc.body).selectable());
+  return scrollBody().id("prs-description").px(SP.lg).pb(SP.lg).pt(SP.sm).gap(SP.sm)
+    .child(h_flex().gap(SP.sm).items_center()
+      .child(button("desc-refresh", "Refresh", onRefresh, { disabled: loading })))
+    .child(body);
+}
+
+export function renderExplainPane(exp, { key, headSha, features, repoDir, nowMs, onGenerate }) {
+  const id = paneSlug(key);
+  const loading = exp == null || exp.loading;
+  const running = Boolean(exp?.running);
+  const doc = exp?.doc ?? null;
+  const view = explainViewState({ doc, headSha });
+  const btn = explainButtonState({ features, repoDir, running, hasDoc: Boolean(doc) });
+  const metaParts = doc ? [
+    doc.model || null,
+    doc.head_sha ? shortSha(doc.head_sha) : null,
+    doc.generated_at ? relativeTime(doc.generated_at, nowMs) : null,
+  ].filter(Boolean) : [];
+  return scrollBody().id("prs-explain").px(SP.lg).pb(SP.lg).pt(SP.sm).gap(SP.sm)
+    .child(h_flex().gap(SP.sm).flex_wrap().items_center()
+      .child(button("explain-generate", btn.label, onGenerate, { disabled: loading || !btn.enabled, reason: btn.reason }))
+      .when(running, (e) => e.child(h_flex().gap(SP.xs).items_center()
+        .child(spinGlyph("mods/prs/refresh.svg")).child(caption("Generating…"))))
+      .when(!running && Boolean(exp?.error), (e) => e.child(caption(exp.error, dangerColor())))
+      .when(view.kind === "stale" && Boolean(view.staleNote), (e) => e.child(caption(view.staleNote, warnColor()))))
+    .when(loading && !doc, (e) => e.child(placeholder("Loading explanation…")))
+    .when(!loading && !doc && !running, (e) => e.child(placeholder("No explanation yet — click Generate to summarize before/after changes.")))
+    .when(Boolean(doc), (e) => e
+      .child(scrollInset(`explain-box-${id}`, TextView.markdown(`explain-md-${id}`, renderExplainMarkdown(doc)).selectable()))
+      .when(metaParts.length > 0, (x) => x.child(caption(metaParts.join(" · ")))));
+}
+
 export function renderDetail(d, {
   onClose, onHub, onOpenUrl, onReview, reviewState, nowMs, openKey, bodyFor, onSelect, onBack, actionBar, outputPanel,
-  tab, onTab, historyOpen, onToggleHistory, filesBody, batchBody, targetSession, copied, onCopy,
+  tab, onTab, historyOpen, onToggleHistory, filesBody, batchBody, descriptionBody, explainBody, targetSession, copied, onCopy,
   headerTrailing = null, showTrail = false,
 }) {
   const rows = historyRows(d.runs ?? [], nowMs);
   const filesOn = tab === "files";
   const batchOn = tab === "batch";
-  const reading = !filesOn && !batchOn && Boolean(openKey) && rows.length > 0;
+  const descOn = tab === "description";
+  const explainOn = tab === "explain";
+  const reading = !filesOn && !batchOn && !descOn && !explainOn && Boolean(openKey) && rows.length > 0;
   return pane("prs-detail")
     .child(renderDetailHeader(d, { onClose, onHub, onOpenUrl, onReview, reviewState, targetSession, copied, onCopy, headerTrailing, showTrail }))
     .child(actionBar)
     .when(Boolean(outputPanel), (e) => e.child(outputPanel))
     .when(!reading, (e) => e.child(pinned(h_flex().px(SP.lg).py(SP.md).gap(SP.sm)
-      .child(button("detail-history", "History", () => onToggleHistory(), { selected: historyOpen && !filesOn && !batchOn }))
+      .child(button("detail-history", "History", () => onToggleHistory(), { selected: historyOpen && !filesOn && !batchOn && !descOn && !explainOn }))
       .child(button("detail-files", "Files", () => onTab(filesOn ? "review" : "files"), { selected: filesOn }))
+      .child(button("detail-description", "Description", () => onTab(descOn ? "review" : "description"), { selected: descOn }))
+      .child(button("detail-explain", "Explain", () => onTab(explainOn ? "review" : "explain"), { selected: explainOn }))
       .when(batchBody != null, (x) => x.child(
         button("detail-batch", "Batch", () => onTab(batchOn ? "review" : "batch"), { selected: batchOn }))))))
     .when(filesOn, (e) => e.child(filesBody))
     .when(batchOn, (e) => e.child(batchBody))
-    .when(!filesOn && !batchOn, (e) => e.child(scrollBody().px(SP.lg).pb(SP.lg)
+    .when(descOn, (e) => e.child(descriptionBody))
+    .when(explainOn, (e) => e.child(explainBody))
+    .when(!filesOn && !batchOn && !descOn && !explainOn, (e) => e.child(scrollBody().px(SP.lg).pb(SP.lg)
       .pt(SP.sm).gap(SP.sm)
       .when(!rows.length, (x) => x.child(placeholder(emptyHistoryText(d.myReviewState))))
       .when(reading, (x) => x

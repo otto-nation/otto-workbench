@@ -52,6 +52,7 @@ export function createApp({
   config, board, hub, files, readTextFile, statics, pages, version,
   budget = createGuessBudget(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)),
   onSubscribe = (_view) => {}, routes = [], actions = null,
+  description = null, explain = null,
 }) {
   const unauthorized = (request) => {
     const wantsHtml = request.method === 'GET' && (request.headers.get('accept') ?? '').includes('text/html');
@@ -162,6 +163,19 @@ export function createApp({
         return json({ ok: true }, 202);
       }
       if (pathname === '/api/action') return startAction(request);
+      if (pathname === '/api/explain') {
+        if (!explain) return json({ error: 'not_found' }, 404);
+        const body = await readBody(request);
+        if (!body.ok) return json({ error: 'too_large' }, 413);
+        let doc;
+        try { doc = JSON.parse(body.text); } catch { return json({ error: 'bad_request' }, 400); }
+        const ref = prRef(new URLSearchParams({ repo: String(doc?.repo ?? ''), number: String(doc?.number ?? '') }));
+        if (!ref) return json({ error: 'bad_request' }, 400);
+        const pr = board.findPr(ref.repo, ref.number);
+        if (!pr) return json({ error: 'not_found' }, 404);
+        const res = await explain.start(pr);
+        return json(res.body, res.status);
+      }
     }
     if (method === 'GET') {
       // Spec § 5.5/§ 7 name only /healthz, /login, /login.css, POST /login as public.
@@ -183,6 +197,15 @@ export function createApp({
           const r = await files.patch(pr, url.searchParams.get('path') ?? '');
           return json(r, r.notFound ? 404 : 200);
         });
+      }
+      if (pathname === '/api/description') {
+        if (!description) return json({ error: 'not_found' }, 404);
+        const force = url.searchParams.get('refresh') === '1';
+        return withPr(url, async (pr) => json(await description.description(pr, { force })));
+      }
+      if (pathname === '/api/explain') {
+        if (!explain) return json({ error: 'not_found' }, 404);
+        return withPr(url, async (pr) => json(await explain.read(pr)));
       }
     }
     const route = routes.find((r) => r.method === method && r.path === pathname);

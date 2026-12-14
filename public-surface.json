@@ -54,6 +54,7 @@
     "config:agent.phases=create",
     "config:agent.phases=describe",
     "config:agent.phases=disprove",
+    "config:agent.phases=explain",
     "config:agent.phases=fix",
     "config:agent.phases=fix_escalate",
     "config:agent.phases=fix_implement",

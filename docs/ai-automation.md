@@ -1443,7 +1443,7 @@ The PR board document (JSON). Requires the global --schema-version (the versions
 - `pr --schema-version 1 board --checkout ~/git/o/r/main --phase listing` — print the listing document
 - `pr --schema-version 1 board --checkout ~/git/o/r/main --phase status --prs 12,15` — status for named PRs
 
-> Writes nothing remotely. --schema-version is a global flag. complete is false for status --prs and owed (clients merge by (repo, number)). Clients hide a row whose effective team lane is landed. The full document carries features (this build's pr capabilities a board consumer drives; currently review-publish, batch-session, target-session, queue-lanes, cache-age, focus-expand, full-review and focus-out).
+> Writes nothing remotely. --schema-version is a global flag. complete is false for status --prs and owed (clients merge by (repo, number)). Clients hide a row whose effective team lane is landed. The full document carries features (this build's pr capabilities a board consumer drives; currently review-publish, batch-session, target-session, queue-lanes, cache-age, focus-expand, full-review, focus-out and pr-explain).
 
 #### pr models contract
 
@@ -1490,6 +1490,29 @@ Expand a terse review focus into a thorough prompt (JSON). Requires --json and o
 **JSON on stdout:** schema 1: focus, model
 
 > Writes nothing remotely. --repo-dir and --pr are global flags. stdout is {schema, focus, model}; with --out that document goes to FILE (a sibling temp file, then an atomic replace) and stdout stays empty. Fail-closed: unusable model output is an error, not the raw text, and a failed run writes nothing to FILE.
+
+#### pr explain contract
+
+Explain a pull request's before/after behavior in plain English (JSON). Requires --json and a PR target (--pr); --out FILE writes the document to FILE atomically instead of stdout. --repo-dir and --pr are global flags.
+
+**Writes remotely:** nothing.
+
+**Exit codes**
+
+| Code | Meaning | Next |
+|---|---|---|
+| `0` | the explanation printed, or written to --out |  |
+| `1` | GitHub metadata could not be read, explanation failed, or --out could not be written (prior --out contents are preserved) |  |
+| `2` | no --json, no PR target, or a blank --out path |  |
+
+**Examples**
+
+- `pr --pr 42 explain --json` — print a plain-English before/after summary for PR 42
+- `pr --repo-dir /path/to/wt --pr 42 explain --json --out /tmp/explain.json` — write the summary atomically to /tmp/explain.json
+
+**JSON on stdout:** schema 1: repo, number, head_sha, model, generated_at, tldr, before, after
+
+> Writes nothing remotely and holds no repo lock. --repo-dir and --pr are global flags. Fail-closed: unusable model output exits non-zero and leaves --out untouched.
 
 #### pr batch contract
 

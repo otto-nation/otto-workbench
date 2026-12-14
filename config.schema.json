@@ -133,7 +133,8 @@
               "prepush_implement",
               "describe",
               "create",
-              "focus"
+              "focus",
+              "explain"
             ]
           }
         }

@@ -96,6 +96,12 @@ _js() {
   jq -e '.files.tab=="review" and .files.historyOpen and .batch.tab=="review" and .batch.historyOpen and .on.tab=="review" and .on.historyOpen and .off.tab=="review" and (.off.historyOpen|not)' <<<"$output"
 }
 
+@test "toggleHistory from description or explain switches to review with history open" {
+  _js '({description:toggleHistory("description",false),explain:toggleHistory("explain",true)})'
+  [ "$status" -eq 0 ]
+  jq -e '.description.tab=="review" and .description.historyOpen and .explain.tab=="review" and .explain.historyOpen' <<<"$output"
+}
+
 @test "primaryRun is the first (newest) row, or null" {
   _js '({a:primaryRun(historyRows([run({stamp:"old",reviewed_at:"2026-08-18T10:00:00Z"}),run({stamp:"new",reviewed_at:"2026-08-18T13:00:00Z"})],now)).stamp,b:primaryRun([]),c:primaryRun(null),d:primaryRun(undefined)})'
   [ "$status" -eq 0 ]

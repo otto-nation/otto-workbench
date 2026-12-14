@@ -1,9 +1,14 @@
 /**
- * Pure argv builders for gh file-list and patch fetches.
+ * Pure argv builders for gh file-list, patch, and PR-body fetches.
  * Callers run `exec` with the argv; this module imports nothing.
  */
 
 export const FILES_PER_PAGE = 100;
+
+// PR body only; the path is a GET. `-f` would make gh POST.
+export function descriptionArgv(repo, number) {
+  return ['api', `/repos/${repo}/pulls/${number}`, '--jq', '{body: (.body // "")}'];
+}
 
 // The file list without patches: a 1,000-file PR's patches pass herdr's exec output cap, so a
 // file's patch is fetched when it is opened (pagePatchesArgv / patchArgv). filesArgv paginates;

@@ -1457,6 +1457,15 @@ whether a header SHA covers a commit; `review_title` is the `# ...` line
 derived from the same sidecar. `ReviewDocument` answers sections, findings
 and open counts off the record, never by parsing `review.md`.
 
+### review/explain.py
+
+Plain-English Before / After PR explainer for human reviewers.
+
+Owns the ``Phase.EXPLAIN`` prompt, generated-file diff filtering and byte
+capping, marker extraction, and fail-closed JSON validation. Used by
+``pr explain`` (both CLI and herdr/web board tabs). Failures raise
+``ExplainError``; nothing here writes partial output.
+
 ### review/fix_logs.py
 
 Each fix pass's session logs, kept per pass in its review directory.
@@ -10841,6 +10850,12 @@ PR's own base, fetched first. `--post` claims the publishing token before any
 work (not under `--dry-run`, which publishes nothing), falling back to the
 interactive `gh` login; `--closes` is checked ahead of it, so a
 ref nothing can close is refused without a token lookup.
+
+Exit codes, remote writes and examples are `CONTRACT` below.
+
+### cli/pr_explain.py
+
+`pr explain`: plain-English Before / After PR summary as JSON.
 
 Exit codes, remote writes and examples are `CONTRACT` below.
 

@@ -83,3 +83,39 @@ _js() {
   [ "$status" -eq 0 ]
   [ "$output" = '{"keys":[7,8,11],"t11":{"terminal":"t-new","action":null},"has9":false,"busySize":true,"pendingSame":true,"entriesSame":true}' ]
 }
+
+@test "explain terminals are excluded from busyMap and latestFinished, and found by explainTerminalFor" {
+  run node --input-type=module -e "
+    const m = await import('$REPO_ROOT/ai/herdr/app/mods/_lib/busy.js');
+    const entries = m.terminalsOf([
+      { id: 't-exp-live', state: 'live', labels: { 'otto.pr': 'o/n#7', 'otto.action': 'explain' } },
+      { id: 't-exp-done', state: 'finished', exit_code: 0, finished_ms: 999, labels: { 'otto.pr': 'o/n#9', 'otto.action': 'explain' } },
+      { id: 't-rev-done', state: 'finished', exit_code: 0, finished_ms: 100, labels: { 'otto.pr': 'o/n#9', 'otto.action': 'review' } },
+    ]);
+    process.stdout.write(JSON.stringify({
+      busy: [...m.busyMap(entries, 'o/n').keys()],
+      latest: m.latestFinished(entries, 'o/n', 9)?.terminal ?? null,
+      explain: m.explainTerminalFor(entries, 'o/n', 7),
+    }));
+  "
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"busy":[],"latest":"t-rev-done","explain":"t-exp-live"}' ]
+}
+
+@test "explainTerminalFor filters by machine when on is passed" {
+  run node --input-type=module -e "
+    const m = await import('$REPO_ROOT/ai/herdr/app/mods/_lib/busy.js');
+    const entries = m.terminalsOf([
+      { id: 't-local', state: 'live', labels: { 'otto.pr': 'o/n#7', 'otto.action': 'explain' } },
+      { id: 'homelab/t-rem', state: 'live', labels: { 'otto.pr': 'o/n#7', 'otto.action': 'explain' } },
+    ]);
+    process.stdout.write(JSON.stringify({
+      any: m.explainTerminalFor(entries, 'o/n', 7),
+      local: m.explainTerminalFor(entries, 'o/n', 7, null),
+      rem: m.explainTerminalFor(entries, 'o/n', 7, 'homelab'),
+      miss: m.explainTerminalFor(entries, 'o/n', 7, 'other'),
+    }));
+  "
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"any":"t-local","local":"t-local","rem":"homelab/t-rem","miss":null}' ]
+}

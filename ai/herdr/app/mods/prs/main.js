@@ -4,18 +4,22 @@ import { InputState } from "gpui-base";
 import { exec, readTextFile, run, notify, spaces, props } from "herdr";
 import Board from "./board_view.js";
 import { isEscCatcher } from "./_lib/fullscreen.js";
-import { renderDetail, renderActionBar, renderOutput, detailOf } from "./detail.js";
+import { renderDetail, renderActionBar, renderOutput, detailOf, renderDescriptionPane, renderExplainPane } from "./detail.js";
 import { renderBatchTab } from "./workflows_view.js";
 import { renderFileList, renderDiff } from "./files_view.js";
 import { MONO, LAYOUT } from "./_lib/tokens.js";
 import { actionBarWarn, actionsFor, prArgv, STARTS_REVIEW } from "./_lib/actions.js";
 import {
-  expandButtonState, expandErrorMessage, focusArgv, focusOutPath, lastOutputLine,
+  expandButtonState, expandErrorMessage, focusArgv, focusOutPath,
   initialFocusState, onFocusInputChange, parseExpandResult, resolveLaunchFocus,
 } from "./_lib/focus_expand.js";
+import {
+  explainArgv, explainCachePath, parseExplainResult, explainButtonState,
+  explainErrorMessage, lastOutputLine,
+} from "./_lib/pr_explain.js";
 import { overlayAfter, overlayActionForExit } from "./_lib/board_overlay.js";
 import { fixesFor } from "./_lib/pr_fixes.js";
-import { readReview, loadFilesIncremental, loadPatch, toolCall } from "./_lib/board_data.js";
+import { readReview, loadFilesIncremental, loadPatch, toolCall, loadDescription } from "./_lib/board_data.js";
 import { patchRows, summarize } from "./_lib/diff.js";
 import { COPIED_MS } from "./_lib/pr_link.js";
 import { switchArgv, parseSwitch, openForReviewState, spaceFor } from "./_lib/worktree.js";
@@ -23,9 +27,11 @@ import { hcRunArgv, parseRunReply, outcomeText, terminalCommand } from "./_lib/l
 import { REVIEW_PHASES, RUNS_MODELS, withPhaseModels } from "./_lib/model_overrides.js";
 import { ModelPicker, fetchChoices } from "./model_picker.js";
 import { actionLabel, writesGitHub } from "./_lib/batch.js";
-import { getArgv, terminalsOf } from "./_lib/busy.js";
+import { explainTerminalFor, lsArgv, getArgv, terminalsOf } from "./_lib/busy.js";
 import { statsText } from "./_lib/pr_status.js";
 import { runKey, readingKeyOf, historyRows, toggleHistory, ownRun, runMachine } from "./_lib/history.js";
+
+const MAX_WATCH_MISSES = 5;
 
 function overlayPr(d) {
   return { repoSlug: d.repoSlug ?? d.repo, number: d.number };
@@ -58,6 +64,8 @@ export default class PrsBoard extends Board {
     this.actionOf = new Map();
     this.tailOpen = new Set();
     this.reviews = new Map();
+    this.descriptions = new Map();
+    this.explains = new Map();
     this.tab = "review";
     this.historyOpen = false;
     this.filesByPr = new Map();
@@ -427,7 +435,7 @@ export default class PrsBoard extends Board {
   // this window is open. The chain is tied to the terminal it was started for.
   // `onEnd(entry, cx)` replaces `finish` for a terminal that is not a PR action (the Focus
   // expansion): it ends the same way, but never reads the board.
-  watch(cx, id, pr, { onEnd = null } = {}) {
+  watch(cx, id, pr, { onEnd = null, misses = 0 } = {}) {
     cx.timer.after(3000, async (cx) => {
       if (!this.watching.has(id)) return;
       let entry = null;
@@ -436,10 +444,15 @@ export default class PrsBoard extends Board {
         entry = terminalsOf(ran.code === 0 ? [JSON.parse(ran.stdout)] : null)[0] ?? null;
       } catch { entry = null; }
       if (this.output?.terminal === id) this.readOutput(id);
-      if (entry?.state === "live") {
+      if (entry == null) {
+        if (misses + 1 < MAX_WATCH_MISSES) {
+          this.watch(cx, id, pr, { onEnd, misses: misses + 1 });
+          return;
+        }
+      } else if (entry.state === "live") {
         // A cache re-read, no GitHub call: the lane follows the run's queued → running step.
         if (!onEnd) this.refresh(cx, { listingOnly: true });
-        this.watch(cx, id, pr, { onEnd });
+        this.watch(cx, id, pr, { onEnd, misses: 0 });
         return;
       }
       if (onEnd) return onEnd(entry, cx);
@@ -465,6 +478,186 @@ export default class PrsBoard extends Board {
     notify({ title: outcome.title, body: `#${d.number} ${d.title ?? ""}`, level: outcome.level });
     // The card, its runs and the head-moved flag come from the board's own refresh.
     this.refresh(cx, { listingOnly: true });
+    cx.notify();
+  }
+
+  prCacheKey(d) {
+    return `${d.on ?? ""}\0${d.repo}#${d.number}`;
+  }
+
+  ensureDescription(d, { force = false, notify = true } = {}) {
+    if (!d) return;
+    const key = this.prCacheKey(d);
+    const hit = this.descriptions.get(key);
+    if (!force && hit && hit.ok !== false) return;
+    this.descriptions.set(key, { loading: true });
+    if (notify) this.acx.notify();
+    this.acx.spawn(async (cx) => {
+      let result;
+      try {
+        result = await loadDescription(exec, { cwd: d.cwd, on: d.on }, d.repo, d.number);
+      } catch (err) {
+        result = { ok: false, error: { kind: "failed", message: String(err?.message ?? err) } };
+      }
+      this.descriptions.set(key, { ...result, loading: false });
+      cx.notify();
+    });
+  }
+
+  attachExplainWatch(cx, terminal, d, key, out) {
+    if (!terminal || this.watching.has(terminal)) return;
+    this.watching.add(terminal);
+    this.watch(cx, terminal, d, {
+      onEnd: (entry, cx2) => this.settleExplain({ key, out, d, terminal, entry }, cx2),
+    });
+  }
+
+  async probeExplainTerminal(d) {
+    try {
+      const ls = await exec("hc", lsArgv(), {});
+      if (ls.code !== 0) return null;
+      let parsed;
+      try { parsed = JSON.parse(ls.stdout ?? ""); } catch { return null; }
+      const ids = terminalsOf(parsed).map((e) => e.id);
+      const got = await Promise.all(ids.map(async (id) => {
+        const r = await exec("hc", getArgv(id), {});
+        if (r.code !== 0) return null;
+        try { return JSON.parse(r.stdout); } catch { return null; }
+      }));
+      return explainTerminalFor(terminalsOf(got.filter(Boolean)), d.repo, d.number, d.on ?? null);
+    } catch {
+      return null;
+    }
+  }
+
+  ensureExplain(d, { force = false, notify = true } = {}) {
+    if (!d) return;
+    const key = this.prCacheKey(d);
+    const entry = this.explains.get(key);
+    const out = explainCachePath(this.store.reviewsRoot(d.on ?? null), d.repo, d.number);
+    if (entry?.running) {
+      this.acx.spawn((cx) => this.attachExplainWatch(cx, entry.terminal, d, key, out));
+      return;
+    }
+    if (entry?.loading && !force) return;
+    if (!force && entry && !entry.loading && !entry.error && entry.checkedOut === out) return;
+    this.explains.set(key, { ...(entry ?? {}), loading: true, error: null });
+    if (notify) this.acx.notify();
+    this.acx.spawn(async (cx) => {
+      let doc = entry?.doc ?? null;
+      let error = null;
+      if (out) {
+        const read = await readReview(readTextFile, out, d.on, exec, { timer: cx.timer });
+        if (!read.ok) {
+          error = explainErrorMessage(read.error);
+        } else if (read.text != null) {
+          const parsed = parseExplainResult(read.text);
+          if (parsed.ok) doc = parsed.doc;
+          else error = explainErrorMessage(parsed.error);
+        }
+      }
+      const live = await this.probeExplainTerminal(d);
+      const cur = this.explains.get(key);
+      const prevDoc = entry?.doc ?? null;
+      const nextDoc = cur?.doc && cur.doc !== prevDoc ? cur.doc : doc;
+      this.explains.set(key, {
+        loading: false, doc: nextDoc,
+        running: Boolean(cur?.running || live),
+        terminal: cur?.terminal ?? live,
+        error: (cur?.running || live) ? null : error,
+        checkedOut: out,
+      });
+      if (live) this.attachExplainWatch(cx, live, d, key, out);
+      cx.notify();
+    });
+  }
+
+  runExplain(d) {
+    if (!d) return;
+    const key = this.prCacheKey(d);
+    const entry = this.explains.get(key) ?? {};
+    const btn = explainButtonState({
+      features: d.features ?? [], repoDir: d.cwd, running: Boolean(entry.running), hasDoc: Boolean(entry.doc),
+    });
+    const out = explainCachePath(this.store.reviewsRoot(d.on ?? null), d.repo, d.number);
+    if (!btn.enabled) return;
+    if (!out) {
+      this.explains.set(key, {
+        ...entry, running: false,
+        error: "Could not explain PR: this machine's reviews folder is not known yet.",
+      });
+      this.acx.notify();
+      return;
+    }
+    this.explains.set(key, { ...entry, running: true, error: null });
+    this.acx.notify();
+    this.acx.spawn(async (cx) => {
+      let res;
+      try {
+        const argv = hcRunArgv({
+          repo: d.repo, number: d.number, action: "explain", cwd: d.cwd, on: d.on,
+          argv: explainArgv(d.number, d.cwd, out),
+        });
+        res = parseRunReply(await exec("hc", argv, {}));
+      } catch (err) {
+        res = { ok: false, error: { kind: "failed", message: String(err?.message ?? err) } };
+      }
+      const cur = this.explains.get(key) ?? entry;
+      if (!res.ok) {
+        this.explains.set(key, {
+          ...cur, running: false, terminal: null, error: explainErrorMessage(res.error),
+        });
+        cx.notify();
+        return;
+      }
+      this.explains.set(key, { ...cur, running: true, terminal: res.terminal, error: null });
+      this.attachExplainWatch(cx, res.terminal, d, key, out);
+      cx.notify();
+    });
+  }
+
+  async settleExplain({ key, out, d, terminal, entry }, cx) {
+    this.watching.delete(terminal);
+    const prev = this.explains.get(key) ?? {};
+    const exitCode = entry?.exitCode ?? null;
+    if (exitCode !== 0) {
+      let lastLine = "";
+      try {
+        const ran = await exec("hc", ["read", terminal, "--lines", "5"], {});
+        if (ran.code === 0) lastLine = lastOutputLine(ran.stdout);
+      } catch { /* the exit code alone still says it failed */ }
+      this.explains.set(key, {
+        ...prev, running: false, terminal: null,
+        error: explainErrorMessage({ exitCode, lastLine }),
+      });
+      cx.notify();
+      return;
+    }
+    const path = out ?? explainCachePath(this.store.reviewsRoot(d.on ?? null), d.repo, d.number);
+    if (!path) {
+      this.explains.set(key, {
+        ...prev, running: false, terminal: null,
+        error: "Could not explain PR: this machine's reviews folder is not known yet.",
+      });
+      cx.notify();
+      return;
+    }
+    const read = await readReview(readTextFile, path, d.on, exec, { timer: cx.timer });
+    let next;
+    if (!read.ok) {
+      next = { error: explainErrorMessage(read.error), doc: prev.doc ?? null };
+    } else if (read.text == null) {
+      next = {
+        error: explainErrorMessage({ kind: "failed", message: "Explaining PR produced no result." }),
+        doc: prev.doc ?? null,
+      };
+    } else {
+      const parsed = parseExplainResult(read.text);
+      next = parsed.ok
+        ? { doc: parsed.doc, error: null }
+        : { error: explainErrorMessage(parsed.error), doc: prev.doc ?? null };
+    }
+    this.explains.set(key, { ...prev, ...next, running: false, terminal: null, loading: false });
     cx.notify();
   }
 
@@ -590,6 +783,16 @@ export default class PrsBoard extends Board {
       this.acx.spawn(async () => { this.workflows.openItem(key); });
     }
     const mine = this.launcher.involvesPr(pr);
+    const cacheKey = this.prCacheKey(this.detail);
+    if (this.tab === "description" && !this.descriptions.get(cacheKey)) {
+      this.ensureDescription(this.detail, { notify: false });
+    }
+    if (this.tab === "explain") {
+      const exp = this.explains.get(cacheKey);
+      if (!exp || (exp.running && exp.terminal && !this.watching.has(exp.terminal))) {
+        this.ensureExplain(this.detail, { notify: false });
+      }
+    }
     return renderDetail(this.detail, {
       nowMs: Date.now(),
       openKey: this.openKey,
@@ -658,12 +861,26 @@ export default class PrsBoard extends Board {
         this.openFile = null;
         this.diff = null;
         if (tab === "batch" && item) this.workflows.openItem(item.key);
+        if (tab === "description") this.ensureDescription(this.detail);
+        if (tab === "explain") this.ensureExplain(this.detail);
         this.acx.notify();
       },
       filesBody: file && (this.diff || file.loadingPatch)
         ? renderDiff(file, this.diff, { onBack: () => { this.openFile = null; this.diff = null; this.acx.notify(); } })
         : renderFileList(files, { onPick: (path) => this.pickFile(path) }),
       batchBody: item ? (this.tab === "batch" ? renderBatchTab(item, this.workflows.tabState()) : div()) : null,
+      descriptionBody: renderDescriptionPane(this.descriptions.get(cacheKey), {
+        key: cacheKey,
+        onRefresh: () => this.ensureDescription(this.detail, { force: true }),
+      }),
+      explainBody: renderExplainPane(this.explains.get(cacheKey), {
+        key: cacheKey,
+        headSha: this.detail.sha,
+        features: this.detail.features,
+        repoDir: this.detail.cwd,
+        nowMs: Date.now(),
+        onGenerate: () => this.runExplain(this.detail),
+      }),
       reviewState: openForReviewState(this.detail),
       targetSession: this.detail.own ? this.workflows.targetSession(this.detail.on, this.detail) : null,
       onReview: () => this.openForReview(),

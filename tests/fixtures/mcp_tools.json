@@ -553,6 +553,67 @@
       }
     ]
   },
+  "pr_explain": {
+    "_argv_prefix": [
+      "explain"
+    ],
+    "_script": "ai/bin/pr",
+    "description": "pr explain: Explain a PR's before/after behavior in plain English (JSON)\n\nExplain a pull request's before/after behavior in plain English (JSON). Requires --json and a PR target (--pr); --out FILE writes the document to FILE atomically instead of stdout. --repo-dir and --pr are global flags.",
+    "exit_codes": [
+      {
+        "code": 0,
+        "meaning": "the explanation printed, or written to --out",
+        "name": "ok"
+      },
+      {
+        "code": 1,
+        "meaning": "GitHub metadata could not be read, explanation failed, or --out could not be written (prior --out contents are preserved)",
+        "name": "failure"
+      },
+      {
+        "code": 2,
+        "meaning": "no --json, no PR target, or a blank --out path",
+        "name": "usage"
+      }
+    ],
+    "input_schema": {
+      "properties": {
+        "branch": {
+          "description": "Branch name",
+          "type": "string",
+          "x-context": true
+        },
+        "json": {
+          "default": false,
+          "description": "Print the explanation as JSON",
+          "type": "boolean"
+        },
+        "out": {
+          "description": "Write the JSON to FILE atomically instead of printing it",
+          "type": "string"
+        },
+        "pr": {
+          "description": "PR number or URL",
+          "type": "string",
+          "x-context": true
+        },
+        "repo_dir": {
+          "description": "Git worktree directory",
+          "type": "string",
+          "x-context": true
+        }
+      },
+      "required": [
+        "repo_dir"
+      ],
+      "type": "object"
+    },
+    "name": "pr_explain",
+    "ok_exit_codes": [
+      0
+    ],
+    "remote_effects": []
+  },
   "pr_focus": {
     "_argv_prefix": [
       "focus"

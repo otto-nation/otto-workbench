@@ -19,7 +19,8 @@ import { STARTS_REVIEW } from '../../app/mods/_lib/actions.js';
 import { applyOverlay, overlayAfter, reconcileOverlay } from '../../app/mods/_lib/board_overlay.js';
 
 const $ = (s) => document.querySelector(s);
-const freshDetail = () => ({ tab: 'review', openKey: null, historyOpen: false, bodies: new Map(), files: null, openFile: null, diff: null, slots: null, act: freshAct() });
+const MAX_EXPLAIN_POLL_MISSES = 5;
+const freshDetail = () => ({ tab: 'review', openKey: null, historyOpen: false, bodies: new Map(), files: null, openFile: null, diff: null, slots: null, act: freshAct(), description: null, descriptionKey: null, explain: null, explainKey: null, explainSeq: 0, explainPoll: null, explainPollMisses: 0 });
 const S = { ui: loadUi(), snap: null, sel: null, collapsed: new Set(['landed', 'merged']), refreshing: null, loadSince: null, detail: freshDetail(), overlay: {}, fetching: new Set() };
 // Later phases register here: detailSlots (Phase 2/3/4), onBoard, onRun (Phase 2), headExtra, cardItem and
 // boardOverride (Phase 4: the Batch page replaces the Mine board).
@@ -69,11 +70,91 @@ function routeFromHash() {
   const m = /^#\/pr\/([^/]+\/[^/]+)\/(\d+)$/.exec(location.hash);
   const next = m ? `pr-${m[1]}#${m[2]}` : null;
   if (next !== S.sel) {
+    clearTimeout(S.detail.explainPoll);
     S.sel = next;
     S.detail = freshDetail();
   }
   if (S.pendingTab) { S.detail.tab = S.pendingTab; S.pendingTab = null; }
   render();
+}
+
+async function loadDescription(pr, { force = false } = {}) {
+  const key = cardId(pr);
+  if (!force && S.detail.descriptionKey === key && S.detail.description?.ok !== false) return;
+  S.detail.descriptionKey = key;
+  S.detail.description = { loading: true };
+  if (force) render();
+  try {
+    const params = force ? { repo: pr.repoSlug, number: pr.number, refresh: '1' } : { repo: pr.repoSlug, number: pr.number };
+    const res = await getJson(`/api/description?${q(params)}`);
+    if (S.detail.descriptionKey === key) S.detail.description = res;
+  } catch (err) {
+    if (S.detail.descriptionKey === key) S.detail.description = { ok: false, error: { message: err.message } };
+  }
+  render();
+}
+
+function scheduleExplainPoll(pr) {
+  clearTimeout(S.detail.explainPoll);
+  S.detail.explainPoll = setTimeout(() => {
+    const cur = selectedPr();
+    if (cur && cardId(cur) === cardId(pr) && S.detail.explain?.running) loadExplain(cur, { quiet: true });
+  }, 3000);
+}
+
+async function loadExplain(pr, { quiet = false } = {}) {
+  const key = cardId(pr);
+  // Skip an in-flight or finished GET for this PR (quiet polls still refresh). Mutate loading
+  // synchronously when called from render(); do not re-enter render() before the await.
+  if (!quiet && S.detail.explainKey === key && S.detail.explain) return;
+  const seq = ++S.detail.explainSeq;
+  S.detail.explainKey = key;
+  if (!quiet) S.detail.explain = { ...(S.detail.explain ?? {}), loading: true };
+  try {
+    const res = await getJson(`/api/explain?${q({ repo: pr.repoSlug, number: pr.number })}`);
+    if (seq !== S.detail.explainSeq || S.detail.explainKey !== key) return;
+    S.detail.explainPollMisses = 0;
+    S.detail.explain = { loading: false, doc: res.doc ?? null, running: Boolean(res.running), error: res.error ?? null };
+    if (res.running) scheduleExplainPoll(pr);
+  } catch (err) {
+    if (seq !== S.detail.explainSeq || S.detail.explainKey !== key) return;
+    if (quiet) {
+      S.detail.explainPollMisses += 1;
+      if (S.detail.explainPollMisses < MAX_EXPLAIN_POLL_MISSES) {
+        S.detail.explain = { ...(S.detail.explain ?? {}), loading: false, running: true };
+        scheduleExplainPoll(pr);
+      } else {
+        S.detail.explain = { ...(S.detail.explain ?? {}), loading: false, running: false, error: err.message };
+      }
+    } else {
+      S.detail.explain = { ...(S.detail.explain ?? {}), loading: false, running: false, error: err.message };
+    }
+  }
+  render();
+}
+
+async function startExplain(pr) {
+  const key = cardId(pr);
+  const seq = ++S.detail.explainSeq;
+  S.detail.explainKey = key;
+  S.detail.explain = { ...(S.detail.explain ?? {}), loading: false, running: true, error: null };
+  render();
+  try {
+    await postJson('/api/explain', { repo: pr.repoSlug, number: pr.number });
+    if (seq !== S.detail.explainSeq || S.detail.explainKey !== key) return;
+    S.detail.explainPollMisses = 0;
+    scheduleExplainPoll(pr);
+  } catch (err) {
+    if (seq !== S.detail.explainSeq || S.detail.explainKey !== key) return;
+    if (err.status === 409 && err.body?.reason === 'Already generating') {
+      S.detail.explain = { ...(S.detail.explain ?? {}), running: true, error: null };
+      S.detail.explainPollMisses = 0;
+      scheduleExplainPoll(pr);
+    } else {
+      S.detail.explain = { ...(S.detail.explain ?? {}), running: false, error: err.message };
+    }
+    render();
+  }
 }
 
 async function loadFiles(pr) {
@@ -250,10 +331,18 @@ export function render() {
       if (next != null) loadRunBody(pr, next);
     }
     if (pr && S.detail.tab === 'files') loadFiles(pr);
+    if (pr && S.detail.tab === 'description') loadDescription(pr);
+    if (pr && S.detail.tab === 'explain') loadExplain(pr);
     S.detail.slots = pr && hooks.detailSlots ? hooks.detailSlots(pr, S) : null;
     renderDetail($('#detail'), pr, { ...S.detail, now, name: S.snap?.name }, {
       onClose: () => { location.hash = ''; },
-      onTab: (tab) => { S.detail.tab = tab; S.detail.openFile = null; S.detail.diff = null; render(); },
+      onTab: (tab) => {
+        S.detail.tab = tab; S.detail.openFile = null; S.detail.diff = null;
+        if (tab === 'explain' && !S.detail.explain?.running) {
+          S.detail.explainKey = null;
+        }
+        render();
+      },
       onToggleHistory: () => {
         const next = toggleHistory(S.detail.tab, S.detail.historyOpen);
         S.detail.tab = next.tab;
@@ -264,6 +353,8 @@ export function render() {
       onPick: (path) => pickFile(pr, path),
       onBack: () => { S.detail.openFile = null; S.detail.diff = null; render(); },
       onCloseReading: () => { S.detail.openKey = null; render(); },
+      onRefreshDescription: () => loadDescription(pr, { force: true }),
+      onGenerateExplain: () => startExplain(pr),
       itemOf: hooks.cardItem,
     });
   });

@@ -78,9 +78,9 @@ function matchRepo(labels, repo) {
   return parsed;
 }
 
-// withRunning treats every busyMap entry as a live review. Session commands and the Focus
-// expansion share otto.pr but must not flip the PR into "Review running".
-const NOT_REVIEWING = new Set(['batch-fix', 'focus']);
+// withRunning treats every busyMap entry as a live review. Session commands, Focus expansion,
+// and Explain share otto.pr but must not flip the PR into "Review running".
+const NOT_REVIEWING = new Set(['batch-fix', 'focus', 'explain']);
 
 export function busyMap(entries, repo) {
   const out = new Map();
@@ -101,6 +101,7 @@ export function latestFinished(entries, repo, n) {
   for (const e of entries) {
     const parsed = matchRepo(e.labels, repo);
     if (!parsed || parsed.number !== n) continue;
+    if (NOT_REVIEWING.has(actionOf(e.labels))) continue;
     if (e.finishedMs == null) continue;
     if (best == null || e.finishedMs > best.finishedMs) best = e;
   }
@@ -110,6 +111,18 @@ export function latestFinished(entries, repo, n) {
     exitCode: best.exitCode,
     action: actionOf(best.labels),
   };
+}
+
+export function explainTerminalFor(entries, repo, n, on) {
+  for (const e of entries) {
+    if (e.state !== 'live') continue;
+    const parsed = matchRepo(e.labels, repo);
+    if (!parsed || parsed.number !== n) continue;
+    if (actionOf(e.labels) !== 'explain') continue;
+    if (on !== undefined && e.machine !== (on || null)) continue;
+    return e.id;
+  }
+  return null;
 }
 
 export function mergePending(busy, pending, entries) {

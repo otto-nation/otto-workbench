@@ -265,6 +265,11 @@ def cmd_focus(argv: list[str], ctx: pr.context.ResolvedContext, **kw) -> int:
     return cli.dispatch.resolve(COMMANDS["focus"].handler)(argv, ctx, **kw)
 
 
+def cmd_explain(argv: list[str], ctx: pr.context.ResolvedContext, **kw) -> int:
+    """Run `pr explain`'s handler, imported only when explain is dispatched."""
+    return cli.dispatch.resolve(COMMANDS["explain"].handler)(argv, ctx, **kw)
+
+
 # ── CLI ─────────────────────────────────────────────────────────────────────
 
 # Custom handlers for commands that need more than passthrough.
@@ -289,6 +294,7 @@ _CUSTOM = {
     "board":    cmd_board,
     "models":   cmd_models,
     "focus":    cmd_focus,
+    "explain":  cmd_explain,
     "target":   cmd_target,
 }
 

@@ -189,6 +189,13 @@ def _rewritten(text: str, edit: Edit, meta: core.workspace_docs.DocMeta) -> str:
     return "".join(lines)
 
 
+def _same_entry(left: Path, right: Path) -> bool:
+    try:
+        return os.path.samestat(os.lstat(left), os.lstat(right))
+    except OSError:
+        return False
+
+
 def _link_and_unlink(tmp_path: Path, path: Path, dest: Path) -> None:
     os.link(tmp_path, dest)
     tmp_path.unlink()
@@ -197,6 +204,18 @@ def _link_and_unlink(tmp_path: Path, path: Path, dest: Path) -> None:
     except OSError:
         dest.unlink()
         raise
+
+
+def _replace_then_rename(tmp_path: Path, path: Path, dest: Path) -> None:
+    """Write through *path*, then rename it to *dest*.
+
+    *path* and *dest* differ only by case. On a case-insensitive filesystem they
+    are the same directory entry, so linking *tmp_path* onto *dest* raises
+    FileExistsError (EEXIST). Replace the bytes first, then rename; Darwin and
+    APFS accept a same-file case change.
+    """
+    core.serde.replace_file(tmp_path, path)
+    os.rename(path, dest)
 
 
 def replace_text(path: Path, text: str, dest: Path | None = None, mtime: int | float | None = None) -> None:
@@ -210,10 +229,16 @@ def replace_text(path: Path, text: str, dest: Path | None = None, mtime: int | f
         shutil.copymode(path, tmp)
         if mtime is not None:
             os.utime(tmp, (mtime, mtime))
-        if dest != path:
-            _link_and_unlink(tmp_path, path, dest)
-        else:
+        if dest == path:
             core.serde.replace_file(tmp_path, path)
+        elif (
+            path.parent == dest.parent
+            and path.name.casefold() == dest.name.casefold()
+            and _same_entry(path, dest)
+        ):
+            _replace_then_rename(tmp_path, path, dest)
+        else:
+            _link_and_unlink(tmp_path, path, dest)
     except BaseException:
         tmp_path.unlink(missing_ok=True)
         raise

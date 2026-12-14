@@ -172,12 +172,12 @@ teardown() { common_teardown; }
       const inset = rec.find((e) => holds(e, frame));
       const row = rec.find((e) => holds(e, inset));
       return {
-        inset: inset?.p, frameBg: frame?.bg, frameBorder: frame?.border_color, frameRadius: frame?.rounded,
+        inset: inset?.p, insetFull: inset?.h_full === true, frameBg: frame?.bg, frameBorder: frame?.border_color, frameRadius: frame?.rounded,
         detailInFrame: holds(frame, detail), detailBg: detail?.bg,
         listTint: row?.children[0]?.__el?.bg, listFirst: row?.children.findIndex((c) => c?.__el === inset) > 0,
       };
     };
     out({ board: shot(800), rail: shot(400), card: RADIUS.card, sm: SP.sm });"
   [ "$status" -eq 0 ]
-  jq -e '.card as $r | .sm as $sm | [.board, .rail] | all(.inset == $sm and .frameBg == "SURF" and .frameBorder == "OUTL" and .frameRadius == $r and .detailInFrame == true and .detailBg == "SURF" and .listTint == "HOVR" and .listFirst == true)' <<<"$output"
+  jq -e '.card as $r | .sm as $sm | [.board, .rail] | all(.inset == $sm and .insetFull == true and .frameBg == "SURF" and .frameBorder == "OUTL" and .frameRadius == $r and .detailInFrame == true and .detailBg == "SURF" and .listTint == "HOVR" and .listFirst == true)' <<<"$output"
 }

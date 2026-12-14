@@ -5588,6 +5588,14 @@ it a job: it waits for a slot holding no lease, so a ticket killed before the jo
 starts leaves it queued; once admitted it takes the job's own lease and runs the
 command in this process group, output to the job's log.
 
+A `lockless` light ticket (a command that takes no lock, so nothing joins or
+shows its row: the board's listing poll) that gets a slot at once runs without a
+ledger row: `_run_light` claims the slot, runs the command and releases it, so a
+poll costs no SQLite write. It sees no `OTTO_QUEUE_ENTRY`, as under an
+unopenable ledger. A light ticket that holds a lock, that finds every slot
+taken, or that names an idempotency key takes the ledger path below, which
+queues, joins and reuses as before.
+
 The command sees `OTTO_QUEUE_ENTRY`, its entry id, and `OTTO_QUEUE_CLASS`.
 A ticket whose parent already covers its class (`nested_bypasses`) runs its
 command directly: a nested heavy ticket under a light parent still queues.

@@ -356,6 +356,19 @@ def test_prompt_allows_omitting_a_deletable_section(worktree):
     assert "Required section headers must stay" in text
 
 
+def test_prompt_forbids_unstated_risk_claims(worktree):
+    with mock.patch.object(pr.describe, "_fetch_pr_body",
+                           return_value=("feat: x", "old body")), \
+         mock.patch.object(pr.describe, "_git", return_value=""), \
+         mock.patch.object(pr.describe, "_apply_body", return_value=True), \
+         mock.patch.object(agent.backend, "prompt",
+                           return_value=(_wrapped("B"), 0)) as prompt:
+        pr.describe.run_describe(_ctx(worktree))
+    text = prompt.call_args[0][0]
+    assert "State no risk, worst case, blast radius or failure direction unless" in text
+    assert "leave risk to the author" in text
+
+
 # ── follow-up projection ────────────────────────────────────────────────────
 
 

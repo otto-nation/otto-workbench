@@ -41,6 +41,17 @@ _js() {
   jq -e '.a=="detail" and .b=="detail" and .c=="board-split" and .d=="rail"' <<<"$output"
 }
 
+@test "compactSections: Review Ready, Needs My Review, then Open lead; the rest keep board order; Mine's lanes are untouched" {
+  _js '(() => {
+    const g = (key) => ({ key, label: key, items: [{ n: 1 }] });
+    const team = ["open","needs-my-review","in-queue","in-progress","review-ready","reviewed","landed"].map(g);
+    const mine = ["has-conflicts","in-queue","approved","merged"].map(g);
+    return { team: compactSections(team).map((s) => s.key), mine: compactSections(mine).map((s) => s.key) };
+  })()'
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"team":["review-ready","needs-my-review","open","in-queue","in-progress","reviewed","landed"],"mine":["has-conflicts","in-queue","approved","merged"]}' ]
+}
+
 @test "compactSections: drops empty groups" {
   _js 'compactSections([{key:"open",label:"Open",items:[{n:1}]},{key:"landed",label:"Landed",items:[]}])'
   [ "$status" -eq 0 ]

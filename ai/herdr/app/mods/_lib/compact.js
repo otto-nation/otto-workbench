@@ -22,10 +22,22 @@ export function shellOf(width, hasDetail, { fullscreen = false, expanded = false
   return hasDetail ? "board-split" : "board";
 }
 
+// The Team lanes a narrow list leads with, in this order; every other lane follows in board order.
+const COMPACT_FIRST = ["review-ready", "needs-my-review", "open"];
+
+const rankOf = (key) => {
+  const at = COMPACT_FIRST.indexOf(key);
+  return at < 0 ? COMPACT_FIRST.length : at;
+};
+
 // A lane with PRs, or one whose data is still loading or failed (its state is the section's content).
-// A group without a status is ready.
+// A group without a status is ready. The list leads with COMPACT_FIRST; the sort is stable, so the
+// rest keep the board's order.
 export function compactSections(groups) {
   return (groups ?? [])
+    .map((g, i) => ({ g, i }))
+    .sort((a, b) => rankOf(a.g.key) - rankOf(b.g.key) || a.i - b.i)
+    .map(({ g }) => g)
     .filter((g) => (g.items ?? []).length > 0 || (g.status ?? 'ready') !== 'ready')
     .map((g) => ({
       key: g.key, label: g.label, count: (g.items ?? []).length, items: g.items ?? [],

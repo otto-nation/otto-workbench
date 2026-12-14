@@ -1,8 +1,9 @@
 // prs entry: the board, with a PR's detail shown in the same pane when a card is opened.
 import { div } from "gpui-kit";
 import { InputState } from "gpui-base";
-import { exec, readTextFile, run, notify, spaces } from "herdr";
+import { exec, readTextFile, run, notify, spaces, props } from "herdr";
 import Board from "./board_view.js";
+import { isEscCatcher } from "./_lib/fullscreen.js";
 import { renderDetail, renderActionBar, renderOutput, detailOf } from "./detail.js";
 import { renderBatchTab } from "./workflows_view.js";
 import { renderFileList, renderDiff } from "./files_view.js";
@@ -32,6 +33,18 @@ function overlayPr(d) {
 
 export default class PrsBoard extends Board {
   init(p, cx) {
+    // Overlay copy that exists only to take Esc while full screen. Skip the board.
+    if (isEscCatcher(props())) {
+      this.escCatcher = true;
+      this.escHandle = cx.focus_handle();
+      this.escHandle.focus();
+      // A window overlay does not keep GPUI focus after a click on the board.
+      // Reclaim it so Esc still exits; terminals are hidden for this copy's life.
+      cx.timer.every(100, () => {
+        if (!this.escHandle.is_focused()) this.escHandle.focus();
+      });
+      return;
+    }
     this.detail = null;
     this.openKey = null;
     this.confirm = null;

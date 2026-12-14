@@ -30,6 +30,15 @@
  * leaveDue(state, prevSpace, space) -> true when full screen is "on" and the active space changed
  * from one known space to another. Full screen belongs to the window, not to a space, so a switch
  * leaves it; an unknown space (null or undefined) on either side is never a switch.
+ *
+ * isEscCatcher(props) -> true for the overlay copy that exists only to take Esc
+ * (`props.role === FS_ESC_ROLE`). The panel copy is not focusable; a 1×1 window overlay is.
+ *
+ * shouldExitOnKey(state, key) -> true only for Escape while full screen is "on".
+ *
+ * escOverlaySpec() -> the openOverlay argument for that catcher: prs with role fs-esc,
+ * kind window, no frame, 1×1 at (0, 0). A window does not dim or eat clicks; the catcher
+ * focuses itself so Esc reaches it. Dialog/popup would also get Esc but sit on the board.
  */
 export function findNode(root, id) {
   if (root?.id === id) return root;
@@ -88,4 +97,27 @@ export function healDue(state, pendingUntil, now) {
 
 export function leaveDue(state, prevSpace, space) {
   return state === "on" && prevSpace != null && space != null && prevSpace !== space;
+}
+
+export const FS_ESC_ROLE = "fs-esc";
+export const FS_ESC_OVERLAY_KEY = "prs.fsEsc";
+
+export function isEscCatcher(p) {
+  return p?.role === FS_ESC_ROLE;
+}
+
+export function shouldExitOnKey(state, key) {
+  return state === "on" && key === "escape";
+}
+
+export function escOverlaySpec() {
+  return {
+    mod: "prs",
+    props: { role: FS_ESC_ROLE },
+    kind: "window",
+    frame: "none",
+    width: 1,
+    height: 1,
+    at: { x: 0, y: 0 },
+  };
 }

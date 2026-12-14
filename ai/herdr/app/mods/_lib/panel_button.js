@@ -6,10 +6,10 @@
  */
 import { View, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { run, theme, shared, setShared, layout } from "herdr";
+import { run, theme, shared, setShared, layout, spaces } from "herdr";
 import { PANEL_BUTTON, RADIUS, SP } from "./tokens.js";
 import { type } from "../_ui/ui.js";
-import { fullscreenState, healDue } from "./fullscreen.js";
+import { fullscreenState, healDue, leaveDue } from "./fullscreen.js";
 import { exitFullscreen } from "./fullscreen_run.js";
 import { groupOn, enableWorkspacePanels, groupClickSteps, panelActive } from "./panel_toggle.js";
 
@@ -23,6 +23,7 @@ export function panelButton({ children, hub, label, icon, buttonId }) {
       if (next) setShared("workspace.panels", next);
       this.healUntil = 0;
       this.on = null;
+      this.space = null;
       // The app must never start with the terminals hidden.
       if (fullscreenState(layout()) !== "off") exitFullscreen();
       cx.timer.every(1000, (cx) => {
@@ -31,6 +32,10 @@ export function panelButton({ children, hub, label, icon, buttonId }) {
           this.healUntil = Date.now() + 1500;
           exitFullscreen();
         }
+        // Full screen is the window's, not a space's: switching spaces leaves it.
+        const space = (spaces() ?? []).find((s) => s.active)?.id ?? null;
+        if (leaveDue(fullscreenState(root), this.space, space)) exitFullscreen();
+        this.space = space;
         const on = groupOn(layout(), children);
         if (on !== this.on) {
           this.on = on;

@@ -26,6 +26,10 @@
  *
  * healDue(state, pendingUntil, now) -> true only when state is "stranded" and
  * now >= pendingUntil. A missing, null, or NaN pendingUntil counts as 0.
+ *
+ * leaveDue(state, prevSpace, space) -> true when full screen is "on" and the active space changed
+ * from one known space to another. Full screen belongs to the window, not to a space, so a switch
+ * leaves it; an unknown space (null or undefined) on either side is never a switch.
  */
 export function findNode(root, id) {
   if (root?.id === id) return root;
@@ -80,4 +84,8 @@ export function exitSteps(savedPx) {
 export function healDue(state, pendingUntil, now) {
   const pending = Number.isFinite(pendingUntil) ? pendingUntil : 0;
   return state === "stranded" && now >= pending;
+}
+
+export function leaveDue(state, prevSpace, space) {
+  return state === "on" && prevSpace != null && space != null && prevSpace !== space;
 }

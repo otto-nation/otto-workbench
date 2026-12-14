@@ -60,3 +60,13 @@ _js() {
   [ "$status" -eq 0 ]
   [ "$output" = '[true,true,false,false]' ]
 }
+
+@test "leaveDue: full screen on leaves when the active space changes between known spaces" {
+  _js '[m.leaveDue("on","a","b"), m.leaveDue("on","a","a"), m.leaveDue("on",null,"b"), m.leaveDue("on","a",null), m.leaveDue("on",undefined,"b"), m.leaveDue("off","a","b"), m.leaveDue("stranded","a","b")]'
+  [ "$status" -eq 0 ]
+  [ "$output" = '[true,false,false,false,false,false,false]' ]
+}
+
+@test "the panel toggle leaves full screen on a space switch" {
+  grep -qF 'leaveDue(fullscreenState(root), this.space, space)' "$REPO_ROOT/ai/herdr/app/mods/_lib/panel_button.js"
+}

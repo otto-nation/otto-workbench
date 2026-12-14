@@ -1847,6 +1847,10 @@ a whole, and the group holding that file is the one that can carry it forward
 or settle it. Left in no group's slice it was unaccounted on every incremental
 run, and synthesis was asked to settle it each time.
 
+The prior round's questions follow it with the author's replies, matched to the
+thread by stable ID, so an answered question is not asked again. A question
+posted in the body has no thread and is listed without a reply.
+
 `_LEDGER_FIELDS_INSTRUCTION` is the one place the ledger's shape is written
 down for an agent; both sections here interpolate it rather than restating it,
 and the strict reader is what checks it afterwards.
@@ -3655,6 +3659,22 @@ Enforcement comes from the supported set being allowed to *shrink* —
 `SCHEMA_VERSIONS` is the one place that says which those are. Nothing
 hand-stamps a version into the document: the field echoes back what the caller
 declared and this build agreed to serve, so it cannot go stale on its own.
+
+### review/notes.py
+
+Questions and Verified notes as inline review threads.
+
+A question or a verified note that names a file and a line inside the diff is
+posted as an inline comment of its own, so the author answers it where it
+applies; one with no anchor stays in the review body, where it has always been.
+`place_notes` splits a record that way: the comments to post, and the record
+the body is rendered from, minus every note now carried inline.
+
+A posted note opens with its tag (`posted_note_tag`) and carries two hidden
+markers, the stable ID a later round matches a reply thread back to (`note_stable_id`)
+and its kind (`review.grammar.note_marker`), which is what `resolve_verified_threads`
+reads. A note already on the PR from an earlier round is dropped, not posted
+again — `review.dedup` is the one comparison.
 
 ### review/post_file.py
 

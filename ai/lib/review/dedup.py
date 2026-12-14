@@ -27,7 +27,9 @@ from gh.pr_data import PRData
 from gh.pr_pages import GQL_REVIEWS_LIMIT
 
 from review.format import CLASS_SKIPPED
-from review.grammar import BODY_FINDING_RE, strip_line_suffix, strip_sid_markers
+from review.grammar import (
+    BODY_FINDING_RE, strip_line_suffix, strip_note_markers, strip_sid_markers,
+)
 from review.types import Finding
 
 
@@ -131,7 +133,11 @@ def _collect_inline_comments(
     # rather than part of what it says, and the fresh finding it is about to be
     # scored against carries none — so it comes off before the words are
     # counted, or every comparison loses the two tokens only this side has.
-    return PostedFindings([replace(c, body=strip_sid_markers(c.body)) for c in posted])
+    # The note-kind marker of a posted question or verified note is the same
+    # kind of handle and comes off for the same reason.
+    return PostedFindings([
+        replace(c, body=strip_note_markers(strip_sid_markers(c.body))) for c in posted
+    ])
 
 
 def _collect_review_findings(

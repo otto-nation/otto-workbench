@@ -707,10 +707,10 @@ next write overwrites the edit; nothing reads it back.
   changed since the document that carried that stamp. `review.archive_keep`
   (default 3) is how many earlier runs `history` keeps.
 
-Questions post under the Summary and verified notes in a collapsed block after
-the findings; neither is a finding, so neither counts toward the verdict or
-reaches a fix pass. A malformed question or verified note is dropped with a
-warning.
+A question or verified note anchored inside the diff posts as an inline thread
+(`review/notes.py`); the rest stay in the body or `review.md`. Neither is a
+finding, so neither counts toward the verdict or reaches a fix pass. A
+malformed one is dropped with a warning.
 
 ### How self-review rounds converge
 

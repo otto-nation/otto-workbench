@@ -22,6 +22,7 @@ from __future__ import annotations
 import hashlib
 import re
 from dataclasses import dataclass
+from enum import StrEnum
 
 from review.types import (
     SEVERITIES, severity_by_key,
@@ -77,6 +78,60 @@ def sid_marker(stable_id: str) -> str:
     what this returns because it is part of what `strip_sid_markers` removes.
     """
     return f" {_SID_OPEN}{stable_id}{_SID_CLOSE}"
+
+
+class NoteKind(StrEnum):
+    """What a posted non-finding comment is: a question or a verified note.
+
+    The values are what `note_marker` writes into the posted comment, so a
+    later round reads the kind back off the PR rather than from a visible tag
+    a reviewer may edit.
+    """
+
+    QUESTION = "question"
+    VERIFIED = "verified"
+
+
+# Beside `_SID_OPEN` and written the same way, for the same reason: one literal,
+# reached through the pieces below, so a marker no reader matches cannot be
+# written and one no stripper removes cannot ship.
+_NOTE_OPEN = "<!-- note:"
+NOTE_MARKER_RE = re.compile(rf"{_NOTE_OPEN}(\w+){_SID_CLOSE}")
+_NOTE_SPACED_RE = re.compile(rf" {_NOTE_OPEN}\w+{_SID_CLOSE}")
+
+
+def note_marker(kind: NoteKind) -> str:
+    """The kind marker for a posted question or verified note, with its leading space."""
+    return f" {_NOTE_OPEN}{kind.value}{_SID_CLOSE}"
+
+
+def note_kind_of(body: str) -> NoteKind | None:
+    """The kind a posted comment's marker names, or None for no marker or an unknown kind.
+
+    An unrecognised value is not a neighbour's kind: a verified-note sweep that
+    guessed would resolve a thread nobody marked.
+    """
+    m = NOTE_MARKER_RE.search(body)
+    if not m:
+        return None
+    try:
+        return NoteKind(m.group(1))
+    except ValueError:
+        return None
+
+
+def strip_note_markers(text: str) -> str:
+    """`text` with every note-kind marker gone, the space before it included."""
+    return _NOTE_SPACED_RE.sub("", text)
+
+
+def posted_note_tag(kind: NoteKind, note_id: str) -> str:
+    """The bold tag a posted question or verified note opens with.
+
+    A question keeps its `[Q1]` (no severity key, so no finding reader matches
+    it); a verified note has no ID, only its label.
+    """
+    return finding_tag(note_id) if kind is NoteKind.QUESTION else "**[Verified]**"
 
 
 def strip_sid_markers(text: str) -> str:

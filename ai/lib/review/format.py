@@ -113,6 +113,19 @@ def _hunk_end(line: int, hunks: list[HunkRange]) -> int | None:
     return None
 
 
+def anchor_in_diff(path: str, line: int, hunks: dict[str, list[HunkRange]]) -> str | None:
+    """The diff's spelling of `path` when `line` falls in one of its hunks, else None.
+
+    What a comment that is not a finding (a question, a verified note) needs to
+    decide whether it can be an inline thread: `classify_findings` answers the
+    same question for a `Finding`, with severity and declines folded in.
+    """
+    resolved = resolve_path(path, hunks)
+    if resolved is None or _hunk_end(line, hunks[resolved]) is None:
+        return None
+    return resolved
+
+
 def classify_findings(
     findings: list[Finding], diff_text: str,
 ) -> tuple[list[Finding], list[Finding], list[Finding]]:

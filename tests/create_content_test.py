@@ -350,6 +350,7 @@ def test_single_commit_with_template_uses_subject_and_ai_body(tmp_path, monkeypa
     assert any("AI filling template" in line for line in logs)
     assert "may be omitted when it has nothing to say" in calls[0]["prompt"]
     assert "Required section headers must stay" in calls[0]["prompt"]
+    assert "State no risk, worst case, blast radius or failure direction unless" in calls[0]["prompt"]
 
 
 def test_single_commit_with_template_and_body_skips_the_ai_call(tmp_path, monkeypatch):
@@ -524,6 +525,7 @@ def test_multi_commit_extracts_title_and_body_from_markers(tmp_path, monkeypatch
     assert result.body == "## Summary\n\nhello"
     assert "may be omitted when it has nothing to say" in calls[0]["prompt"]
     assert "Required section headers must stay" in calls[0]["prompt"]
+    assert "State no risk, worst case, blast radius or failure direction unless" in calls[0]["prompt"]
 
 
 def test_multi_commit_prompt_contains_the_issue_scraped_from_the_branch(

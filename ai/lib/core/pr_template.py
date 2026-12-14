@@ -109,6 +109,15 @@ DELETABLE_SECTION_RULE = (
     "nothing to say. Required section headers must stay."
 )
 
+# Shared by every prompt that writes PR prose. The model sees commits and file
+# names, not the semantics of the change, so a risk direction it states ("worst
+# case, checks still run") is a guess that reads plausibly and may be inverted.
+RISK_CLAIM_RULE = (
+    "State no risk, worst case, blast radius or failure direction unless the "
+    "commit messages state it; when they do, repeat it as written. Otherwise "
+    "describe what changed and leave risk to the author."
+)
+
 
 @dataclass(frozen=True)
 class TemplateSection:

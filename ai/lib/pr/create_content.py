@@ -372,6 +372,7 @@ def _single(
         prompt = (
             "Fill out this PR template based on the commit below.\n"
             f"{core.pr_template.DELETABLE_SECTION_RULE}\n"
+            f"{core.pr_template.RISK_CLAIM_RULE}\n"
             "\n"
             "Template:\n"
             f"{template.text}\n"
@@ -413,6 +414,7 @@ def _multi(
         "The title follows conventional commits: type(scope): subject, at most "
         "72 characters, no trailing period.\n"
         f"{core.pr_template.DELETABLE_SECTION_RULE}\n"
+        f"{core.pr_template.RISK_CLAIM_RULE}\n"
         "\n"
         "Template:\n"
         f"{template.text}\n"

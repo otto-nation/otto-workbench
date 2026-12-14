@@ -136,6 +136,7 @@ def _build_prompt(
 {origin} and the work the branch actually contains.
 
 {core.pr_template.DELETABLE_SECTION_RULE}
+{core.pr_template.RISK_CLAIM_RULE}
 Do not add or rename headers.
 
 PR template:

@@ -50,6 +50,38 @@ _js() {
   [ "$output" = '[[["a","include","repo:a","not-repo:a"],["b","exclude","repo:b","not-repo:b"]],[{"text":"A","action":"repo:a","excluded":false},{"text":"not B","action":"not-repo:b","excluded":true}]]' ]
 }
 
+@test "filterBarModel enables clear for active flags only when clearFlags is true" {
+  _js '
+    const off = f.filterBarModel({ clearAction: "clear:x", activeFlagCount: 1 });
+    const on = f.filterBarModel({ clearAction: "clear:x", activeFlagCount: 1, clearFlags: true });
+    out([off.clear, on.clear]);
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '[null,"clear:x"]' ]
+}
+
+@test "hasChipsRow opens the row when clear is set without tags or query" {
+  _js '
+    const idle = f.filterBarModel({ emptyLabel: "None" });
+    const onlyClear = { tags: [], queryActive: false, clear: "clear:x" };
+    out([f.hasChipsRow(idle), f.hasChipsRow(onlyClear)]);
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '[false,true]' ]
+}
+
+@test "machineFiltersOf and withMachineFilters scope filter state per machine without cross-host bleed" {
+  _js '
+    const defaults = { query: "", finished: false };
+    const a = f.withMachineFilters({}, "hostA", { query: "x", finished: true });
+    const b = f.machineFiltersOf(a, "hostB", defaults);
+    const legacy = f.machineFiltersOf({ query: "old", finished: true }, "hostA", defaults);
+    out([f.machineFiltersOf(a, "hostA", defaults), b, legacy]);
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '[{"query":"x","finished":true},{"query":"","finished":false},{"query":"","finished":false}]' ]
+}
+
 @test "applyFacetAction toggles include and drops the other list" {
   _js '
     const maps = { includeOf: { repo: "repos" }, excludeOf: { "not-repo": "excludeRepos" }, otherOf: { repo: "excludeRepos", "not-repo": "repos" } };

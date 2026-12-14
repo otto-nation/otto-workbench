@@ -244,6 +244,12 @@ _js() {
   [ "$output" = '[true,"x",["show","repos"],true,{"query":"","finished":false,"repos":[],"excludeRepos":[]}]' ]
 }
 
+@test "barModel enables clear when only Finished is active" {
+  _js 'out(p.barModel({ finished: true }).clear)'
+  [ "$status" -eq 0 ]
+  [ "$output" = '"clear:plans"' ]
+}
+
 @test "machinePlans and homeCards: loading, error, ready with counts" {
   _js '
     const loading = p.machinePlans({ key: "", on: null, title: "This computer", result: undefined, filters: p.defaultFilters() }, NOW);

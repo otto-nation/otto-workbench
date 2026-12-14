@@ -238,6 +238,22 @@ export function previewModel(doc) {
   return { rows, skipped };
 }
 
+export function createMachineBusy() {
+  const saving = new Set();
+  const syncing = new Set();
+  const choicesLoading = new Set();
+  const setOf = (set, k, on) => { if (on) set.add(k); else set.delete(k); };
+  return {
+    saving: (k) => saving.has(k),
+    syncing: (k) => syncing.has(k),
+    choicesLoading: (k) => choicesLoading.has(k),
+    busy: (k) => saving.has(k) || syncing.has(k),
+    setSaving: (k, on) => setOf(saving, k, on),
+    setSyncing: (k, on) => setOf(syncing, k, on),
+    setChoicesLoading: (k, on) => setOf(choicesLoading, k, on),
+  };
+}
+
 export function syncBarModel({ dirty = false, saving = false, syncing = false } = {}) {
   if (syncing) return { disabled: true, reason: "Syncing", status: "running", text: "Syncing" };
   if (saving) return { disabled: true, reason: "Saving", status: "running", text: "Saving" };

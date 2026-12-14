@@ -24,6 +24,23 @@ _js() {
   "
 }
 
+@test "createMachineBusy isolates saving, syncing, and choicesLoading per machine" {
+  _js '
+    const b = s.createMachineBusy();
+    b.setSaving("A", true);
+    const afterSave = [b.saving("A"), b.busy("A"), b.saving("B"), b.busy("B")];
+    b.setSaving("A", false);
+    b.setSyncing("A", true);
+    const afterSync = [b.syncing("A"), b.busy("A"), b.syncing("B"), b.busy("B")];
+    b.setSyncing("A", false);
+    b.setChoicesLoading("A", true);
+    const afterChoices = [b.choicesLoading("A"), b.choicesLoading("B"), b.busy("B")];
+    out([afterSave, afterSync, afterChoices]);
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '[[true,true,false,false],[true,true,false,false],[true,false,false]]' ]
+}
+
 @test "argv builders target global otto-workbench config and ai sync" {
   _js 'out([s.configModelsArgv(), s.writeTargetArgv("session", "auto"), s.writeTargetArgv("deep", "anthropic/claude-opus-5-5:high"), s.writeTargetArgv("light", "  "), s.syncArgv()])'
   [ "$status" -eq 0 ]

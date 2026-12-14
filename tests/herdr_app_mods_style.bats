@@ -368,6 +368,14 @@ teardown() {
   [ "$status" -eq 1 ]
 }
 
+@test "Hosts empty process list uses filterModel.emptyLabel" {
+  grep -q 'filterModel?.emptyLabel' "$MODS/hosts/view.js"
+}
+
+@test "Settings models card captions the selected host, not this computer only" {
+  grep -q 'Defaults on \${host} via otto-workbench' "$MODS/settings/view.js"
+}
+
 @test "Hosts draws machines through the shared machine pieces" {
   local view="$MODS/hosts/view.js"
   grep -q 'machineCard(' "$view"

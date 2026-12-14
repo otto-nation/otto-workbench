@@ -247,6 +247,7 @@ export function barModel(filters, { repos = [] } = {}) {
     activeFlagCount: rows.filter((r) => r.on).length,
     emptyLabel: f.finished ? 'No plans or specs' : 'No plans or specs in progress',
     matchNoun: 'plans',
+    clearFlags: true,
   });
 }
 

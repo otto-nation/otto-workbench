@@ -37,8 +37,10 @@
  * shouldExitOnKey(state, key) -> true only for Escape while full screen is "on".
  *
  * escOverlaySpec() -> the openOverlay argument for that catcher: prs with role fs-esc,
- * kind window, no frame, 1×1 at (0, 0). A window does not dim or eat clicks; the catcher
- * focuses itself so Esc reaches it. Dialog/popup would also get Esc but sit on the board.
+ * kind window, no frame, at (0, 0), with no width/height so herdr sizes it to its 1×1 view.
+ * In herdr's OverlaySpec, width/height <= 1 is a share of the window (1 = 100%), which would
+ * cover the board and swallow clicks. A content-sized window does not dim or eat board clicks;
+ * the catcher focuses itself so Esc reaches it. Dialog/popup would also get Esc but sit on the board.
  */
 export function findNode(root, id) {
   if (root?.id === id) return root;
@@ -111,13 +113,13 @@ export function shouldExitOnKey(state, key) {
 }
 
 export function escOverlaySpec() {
+  // Omit width/height: herdr reads values <= 1 as a share of the window (1 = 100%).
+  // Without them, a window overlay sizes to its 1x1 catcher view.
   return {
     mod: "prs",
     props: { role: FS_ESC_ROLE },
     kind: "window",
     frame: "none",
-    width: 1,
-    height: 1,
     at: { x: 0, y: 0 },
   };
 }

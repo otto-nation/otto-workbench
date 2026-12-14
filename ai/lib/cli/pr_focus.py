@@ -185,7 +185,13 @@ def cmd_focus(
             cwd=wt, repo=ctx.repo or None,
             pr=str(ctx.pr_number) if ctx.pr_number is not None else None,
             config=cfg,
+            trail=trail,
         )
+    except review.focus_expand.FocusExpandError as exc:
+        if exc.artifact is not None:
+            core.log.dim(f"full output: {exc.artifact}")
+        core.log.error(str(exc))
+        return ExitCode.FAILURE
     except (config.workbench_config.ConfigError, core.errors.OperatorError) as exc:
         core.log.error(str(exc))
         return ExitCode.FAILURE

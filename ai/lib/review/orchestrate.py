@@ -471,10 +471,12 @@ def _expand_operator_focus(trail, texts, job):
                 texts,
                 review.focus_expand.FocusContext.from_pr_metadata(job.pr),
                 cwd=job.wt_path, repo=job.repo, pr=job.pr_number,
-                config=job.config,
+                config=job.config, trail=trail,
             )
     except review.focus_expand.FocusExpandError as exc:
-        core.log.error(f"focus expansion failed: {exc}")
+        if exc.artifact is not None:
+            core.log.dim(f"full output: {exc.artifact}")
+        core.log.error(str(exc))
         return None
 
 

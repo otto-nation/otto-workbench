@@ -1521,8 +1521,11 @@ Expand terse operator --focus text into a PR-grounded review focus.
 A single owner for the prompt, the ``Phase.FOCUS`` call, marker extraction,
 and the byte/title checks ``review.focus`` already applies to operator input.
 Callers either expand inside a review (``pr review --expand-focus``) or as a
-standalone preview (``pr focus``). Failures raise ``FocusExpandError``; nothing
-here falls back to the raw text.
+standalone preview (``pr focus``). ``extract_focus`` classifies each rejection
+(missing markers, empty body, oversized body, missing title) so the retry hint
+and the error message both name the check that failed, and unusable answers are
+recorded on the trail (truncated sample plus artifact) rather than discarded.
+Failures raise ``FocusExpandError``; nothing here falls back to the raw text.
 
 ### review/gc.py
 

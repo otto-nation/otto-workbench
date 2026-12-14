@@ -3,8 +3,11 @@
 A single owner for the prompt, the ``Phase.FOCUS`` call, marker extraction,
 and the byte/title checks ``review.focus`` already applies to operator input.
 Callers either expand inside a review (``pr review --expand-focus``) or as a
-standalone preview (``pr focus``). Failures raise ``FocusExpandError``; nothing
-here falls back to the raw text.
+standalone preview (``pr focus``). ``extract_focus`` classifies each rejection
+(missing markers, empty body, oversized body, missing title) so the retry hint
+and the error message both name the check that failed, and unusable answers are
+recorded on the trail (truncated sample plus artifact) rather than discarded.
+Failures raise ``FocusExpandError``; nothing here falls back to the raw text.
 """
 
 # doc-group: pipeline
@@ -13,15 +16,19 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 
 import agent.invoke
 import agent.phases
+import agent.retry
+import core.proc
 import pr.create_content
 import review.focus
 from config.workbench_config import WorkbenchConfig, load_config_or_default
 from core.errors import OperatorError
 from core.phases import Phase
+from core.trail import Trail, tdecision, terr, tfail
 from gh.types import PRMetadata
 from review.budget import MAX_FOCUS_BYTES
 
@@ -31,9 +38,74 @@ _END = f"<<<END_{_MARKER}>>>"
 MAX_BODY_BYTES = 4096
 MAX_FILES = 200
 
+_MISSING_MARKERS_HINT = (
+    f"IMPORTANT: A previous attempt omitted the {_BEGIN} and {_END} markers. "
+    f"Emit ONLY the expanded focus wrapped in {_BEGIN} and {_END}, with "
+    "nothing outside them.\n\n"
+)
+
+_EMPTY_HINT = (
+    "IMPORTANT: A previous attempt returned an empty focus. Write the "
+    "expanded focus (a concise title on line 1, followed by a concrete "
+    f"checklist, at most {MAX_FOCUS_BYTES} UTF-8 bytes) wrapped in {_BEGIN} "
+    f"and {_END}, with nothing outside them.\n\n"
+)
+
+_NO_TITLE_HINT = (
+    "IMPORTANT: A previous attempt had no usable title line — every line was "
+    "empty once leading `#`, `-`, and `*` characters were stripped. Start "
+    "line 1 with a concise, plain-text title (no markdown heading or bullet "
+    f"prefix), followed by the checklist, wrapped in {_BEGIN} and {_END}.\n\n"
+)
+
+
+class FocusFailureKind(str, Enum):
+    """Why a ``Phase.FOCUS`` answer could not be consumed."""
+
+    MISSING_MARKERS = "missing_markers"
+    EMPTY = "empty"
+    TOO_LARGE = "too_large"
+    NO_TITLE = "no_title"
+
+
+@dataclass(frozen=True)
+class FocusProblem:
+    """Which extraction check failed, how to report it, and what to tell a retry."""
+
+    kind: FocusFailureKind
+    reason: str
+    retry_hint: str
+    byte_count: int = 0
+
+
+@dataclass(frozen=True)
+class FocusExtraction:
+    """Result of validating one raw ``Phase.FOCUS`` answer."""
+
+    text: str | None = None
+    problem: FocusProblem | None = None
+
+    @property
+    def ok(self) -> bool:
+        """The answer yielded a valid focus text."""
+        return self.text is not None and self.problem is None
+
 
 class FocusExpandError(OperatorError):
     """The deep model did not produce a usable expanded focus."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        problem: FocusProblem | None = None,
+        sample: str = "",
+        artifact: Path | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.problem = problem
+        self.sample = sample
+        self.artifact = artifact
 
 
 @dataclass(frozen=True)
@@ -120,18 +192,84 @@ def build_prompt(text: str, ctx: FocusContext) -> str:
     )
 
 
-def extracted_focus(raw: str) -> str | None:
-    """The marker body when it is a valid operator focus text, else None."""
+def _too_large_hint(size: int) -> str:
+    return (
+        f"IMPORTANT: A previous attempt was {size} UTF-8 bytes, which exceeds "
+        f"the {MAX_FOCUS_BYTES}-byte limit. Shorten the expanded focus to stay "
+        f"well under {MAX_FOCUS_BYTES} UTF-8 bytes — keep the title on line 1 "
+        "and tighten the checklist to the most important items. Wrap ONLY the "
+        f"expanded focus in {_BEGIN} and {_END}.\n\n"
+    )
+
+
+def _has_marker_pair(raw: str) -> bool:
+    begin = raw.find(_BEGIN)
+    return begin != -1 and raw.find(_END, begin + len(_BEGIN)) != -1
+
+
+def _sample(raw: str) -> str:
+    """Bounded head excerpt of an unusable model answer."""
+    stripped = raw.strip()
+    if len(stripped) <= core.proc.DETAIL_LIMIT:
+        return stripped
+    return stripped[:core.proc.DETAIL_LIMIT] + "…"
+
+
+def extract_focus(raw: str) -> FocusExtraction:
+    """Validate *raw* as a focus expansion and classify any failure."""
     body = pr.create_content.extract(raw, _MARKER)
     if not body:
-        return None
-    if len(body.encode("utf-8")) > MAX_FOCUS_BYTES:
-        return None
+        if _has_marker_pair(raw):
+            return FocusExtraction(
+                problem=FocusProblem(
+                    kind=FocusFailureKind.EMPTY,
+                    reason="empty FOCUS block",
+                    retry_hint=_EMPTY_HINT,
+                ),
+            )
+        if not raw.strip():
+            return FocusExtraction(
+                problem=FocusProblem(
+                    kind=FocusFailureKind.EMPTY,
+                    reason="empty response",
+                    retry_hint=_EMPTY_HINT,
+                ),
+            )
+        return FocusExtraction(
+            problem=FocusProblem(
+                kind=FocusFailureKind.MISSING_MARKERS,
+                reason="missing FOCUS markers",
+                retry_hint=_MISSING_MARKERS_HINT,
+                byte_count=len(raw.encode("utf-8")),
+            ),
+        )
+    size = len(body.encode("utf-8"))
+    if size > MAX_FOCUS_BYTES:
+        return FocusExtraction(
+            problem=FocusProblem(
+                kind=FocusFailureKind.TOO_LARGE,
+                reason=f"over {MAX_FOCUS_BYTES} bytes: {size} bytes",
+                retry_hint=_too_large_hint(size),
+                byte_count=size,
+            ),
+        )
     try:
         review.focus.operator_areas((body,))
     except review.focus.FocusInputError:
-        return None
-    return body
+        return FocusExtraction(
+            problem=FocusProblem(
+                kind=FocusFailureKind.NO_TITLE,
+                reason="no title",
+                retry_hint=_NO_TITLE_HINT,
+                byte_count=size,
+            ),
+        )
+    return FocusExtraction(text=body)
+
+
+def extracted_focus(raw: str) -> str | None:
+    """The marker body when it is a valid operator focus text, else None."""
+    return extract_focus(raw).text
 
 
 def expand_focus_text(
@@ -142,25 +280,68 @@ def expand_focus_text(
     repo: str | None = None,
     pr: str | None = None,
     config: WorkbenchConfig | None = None,
+    trail: Trail | None = None,
 ) -> ExpandedFocus:
     """Expand one operator focus text. Raises ``FocusExpandError`` on failure."""
     cfg = config if config is not None else load_config_or_default(cwd)
     model = agent.phases.phase_model(Phase.FOCUS, None, cfg) or ""
+
+    def retry_hint(raw: str) -> str:
+        problem = extract_focus(raw).problem
+        if problem is None:
+            return agent.retry.BLANK_RESPONSE_HINT
+        tdecision(
+            trail,
+            "focus_expand",
+            f"retrying focus expansion ({problem.reason})",
+            reason=problem.kind.value,
+            data={
+                "reason": problem.kind.value,
+                "bytes": problem.byte_count,
+                "sample": _sample(raw),
+            },
+        )
+        return problem.retry_hint
+
     result = agent.invoke.run_prompt(
         Phase.FOCUS,
         build_prompt(text, ctx),
         cwd=cwd,
-        usable=lambda raw: extracted_focus(raw) is not None,
+        usable=lambda raw: extract_focus(raw).ok,
+        retry_hint=retry_hint,
         repo=repo,
         pr=pr,
         config=cfg,
     )
     if result.exit_code != 0:
-        raise FocusExpandError("focus expansion failed")
-    extracted = extracted_focus(result.text)
-    if extracted is None:
-        raise FocusExpandError("focus expansion returned unusable output")
-    return ExpandedFocus(text=extracted, model=model)
+        sample = _sample(result.text)
+        terr(
+            trail,
+            "focus_expand",
+            "focus expansion failed",
+            data={"exit_code": result.exit_code, "error": sample},
+        )
+        raise FocusExpandError("focus expansion failed", sample=sample)
+    verdict = extract_focus(result.text)
+    if not verdict.ok:
+        problem = verdict.problem
+        assert problem is not None
+        sample = _sample(result.text)
+        detail = f"focus expansion returned unusable output ({problem.reason})"
+        artifact = tfail(
+            trail,
+            "focus_expand",
+            detail,
+            output=result.text,
+            data={
+                "reason": problem.kind.value,
+                "bytes": problem.byte_count,
+                "sample": sample,
+            },
+        )
+        raise FocusExpandError(detail, problem=problem, sample=sample, artifact=artifact)
+    assert verdict.text is not None
+    return ExpandedFocus(text=verdict.text, model=model)
 
 
 def expand_focus_texts(
@@ -171,11 +352,12 @@ def expand_focus_texts(
     repo: str | None = None,
     pr: str | None = None,
     config: WorkbenchConfig | None = None,
+    trail: Trail | None = None,
 ) -> tuple[str, ...]:
     """Expand each operator focus text in order. Raises on the first failure."""
     return tuple(
         expand_focus_text(
-            t, ctx, cwd=cwd, repo=repo, pr=pr, config=config,
+            t, ctx, cwd=cwd, repo=repo, pr=pr, config=config, trail=trail,
         ).text
         for t in texts
     )

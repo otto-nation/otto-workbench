@@ -30,7 +30,8 @@ from gh.pr_data import fetch_pr_data
 from pr.state import PostTracking, post_event_for_github_state
 from review.paths import FILENAME_POST_SESSION, FILENAME_RECORD
 from review.post_file import event_refusal, head_moved
-from review.posting import ReviewEvent, write_post_tracking
+from review.posting import PUBLISH_VERDICT, ReviewEvent, resolve_publish, write_post_tracking
+from review.store import read_review
 
 
 @dataclass(frozen=True)
@@ -125,9 +126,13 @@ def _record_if_github_submitted(
 
 
 def publish_draft(
-    repo: str, pr_number: str, review_file: str, event: ReviewEvent,
+    repo: str, pr_number: str, review_file: str, event: ReviewEvent | str,
 ) -> DraftPublish:
-    """Publish the draft recorded in post.jsonl as *event*."""
+    """Publish the draft recorded in post.jsonl as *event*.
+
+    *event* is a `ReviewEvent`, or `verdict` to let the stored review's own
+    verdict choose one once the PR's author is known.
+    """
     tracking = serde_load_file(
         PostTracking, Path(review_file).parent / FILENAME_POST_SESSION,
     )
@@ -144,6 +149,14 @@ def publish_draft(
         core.log.error(_NOT_PENDING)
         _record_if_github_submitted(repo, pr_number, review_file, tracking)
         return DraftPublish.NOT_PENDING
+
+    if event == PUBLISH_VERDICT:
+        stored = read_review(Path(review_file))
+        if stored is None:
+            core.log.error(f"{review_file} predates review.json — run `pr review` again")
+            return DraftPublish.FAILED
+        event = resolve_publish(PUBLISH_VERDICT, stored, pr_data)
+    event = ReviewEvent(event)
 
     recorded = tracking.head_sha_at_post or tracking.commit_id
     head = pr_data.head_sha

@@ -293,16 +293,14 @@ def test_the_pr_review_reference_parser_documents_publish():
     assert "--event" not in parser.format_help()
 
 
-def test_the_reference_parsers_publish_choices_match_review_event():
+def test_the_reference_parsers_publish_choices_are_the_events_and_verdict():
     import cli.review_entry
-    from review.posting import ReviewEvent
     parser = cli.review_modes.reference_parser(cli.review_entry.build_parser())
     action = next(a for a in parser._actions if "--publish" in a.option_strings)
-    assert list(action.choices) == [e.value for e in ReviewEvent]
+    assert list(action.choices) == ["comment", "approve", "request_changes", "verdict"]
 
 
-def test_review_post_publish_choices_match_review_event(rp, monkeypatch):
-    from review.posting import ReviewEvent
+def test_review_post_publish_choices_are_the_events_and_verdict(rp, monkeypatch):
     recorded = {}
     orig = argparse.ArgumentParser.add_argument
 
@@ -314,7 +312,7 @@ def test_review_post_publish_choices_match_review_event(rp, monkeypatch):
     monkeypatch.setattr(argparse.ArgumentParser, "add_argument", add)
     with pytest.raises(SystemExit):
         rp.main(["--help"])
-    assert recorded["choices"] == [e.value for e in ReviewEvent]
+    assert recorded["choices"] == ["comment", "approve", "request_changes", "verdict"]
 
 
 def test_cmd_review_fix_cannot_run_with_publish():

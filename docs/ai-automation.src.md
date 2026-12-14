@@ -340,7 +340,7 @@ next write overwrites the edit; nothing reads it back.
 - **A schema-1 `review.json`/`prior.json`** is upgraded on load, keeping posted stable IDs, so re-review stays incremental with prior findings and declines. For that round a finding whose location the old parser never placed is a whole-PR finding. Any other unknown schema is stale. A run interrupted before the upgrade restarts from scratch on resume.
 - `pr review --repair` re-syncs when `review.json` already loads. It rebuilds from `group-N.json` only when there is no readable `review.json`, skipping a group file that no longer loads; a directory holding only pre-upgrade `group-N.md` files cannot be rebuilt — re-run the review.
 - `pr review --post` posts a draft; `--post --publish E` or `--publish E` alone
-  (comment, approve, request_changes) publishes. Semantics and refusals:
+  (comment, approve, request_changes, or `verdict`) publishes. Semantics and refusals:
   `cli.review_post` in [ai-libraries](ai-libraries.md).
 - `pr review --dismiss` records the latest run as dismissed, with no GitHub
   call. Refused for a run already posted.
@@ -460,9 +460,9 @@ writer's `verdict` key is a schema violation.
 An objection to the approach is a must-fix finding about the PR as a whole;
 there is no Disapprove.
 
-Posting still uses the event the operator chose (`--publish`); nothing maps the
-verdict to an approval. Readiness blocks on open must-fix counts, not on the
-verdict.
+Posting uses the event the operator chose (`--publish`); `--publish verdict` is the
+opt-in that maps the verdict to one. Readiness blocks on open must-fix counts, not
+on the verdict.
 
 Review, comments and CI fixes, and `already_addressed` verdicts, are checked by
 one verify gate before they land or post: [`fix/gate.py`](ai-libraries.md#fixgatepy).

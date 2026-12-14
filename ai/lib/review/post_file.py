@@ -12,6 +12,8 @@ the body `review.render.comment_body`'s.
 
 from __future__ import annotations
 
+import argparse
+
 # Most of what follows is never referenced in this file. The names are re-exported
 # so a test can reach them at `review_post.<name>` and patch one, which the proxy
 # installed in `cli.review_post` forwards to the module that actually defines it.
@@ -35,7 +37,8 @@ from gh.pr_reads import (
     _get_diff,
 )
 from review.posting import (
-    ReviewEvent, _post_and_track, _print_dry_run, publish_event,
+    PUBLISH_VERDICT, ReviewEvent, _post_and_track, _print_dry_run, publish_event,
+    resolve_publish,
 )
 from review.store import read_review
 
@@ -136,6 +139,13 @@ def run_post(trail, args, repo, sidecar: ReviewMeta, review_path) -> int:
 
     # Approving or requesting changes speaks for commits the review never read.
     # A comment still posts on drift, re-placed against the current diff.
+    #
+    # `--publish verdict` is settled to the event it maps to here, once, so the
+    # rest of the flow reads an ordinary one — on a copy, not the caller's
+    # namespace.
+    if getattr(args, "publish", None) == PUBLISH_VERDICT:
+        chosen = resolve_publish(PUBLISH_VERDICT, stored, pr_data)
+        args = argparse.Namespace(**{**vars(args), "publish": chosen.value})
     event = publish_event(args)
     refusal = None if args.dry_run else event_refusal(event, review_sha, head_sha)
     if refusal:

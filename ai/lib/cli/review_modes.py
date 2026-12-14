@@ -44,7 +44,7 @@ from pr.target import display_repo
 import review.listing
 from review.paths import FILENAME_POST_SESSION, find_review_file, read_review_meta, review_file_path
 import review.publish
-from review.posting import ReviewEvent, write_post_tracking
+from review.posting import PUBLISH_CHOICES, PUBLISH_VERDICT, ReviewEvent, write_post_tracking
 from review.store import read_review
 from review.summary import build_review_summary, json_summary
 
@@ -82,10 +82,12 @@ def publish(argv: list[str], ctx: pr.context.ResolvedContext, *,
         prog="pr review --publish", add_help=False, allow_abbrev=False,
     )
     parser.add_argument(
-        "--publish", choices=[e.value for e in ReviewEvent], required=True,
+        "--publish", choices=PUBLISH_CHOICES, required=True,
     )
     known, _rest = parser.parse_known_args(list(argv))
-    event = ReviewEvent(known.publish)
+    # An explicit event is typed here; `verdict` stays itself until the draft's
+    # PR and stored review are read.
+    requested = known.publish if known.publish == PUBLISH_VERDICT else ReviewEvent(known.publish)
 
     pr_num = str(ctx.pr_number) if ctx.pr_number else None
     if not pr_num:
@@ -100,7 +102,7 @@ def publish(argv: list[str], ctx: pr.context.ResolvedContext, *,
         return 1
 
     outcome = review.publish.publish_draft(
-        ctx.repo, pr_num, str(review_path), event,
+        ctx.repo, pr_num, str(review_path), requested,
     )
     return 0 if outcome.ok else 1
 
@@ -271,9 +273,10 @@ MODES: dict[str, ReviewMode] = {
              "only you can see); with --publish, post it published"),
     "--publish": ReviewMode(
         publish,
-        choices=tuple(e.value for e in ReviewEvent),
+        choices=PUBLISH_CHOICES,
         modifies="--post",
-        help="Publish on GitHub as EVENT: with --post, post the existing review "
+        help="Publish on GitHub as EVENT, or as the event the review's verdict maps to "
+             "(`verdict`; a comment on your own PR): with --post, post the existing review "
              "published; alone, publish the draft recorded for the latest review "
              "(refused when none is pending or the PR head moved since it was posted)"),
     "--repair":  ReviewMode(repair, help="Repair broken review artifacts via summary or rebuild"),

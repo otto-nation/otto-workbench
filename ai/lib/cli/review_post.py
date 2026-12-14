@@ -13,6 +13,12 @@ published as E, and `--publish E` alone publishes the draft recorded in
 since the review was written; `--publish` alone is also refused when nothing
 is pending or the draft is no longer pending on GitHub.
 
+`--publish verdict` lets the review's own verdict choose E: approve for
+Approve, request_changes for Request changes, and a comment for Needs
+discussion, for a review that states no verdict, and for a PR the reviewer
+authored (GitHub refuses either call from a PR's author). The refusals above
+apply to the event it chose.
+
 Usage:
   review-post --pr NUMBER --review-file PATH
               [--severity M,S,N] [--dry-run] [--publish EVENT]
@@ -102,9 +108,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true",
                         help="Parse and classify without posting")
     parser.add_argument(
-        "--publish", choices=[e.value for e in review.posting.ReviewEvent],
-        help="Publish the review as EVENT (default: post it as a draft — "
-             "a PENDING review only you can see)")
+        "--publish", choices=review.posting.PUBLISH_CHOICES,
+        help="Publish the review as EVENT, or as the event its verdict maps to "
+             "(`verdict`: approve, request_changes, or a comment when it states none "
+             "or the PR is yours). Default: post it as a draft — "
+             "a PENDING review only you can see")
     parser.add_argument("--expect-ref",
                         help="Refuse the review unless its sidecar names this "
                              "branch as the one it was written for. Opt-in: "

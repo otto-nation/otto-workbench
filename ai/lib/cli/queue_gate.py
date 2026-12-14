@@ -102,7 +102,8 @@ def gate(command: str, argv: Sequence[str], *, reexec: Sequence[str],
         action=_action(command, subject),
         idem_key=idem_key_for(command, argv, entry_class, pr_ref=pr_ref,
                               repo_dir=repo_dir),
-        force=cli.needs.has_flag(argv, FORCE_FLAG))
+        force=cli.needs.has_flag(argv, FORCE_FLAG),
+        lockless=not need_for(COMMANDS[command], argv).locks)
     policy = cli.otto_queue.machine_policy()
     if adopt_raw is not None and fd_raw is not None:
         try:

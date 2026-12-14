@@ -191,7 +191,7 @@ def _rewritten(text: str, edit: Edit, meta: core.workspace_docs.DocMeta) -> str:
 
 def _same_entry(left: Path, right: Path) -> bool:
     try:
-        return os.path.samefile(left, right)
+        return os.path.samestat(os.lstat(left), os.lstat(right))
     except OSError:
         return False
 
@@ -215,8 +215,7 @@ def _replace_then_rename(tmp_path: Path, path: Path, dest: Path) -> None:
     APFS accept a same-file case change.
     """
     core.serde.replace_file(tmp_path, path)
-    if path.name != dest.name:
-        os.rename(path, dest)
+    os.rename(path, dest)
 
 
 def replace_text(path: Path, text: str, dest: Path | None = None, mtime: int | float | None = None) -> None:
@@ -232,8 +231,10 @@ def replace_text(path: Path, text: str, dest: Path | None = None, mtime: int | f
             os.utime(tmp, (mtime, mtime))
         if dest == path:
             core.serde.replace_file(tmp_path, path)
-        elif path.name.casefold() == dest.name.casefold() and (
-            not dest.exists() or _same_entry(path, dest)
+        elif (
+            path.parent == dest.parent
+            and path.name.casefold() == dest.name.casefold()
+            and _same_entry(path, dest)
         ):
             _replace_then_rename(tmp_path, path, dest)
         else:

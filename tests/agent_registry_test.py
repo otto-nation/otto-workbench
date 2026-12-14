@@ -75,6 +75,7 @@ class TestPhaseDomains:
             Phase.DESCRIBE: PhaseDomain.DESCRIBE,
             Phase.CREATE: PhaseDomain.DESCRIBE,
             Phase.FOCUS: PhaseDomain.FOCUS,
+            Phase.EXPLAIN: PhaseDomain.EXPLAIN,
         }
         assert {p: s.domain for p, s in PHASES.items()} == expected
 
@@ -127,6 +128,7 @@ class TestPhaseThinkingDefaults:
             Phase.DESCRIBE: None,
             Phase.CREATE: None,
             Phase.FOCUS: Thinking.MEDIUM,
+            Phase.EXPLAIN: None,
         }
         assert {p: s.thinking for p, s in PHASES.items()} == expected
 
@@ -259,7 +261,7 @@ class TestPhaseShapes:
         stateless = {p for p, s in PHASES.items() if s.shape is PhaseShape.PROMPT}
         assert stateless == {
             Phase.COMMENTS_TRIAGE, Phase.REBASE, Phase.DESCRIBE, Phase.CREATE,
-            Phase.FOCUS,
+            Phase.FOCUS, Phase.EXPLAIN,
         }
 
     def test_every_shape_the_vocabulary_names_is_in_use(self):

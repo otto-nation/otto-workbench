@@ -531,7 +531,8 @@
     "cache-age",
     "focus-expand",
     "full-review",
-    "focus-out"
+    "focus-out",
+    "pr-explain"
   ],
   "stamp": ""
 }

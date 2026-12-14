@@ -11,6 +11,8 @@ import { createHub, changeFeed } from './sse.js';
 import { createApp } from './app.js';
 import { createFiles } from './files.js';
 import { createActions } from './actions.js';
+import { createDescription } from './description.js';
+import { createExplain } from './explain.js';
 import { loadStatics } from './static.js';
 import { fill } from './pages.js';
 import { checkTools } from '../../app/mods/_lib/board_data.js';
@@ -64,11 +66,14 @@ const board = createBoard({
   want: () => (hub.views().some((v) => wantFor(v).owed) ? { owed: true } : NO_WANT),
 });
 const poller = createPoller({ board, hub, fullMs: config.fullMs, listingMs: config.listingMs });
+const readTextFile = makeReadTextFile({ exec, rootFor: (on) => board.reviewsRootFor(on) });
 const app = createApp({
   config, board, hub, version, pages,
   files: createFiles({ exec }),
-  readTextFile: makeReadTextFile({ exec, rootFor: (on) => board.reviewsRootFor(on) }),
+  readTextFile,
   actions: createActions({ board, exec }),
+  description: createDescription({ exec }),
+  explain: createExplain({ board, exec, readTextFile }),
   statics: await loadStatics(HERDR),
   onSubscribe: (view) => poller.wake(wantFor(view).owed),
 });

@@ -208,6 +208,10 @@ _SPECS: tuple[CommandSpec, ...] = (
                 Need(LOCAL, update=False, locks=NO_LOCK), takes_target=False,
                 handler="cli.pr_focus:cmd_focus",
                 contract="cli.pr_focus:CONTRACT"),
+    CommandSpec("explain",  "Explain a PR's before/after behavior in plain English (JSON)",
+                Need(LOCAL, update=False, locks=NO_LOCK), takes_target=False,
+                handler="cli.pr_explain:cmd_explain",
+                contract="cli.pr_explain:CONTRACT"),
     # Orchestrates other commands across many PRs, so it resolves no target of
     # its own and declares no lock. `run` and `resume` hold every item's TARGET
     # and worktree CHECKOUT themselves, since only planning can name them;

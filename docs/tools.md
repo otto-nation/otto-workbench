@@ -1269,6 +1269,15 @@ Exit codes: `0` ok · `1` failure · `2` usage — writes nothing remotely; [con
 
 Exit codes: `0` ok · `1` failure · `2` usage — writes nothing remotely; [contract](ai-automation.md#pr-focus-contract)
 
+**`pr explain`** — Explain a PR's before/after behavior in plain English (JSON)
+
+| Flag | Description |
+|------|-------------|
+| `--json` | Print the explanation as JSON. |
+| `--out` `<file>` | Write the JSON to FILE atomically instead of printing it. |
+
+Exit codes: `0` ok · `1` failure · `2` usage — writes nothing remotely; [contract](ai-automation.md#pr-explain-contract)
+
 **`pr batch plan`** — Show which PRs need which steps
 
 | Flag | Description |

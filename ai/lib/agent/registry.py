@@ -418,6 +418,12 @@ _SPECS: tuple[PhaseSpec, ...] = (
         shape=PhaseShape.PROMPT,
         scales_with_omitted=False,
     ),
+    PhaseSpec(
+        Phase.EXPLAIN, PhaseDomain.EXPLAIN, "PR explain",
+        tier=Tier.STANDARD,
+        shape=PhaseShape.PROMPT,
+        scales_with_omitted=False,
+    ),
 )
 
 PHASES: dict[Phase, PhaseSpec] = {s.phase: s for s in _SPECS}

@@ -48,7 +48,7 @@ CREATE = pr.context.WorktreeNeed.CREATE
 def test_the_registry_names_every_subcommand():
     assert set(COMMANDS) == {"create", "status", "ci", "review", "comments",
                              "fix", "update", "push", "describe", "stack", "board", "models",
-                             "focus", "batch", "target", "gc"}
+                             "focus", "explain", "batch", "target", "gc"}
     assert "rebase" not in COMMANDS
 
 
@@ -84,7 +84,7 @@ def test_the_delegating_commands_name_their_script():
 
 
 def test_the_internal_commands_name_no_script():
-    for name in ("create", "status", "fix", "gc", "push", "update", "stack", "board", "models", "focus", "target"):
+    for name in ("create", "status", "fix", "gc", "push", "update", "stack", "board", "models", "focus", "explain", "target"):
         assert COMMANDS[name].script is None, name
 
 
@@ -103,7 +103,7 @@ def test_a_script_is_a_name_and_not_a_path():
 def test_only_create_takes_no_target():
     """`takes_target` replaced a hand-maintained set; the membership is the same."""
     assert {name for name, spec in COMMANDS.items() if not spec.takes_target} \
-        == {"create", "batch", "board", "models", "focus", "target"}
+        == {"create", "batch", "board", "models", "focus", "explain", "target"}
 
 
 # ── handler paths ─────────────────────────────────────────────────────────
@@ -132,6 +132,7 @@ _HANDLERS = {
     "board":    "cli.pr_board:cmd_board",
     "models":   "cli.pr_models:cmd_models",
     "focus":    "cli.pr_focus:cmd_focus",
+    "explain":  "cli.pr_explain:cmd_explain",
     "batch":    "cli.pr_batch:cmd_batch",
     "target":   "cli.pr_target:cmd_target",
     "gc":       "cli.pr_commands:cmd_gc",
@@ -169,7 +170,7 @@ def test_the_registry_is_the_only_list_of_subcommands():
 # reordering would change.
 _DISPLAY_ORDER = ["create", "status", "ci", "review", "comments",
                   "fix", "update", "push", "describe", "stack", "board", "models",
-                  "focus", "batch", "target", "gc"]
+                  "focus", "explain", "batch", "target", "gc"]
 
 
 def test_the_declaration_order_is_the_display_order():

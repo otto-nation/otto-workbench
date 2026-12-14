@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Tests for herdr-app board_data file loaders: loadFiles, loadFilesIncremental, loadPatch.
+# Tests for herdr-app board_data file loaders: loadFiles, loadFilesIncremental, loadPatch, loadDescription.
 bats_require_minimum_version 1.5.0
 # select-on: ai/herdr/app/mods/_lib/*.js
 
@@ -282,5 +282,63 @@ _bd() {
   '
   [ "$status" -eq 0 ]
   [ "$output" = '{"a":"@@ a","b":"@@ b","n":1,"jq":"map({(.filename): .patch}) | add"}' ]
+}
+
+@test "descriptionArgv reads the PR body without POSTing" {
+  run node --input-type=module -e "
+    const g = await import('$REPO_ROOT/ai/herdr/app/mods/_lib/github.js');
+    process.stdout.write(JSON.stringify(g.descriptionArgv('o/r', 42)));
+  "
+  [ "$status" -eq 0 ]
+  [ "$output" = '["api","/repos/o/r/pulls/42","--jq","{body: (.body // \"\")}"]' ]
+}
+
+@test "loadDescription returns body on success, empty string on null, and classifies failures" {
+  run node --input-type=module -e "
+    const { loadDescription } = await import('$REPO_ROOT/ai/herdr/app/mods/_lib/board_data.js');
+    const { descriptionArgv } = await import('$REPO_ROOT/ai/herdr/app/mods/_lib/github.js');
+    const { peel } = await import('$REPO_ROOT/tests/herdr_peel.mjs');
+    const seen = [];
+    const okExec = async (cmd, args) => {
+      seen.push(peel(cmd, args));
+      return { code: 0, stdout: JSON.stringify({ body: 'Hello **world**' }), stderr: '' };
+    };
+    const emptyExec = async () => ({ code: 0, stdout: JSON.stringify({ body: '' }), stderr: '' });
+    const badExec = async () => ({ code: 0, stdout: 'not-json', stderr: '' });
+    const failExec = async () => ({ code: 1, stdout: '', stderr: 'HTTP 404 Not Found' });
+    const ctx = { cwd: null, on: null };
+    const first = await loadDescription(okExec, ctx, 'o/r', 42);
+    const out = [
+      first,
+      await loadDescription(emptyExec, ctx, 'o/r', 42),
+      await loadDescription(badExec, ctx, 'o/r', 42),
+      await loadDescription(failExec, ctx, 'o/r', 42),
+    ];
+    const argv = descriptionArgv('o/r', 42);
+    process.stdout.write(JSON.stringify({
+      out, cmd: seen[0]?.cmd, args: seen[0]?.args, argv,
+      argvMatch: JSON.stringify(seen[0]?.args) === JSON.stringify(argv),
+    }));
+  "
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"ok":true,"body":"Hello **world**"'* ]]
+  [[ "$output" == *'"ok":true,"body":""'* ]]
+  [[ "$output" == *'"kind":"bad-json"'* ]]
+  [[ "$output" == *'"kind":"failed"'* ]]
+  [[ "$output" == *'"cmd":"gh"'* ]]
+  [[ "$output" == *'"argvMatch":true'* ]]
+}
+
+@test "loadDescription classifies gh auth login as kind auth" {
+  run node --input-type=module -e "
+    const { loadDescription } = await import('$REPO_ROOT/ai/herdr/app/mods/_lib/board_data.js');
+    const authExec = async () => ({ code: 1, stdout: '', stderr: 'gh auth login required' });
+    const ctx = { cwd: null, on: null };
+    const r = await loadDescription(authExec, ctx, 'o/r', 42);
+    process.stdout.write(JSON.stringify(r));
+  "
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"ok":false'* ]]
+  [[ "$output" == *'"kind":"auth"'* ]]
 }
 

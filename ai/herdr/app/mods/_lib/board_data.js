@@ -1,6 +1,6 @@
 /**
  * Run the board's commands through `exec`: the `pr board` read, files and patches,
- * terminals, tool checks.
+ * PR description, terminals, tool checks.
  *
  * `exec(cmd, args, {cwd, on})` returns `Promise<{code, stdout, stderr}>`
  * and rejects on a timeout, a program that cannot start, or an unreachable
@@ -14,6 +14,7 @@ import { boardArgv, PHASE_TIMEOUT_MS } from './board_doc.js';
 import { busyMap, getArgv, lsArgv, terminalsOf } from './busy.js';
 import {
   FILES_PER_PAGE,
+  descriptionArgv,
   filesArgv,
   filesPageArgv,
   pagePatchesArgv,
@@ -274,6 +275,21 @@ export async function loadBoard(exec, ctx, phase, opts = {}) {
     return { ok: false, error: { kind: 'outdated', message: `pr board answered an unexpected document for ${phase}` } };
   }
   return { ok: true, doc };
+}
+
+export async function loadDescription(exec, ctx, repo, number) {
+  const ran = await invoke(exec, ctx, 'gh', descriptionArgv(repo, number));
+  if (!ran.ok) return ran;
+  let parsed;
+  try {
+    parsed = JSON.parse(ran.stdout || '');
+  } catch (err) {
+    return { ok: false, error: { kind: 'bad-json', message: messageOf(err) } };
+  }
+  if (parsed == null || typeof parsed !== 'object' || typeof parsed.body !== 'string') {
+    return { ok: false, error: { kind: 'bad-json', message: 'unexpected PR body response' } };
+  }
+  return { ok: true, body: parsed.body };
 }
 
 export async function loadFiles(exec, ctx, slug, number) {

@@ -43,9 +43,9 @@ from pr.state import _domains  # noqa: E402
 # were counted against the tree; a change in any of them is a deliberate
 # edit here.
 
-# The six PhaseDomain values. Four names match the delegating subcommands
+# The seven PhaseDomain values. Four names match the delegating subcommands
 # (review, comments, ci, describe) — that equality *is* the join.
-PHASE_DOMAINS = frozenset({"review", "comments", "ci", "rebase", "describe", "focus"})
+PHASE_DOMAINS = frozenset({"review", "comments", "ci", "rebase", "describe", "focus", "explain"})
 
 DELEGATES = {
     "ci": "ci-check",
@@ -64,7 +64,7 @@ COMMANDS_WITHOUT_PHASE_DOMAIN = frozenset({
 
 ALL_COMMANDS = frozenset({
     "create", "status", "ci", "review", "comments",
-    "fix", "update", "push", "describe", "stack", "board", "models", "focus", "batch", "target", "gc",
+    "fix", "update", "push", "describe", "stack", "board", "models", "focus", "explain", "batch", "target", "gc",
 })
 
 # Ten PRState domain fields. COMMENTS owns three of them; follow_ups and

@@ -5,7 +5,7 @@ source: otto-workbench/ai/skills/ceiling-debt/SKILL.md
 invocation: "/ceiling-debt"
 trigger: "ceiling debt, show ceilings, what did we defer, list simplifications, ceiling markers"
 skip: "General tech debt discussion, architecture review, non-code requests"
-output: "ceiling debt ledger to stdout (manual); .claude/ceiling-debt.md (auto)"
+output: "ceiling debt ledger to stdout (manual); .agents/ceiling-debt.md (auto)"
 lifecycle_cadence: "on-stop"
 lifecycle_scope: per-project
 ---
@@ -36,7 +36,7 @@ git blame -L <line>,<line> <file>
 
 The trigger must name a condition — a clause turning on `if`, `once`, `when`, `unless`, or `until`, or an explicit `Upgrade trigger:` sentence. It may live on any line of the marker's comment block, not just the first. When the simplification has no upgrade path at all, the fix is to change the marker to the `ceiling-permanent:` form and say why the alternative is worse — never to invent a threshold nobody agreed to.
 
-5. If `.claude/ceiling-debt.md` exists and is stale (different from scan output), note it will be refreshed on session exit.
+5. If `.agents/ceiling-debt.md` exists and is stale (different from scan output), note it will be refreshed on session exit.
 
 ## Regeneration
 

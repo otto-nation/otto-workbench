@@ -1171,7 +1171,7 @@ Loaded via `ui.sh`.
 
 Where a project artifact goes.
 
-A file that lives inside a repository — `.claude/anatomy.md`, `.mcp.json`, a
+A file that lives inside a repository — `.agents/anatomy.md`, `.mcp.json`, a
 `AGENTS.md` — belongs in a working tree. A bare-repo container has none: it
 holds the bare `.git` plus each checkout as a peer, so a file written at the
 container root is tracked by nothing, covered by no `.gitignore` rule, and
@@ -1187,6 +1187,7 @@ root="$(project_root)" || rc=$?
 | Function | Purpose |
 |----------|---------|
 | `project_root [DIR]` | prints the working tree DIR belongs in, for a caller about to write a file that lives inside a repository. DIR defaults to the current directory. Exits 0 with the path, 1 when DIR is a bare-repo container naming no worktree to write into, 2 when DIR is in no repository at all, and 64 when DIR does not exist. |
+| `agent_artifact_path ROOT NAME` | prints where the generated artifact NAME lives in the working tree ROOT: `ROOT/.agents/NAME`. Creates `.agents/` on demand and lists NAME in `.agents/.gitignore`, so the file the caller is about to write is never one `git add -A` picks up. ROOT is a working tree, as `project_root` returns it. |
 
 Loaded via `ui.sh`.
 

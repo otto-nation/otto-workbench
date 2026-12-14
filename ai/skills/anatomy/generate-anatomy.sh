@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # generate-anatomy.sh — builds a compact file index for Claude Code.
 #
-# Produces .claude/anatomy.md with per-file line counts, token estimates,
+# Produces .agents/anatomy.md with per-file line counts, token estimates,
 # and descriptions extracted from source comments. Claude reads this on-demand
 # to decide which files to open, reducing unnecessary token usage.
 #
@@ -20,6 +20,10 @@
 #   1 — unexpected error
 
 set -e
+
+# ui.sh for agent_artifact_path, the one owner of where a generated artifact goes.
+_SELF="$(readlink "${BASH_SOURCE[0]}" 2>/dev/null || echo "${BASH_SOURCE[0]}")"
+. "$(git -C "$(dirname "$_SELF")" rev-parse --show-toplevel)/lib/ui.sh"
 
 # ── Config ───────────────────────────────────────────────────────────────────
 
@@ -301,7 +305,9 @@ main() {
   [[ -d "$root/.claude" ]] || exit 0
 
   # ── Staleness check ──────────────────────────────────────────────────────
-  local current_hash anatomy_file="$root/.claude/anatomy.md"
+  # Written to .agents/, which every harness reads; .claude/ is only the gate.
+  local current_hash anatomy_file
+  anatomy_file="$(agent_artifact_path "$root" anatomy.md)"
   current_hash="$(git rev-parse HEAD 2>/dev/null)" || exit 0
 
   if [[ -f "$anatomy_file" ]]; then

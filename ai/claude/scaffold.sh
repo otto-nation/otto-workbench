@@ -152,11 +152,12 @@ EOF
 }
 
 # Everything a project's .claude/ holds that belongs to one machine rather than
-# the repo: regenerated context and Claude Code's own per-machine grants. The
-# rest of the directory — rules/, settings.json — is committed, so
-# these are excluded by name. This repo's own .claude/.gitignore is held to the
-# same list by tests/claude_settings_template.bats.
-CLAUDE_LOCAL_ARTIFACTS=(anatomy.md ceiling-debt.md settings.local.json)
+# the repo: Claude Code's own per-machine grants. The rest of the directory —
+# rules/, settings.json — is committed, so these are excluded by name. The
+# regenerated context (anatomy, ceiling debt) is in .agents/, whose
+# .gitignore `agent_artifact_path` keeps. This repo's own .claude/.gitignore is
+# held to the same list by tests/claude_settings_template.bats.
+CLAUDE_LOCAL_ARTIFACTS=(settings.local.json)
 
 # _scaffold_gitignore — creates .claude/rules/.gitignore and .claude/.gitignore.
 _scaffold_gitignore() {

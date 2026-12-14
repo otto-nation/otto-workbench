@@ -98,3 +98,34 @@ teardown() {
   [ "${GIT_DIR:-}" = "$SEED/.git" ]
   unset GIT_DIR
 }
+
+# ── agent_artifact_path ──────────────────────────────────────────────────────
+
+@test "agent_artifact_path answers .agents/NAME and ignores it" {
+  run agent_artifact_path "$SEED" anatomy.md
+  [ "$status" -eq 0 ]
+  [ "$output" = "$SEED/.agents/anatomy.md" ]
+  grep -qxF "anatomy.md" "$SEED/.agents/.gitignore"
+}
+
+@test "agent_artifact_path adds one entry per name and never twice" {
+  agent_artifact_path "$SEED" anatomy.md >/dev/null
+  agent_artifact_path "$SEED" ceiling-debt.md >/dev/null
+  agent_artifact_path "$SEED" anatomy.md >/dev/null
+
+  run cat "$SEED/.agents/.gitignore"
+  [ "${#lines[@]}" -eq 2 ]
+  [ "${lines[0]}" = "anatomy.md" ]
+  [ "${lines[1]}" = "ceiling-debt.md" ]
+}
+
+@test "agent_artifact_path keeps entries it did not write" {
+  mkdir -p "$SEED/.agents"
+  printf 'notes.local.md\n' > "$SEED/.agents/.gitignore"
+
+  agent_artifact_path "$SEED" anatomy.md >/dev/null
+
+  run cat "$SEED/.agents/.gitignore"
+  [ "${lines[0]}" = "notes.local.md" ]
+  [ "${lines[1]}" = "anatomy.md" ]
+}

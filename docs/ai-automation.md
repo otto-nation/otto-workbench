@@ -71,13 +71,13 @@ Analyze a project's codebase and populate scaffolded AGENTS.md and .claude/rules
 
 ### `/anatomy`
 
-Generate or refresh a project file index (.claude/anatomy.md) with per-file descriptions and token estimates. Helps Claude decide what to read before exploring. TRIGGER when: user wants an overview of codebase structure, before exploring an unfamiliar project, or after significant file changes. SKIP: user asks about a specific known file — read it directly.
+Generate or refresh a project file index (.agents/anatomy.md) with per-file descriptions and token estimates. Helps Claude decide what to read before exploring. TRIGGER when: user wants an overview of codebase structure, before exploring an unfamiliar project, or after significant file changes. SKIP: user asks about a specific known file — read it directly.
 
 ```
 /anatomy
 ```
 
-**Output:** `.claude/anatomy.md`
+**Output:** `.agents/anatomy.md`
 **Auto-trigger:** on HEAD change (via Stop hook)
 **Trigger:** Run to refresh the project file index before exploring an unfamiliar codebase, or after significant file changes.
 **Skip:** Do not use when the user asks about a specific file they already know — just read it directly.
@@ -102,7 +102,7 @@ Scan for ceiling: markers and present the debt ledger. TRIGGER when: user asks a
 /ceiling-debt
 ```
 
-**Output:** `ceiling debt ledger to stdout (manual); .claude/ceiling-debt.md (auto)`
+**Output:** `ceiling debt ledger to stdout (manual); .agents/ceiling-debt.md (auto)`
 **Auto-trigger:** on-stop (via Stop hook)
 **Trigger:** ceiling debt, show ceilings, what did we defer, list simplifications, ceiling markers
 **Skip:** General tech debt discussion, architecture review, non-code requests

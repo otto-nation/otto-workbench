@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# generate-ceiling-debt.sh — refreshes .claude/ceiling-debt.md for the session's repo.
+# generate-ceiling-debt.sh — refreshes .agents/ceiling-debt.md for the session's repo.
 #
 # Runs on session stop. Resolves the repo root through project_root first: a
 # session rooted at a bare-repo container has no working tree, so the scan runs
@@ -49,10 +49,12 @@ if [[ "$rc" -ne 0 ]]; then
   exit 1
 fi
 
-# The ledger lives in .claude/, so a repo that has none is not opted in.
+# A repo with no .claude/ was never scaffolded, so it is not opted in. The ledger
+# is written to .agents/, which every harness reads; .claude/ is only the gate.
 [[ -d "$root/.claude" ]] || exit 0
 
-python3 "$CEILING_SCAN" --output "$root/.claude/ceiling-debt.md" "$root" || {
+ledger="$(agent_artifact_path "$root" ceiling-debt.md)"
+python3 "$CEILING_SCAN" --output "$ledger" "$root" || {
   err "ceiling-debt: ceiling-scan failed for $root — ledger not refreshed"
   exit 1
 }

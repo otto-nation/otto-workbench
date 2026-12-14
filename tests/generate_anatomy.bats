@@ -22,7 +22,7 @@ setup_file() {
   _make_dirs_in "$BIG_REPO" 60 40
   _init_repo_at "$BIG_REPO"
   bash "$REPO_ROOT/ai/skills/anatomy/generate-anatomy.sh" "$BIG_REPO" >/dev/null
-  BIG_ANATOMY="$BIG_REPO/.claude/anatomy.md"
+  BIG_ANATOMY="$BIG_REPO/.agents/anatomy.md"
   export BIG_REPO BIG_ANATOMY
 }
 
@@ -81,7 +81,7 @@ _make_dirs() {
   run bash "$GEN_ANATOMY" "$REPO"
   [ "$status" -eq 0 ]
 
-  run cat "$REPO/.claude/anatomy.md"
+  run cat "$REPO/.agents/anatomy.md"
   [[ "$output" == *"# Project Anatomy"* ]]
   [[ "$output" == *"Does a useful thing"* ]]
   [[ "$output" == *"Library docstring."* ]]
@@ -93,7 +93,7 @@ _make_dirs() {
 
   run bash "$GEN_ANATOMY" "$REPO"
   [ "$status" -eq 0 ]
-  grep -q 'Some data file' "$REPO/.claude/anatomy.md"
+  grep -q 'Some data file' "$REPO/.agents/anatomy.md"
 }
 
 @test "small repos get no Directory Index section" {
@@ -102,7 +102,7 @@ _make_dirs() {
 
   run bash "$GEN_ANATOMY" "$REPO"
   [ "$status" -eq 0 ]
-  run grep -c 'Directory Index' "$REPO/.claude/anatomy.md"
+  run grep -c 'Directory Index' "$REPO/.agents/anatomy.md"
   [ "$output" -eq 0 ]
 }
 
@@ -131,11 +131,11 @@ _make_dirs() {
   run bash "$GEN_ANATOMY" "$REPO"
   [ "$status" -eq 0 ]
 
-  grep -q '^| area-000/ | 2100 |' "$REPO/.claude/anatomy.md"
-  run grep -c '^| f[0-9]' "$REPO/.claude/anatomy.md"
+  grep -q '^| area-000/ | 2100 |' "$REPO/.agents/anatomy.md"
+  run grep -c '^| f[0-9]' "$REPO/.agents/anatomy.md"
   [ "$output" -eq 0 ]
 
-  run head -2 "$REPO/.claude/anatomy.md"
+  run head -2 "$REPO/.agents/anatomy.md"
   [[ "$output" == *"detailed: 0 in 0 dirs"* ]]
   [[ "$output" == *"indexed: 1 dirs"* ]]
 }
@@ -160,7 +160,7 @@ _make_dirs() {
 
   run bash "$GEN_ANATOMY" "$REPO"
   [ "$status" -eq 0 ]
-  run cat "$REPO/.claude/anatomy.md"
+  run cat "$REPO/.agents/anatomy.md"
   [[ "$output" != *"logo.png"* ]]
   [[ "$output" != *"package-lock.json"* ]]
   [[ "$output" == *"real.sh"* ]]
@@ -190,14 +190,14 @@ _make_dirs() {
   local hour_ago
   hour_ago=$(date -v-1H '+%Y%m%d%H%M' 2>/dev/null) \
     || hour_ago=$(date -d '1 hour ago' '+%Y%m%d%H%M')
-  touch -t "$hour_ago" "$REPO/.claude/anatomy.md"
+  touch -t "$hour_ago" "$REPO/.agents/anatomy.md"
 
   local before after
-  before="$(file_mtime "$REPO/.claude/anatomy.md")"
+  before="$(file_mtime "$REPO/.agents/anatomy.md")"
   run bash "$GEN_ANATOMY" "$REPO"
   [ "$status" -eq 0 ]
 
-  after="$(file_mtime "$REPO/.claude/anatomy.md")"
+  after="$(file_mtime "$REPO/.agents/anatomy.md")"
   [ "$before" -eq "$after" ]
 }
 
@@ -208,6 +208,18 @@ _make_dirs() {
 
   run bash "$GEN_ANATOMY" "$REPO"
   [ "$status" -eq 0 ]
+  [ ! -e "$REPO/.agents/anatomy.md" ]
+  [ ! -e "$REPO/.agents" ]
+}
+
+@test "keeps the index out of git and out of .claude" {
+  printf '# thing\n' > "$REPO/a.sh"
+  _init_repo
+
+  run bash "$GEN_ANATOMY" "$REPO"
+  [ "$status" -eq 0 ]
+  grep -qxF "anatomy.md" "$REPO/.agents/.gitignore"
+  git -C "$REPO" check-ignore -q .agents/anatomy.md
   [ ! -e "$REPO/.claude/anatomy.md" ]
 }
 
@@ -228,7 +240,7 @@ _make_dirs() {
 
   run bash "$GEN_ANATOMY" "$container"
   [ "$status" -eq 0 ]
-  [ ! -e "$container/.claude/anatomy.md" ]
+  [ ! -e "$container/.agents/anatomy.md" ]
 }
 
 @test "indexes the worktree itself when run inside one" {
@@ -242,6 +254,6 @@ _make_dirs() {
 
   run bash "$GEN_ANATOMY" "$container/main"
   [ "$status" -eq 0 ]
-  [[ "$(cat "$container/main/.claude/anatomy.md")" == *"a.sh"* ]]
-  [ ! -e "$container/.claude/anatomy.md" ]
+  [[ "$(cat "$container/main/.agents/anatomy.md")" == *"a.sh"* ]]
+  [ ! -e "$container/.agents/anatomy.md" ]
 }

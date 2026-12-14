@@ -50,8 +50,18 @@ _make_container() {
 
   run "$SCRIPT" "$SEED"
   [ "$status" -eq 0 ]
-  [ -f "$SEED/.claude/ceiling-debt.md" ]
-  grep -q "one lock for every writer" "$SEED/.claude/ceiling-debt.md"
+  [ -f "$SEED/.agents/ceiling-debt.md" ]
+  grep -q "one lock for every writer" "$SEED/.agents/ceiling-debt.md"
+}
+
+@test "keeps the ledger out of git and out of .claude" {
+  _make_seed
+
+  run "$SCRIPT" "$SEED"
+  [ "$status" -eq 0 ]
+  grep -qxF "ceiling-debt.md" "$SEED/.agents/.gitignore"
+  git -C "$SEED" check-ignore -q .agents/ceiling-debt.md
+  [ ! -e "$SEED/.claude/ceiling-debt.md" ]
 }
 
 @test "scans the resolved worktree when started at a bare container" {
@@ -60,9 +70,9 @@ _make_container() {
 
   run "$SCRIPT" "$CONTAINER"
   [ "$status" -eq 0 ]
-  [ -f "$CONTAINER/main/.claude/ceiling-debt.md" ]
-  grep -q "one lock for every writer" "$CONTAINER/main/.claude/ceiling-debt.md"
-  [ ! -e "$CONTAINER/.claude/ceiling-debt.md" ]
+  [ -f "$CONTAINER/main/.agents/ceiling-debt.md" ]
+  grep -q "one lock for every writer" "$CONTAINER/main/.agents/ceiling-debt.md"
+  [ ! -e "$CONTAINER/.agents/ceiling-debt.md" ]
 }
 
 @test "defaults to the current directory" {
@@ -72,7 +82,7 @@ _make_container() {
   cd "$CONTAINER"
   run "$SCRIPT"
   [ "$status" -eq 0 ]
-  [ -f "$CONTAINER/main/.claude/ceiling-debt.md" ]
+  [ -f "$CONTAINER/main/.agents/ceiling-debt.md" ]
 }
 
 # ── Skips ────────────────────────────────────────────────────────────────────
@@ -105,6 +115,7 @@ _make_container() {
   [ "$status" -eq 0 ]
   [ -z "$output" ]
   [ ! -e "$SEED/.claude" ]
+  [ ! -e "$SEED/.agents" ]
 }
 
 @test "skips the scan inside a run-auto-task session" {
@@ -112,5 +123,5 @@ _make_container() {
 
   WORKBENCH_AUTO_TASK=dream run "$SCRIPT" "$SEED"
   [ "$status" -eq 0 ]
-  [ ! -e "$SEED/.claude/ceiling-debt.md" ]
+  [ ! -e "$SEED/.agents/ceiling-debt.md" ]
 }

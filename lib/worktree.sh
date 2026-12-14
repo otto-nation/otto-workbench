@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Where a project artifact goes.
 #
-# A file that lives inside a repository — `.claude/anatomy.md`, `.mcp.json`, a
+# A file that lives inside a repository — `.agents/anatomy.md`, `.mcp.json`, a
 # `AGENTS.md` — belongs in a working tree. A bare-repo container has none: it
 # holds the bare `.git` plus each checkout as a peer, so a file written at the
 # container root is tracked by nothing, covered by no `.gitignore` rule, and
@@ -51,4 +51,23 @@ project_root() {
   (( rc == 0 )) || return "$rc"
 
   printf '%s\n' "$root"
+}
+
+# agent_artifact_path ROOT NAME — prints where the generated artifact NAME lives
+# in the working tree ROOT: `ROOT/.agents/NAME`. Creates `.agents/` on demand and
+# lists NAME in `.agents/.gitignore`, so the file the caller is about to write is
+# never one `git add -A` picks up. ROOT is a working tree, as `project_root`
+# returns it.
+#
+# `.agents/` is the directory for what the workbench writes about a project for
+# every harness, and holds nothing specific to one — `.claude/` keeps what Claude
+# Code itself reads (rules, settings). The ignore entry is appended one name at a
+# time, never the file rewritten: the file may carry entries this function knows
+# nothing about, and a project that predates a new artifact still picks it up.
+agent_artifact_path() {
+  local root="$1" name="$2" dir
+  dir="$root/.agents"
+  mkdir -p "$dir"
+  grep -qxF "$name" "$dir/.gitignore" 2>/dev/null || printf '%s\n' "$name" >> "$dir/.gitignore"
+  printf '%s\n' "$dir/$name"
 }

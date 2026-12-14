@@ -65,9 +65,11 @@ function splitBody(list, detail, { rail = false } = {}) {
   const left = (rail
     ? list.flex_none().max_w(railMaxW()).min_w(0).min_h(0)
     : list.flex_1().min_w(LAYOUT.colMin).min_h(0)).bg(t.hover);
+  // h_flex centers on the cross axis; without h_full the frame is only as tall as
+  // its content and sits in the middle of the row. The list already has h_full.
   return h_flex().flex_1().min_h(0).min_w(0)
     .child(left)
-    .child(v_flex().flex_1().min_w(0).min_h(0).p(SP.sm)
+    .child(v_flex().flex_1().min_w(0).min_h(0).h_full().p(SP.sm)
       .child(v_flex().id("prs-detail-frame").flex_1().min_w(0).min_h(0).overflow_hidden()
         .bg(t.surface).border_1().border_color(t.input).rounded(RADIUS.card)
         .child(detail.flex_1().min_w(0).min_h(0).bg(t.surface))));

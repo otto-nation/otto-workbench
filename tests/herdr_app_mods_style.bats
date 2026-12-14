@@ -158,7 +158,7 @@ teardown() {
 
 @test "split detail is a window-layer frame from theme and tokens; crumbs show when the PR is the only view" {
   body=$(awk '/^function splitBody/,/^}/' "$MODS/prs/board_view.js")
-  for f in 'bg(t.hover)' 'bg(t.surface)' 'border_color(t.input)' 'rounded(RADIUS.card)' 'p(SP.sm)' 'border_1()'; do
+  for f in 'bg(t.hover)' 'bg(t.surface)' 'border_color(t.input)' 'rounded(RADIUS.card)' 'p(SP.sm)' 'border_1()' 'h_full()'; do
     grep -qF "$f" <<<"$body"
   done
   run grep -nE '#[0-9a-fA-F]{3,8}|\b(ansi[0-9]+|shadow)' <<<"$body"

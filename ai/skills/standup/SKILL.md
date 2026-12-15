@@ -41,7 +41,7 @@ Use these sections, in this order. Omit a section that has no rows.
 Each open PR belongs in exactly one section, assigned by the gatherer's
 `bucket` field in this priority order:
 
-1. Draft (`still_draft`)
+1. Draft (`still_draft_with_comments` when comments are owed, otherwise `still_draft`)
 2. Owed comments (`comments_needing_address`) — wins over conflicts, CI
    failures, and approval; real blockers and approvers stay on the row
 3. Conflicts and/or CI failures (`conflicts_and_ci_failures`, `conflicts`,
@@ -80,9 +80,8 @@ failures, not approved, with prior human review activity.
 ## Comments needing to be addressed
 
 `comments_needing_address` — unaddressed review threads, review bodies, or PR
-comments (`pr.owed_feedback.comments_need`). Bot-only inline threads (every
-non-viewer comment is from a bot) do not trigger this bucket; `pr batch` still
-plans a comments pass for them. A review body already answered with a published
+comments (`pr.owed_feedback.comments_need`). Bot threads, review bodies, and
+review-bot comments count the same as human ones. A review body already answered with a published
 reply, or superseded by the same reviewer's later approval, is not owed.
 
 ## Conflicts
@@ -103,9 +102,13 @@ owed comments).
 `approved_not_merged` — approved, with no owed comments, no conflicts, and no
 CI failures (may still carry `pending`, `behind`, or `blocked` in `blockers`).
 
+## Still draft, has comments
+
+`still_draft_with_comments` — draft with owed comments (same rule as above).
+
 ## Still draft (not ready)
 
-`still_draft`
+`still_draft` — draft with no owed comments.
 
 Each row is one line:
 

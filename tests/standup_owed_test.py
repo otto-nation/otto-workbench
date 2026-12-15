@@ -64,7 +64,7 @@ def _thread_node(number=1, repo="acme/r", **overlay):
     return node
 
 
-def test_gather_bot_only_thread_is_not_comments_needing_address(monkeypatch):
+def test_gather_bot_only_thread_is_comments_needing_address(monkeypatch):
     monkeypatch.setattr(gh.client, "json_out", _open_green_json_out)
     monkeypatch.setattr(
         gh.client, "graphql",
@@ -79,12 +79,13 @@ def test_gather_bot_only_thread_is_not_comments_needing_address(monkeypatch):
         )]),
     )
     payload = gather("acme", "ada", 7, now=_NOW)
-    assert payload["buckets"]["comments_needing_address"] == []
-    assert [r["number"] for r in payload["buckets"]["ready_for_review"]] == [1]
-    assert payload["buckets"]["ready_for_review"][0]["owed"] == ""
+    rows = payload["buckets"]["comments_needing_address"]
+    assert [r["number"] for r in rows] == [1]
+    assert rows[0]["owed"] == "1 unresolved thread"
+    assert payload["buckets"]["ready_for_review"] == []
 
 
-def test_gather_configured_user_bot_thread_is_not_comments_needing_address(
+def test_gather_configured_user_bot_thread_is_comments_needing_address(
     monkeypatch,
 ):
     monkeypatch.setattr(
@@ -104,8 +105,8 @@ def test_gather_configured_user_bot_thread_is_not_comments_needing_address(
         )]),
     )
     payload = gather("acme", "ada", 7, now=_NOW)
-    assert payload["buckets"]["comments_needing_address"] == []
-    assert [r["number"] for r in payload["buckets"]["ready_for_review"]] == [1]
+    rows = payload["buckets"]["comments_needing_address"]
+    assert [r["number"] for r in rows] == [1]
 
 
 def test_gather_mixed_human_and_bot_thread_is_comments_needing_address(
@@ -143,6 +144,30 @@ def test_gather_unresolved_thread_is_comments_needing_address(monkeypatch):
     assert [r["number"] for r in rows] == [1]
     assert rows[0]["owed"] == "1 unresolved thread"
     assert payload["buckets"]["ready_for_review"] == []
+
+
+def test_gather_draft_with_unresolved_thread_is_still_draft_with_comments(monkeypatch):
+    calls = []
+
+    def json_out(*args, **kw):
+        calls.append(args[:2])
+        out = _open_green_json_out(*args, **kw)
+        if args[:2] == ("pr", "list"):
+            out[0]["isDraft"] = True
+        return out
+
+    monkeypatch.setattr(gh.client, "json_out", json_out)
+    monkeypatch.setattr(
+        gh.client, "graphql",
+        lambda *a, **k: _gql_search([_thread_node()]),
+    )
+    payload = gather("acme", "ada", 7, now=_NOW)
+    rows = payload["buckets"]["still_draft_with_comments"]
+    assert [r["number"] for r in rows] == [1]
+    assert rows[0]["owed"] == "1 unresolved thread"
+    assert payload["buckets"]["still_draft"] == []
+    assert payload["buckets"]["comments_needing_address"] == []
+    assert ("pr", "view") not in calls
 
 
 def test_gather_approved_with_owed_is_comments_needing_address(monkeypatch):

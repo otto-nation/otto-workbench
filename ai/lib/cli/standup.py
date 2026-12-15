@@ -37,6 +37,7 @@ CI_FAILURES = "ci_failures"
 CONFLICTS_AND_CI_FAILURES = "conflicts_and_ci_failures"
 APPROVED = "approved_not_merged"
 DRAFT = "still_draft"
+DRAFT_WITH_COMMENTS = "still_draft_with_comments"
 BUCKETS = (
     LANDED,
     READY_FOR_REVIEW,
@@ -46,6 +47,7 @@ BUCKETS = (
     CI_FAILURES,
     CONFLICTS_AND_CI_FAILURES,
     APPROVED,
+    DRAFT_WITH_COMMENTS,
     DRAFT,
 )
 
@@ -203,7 +205,7 @@ def _bucket_open(
     has_human_review: bool = False,
 ) -> str:
     if is_draft:
-        return DRAFT
+        return DRAFT_WITH_COMMENTS if owed else DRAFT
     if owed:
         return COMMENTS_NEEDING_ADDRESS
     if conflicts and fail:
@@ -541,7 +543,7 @@ def _feedback_by_pr(org: str) -> dict[tuple[str, int], _PrFeedback]:
             continue
         owed = pr.owed_feedback.comments_need(
             node, viewer, _local_state(repo, node.get("headRefName")),
-            include_bot_threads=False, bot_logins=configured,
+            include_bot_threads=True, bot_logins=configured,
             require_published=True,
         )
         bots = _node_bot_logins(node) | configured

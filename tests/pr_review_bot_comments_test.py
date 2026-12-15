@@ -116,6 +116,41 @@ def test_user_typed_review_bot_kept_only_when_it_submitted_a_review():
     assert [c["id"] for c in with_review.review_body_comments("me", extra_logins=())] == [2]
 
 
+def test_empty_body_approved_bot_review_does_not_keep_issue_comments():
+    empty_approve = _pr_data(
+        reviews=[
+            _review(1, "github-actions", state="APPROVED", body=""),
+            _review(2, "github-actions-ws", state="APPROVED", body="   \n"),
+        ],
+        issue_comments=[
+            _comment(11, "github-actions", "CI passed"),
+            _comment(12, "github-actions-ws", "CI passed"),
+        ],
+    )
+    assert empty_approve.non_self_issue_comments("me", extra_logins=()) == []
+    assert owed_feedback(empty_approve, set(), None, bot_logins=()) == OwedFeedback()
+
+    substantive_approve = _pr_data(
+        reviews=[_review(3, "review-bot", state="APPROVED", body="LGTM after checks")],
+        issue_comments=[_comment(13, "review-bot", "Overflow finding")],
+    )
+    assert [c["id"] for c in substantive_approve.non_self_issue_comments(
+        "me", extra_logins=(),
+    )] == [13]
+    assert owed_feedback(
+        substantive_approve, set(), None, bot_logins=(),
+    ) == OwedFeedback(review_bodies=1, issue_comments=1)
+
+    commented = _pr_data(
+        reviews=[_review(4, "review-bot", state="COMMENTED", body="")],
+        issue_comments=[_comment(14, "review-bot", "Overflow finding")],
+    )
+    assert [c["id"] for c in commented.non_self_issue_comments("me", extra_logins=())] == [14]
+    assert owed_feedback(commented, set(), None, bot_logins=()) == OwedFeedback(
+        issue_comments=1,
+    )
+
+
 def test_dismissed_pending_or_minimized_bot_review_does_not_keep_issue_comments():
     pd = _pr_data(
         reviews=[

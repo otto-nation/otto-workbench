@@ -8,10 +8,11 @@ someone else that carry text and are neither pending, dismissed, nor minimized
 non-reviewing bots (`PRData.non_self_issue_comments`, which keeps comments from
 bots that submitted a visible review on this PR). Passing
 ``include_bot_threads=False`` (standup) drops bot-only feedback across all
-three kinds. The two top-level kinds are then filtered through the seen record a successful triage writes
-(`CommentsSummary.seen_*`), keyed on comment id *and* edit stamp, once any
-items triage decomposed from them are settled and their summary is published. A
-review body is also answered when GitHub shows it so (`answered_review_body_ids`):
+three kinds. The two top-level kinds are then filtered through the seen record
+a successful triage writes (`CommentsSummary.seen_*`), keyed on comment id
+*and* edit stamp, once any items triage decomposed from them are settled and
+their summary is published. A review body is also answered when GitHub shows it
+so (`answered_review_body_ids`):
 a reply the viewer published, or a later approval from the same reviewer — read
 off the PR itself, so another machine's answer counts.
 

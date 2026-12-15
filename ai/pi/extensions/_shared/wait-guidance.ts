@@ -27,7 +27,7 @@ const SEE = "See general.md § Waiting on Background Work.";
  */
 export const FOREGROUND_WAIT =
   "Run the command in the foreground and do not end the turn while the work is outstanding. " +
-  "Bound it with coreutils `timeout <seconds>` inside the command, which sends SIGTERM first; " +
+  "Bound it with `timeout <seconds> <cmd>` inside the command, which sends SIGTERM first; " +
   "the bash tool's own `timeout` is in seconds and SIGKILLs the process group, so keep it, if " +
   "at all, as a backstop above that.";
 

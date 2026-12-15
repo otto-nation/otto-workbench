@@ -38,7 +38,7 @@ pr update --fix --branch <branch>
 - Finish a paused or held run with `pr update --push-only --branch <branch>` for both rebase and merge
 - Abort with `pr update --abort --branch <branch>`
 - Background a run that may rebase through the harness job facility with
-  `timeout_minutes` 0 — never a bare coreutils `timeout`, and never a
+  `timeout_minutes` 0 — never a bare `timeout <seconds>` wrapper, and never a
   `job_start` timeout other than 0. `general.md` § Waiting on Background Work
 
 Do not preflight with `gh pr view`, a second `git fetch`, or a merge-vs-rebase

@@ -87,7 +87,7 @@ interface Wrapper {
 }
 
 /**
- * The coreutils `timeout` a statement is led by, or null when it is not one.
+ * The `timeout` wrapper a statement is led by, or null when it is not one.
  * Its own flags (`-s KILL`, `--kill-after=5`, `-k 5`) are skipped to reach the
  * duration; the wrapped command is the word after that same index.
  */
@@ -114,7 +114,7 @@ function wrapper(statement: string): Wrapper | null {
 /**
  * The writer a statement runs that the tool's *timeout* could SIGKILL, or "".
  *
- * A statement led by coreutils `timeout` is bounded the gentle way — SIGTERM
+ * A statement led by `timeout <seconds> <cmd>` is bounded the gentle way — SIGTERM
  * first, so git cleans up its lock — but only when it fires first: a wrapper
  * longer than the tool's own bound is still cut off by the tool's SIGKILL. A
  * `bin/local/` script counts as a writer: those are the repo's validators and
@@ -194,7 +194,7 @@ export const BASH_TIMEOUT_GUIDELINE =
   `${WRITERS.map((w) => `\`${w}\``).join(", ")}, and \`bin/local/\` scripts — ` +
   `Pi's bash timeout SIGKILLs the process group, so timeouts under ` +
   `${MIN_SECONDS_FOR_WRITERS}s on those commands are stripped. To bound one ` +
-  `gently, wrap it with coreutils \`timeout <seconds>\` inside the command.`;
+  `gently, wrap it with \`timeout <seconds> <cmd>\` inside the command.`;
 
 /**
  * Append `BASH_TIMEOUT_GUIDELINE` to `toolGuidelines.bash` once, without
@@ -219,7 +219,7 @@ export function stripLogLine(writer: string, timeout: number): string {
 export function modelDropNote(writer: string, timeout: number): string {
   return (
     `[bash-timeout-guard: dropped ${timeout}s bash \`timeout\` on \`${writer}\`; ` +
-    `omit \`timeout\` (or pass null) on writers — wrap with coreutils \`timeout <seconds>\` ` +
+    `omit \`timeout\` (or pass null) on writers — wrap with \`timeout <seconds> <cmd>\` ` +
     `inside the command if a bound is needed]`
   );
 }

@@ -101,7 +101,7 @@ _ALWAYS_ON = [
     (GIT_OPS, "three-dot `git diff`, never two-dot"),
     (GIT_OPS, "never bypass `wt switch` hooks with `--no-hooks`"),
     (GENERAL, "quotes the user's own words, never your judgement"),
-    (GENERAL, "bare coreutils `timeout` around a long `pr review --self --fix`"),
+    (GENERAL, "bare `timeout <seconds>` wrapper around a long `pr review --self --fix`"),
     (GENERAL, "check `~/.local/state/workbench/reviews/`"),
 ]
 

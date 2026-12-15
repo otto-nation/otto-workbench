@@ -162,14 +162,20 @@ _guard() {
   ! grep -q 'is refused' "$index"
 }
 
-@test "bash-timeout-guard: the bash guideline names every writer" {
+@test "bash-timeout-guard: the bash guideline names every writer and instructs timeout <seconds> <cmd>" {
   run node --input-type=module -e "
-    const { BASH_TIMEOUT_GUIDELINE, WRITERS } = await import('$REPO_ROOT/ai/pi/extensions/bash-timeout-guard/detect.ts');
+    const { BASH_TIMEOUT_GUIDELINE, WRITERS, modelDropNote } = await import('$REPO_ROOT/ai/pi/extensions/bash-timeout-guard/detect.ts');
     const tick = String.fromCharCode(96);
     for (const w of WRITERS) {
       if (!BASH_TIMEOUT_GUIDELINE.includes(tick + w + tick)) process.exit(1);
     }
     if (!BASH_TIMEOUT_GUIDELINE.includes('bin/local/')) process.exit(1);
+    const expected = tick + 'timeout <seconds> <cmd>' + tick;
+    if (!BASH_TIMEOUT_GUIDELINE.includes(expected)) process.exit(2);
+    if (BASH_TIMEOUT_GUIDELINE.includes('coreutils')) process.exit(3);
+    const note = modelDropNote('git', 15);
+    if (!note.includes(expected)) process.exit(4);
+    if (note.includes('coreutils')) process.exit(5);
     process.stdout.write('ok');
   "
   [ "$status" -eq 0 ]

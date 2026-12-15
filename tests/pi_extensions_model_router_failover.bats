@@ -332,3 +332,27 @@ _subagent() {
   '
   [ "$output" = "null" ]
 }
+
+@test "a pinned vendor with no primary tier fails over to its next backup instead of looping on request.previous" {
+  run _js '
+    const entry = { type: "message", id: "a1", message: { role: "assistant", provider: "openai", model: "gpt-a", stopReason: "stop", content: [] } };
+    const b = (id) => ({ provider: "openai", id, thinkingLevel: "medium" });
+    const r = await fakeRouter({ backups: { standard: [b("gpt-a"), b("gpt-b")] }, entries: [entry] });
+    const prev = (id) => ({ model: { provider: "openai", id } });
+    await r.handlers.agent_before_settle(settleEvent({ provider: "openai", model: "gpt-a", errorMessage: QUOTA_TEXT }), r.ctx);
+    const first = await r.route({ reason: "retry", state: { phase: "building" }, messages: [entry], previous: prev("gpt-a") });
+    await r.handlers.agent_before_settle(settleEvent({ provider: "openai", model: "gpt-b", errorMessage: QUOTA_TEXT, id: "e2" }), r.ctx);
+    const second = await r.route({ reason: "retry", state: { phase: "building" }, messages: [entry], previous: prev("gpt-b") });
+    console.log(first, second);
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = "openai/gpt-b openai/gpt-b" ]
+}
+
+@test "tierOfModel checks primaries before backups when a lower tier primary is a higher tier backup" {
+  run _js '
+    const key = `${TIERS.standard.provider}/${TIERS.standard.id}`;
+    console.log(failover.tierOfModel(key, TIERS, { deep: [TIERS.standard] }));
+  '
+  [ "$output" = "standard" ]
+}

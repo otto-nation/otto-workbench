@@ -204,10 +204,23 @@ _sc_lab() {
   [[ "$output" == *"HELPER brand-tokens"* ]]
 }
 
-@test "check reports a shellcheck version mismatch on PATH" {
-  run _run dev_deps_check "$(_sc_lab 0.10.0 no)"
+@test "check reports a shellcheck version mismatch on PATH with dev-deps hint on mise" {
+  local lab="$TMPDIR/sc-mise-mismatch"
+  mkdir -p "$lab"
+  printf '#!/bin/sh\necho "ShellCheck"\necho "version: 0.10.0"\n' > "$lab/shellcheck"
+  chmod +x "$lab/shellcheck"
+  printf '#!/bin/sh\nexit 1\n' > "$lab/mise"
+  chmod +x "$lab/mise"
+  run _run dev_deps_check "$lab:/usr/bin:/bin"
   [ "$status" -eq 1 ]
   [[ "$output" == *"shellcheck 0.10.0 on PATH, CI pins $(_sc_pin) — run: bin/local/dev-deps"* ]]
+}
+
+@test "check reports a non-looping shellcheck mismatch hint when brew or no mise is active" {
+  run _run dev_deps_check "$(_sc_lab 0.10.0 no)"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"shellcheck 0.10.0 on PATH, CI pins $(_sc_pin) — install shellcheck $(_sc_pin)"* ]]
+  [[ "$output" != *"shellcheck 0.10.0"*"run: bin/local/dev-deps"* ]]
 }
 
 @test "check notes when a mismatched shellcheck on PATH shadows a mise-installed pin" {

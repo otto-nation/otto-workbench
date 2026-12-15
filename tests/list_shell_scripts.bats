@@ -183,3 +183,34 @@ EOF
   [ "$status" -ne 0 ]
   [ -z "$output" ]
 }
+
+@test "resolve_pinned_shellcheck: resolves mise binary when shellcheck is absent from PATH" {
+  _write_pin_action "$ROOT" "0.11.0"
+  _make_sc_stub "$TMPDIR/pinned-bin" "0.11.0"
+  mkdir -p "$TMPDIR/mise-only"
+  cat > "$TMPDIR/mise-only/mise" <<EOF
+#!/usr/bin/env bash
+if [[ "\$1" == "which" && "\$2" == "-C" && "\$3" == "$ROOT" && "\$4" == "shellcheck" ]]; then
+  echo "$TMPDIR/pinned-bin/shellcheck"
+  exit 0
+fi
+exit 1
+EOF
+  chmod +x "$TMPDIR/mise-only/mise"
+
+  PATH="$TMPDIR/mise-only:/usr/bin:/bin" run resolve_pinned_shellcheck "$ROOT"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$TMPDIR/pinned-bin" ]
+}
+
+@test "resolve_pinned_shellcheck: returns 1 under set -euo pipefail when action.yml is absent" {
+  run bash -euo pipefail -c 'source "$1/lib/files.sh"; resolve_pinned_shellcheck "$2"' _ "$REPO_ROOT" "$ROOT"
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+}
+
+@test "installed_shellcheck_version: prints empty with exit 0 when binary cannot run" {
+  run bash -euo pipefail -c 'source "$1/lib/files.sh"; installed_shellcheck_version /nonexistent/shellcheck' _ "$REPO_ROOT"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}

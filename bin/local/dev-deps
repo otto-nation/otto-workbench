@@ -113,8 +113,13 @@ _shellcheck_pin_mismatch() {
       "${have:-unknown}" "$pin" "$pinned_dir"
     return 0
   fi
-  printf 'shellcheck %s on PATH, CI pins %s — run: bin/local/dev-deps' \
-    "${have:-unknown}" "$pin"
+  if ! command -v brew >/dev/null 2>&1 && command -v mise >/dev/null 2>&1; then
+    printf 'shellcheck %s on PATH, CI pins %s — run: bin/local/dev-deps' \
+      "${have:-unknown}" "$pin"
+    return 0
+  fi
+  printf 'shellcheck %s on PATH, CI pins %s — install shellcheck %s (or bump SHELLCHECK_VERSION in .github/actions/install-shellcheck/action.yml)' \
+    "${have:-unknown}" "$pin" "$pin"
   return 0
 }
 

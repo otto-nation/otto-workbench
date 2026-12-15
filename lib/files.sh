@@ -317,16 +317,17 @@ list_shell_scripts() {
 # pinned_shellcheck_version ROOT — print the ShellCheck version CI pins for
 # ROOT (without its leading `v`), or nothing when the install action is absent.
 pinned_shellcheck_version() {
-  local root="$1"
-  sed -n 's/^[[:space:]]*SHELLCHECK_VERSION:[[:space:]]*v//p' \
-    "$root/.github/actions/install-shellcheck/action.yml" 2>/dev/null
+  local action="$1/.github/actions/install-shellcheck/action.yml"
+  [[ -f "$action" ]] || return 0
+  sed -n 's/^[[:space:]]*SHELLCHECK_VERSION:[[:space:]]*v//p' "$action"
 }
 
 # installed_shellcheck_version [BIN] — print the version reported by BIN
 # (default `shellcheck`), or nothing when BIN cannot run.
 installed_shellcheck_version() {
-  local bin="${1:-shellcheck}"
-  "$bin" --version 2>/dev/null | sed -n 's/^version: //p'
+  local bin="${1:-shellcheck}" out
+  out="$("$bin" --version 2>/dev/null)" || return 0
+  sed -n 's/^version: //p' <<< "$out"
 }
 
 # resolve_pinned_shellcheck ROOT — print the directory of ROOT's mise-installed

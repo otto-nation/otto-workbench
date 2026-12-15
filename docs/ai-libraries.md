@@ -92,6 +92,17 @@ Claude Code:
   at ``off`` installs ``effort: low`` and still thinks: agent frontmatter has
   no counterpart to the ``MAX_THINKING_TOKENS=0`` a pipeline phase at ``off``
   is spawned with.
+- ``fallbackModel`` takes the backups of the tier ``models.session`` names
+  (``models.session: standard`` → ``models.backups.standard``), and of the
+  standard tier under ``auto``, whose ``opusplan`` builds on it. A concrete
+  session model or none has no backups to follow. Claude Code switches to a
+  fallback for the current turn only, on overload and unavailable-model errors
+  — not on a rate limit or quota, which is what the pipeline's own failover
+  adds. It takes model ids, at most `CLAUDE_FALLBACK_MAX` of them, and refuses
+  one equal to the session model, so a backup that is not a Claude model, repeats
+  the session model or another entry, or falls past the cap is dropped and
+  reported. The sync owns the key outright, as it does the env block: Claude
+  Code has no command that writes it, so a hand edit is overwritten.
 - A tier naming a provider the Claude CLI cannot be pointed at, or a bare id
   that is not a Claude model, has no Claude model, and is reported rather than
   written: the CLI runs Claude models only.

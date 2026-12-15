@@ -308,7 +308,8 @@ def _models(_args: argparse.Namespace) -> int:
     tier that names no model from one that does not exist. `tiers` is each set
     tier's reference, for the Pi model router, and `backups` each set tier's
     backup references in order (`models.backups.<tier>`), which Herdr Settings
-    shows; neither sync reads them.
+    shows; neither sync reads them. `claude.fallbackModel` is the list the sync
+    writes as Claude Code's `fallbackModel` — empty when it should be withdrawn.
     """
     cfg = config.workbench_config.load_config(None)
     view = agent.harness_models.harness_models(cfg.models)
@@ -326,6 +327,7 @@ def _models(_args: argparse.Namespace) -> int:
             "managed_env": list(agent.harness_models.CLAUDE_MANAGED_ENV),
             "model": claude.model,
             "effortLevel": claude.effort,
+            "fallbackModel": claude.fallback,
             "skipped": claude.skipped,
             "tiers": {
                 tier.value: {"model": entry.model, "effort": entry.effort}

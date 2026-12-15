@@ -21,6 +21,17 @@ Claude Code:
   at ``off`` installs ``effort: low`` and still thinks: agent frontmatter has
   no counterpart to the ``MAX_THINKING_TOKENS=0`` a pipeline phase at ``off``
   is spawned with.
+- ``fallbackModel`` takes the backups of the tier ``models.session`` names
+  (``models.session: standard`` → ``models.backups.standard``), and of the
+  standard tier under ``auto``, whose ``opusplan`` builds on it. A concrete
+  session model or none has no backups to follow. Claude Code switches to a
+  fallback for the current turn only, on overload and unavailable-model errors
+  — not on a rate limit or quota, which is what the pipeline's own failover
+  adds. It takes model ids, at most `CLAUDE_FALLBACK_MAX` of them, and refuses
+  one equal to the session model, so a backup that is not a Claude model, repeats
+  the session model or another entry, or falls past the cap is dropped and
+  reported. The sync owns the key outright, as it does the env block: Claude
+  Code has no command that writes it, so a hand edit is overwritten.
 - A tier naming a provider the Claude CLI cannot be pointed at, or a bare id
   that is not a Claude model, has no Claude model, and is reported rather than
   written: the CLI runs Claude models only.
@@ -65,7 +76,7 @@ from dataclasses import dataclass, field, replace
 import agent.backend_claude
 import config.workbench_config
 import config.workbench_config_write
-from agent.models import BadBackups, ModelRef, parse_ref, resolve, tier_chain, with_default_level
+from agent.models import BadBackups, ModelRef, named_tier, parse_ref, resolve, tier_chain, with_default_level
 from core.errors import OperatorError
 from config.workbench_config import ModelsConfig
 from core.phases import Tier
@@ -94,6 +105,8 @@ AUTO_SESSION = "auto"
 CLAUDE_AUTO_MODEL = "opusplan"
 ROUTER_PROVIDER = "workbench"
 ROUTER_ID = "auto"
+# Claude Code's `fallbackModel` takes at most this many distinct entries.
+CLAUDE_FALLBACK_MAX = 3
 # The context-window suffix an alias or id may carry, as in `sonnet[1m]`.
 _WINDOW_SUFFIX = re.compile(r"\[[^\]]*\]$")
 
@@ -115,6 +128,7 @@ class ClaudeModels:
     effort: str | None = None
     skipped: list[str] = field(default_factory=list)
     tiers: dict[Tier, ClaudeTier] = field(default_factory=dict)
+    fallback: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -256,6 +270,44 @@ def _claude(tiers: dict[Tier, ModelRef], session: ModelRef | None) -> ClaudeMode
     return ClaudeModels(env=env, model=model, effort=effort, skipped=skipped, tiers=claude_tiers)
 
 
+def _with_fallback(claude: ClaudeModels, backups: list[ModelRef]) -> ClaudeModels:
+    """*claude* with ``fallbackModel`` taken from *backups*, the session tier's, in order.
+
+    Needs a session model for Claude Code to fall back from; entries are dropped
+    and reported rather than written where Claude Code would refuse them.
+    """
+    if claude.model is None or not backups:
+        return claude
+    skipped = list(claude.skipped)
+    fallback: list[str] = []
+    for ref in backups:
+        if not _claude_servable(ref):
+            skipped.append(f"models.backups: {replace(ref, level=None).spec()} is not a Claude model, so fallbackModel leaves it out")
+        elif ref.id == claude.model or ref.id in fallback:
+            skipped.append(f"models.backups: {ref.id} repeats the session model or an earlier entry, so fallbackModel leaves it out")
+        elif len(fallback) == CLAUDE_FALLBACK_MAX:
+            skipped.append(
+                f"models.backups: {ref.id} is past the {CLAUDE_FALLBACK_MAX} entries Claude Code's "
+                "fallbackModel takes, so it is left out"
+            )
+        else:
+            fallback.append(ref.id)
+    return replace(claude, fallback=fallback, skipped=skipped)
+
+
+def _session_backups(session_value: str | None, backups: dict[Tier, list[ModelRef]]) -> list[ModelRef]:
+    """The backups ``fallbackModel`` follows: the session tier's, or the standard tier's under auto.
+
+    ceiling: one fallbackModel chain per session — ``opusplan`` plans on the deep
+    tier and builds on standard, and only standard's backups are followed.
+    Upgrade trigger: plan-mode fallback quality matters.
+    """
+    if session_value == AUTO_SESSION:
+        return backups.get(Tier.STANDARD, [])
+    tier = named_tier(session_value)
+    return backups.get(tier, []) if tier is not None else []
+
+
 def _pi(tiers: dict[Tier, ModelRef], session: ModelRef | None) -> PiModels:
     refs = [*tiers.values(), *([session] if session is not None else [])]
     enabled = list(dict.fromkeys(_qualified(ref) for ref in refs))
@@ -316,11 +368,13 @@ def harness_models(models: ModelsConfig) -> HarnessModels:
     }
     backups = {tier: _tier_backups(tier, models) for tier in tiers}
     if models.session == AUTO_SESSION:
-        return replace(_auto(tiers), backups=backups)
+        auto = _auto(tiers)
+        claude = _with_fallback(auto.claude, _session_backups(models.session, backups))
+        return replace(auto, claude=claude, backups=backups)
     if (models.session or "").partition(":")[0] == AUTO_SESSION:
         raise AutoTakesNoLevel(models.session)
     session = resolve(models.session, models, where="models.session")
     if session is not None:
         session = with_default_level(session)
-    return HarnessModels(
-        claude=_claude(tiers, session), pi=_pi(tiers, session), tiers=tiers, backups=backups)
+    claude = _with_fallback(_claude(tiers, session), _session_backups(models.session, backups))
+    return HarnessModels(claude=claude, pi=_pi(tiers, session), tiers=tiers, backups=backups)

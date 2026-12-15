@@ -377,7 +377,8 @@ _wait() {
   "
   [ "$status" -eq 0 ]
   [[ "$output" == *"foreground"* ]]
-  [[ "$output" == *"coreutils \`timeout <seconds>\` inside the command"* ]]
+  [[ "$output" == *"\`timeout <seconds> <cmd>\` inside the command"* ]]
+  [[ "$output" != *"coreutils"* ]]
   [[ "$output" == *"do not end the turn"* ]]
 }
 

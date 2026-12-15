@@ -279,24 +279,26 @@ export function lastMutatingBashAt(
  * (whose skill name `loadsNamedSkill` already routes).
  */
 export function freeformUserPrompt(messages: readonly RouteMessage[]): string | undefined {
+  const text = latestUserText(messages)?.trim();
+  if (text === undefined || /^<skill name="[^"]+"/.test(text)) return undefined;
+  return text || undefined;
+}
+
+/** Raw text of the latest non-synthetic user message, or `undefined`. */
+function latestUserText(messages: readonly RouteMessage[]): string | undefined {
   for (let i = messages.length - 1; i >= 0; i--) {
     if (messages[i].role !== "user") continue;
-    const text = messageText(messages[i]).trim();
-    if (SYNTHETIC_USER_PREFIXES.some((prefix) => text.startsWith(prefix))) continue;
-    if (/^<skill name="[^"]+"/.test(text)) return undefined;
-    return text || undefined;
+    const text = messageText(messages[i]);
+    if (SYNTHETIC_USER_PREFIXES.some((prefix) => text.trim().startsWith(prefix))) continue;
+    return text;
   }
   return undefined;
 }
 
 function lastUserPrompt(messages: readonly RouteMessage[]): string {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    if (messages[i].role !== "user") continue;
-    const text = messageText(messages[i]);
-    if (SYNTHETIC_USER_PREFIXES.some((prefix) => text.startsWith(prefix))) continue;
-    return text.replace(/^<skill name="[^"]+"[^>]*>[\s\S]*?<\/skill>/, "").trim();
-  }
-  return "";
+  const text = latestUserText(messages);
+  if (text === undefined) return "";
+  return text.replace(/^<skill name="[^"]+"[^>]*>[\s\S]*?<\/skill>/, "").trim();
 }
 
 function matchesDeepPhrase(messages: readonly RouteMessage[]): boolean {
@@ -308,7 +310,8 @@ function matchesDeepPhrase(messages: readonly RouteMessage[]): boolean {
  * The phase MESSAGES put the session in: whichever of a deep skill and an
  * implementation action came last, else PHASE when neither is in view. When
  * both land on the same message, the action wins so a parallel read of
- * debugger and TDD cannot stay on deep.
+ * debugger and TDD cannot stay on deep. A plan write enters planning only
+ * from a phase other than building; a deep skill re-enters from anywhere.
  *
  * ceiling: scans every message on every request. It is an in-memory pass over
  * objects Pi already holds, and plan verdicts are memoised per path
@@ -324,7 +327,7 @@ export function nextPhase(
 ): Phase {
   const enter = Math.max(
     lastDeepSkillAt(messages, bashReadSkills),
-    lastPlanWriteAt(messages, isPlanFile),
+    phase === "building" ? -1 : lastPlanWriteAt(messages, isPlanFile),
   );
   const exit = Math.max(
     lastEditOutsidePlansAt(messages, isPlanFile),
@@ -356,6 +359,8 @@ export interface RouteInput {
   isMutatingBash?: (command: string) => boolean;
   /** Skill names read via read-only bash commands. Optional for callers that never pass bash. */
   bashReadSkills?: (command: string) => readonly string[];
+  /** Skip the deep-phrase override, e.g. for a seeded handoff summary. */
+  ignoreDeepPhrases?: boolean;
 }
 
 /** Where one request goes. */
@@ -370,7 +375,7 @@ export function decide(input: RouteInput): Decision {
     input.bashReadSkills,
   );
   let tier: Tier = PHASE_TIER[phase];
-  if (input.reason === "user" && phase !== "planning" && matchesDeepPhrase(input.messages)) {
+  if (input.reason === "user" && !input.ignoreDeepPhrases && phase !== "planning" && matchesDeepPhrase(input.messages)) {
     tier = "deep";
   }
   if (phase !== current) return { tier, state: { phase } };

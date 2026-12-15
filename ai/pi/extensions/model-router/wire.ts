@@ -403,6 +403,7 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
         isPlanFile: isPlanFileIn(ctx.cwd),
         isMutatingBash: isMutatingBashIn(ctx.cwd),
         bashReadSkills: deps.bashReadSkills,
+        ignoreDeepPhrases: phaseSeed !== undefined,
       });
       const branch = ctx.sessionManager?.getBranch?.();
       const pinned = sessionVendor(

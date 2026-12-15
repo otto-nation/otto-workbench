@@ -1,5 +1,7 @@
 import type { ExtensionAPI, ExtensionContext, ModelRoute } from "@earendil-works/pi-coding-agent";
 import {
+  CLASSIFY_MAX_TOKENS,
+  CLASSIFY_TIMEOUT_MS,
   ROUTER_ID,
   ROUTER_PROVIDER,
   type Phase,
@@ -9,10 +11,12 @@ import {
   type Tier,
   type TierRef,
   type Tiers,
+  type Turn0Verdict,
   UnresolvedModelError,
   bashReadSkills,
   buildHandoffSystemPrompt,
   buildHandoffUserPrompt,
+  buildTurn0ClassifyContext,
   clearHandoffTarget,
   consumeHandoffTarget,
   decide,
@@ -24,10 +28,12 @@ import {
   loadTiers,
   mutatingBashTest,
   parseHandoffArgs,
+  parseTurn0Classification,
   planFileTest,
   resolveHandoffTarget,
   rewriteSubagentInput,
   sessionVendor,
+  shouldClassifyTurn0,
   spendFromEntries,
   stashHandoffTarget,
   stripVendorGuidelines,
@@ -57,6 +63,7 @@ export interface ModelRouterDeps {
   serializeConversation: (messages: readonly unknown[]) => string;
   newLoader: (tui: unknown, theme: unknown, message: string) => HandoffLoader;
   uuid: () => string;
+  classifyTimeoutMs: number;
 }
 
 const DEFAULT_DEPS: ModelRouterDeps = {
@@ -69,6 +76,7 @@ const DEFAULT_DEPS: ModelRouterDeps = {
   serializeConversation: () => "",
   newLoader: () => ({ signal: new AbortController().signal }),
   uuid: () => "handoff",
+  classifyTimeoutMs: CLASSIFY_TIMEOUT_MS,
 };
 
 const FALLBACK_ORDER: Record<Tier, readonly Tier[]> = {
@@ -300,6 +308,73 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
     );
   };
 
+  /**
+   * Defense-in-depth fallback: turn-0 classification must never block session
+   * start when `models.light` is unavailable or times out, so non-abort
+   * failures warn and degrade to `standard`. User aborts still propagate.
+   */
+  const classifyTurn0 = async (
+    ctx: ExtensionContext,
+    lightRef: TierRef,
+    prompt: string,
+    requestSignal?: AbortSignal,
+  ): Promise<Turn0Verdict | undefined> => {
+    const lightModel = ctx.modelRegistry.find(lightRef.provider, lightRef.id);
+    if (!lightModel) {
+      ctx.ui?.notify?.(
+        `workbench/auto: models.light (${lightRef.provider}/${lightRef.id}) is not listed; starting on standard.`,
+        "warning",
+      );
+      return undefined;
+    }
+    const timeoutSignal = AbortSignal.timeout(deps.classifyTimeoutMs);
+    const signal = requestSignal ? AbortSignal.any([requestSignal, timeoutSignal]) : timeoutSignal;
+    try {
+      const reply = await ctx.modelRegistry.complete(
+        lightModel,
+        buildTurn0ClassifyContext(prompt, Date.now()),
+        { maxTokens: CLASSIFY_MAX_TOKENS, cacheRetention: "none", sessionId: deps.uuid(), signal },
+      );
+      if (requestSignal?.aborted) {
+        throw new Error("Turn-0 routing cancelled");
+      }
+      if (reply.stopReason === "aborted") {
+        ctx.ui?.notify?.(
+          "workbench/auto: turn-0 routing classifier timed out; starting on standard.",
+          "warning",
+        );
+        return undefined;
+      }
+      if (reply.stopReason === "error") {
+        ctx.ui?.notify?.(
+          `workbench/auto: turn-0 routing classifier failed (${reply.errorMessage || "error"}); starting on standard.`,
+          "warning",
+        );
+        return undefined;
+      }
+      const text = reply.content
+        .filter((block): block is { type: "text"; text: string } => block.type === "text")
+        .map((block) => block.text)
+        .join("\n");
+      const verdict = parseTurn0Classification(text);
+      if (!verdict) {
+        ctx.ui?.notify?.(
+          "workbench/auto: turn-0 routing classifier returned an unrecognized verdict; starting on standard.",
+          "warning",
+        );
+      }
+      return verdict;
+    } catch (error) {
+      if (requestSignal?.aborted) throw error;
+      const reason = error instanceof Error ? error.message : String(error);
+      ctx.ui?.notify?.(
+        `workbench/auto: turn-0 routing classifier failed (${reason}); starting on standard.`,
+        "warning",
+      );
+      return undefined;
+    }
+  };
+
   pi.registerVirtualModel<RouterState>({
     provider: ROUTER_PROVIDER,
     id: ROUTER_ID,
@@ -307,7 +382,7 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
     // The selected level applies to a tier whose model names none of its own.
     // The same vocabulary as a tier's `:level` (core.phases.Thinking).
     thinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
-    route(request, ctx): ModelRoute<RouterState> {
+    async route(request, ctx): Promise<ModelRoute<RouterState>> {
       const decision = decide({
         reason: request.reason,
         state: request.state,
@@ -341,11 +416,31 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
       }
 
       const tiers = deps.loadTiers();
-      const desiredRef = tiers[decision.tier];
-      const desiredVendor = vendorOf(desiredRef);
-      const effectivePhase: Phase = decision.state?.phase ?? request.state?.phase ?? "standard";
+      let decisionTier: Tier = decision.tier;
+      let decisionState: RouterState | undefined = decision.state;
 
-      let chosenTier: Tier = decision.tier;
+      const promptToClassify = shouldClassifyTurn0({
+        reason: request.reason,
+        pinned,
+        hasState: request.state !== undefined,
+        decidedTier: decisionTier,
+        deepVendor: vendorOf(tiers.deep),
+        standardVendor: vendorOf(tiers.standard),
+        messages: request.messages as readonly RouteMessage[],
+      });
+      if (promptToClassify !== undefined && typeof ctx.modelRegistry.complete === "function") {
+        const verdict = await classifyTurn0(ctx, tiers.light, promptToClassify, request.signal);
+        if (verdict === "planning") {
+          decisionTier = "deep";
+          decisionState = { phase: "planning" };
+        }
+      }
+
+      const desiredRef = tiers[decisionTier];
+      const desiredVendor = vendorOf(desiredRef);
+      const effectivePhase: Phase = decisionState?.phase ?? request.state?.phase ?? "standard";
+
+      let chosenTier: Tier = decisionTier;
       let chosenRef: TierRef = desiredRef;
 
       if (pinned !== undefined && desiredVendor !== pinned) {
@@ -353,14 +448,14 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
           if (request.reason === "direct" || desiredVendor === undefined) return;
           pendingOffer = {
             phase: effectivePhase,
-            tier: decision.tier,
+            tier: decisionTier,
             targetProvider: desiredRef.provider,
             targetId: desiredRef.id,
             targetVendor: desiredVendor,
             pinnedVendor: pinned,
           };
         };
-        const match = FALLBACK_ORDER[decision.tier].find((candidate) => vendorOf(tiers[candidate]) === pinned);
+        const match = FALLBACK_ORDER[decisionTier].find((candidate) => vendorOf(tiers[candidate]) === pinned);
         if (!match) {
           if (request.previous) {
             recordOffer();
@@ -368,7 +463,7 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
               notifySubstitution(
                 ctx,
                 effectivePhase,
-                decision.tier,
+                decisionTier,
                 desiredRef,
                 desiredVendor,
                 `${request.previous.model.provider}/${request.previous.model.id}`,
@@ -378,12 +473,12 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
             return {
               model: request.previous.model,
               thinkingLevel: request.previous.thinkingLevel ?? request.thinkingLevel,
-              state: request.reason === "direct" ? undefined : decision.state,
+              state: request.reason === "direct" ? undefined : decisionState,
             };
           }
           throw new Error(
             `workbench/auto: this conversation is on ${pinned}, and no models.* tier is — ` +
-              `run /handoff ${decision.tier} to continue on another vendor.`,
+              `run /handoff ${decisionTier} to continue on another vendor.`,
           );
         }
         chosenTier = match;
@@ -393,7 +488,7 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
           notifySubstitution(
             ctx,
             effectivePhase,
-            decision.tier,
+            decisionTier,
             desiredRef,
             desiredVendor,
             `models.${chosenTier} (${chosenRef.provider}/${chosenRef.id})`,
@@ -416,7 +511,7 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
       return {
         model,
         thinkingLevel: (chosenRef.level ?? request.thinkingLevel) as ModelRoute["thinkingLevel"],
-        state: decision.state,
+        state: decisionState,
       };
     },
   });

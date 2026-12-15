@@ -8,6 +8,16 @@ import { ROUTER_ID, ROUTER_PROVIDER, skillDirFromPath } from "./route.ts";
 
 export * from "./route.ts";
 export {
+  CLASSIFY_MAX_TOKENS,
+  CLASSIFY_PROMPT_CAP,
+  CLASSIFY_TIMEOUT_MS,
+  buildTurn0ClassifyContext,
+  parseTurn0Classification,
+  shouldClassifyTurn0,
+  type Turn0ClassifyGateInput,
+  type Turn0Verdict,
+} from "./classify.ts";
+export {
   latestSuccessfulAssistant,
   sessionVendor,
   vendorOf,

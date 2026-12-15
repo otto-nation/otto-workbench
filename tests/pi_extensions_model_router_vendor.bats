@@ -212,7 +212,7 @@ _route_vendor() {
     const routes = [];
     for (const req of requests) {
       try {
-        const res = definition.route({ thinkingLevel: "medium", messages: [], ...req }, ctx);
+        const res = await definition.route({ thinkingLevel: "medium", messages: [], ...req }, ctx);
         routes.push({
           model: `${res.model.provider}/${res.model.id}`,
           thinkingLevel: res.thinkingLevel,
@@ -356,7 +356,7 @@ _run_offer() {
     const confirmCountsBeforeSettle = [];
     for (const step of spec.steps) {
       if (step.type === "route") {
-        definition.route({ thinkingLevel: "medium", messages: [], ...step.req }, ctx);
+        await definition.route({ thinkingLevel: "medium", messages: [], ...step.req }, ctx);
         confirmCountsBeforeSettle.push(confirms.length);
       } else if (step.type === "settle") {
         await handlers.agent_settled({ type: "agent_settled", aborted: false }, ctx);

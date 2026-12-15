@@ -240,7 +240,13 @@ function gitSubcommand(words: readonly string[]): string | undefined {
   return words[i];
 }
 
-function sedInPlaceMutates(words: readonly string[], isPlan: (path: string) => boolean): boolean {
+interface ParsedSed {
+  inplace: boolean;
+  hasScriptFlag: boolean;
+  operands: string[];
+}
+
+function parseSedInvocation(words: readonly string[]): ParsedSed {
   let i = 1;
   let inplace = false;
   let hasScriptFlag = false;
@@ -285,6 +291,11 @@ function sedInPlaceMutates(words: readonly string[], isPlan: (path: string) => b
     operands.push(w);
     i++;
   }
+  return { inplace, hasScriptFlag, operands };
+}
+
+function sedInPlaceMutates(words: readonly string[], isPlan: (path: string) => boolean): boolean {
+  const { inplace, hasScriptFlag, operands } = parseSedInvocation(words);
   if (!inplace) return false;
   // A lone positional is the file (`sed -i src/app.py`); otherwise the first is the script.
   const files = hasScriptFlag || operands.length <= 1 ? operands : operands.slice(1);
@@ -342,35 +353,8 @@ function readRedirectTargets(tokens: readonly Token[]): string[] {
 }
 
 function sedReadOperands(words: readonly string[]): string[] | undefined {
-  let i = 1;
-  let hasScriptFlag = false;
-  const operands: string[] = [];
-  while (i < words.length) {
-    const w = words[i];
-    if (w === "--") {
-      operands.push(...words.slice(i + 1));
-      break;
-    }
-    if (w === "--in-place" || w.startsWith("--in-place=") || (w.startsWith("-i") && !w.startsWith("--"))) {
-      return undefined;
-    }
-    if (w === "-e" || w === "-f") {
-      hasScriptFlag = true;
-      i += 2;
-      continue;
-    }
-    if ((w.startsWith("-e") || w.startsWith("-f")) && w.length > 2 && !w.startsWith("--")) {
-      hasScriptFlag = true;
-      i++;
-      continue;
-    }
-    if (w.startsWith("-") && w !== "-") {
-      i++;
-      continue;
-    }
-    operands.push(w);
-    i++;
-  }
+  const { inplace, hasScriptFlag, operands } = parseSedInvocation(words);
+  if (inplace) return undefined;
   return hasScriptFlag ? operands : operands.slice(1);
 }
 

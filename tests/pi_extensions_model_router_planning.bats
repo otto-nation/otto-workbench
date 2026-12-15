@@ -191,12 +191,17 @@ _route_and_settle() {
   ' "$output"
 }
 
-# passes-at-base: editing a plan file during building (e.g. frontmatter tweak) must stay building
-@test "editing a plan file during building does not re-enter planning" {
+# passes-at-base: rewriting or editing a plan file during building must stay building
+@test "editing or rewriting a plan file during building does not re-enter planning" {
   local edit_plan='{"role":"assistant","content":[{"type":"toolCall","id":"ep1","name":"edit","arguments":{"path":"/ws/plans/p.md"}}]}'
   local edit_ok='{"role":"toolResult","toolCallId":"ep1","isError":false,"content":[]}'
-
   run _decide_planning "{\"reason\":\"continuation\",\"hasPrevious\":true,\"state\":{\"phase\":\"building\"},\"planFiles\":[\"/ws/plans/p.md\"],\"messages\":[$edit_plan,$edit_ok]}"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"tier":"standard","keep":"previous"}' ]
+
+  local write_plan='{"role":"assistant","content":[{"type":"toolCall","id":"wp1","name":"write","arguments":{"path":"/ws/plans/p.md"}}]}'
+  local write_ok='{"role":"toolResult","toolCallId":"wp1","isError":false,"content":[]}'
+  run _decide_planning "{\"reason\":\"continuation\",\"hasPrevious\":true,\"state\":{\"phase\":\"building\"},\"planFiles\":[\"/ws/plans/p.md\"],\"messages\":[$write_plan,$write_ok]}"
   [ "$status" -eq 0 ]
   [ "$output" = '{"tier":"standard","keep":"previous"}' ]
 }
@@ -249,7 +254,6 @@ _route_turn0() {
       },
     );
     const controller = new AbortController();
-    if (spec.preAbort) controller.abort();
     const branch = spec.branch ?? [];
     const ctx = {
       cwd: "/tmp",
@@ -279,7 +283,13 @@ _route_turn0() {
             return { stopReason: "error", errorMessage: "rate limited", content: [] };
           }
           if (spec.completeBehavior === "timeout") {
-            return { stopReason: "aborted", content: [] };
+            return await new Promise((resolve) => {
+              const keepAlive = setTimeout(() => resolve({ stopReason: "stop", content: [{ type: "text", text: "planning" }] }), 2000);
+              options.signal.addEventListener("abort", () => {
+                clearTimeout(keepAlive);
+                resolve({ stopReason: "aborted", content: [] });
+              }, { once: true });
+            });
           }
           return {
             stopReason: "stop",
@@ -398,10 +408,15 @@ _route_turn0() {
   [[ "$output" == *'"level":"warning"'* ]]
   [[ "$output" == *'rate limited'* ]]
 
-  run _route_turn0 "{\"completeBehavior\":\"timeout\",\"req\":{\"reason\":\"user\",\"messages\":$base_msg}}" "$INCIDENT_TIERS_JSON"
+  run _route_turn0 "{\"completeBehavior\":\"timeout\",\"timeoutMs\":20,\"req\":{\"reason\":\"user\",\"messages\":$base_msg}}" "$INCIDENT_TIERS_JSON"
   [ "$status" -eq 0 ]
   [[ "$output" == *'"model":"google-vertex-claude/claude-sonnet-5-5"'* ]]
   [[ "$output" == *'timed out'* ]]
+
+  run _route_turn0 "{\"missingLight\":true,\"req\":{\"reason\":\"user\",\"messages\":$base_msg}}" "$INCIDENT_TIERS_JSON"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *'"model":"google-vertex-claude/claude-sonnet-5-5"'* ]]
+  [[ "$output" == *'is not listed'* ]]
 
   run _route_turn0 "{\"reply\":\"maybe\",\"req\":{\"reason\":\"user\",\"messages\":$base_msg}}" "$INCIDENT_TIERS_JSON"
   [ "$status" -eq 0 ]
@@ -502,6 +517,7 @@ _route_turn0() {
     // Fresh session s2: turn 0 must route directly to gemini-4-neon with state planning and zero classifier calls
     const ctx2 = makeCtx(s2, [], "/sessions/s2.jsonl", async () => ({ cancelled: true }));
     const r0 = await s2.def.route({ reason: "user", thinkingLevel: "medium", messages: [{ role: "user", content: "SUMMARY" }] }, ctx2);
+    const s2Turn0CompleteCalls = s2.completeCalls.length;
 
     // Later non-plan edit in s2 flips to building and offers /handoff standard
     const editMsg = { role: "assistant", provider: "google-vertex", model: "gemini-4-neon", stopReason: "toolUse", content: [{ type: "toolCall", id: "e1", name: "edit", arguments: { path: "src/a.ts" } }] };
@@ -511,14 +527,34 @@ _route_turn0() {
     await s2.handlers.agent_settled({ type: "agent_settled", aborted: false }, ctx2Build);
     await new Promise((r) => setImmediate(r));
 
+    // Accept the /handoff standard offer; summary containing a DEEP_PHRASES string must still route to standard
+    const s3 = makeSession();
+    const ctx2Handoff = makeCtx(s2, [{ type: "message", message: editMsg }, { type: "message", message: editOk }], "/sessions/s2.jsonl", async (opts) => {
+      const ctx3 = makeCtx(s3, [], "/sessions/s3.jsonl", async () => ({ cancelled: true }));
+      await s3.handlers.session_start({ type: "session_start", reason: "new", previousSessionFile: opts.parentSession }, ctx3);
+      await opts.withSession(ctx3);
+      return { cancelled: false };
+    });
+    await s2.commands.handoff.handler("standard", ctx2Handoff);
+    const ctx3 = makeCtx(s3, [], "/sessions/s3.jsonl", async () => ({ cancelled: true }));
+    const r3 = await s3.def.route({
+      reason: "user",
+      thinkingLevel: "medium",
+      messages: [{ role: "user", content: "Summary: we had to find the root cause before editing src/a.ts." }],
+    }, ctx3);
+
     console.log(JSON.stringify({
       s2SetModels: s2.setModels,
       s2Turn0Model: `${r0.model.provider}/${r0.model.id}`,
       s2Turn0State: r0.state,
-      s2CompleteCalls: s2.completeCalls,
+      s2Turn0CompleteCalls,
       s2BuildState: r1.state,
       s2BuildConfirms: s2.confirms.map((c) => c.title),
       s2BuildSent: s2.sent.map((x) => x.msg),
+      s3SetModels: s3.setModels,
+      s3Turn0Model: `${r3.model.provider}/${r3.model.id}`,
+      s3Turn0State: r3.state,
+      s3CompleteCalls: s3.completeCalls,
     }));
   ' -- "$ROUTER/wire.ts" "$INCIDENT_TIERS_JSON"
   [ "$status" -eq 0 ]
@@ -527,9 +563,13 @@ _route_turn0() {
     if (out.s2SetModels[0] !== "workbench/auto") process.exit(11);
     if (out.s2Turn0Model !== "google-vertex/gemini-4-neon") process.exit(12);
     if (out.s2Turn0State?.phase !== "planning") process.exit(13);
-    if (out.s2CompleteCalls.length !== 0) process.exit(14);
+    if (out.s2Turn0CompleteCalls !== 0) process.exit(14);
     if (out.s2BuildState?.phase !== "building") process.exit(15);
     if (out.s2BuildConfirms[0] !== "Hand off to standard?") process.exit(16);
     if (out.s2BuildSent[0] !== "/handoff standard") process.exit(17);
+    if (out.s3SetModels[0] !== "workbench/auto") process.exit(18);
+    if (out.s3Turn0Model !== "google-vertex-claude/claude-sonnet-5-5") process.exit(19);
+    if (out.s3Turn0State?.phase !== "building") process.exit(20);
+    if (out.s3CompleteCalls.length !== 0) process.exit(21);
   ' "$output"
 }

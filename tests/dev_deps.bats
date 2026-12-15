@@ -203,3 +203,53 @@ _sc_lab() {
   [ "$status" -eq 0 ]
   [[ "$output" == *"HELPER brand-tokens"* ]]
 }
+
+@test "check reports a shellcheck version mismatch on PATH with dev-deps hint on mise" {
+  local lab="$TMPDIR/sc-mise-mismatch"
+  mkdir -p "$lab"
+  printf '#!/bin/sh\necho "ShellCheck"\necho "version: 0.10.0"\n' > "$lab/shellcheck"
+  chmod +x "$lab/shellcheck"
+  printf '#!/bin/sh\nexit 1\n' > "$lab/mise"
+  chmod +x "$lab/mise"
+  run _run dev_deps_check "$lab:/usr/bin:/bin"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"shellcheck 0.10.0 on PATH, CI pins $(_sc_pin) — run: bin/local/dev-deps"* ]]
+}
+
+@test "check reports a non-looping shellcheck mismatch hint when brew or no mise is active" {
+  run _run dev_deps_check "$(_sc_lab 0.10.0 no)"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"shellcheck 0.10.0 on PATH, CI pins $(_sc_pin) — install shellcheck $(_sc_pin)"* ]]
+  [[ "$output" != *"shellcheck 0.10.0"*"run: bin/local/dev-deps"* ]]
+}
+
+@test "check notes when a mismatched shellcheck on PATH shadows a mise-installed pin" {
+  local pinned_dir="$TMPDIR/mise-pinned"
+  mkdir -p "$pinned_dir"
+  printf '#!/bin/sh\necho "ShellCheck"\necho "version: %s"\n' "$(_sc_pin)" > "$pinned_dir/shellcheck"
+  chmod +x "$pinned_dir/shellcheck"
+
+  local lab="$TMPDIR/sc-shadow"
+  mkdir -p "$lab"
+  printf '#!/bin/sh\necho "ShellCheck"\necho "version: 0.10.0"\n' > "$lab/shellcheck"
+  chmod +x "$lab/shellcheck"
+  cat > "$lab/mise" <<EOF
+#!/usr/bin/env bash
+if [[ "\$1" == "which" && "\$2" == "-C" && "\$4" == "shellcheck" ]]; then
+  echo "$pinned_dir/shellcheck"
+  exit 0
+fi
+exit 1
+EOF
+  chmod +x "$lab/mise"
+
+  run _run dev_deps_check "$lab:/usr/bin:/bin"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"shellcheck 0.10.0 on PATH shadows CI pin $(_sc_pin) (installed at $pinned_dir/shellcheck)"* ]]
+}
+
+@test "check does not report a shellcheck version mismatch when PATH matches the CI pin" {
+  run _run dev_deps_check "$(_sc_lab "$(_sc_pin)" no)"
+  [[ "$output" != *"shellcheck"*"CI pins"* ]]
+  [[ "$output" != *"shellcheck"*"shadows"* ]]
+}

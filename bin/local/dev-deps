@@ -71,8 +71,7 @@ _locale_hint() {
 # _shellcheck_pin — the version the CI ShellCheck job installs, without its
 # leading `v`, or nothing when the action cannot be read.
 _shellcheck_pin() {
-  sed -n 's/^[[:space:]]*SHELLCHECK_VERSION:[[:space:]]*v//p' \
-    "$WORKBENCH_DIR/.github/actions/install-shellcheck/action.yml" 2>/dev/null
+  pinned_shellcheck_version "$WORKBENCH_DIR"
 }
 
 # _install_pinned_shellcheck — installs shellcheck through install_package,
@@ -87,7 +86,7 @@ _install_pinned_shellcheck() {
   pin="$(_shellcheck_pin)"
   if [[ -n "$pin" ]] && ! command -v brew >/dev/null 2>&1 \
     && command -v mise >/dev/null 2>&1 && _cmd_runnable shellcheck; then
-    have="$(shellcheck --version 2>/dev/null | sed -n 's/^version: //p')"
+    have="$(installed_shellcheck_version)"
     [[ "$have" == "$pin" ]] && { success "shellcheck $pin already installed"; return 0; }
     info "Moving shellcheck $have to the CI pin $pin via mise..."
     mise use -g "shellcheck@$pin" || { warn "mise could not install shellcheck $pin — run: mise use -g shellcheck@$pin"; return 1; }
@@ -98,6 +97,30 @@ _install_pinned_shellcheck() {
   else
     install_package shellcheck
   fi
+}
+
+# _shellcheck_pin_mismatch — prints a diagnostic and returns 0 when shellcheck
+# is runnable on PATH at a version other than the CI pin; returns 1 otherwise.
+_shellcheck_pin_mismatch() {
+  local pin have pinned_dir
+  pin="$(_shellcheck_pin)"
+  [[ -n "$pin" ]] || return 1
+  _cmd_runnable shellcheck || return 1
+  have="$(installed_shellcheck_version)"
+  [[ "$have" == "$pin" ]] && return 1
+  if pinned_dir="$(resolve_pinned_shellcheck "$WORKBENCH_DIR")"; then
+    printf 'shellcheck %s on PATH shadows CI pin %s (installed at %s/shellcheck)' \
+      "${have:-unknown}" "$pin" "$pinned_dir"
+    return 0
+  fi
+  if ! command -v brew >/dev/null 2>&1 && command -v mise >/dev/null 2>&1; then
+    printf 'shellcheck %s on PATH, CI pins %s — run: bin/local/dev-deps' \
+      "${have:-unknown}" "$pin"
+    return 0
+  fi
+  printf 'shellcheck %s on PATH, CI pins %s — install shellcheck %s (or bump SHELLCHECK_VERSION in .github/actions/install-shellcheck/action.yml)' \
+    "${have:-unknown}" "$pin" "$pin"
+  return 0
 }
 
 # _has_locale NAME — whether NAME is generated. `locale -a` spells UTF-8 as
@@ -156,6 +179,10 @@ dev_deps_check() {
     label="$entry"
     _cmd_runnable "$cmd" || missing+=("$label — run: bin/local/dev-deps")
   done
+  local sc_mismatch=""
+  if sc_mismatch="$(_shellcheck_pin_mismatch)"; then
+    missing+=("$sc_mismatch")
+  fi
   for entry in "${DEV_DEPS_ROOT[@]}"; do
     IFS='|' read -r cmd label hint <<< "$entry"
     command -v "$cmd" >/dev/null 2>&1 || missing+=("$label — run: $hint")

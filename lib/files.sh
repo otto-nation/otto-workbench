@@ -314,6 +314,47 @@ list_shell_scripts() {
     | xargs awk -v re="$shebang_re" 'FNR == 1 && $0 ~ re { print FILENAME }'
 }
 
+# pinned_shellcheck_version ROOT — print the ShellCheck version CI pins for
+# ROOT (without its leading `v`), or nothing when the install action is absent.
+pinned_shellcheck_version() {
+  local action="$1/.github/actions/install-shellcheck/action.yml"
+  [[ -f "$action" ]] || return 0
+  sed -n 's/^[[:space:]]*SHELLCHECK_VERSION:[[:space:]]*v//p' "$action"
+}
+
+# installed_shellcheck_version [BIN] — print the version reported by BIN
+# (default `shellcheck`), or nothing when BIN cannot run.
+installed_shellcheck_version() {
+  local bin="${1:-shellcheck}" out
+  out="$("$bin" --version 2>/dev/null)" || return 0
+  sed -n 's/^version: //p' <<< "$out"
+}
+
+# resolve_pinned_shellcheck ROOT — print the directory of ROOT's mise-installed
+# pinned shellcheck when PATH carries another version (or none), and exit 0.
+# Exits 1 with no output when PATH already matches, no pin is declared, or mise
+# cannot supply the pinned version.
+#
+# Prevents another repo's `.mise.toml` (e.g. a session started in a repo
+# pinning an older shellcheck) from leaking onto PATH and causing false
+# failures in pre-push or dev-deps --check.
+resolve_pinned_shellcheck() {
+  local root="$1"
+  local pin candidate
+  pin="$(pinned_shellcheck_version "$root")"
+  [[ -n "$pin" ]] || return 1
+
+  if command -v shellcheck >/dev/null 2>&1 && [[ "$(installed_shellcheck_version)" == "$pin" ]]; then
+    return 1
+  fi
+
+  command -v mise >/dev/null 2>&1 || return 1
+  candidate="$(mise which -C "$root" shellcheck 2>/dev/null)" || return 1
+  [[ -n "$candidate" && -x "$candidate" ]] || return 1
+  [[ "$(installed_shellcheck_version "$candidate")" == "$pin" ]] || return 1
+  dirname "$candidate"
+}
+
 # lint_shell_scripts ROOT — ShellCheck every script list_shell_scripts prints,
 # in batches of 20. -n 20 is on BSD and GNU xargs; do not add GNU-only -r.
 #

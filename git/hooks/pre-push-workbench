@@ -169,6 +169,14 @@ fi
 # the integrity-verified pinned brand tarball into the state-dir cache, because
 # a brand bump empties that cache on every machine; the check stays strict.
 # Runs no sudo.
+# Ensure `shellcheck` on PATH matches this repo's CI pin before checking deps,
+# linting scripts, or running bats (which includes shellcheck_version.bats).
+# A session started in another repo with an older `.mise.toml` shellcheck pin
+# otherwise leaks that binary onto PATH here.
+if _sc_dir="$(resolve_pinned_shellcheck "$REPO_ROOT")"; then
+  export PATH="$_sc_dir:$PATH"
+fi
+
 "$REPO_ROOT/bin/local/generate-herdr-app-themes" --resolve-brand >/dev/null || true
 if ! "$REPO_ROOT/bin/local/dev-deps" --check; then
   echo "" >&2

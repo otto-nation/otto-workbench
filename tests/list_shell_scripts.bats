@@ -125,3 +125,92 @@ teardown() {
   run grep -n 'lint_shell_scripts' "$REPO_ROOT/git/hooks/pre-push-workbench"
   [ "$status" -eq 0 ]
 }
+
+_make_sc_stub() {
+  local dir="$1" version="$2"
+  mkdir -p "$dir"
+  printf '#!/bin/sh\necho "ShellCheck"\necho "version: %s"\n' "$version" > "$dir/shellcheck"
+  chmod +x "$dir/shellcheck"
+}
+
+_write_pin_action() {
+  local root="$1" version="$2"
+  mkdir -p "$root/.github/actions/install-shellcheck"
+  printf '      env:\n        SHELLCHECK_VERSION: v%s\n' "$version" \
+    > "$root/.github/actions/install-shellcheck/action.yml"
+}
+
+@test "resolve_pinned_shellcheck: resolves mise binary for root when PATH carries another version" {
+  _write_pin_action "$ROOT" "0.11.0"
+  _make_sc_stub "$TMPDIR/old-bin" "0.10.0"
+  _make_sc_stub "$TMPDIR/pinned-bin" "0.11.0"
+
+  cat > "$TMPDIR/old-bin/mise" <<EOF
+#!/usr/bin/env bash
+if [[ "\$1" == "which" && "\$2" == "-C" && "\$3" == "$ROOT" && "\$4" == "shellcheck" ]]; then
+  echo "$TMPDIR/pinned-bin/shellcheck"
+  exit 0
+fi
+exit 1
+EOF
+  chmod +x "$TMPDIR/old-bin/mise"
+
+  PATH="$TMPDIR/old-bin:/usr/bin:/bin" run resolve_pinned_shellcheck "$ROOT"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$TMPDIR/pinned-bin" ]
+}
+
+@test "resolve_pinned_shellcheck: no-op without calling mise when PATH already matches the pin" {
+  _write_pin_action "$ROOT" "0.11.0"
+  _make_sc_stub "$TMPDIR/good-bin" "0.11.0"
+  printf '#!/bin/sh\necho called > "%s/mise-called"\nexit 0\n' "$TMPDIR" > "$TMPDIR/good-bin/mise"
+  chmod +x "$TMPDIR/good-bin/mise"
+
+  PATH="$TMPDIR/good-bin:/usr/bin:/bin" run resolve_pinned_shellcheck "$ROOT"
+  [ "$status" -ne 0 ]
+  [ -z "$output" ]
+  [ ! -e "$TMPDIR/mise-called" ]
+}
+
+@test "resolve_pinned_shellcheck: rejects a mise binary whose version does not match the pin" {
+  _write_pin_action "$ROOT" "0.11.0"
+  _make_sc_stub "$TMPDIR/old-bin" "0.10.0"
+  _make_sc_stub "$TMPDIR/wrong-bin" "0.9.0"
+  printf '#!/bin/sh\necho "%s/wrong-bin/shellcheck"\n' "$TMPDIR" > "$TMPDIR/old-bin/mise"
+  chmod +x "$TMPDIR/old-bin/mise"
+
+  PATH="$TMPDIR/old-bin:/usr/bin:/bin" run resolve_pinned_shellcheck "$ROOT"
+  [ "$status" -ne 0 ]
+  [ -z "$output" ]
+}
+
+@test "resolve_pinned_shellcheck: resolves mise binary when shellcheck is absent from PATH" {
+  _write_pin_action "$ROOT" "0.11.0"
+  _make_sc_stub "$TMPDIR/pinned-bin" "0.11.0"
+  mkdir -p "$TMPDIR/mise-only"
+  cat > "$TMPDIR/mise-only/mise" <<EOF
+#!/usr/bin/env bash
+if [[ "\$1" == "which" && "\$2" == "-C" && "\$3" == "$ROOT" && "\$4" == "shellcheck" ]]; then
+  echo "$TMPDIR/pinned-bin/shellcheck"
+  exit 0
+fi
+exit 1
+EOF
+  chmod +x "$TMPDIR/mise-only/mise"
+
+  PATH="$TMPDIR/mise-only:/usr/bin:/bin" run resolve_pinned_shellcheck "$ROOT"
+  [ "$status" -eq 0 ]
+  [ "$output" = "$TMPDIR/pinned-bin" ]
+}
+
+@test "resolve_pinned_shellcheck: returns 1 under set -euo pipefail when action.yml is absent" {
+  run bash -euo pipefail -c 'source "$1/lib/files.sh"; resolve_pinned_shellcheck "$2"' _ "$REPO_ROOT" "$ROOT"
+  [ "$status" -eq 1 ]
+  [ -z "$output" ]
+}
+
+@test "installed_shellcheck_version: prints empty with exit 0 when binary cannot run" {
+  run bash -euo pipefail -c 'source "$1/lib/files.sh"; installed_shellcheck_version /nonexistent/shellcheck' _ "$REPO_ROOT"
+  [ "$status" -eq 0 ]
+  [ -z "$output" ]
+}

@@ -112,3 +112,47 @@ _pinned() {
   [[ -n "$install_at" && -n "$lint_at" ]]
   [[ "$install_at" -lt "$lint_at" ]]
 }
+
+@test "pre-push hook switches a shadowed shellcheck on PATH to the repo's pinned mise install" {
+  local pin fixture old_bin pinned_bin seen_ver
+  pin="$(_pinned)"
+  pin="${pin#v}"
+  fixture="$TMPDIR/hook-fixture"
+  old_bin="$TMPDIR/old-bin"
+  pinned_bin="$TMPDIR/pinned-bin"
+  seen_ver="$TMPDIR/seen-ver"
+
+  git init -q -b main "$fixture"
+  ln -s "$REPO_ROOT/lib" "$fixture/lib"
+  mkdir -p "$fixture/.github/actions/install-shellcheck" "$fixture/bin/local" "$old_bin" "$pinned_bin"
+  cp "$ACTION" "$fixture/.github/actions/install-shellcheck/action.yml"
+
+  printf '#!/bin/sh\nexit 0\n' > "$old_bin/gitleaks"
+  chmod +x "$old_bin/gitleaks"
+  printf '#!/bin/sh\necho "ShellCheck"\necho "version: 0.10.0"\n' > "$old_bin/shellcheck"
+  chmod +x "$old_bin/shellcheck"
+  printf '#!/bin/sh\necho "ShellCheck"\necho "version: %s"\n' "$pin" > "$pinned_bin/shellcheck"
+  chmod +x "$pinned_bin/shellcheck"
+  cat > "$old_bin/mise" <<EOF
+#!/usr/bin/env bash
+if [[ "\$1" == "which" && "\$2" == "-C" && "\$4" == "shellcheck" ]]; then
+  echo "$pinned_bin/shellcheck"
+  exit 0
+fi
+exit 1
+EOF
+  chmod +x "$old_bin/mise"
+
+  printf '#!/bin/sh\nexit 0\n' > "$fixture/bin/local/generate-herdr-app-themes"
+  chmod +x "$fixture/bin/local/generate-herdr-app-themes"
+  cat > "$fixture/bin/local/dev-deps" <<EOF
+#!/usr/bin/env bash
+shellcheck --version | sed -n 's/^version: //p' > "$seen_ver"
+exit 1
+EOF
+  chmod +x "$fixture/bin/local/dev-deps"
+
+  PATH="$old_bin:$PATH" run bash -c 'cd "$1" && exec "$2"' _ "$fixture" "$REPO_ROOT/git/hooks/pre-push-workbench"
+  [ "$status" -ne 0 ]
+  [ "$(cat "$seen_ver")" = "$pin" ]
+}

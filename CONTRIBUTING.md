@@ -19,7 +19,7 @@ Required to run the full test and lint suite:
 | Tool | Install |
 |------|---------|
 | [bats-core](https://bats-core.readthedocs.io) | `brew install bats-core` |
-| [ShellCheck](https://www.shellcheck.net) | `brew install shellcheck` |
+| [ShellCheck](https://www.shellcheck.net) | `bin/local/dev-deps` (installs the CI pin through `mise.toml`) |
 | [GNU parallel](https://www.gnu.org/software/parallel/) | `brew install parallel` |
 | [pytest-xdist](https://pytest-xdist.readthedocs.io) | `pipx inject pytest pytest-xdist` |
 

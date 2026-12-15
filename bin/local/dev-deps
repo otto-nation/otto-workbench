@@ -78,9 +78,9 @@ _shellcheck_pin() {
 # the repo's mise.toml declares the pin and `mise install` fetches it, so a
 # Homebrew machine whose formula has moved past the pin is brought back to it
 # without touching the global mise config; the pre-push hook finds that binary
-# with `mise which -C` (resolve_pinned_shellcheck). Homebrew cannot pin, so it
-# only supplies a shellcheck where none runs. Without mise the helper installs
-# the pin itself, which bootstraps mise.
+# with `mise which -C` (resolve_pinned_shellcheck). Without mise the helper
+# installs the pin itself; that bootstraps mise only when Homebrew is absent too
+# (on a Homebrew-only machine it installs Homebrew's unpinned formula).
 _install_pinned_shellcheck() {
   local pin
   pin="$(_shellcheck_pin)"
@@ -96,7 +96,6 @@ _install_pinned_shellcheck() {
     success "shellcheck $pin already installed"
     return 0
   fi
-  _cmd_runnable shellcheck || install_package shellcheck || true
   info "Installing shellcheck $pin through mise.toml..."
   mise -C "$WORKBENCH_DIR" install shellcheck \
     || { warn "mise could not install shellcheck $pin — run: mise -C $WORKBENCH_DIR install shellcheck"; return 1; }
@@ -111,11 +110,7 @@ _shellcheck_pin_mismatch() {
   _cmd_runnable shellcheck || return 1
   have="$(installed_shellcheck_version)"
   [[ "$have" == "$pin" ]] && return 1
-  if pinned_dir="$(resolve_pinned_shellcheck "$WORKBENCH_DIR")"; then
-    printf 'shellcheck %s on PATH shadows CI pin %s (installed at %s/shellcheck)' \
-      "${have:-unknown}" "$pin" "$pinned_dir"
-    return 0
-  fi
+  resolve_pinned_shellcheck "$WORKBENCH_DIR" >/dev/null && return 1
   if command -v mise >/dev/null 2>&1; then
     printf 'shellcheck %s on PATH, CI pins %s — run: bin/local/dev-deps' \
       "${have:-unknown}" "$pin"
@@ -180,9 +175,15 @@ dev_deps_check() {
     fi
     cmd="${pkg[cmd]}"
     label="$entry"
-    _cmd_runnable "$cmd" || missing+=("$label — run: bin/local/dev-deps")
+    if ! _cmd_runnable "$cmd"; then
+      [[ "$cmd" == shellcheck ]] && resolve_pinned_shellcheck "$WORKBENCH_DIR" >/dev/null && continue
+      missing+=("$label — run: bin/local/dev-deps")
+    fi
   done
-  local sc_mismatch=""
+  local sc_mismatch="" pinned_dir=""
+  if _cmd_runnable shellcheck && pinned_dir="$(resolve_pinned_shellcheck "$WORKBENCH_DIR")"; then
+    warn "shellcheck $(installed_shellcheck_version) on PATH shadows CI pin $(_shellcheck_pin) (installed at $pinned_dir/shellcheck)"
+  fi
   if sc_mismatch="$(_shellcheck_pin_mismatch)"; then
     missing+=("$sc_mismatch")
   fi

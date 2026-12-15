@@ -8,9 +8,10 @@
 # does. The finding was real for 0.9 and unreproducible locally, and it cost a
 # round trip on an already-merged PR to discover why.
 #
-# The pin lives in .github/actions/install-shellcheck/action.yml. Brew does not
-# pin, so this compares the pin against whatever is actually on PATH — which is
-# the brew build locally and the pinned build in CI. Either one drifting from
+# The pin lives in .github/actions/install-shellcheck/action.yml. mise.toml
+# (installed by bin/local/dev-deps) mirrors it locally, so this compares the pin
+# against whatever is actually on PATH — the mise build locally and the pinned
+# build in CI. Either one drifting from
 # the pin fails here.
 bats_require_minimum_version 1.5.0
 
@@ -70,7 +71,7 @@ _pinned() {
   [[ "$installed" == "$pinned" ]] || {
     echo "shellcheck on PATH is $installed, CI pins $pinned" >&2
     echo "Bump SHELLCHECK_VERSION in $ACTION and fix whatever the new" >&2
-    echo "version finds, or pin brew back. A gate on one version cannot" >&2
+    echo "version finds, or re-run bin/local/dev-deps to restore the pin. A gate on one version cannot" >&2
     echo "predict a CI job on another." >&2
     return 1
   }

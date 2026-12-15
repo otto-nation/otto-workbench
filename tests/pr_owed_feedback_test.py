@@ -205,9 +205,10 @@ def test_a_dismissed_review_body_is_not_owed():
     assert owed_feedback(data, set(), None) == OwedFeedback()
 
 
-def test_a_bot_review_body_is_not_owed():
-    data = _data(reviews=[_review(1, login="codecov", typename="Bot")])
-    assert owed_feedback(data, set(), None) == OwedFeedback()
+def test_a_bot_review_body_is_owed_by_default_and_dropped_for_standup():
+    data = _data(reviews=[_review(1, login="maximus-reviewer", typename="Bot")])
+    assert owed_feedback(data, set(), None) == OwedFeedback(review_bodies=1)
+    assert owed_feedback(data, set(), None, include_bot_threads=False) == OwedFeedback()
 
 
 def test_a_human_review_body_is_still_owed():
@@ -304,7 +305,7 @@ def test_comments_need_unwraps_a_search_node():
     assert owed.describe() == "1 unresolved thread"
 
 
-def test_answered_review_body_ids_excludes_configured_bot_logins():
+def test_answered_review_body_ids_excludes_configured_bot_logins_when_bots_off():
     data = _data(reviews=[
         _review(1, login="renovate", typename="User",
                 edited="2026-01-01T00:00:00Z"),
@@ -312,7 +313,8 @@ def test_answered_review_body_ids_excludes_configured_bot_logins():
                 edited="2026-01-01T00:00:00Z"),
     ])
     with patch("gh.pr_data.configured_bot_logins", return_value=frozenset({"renovate"})):
-        assert pr.owed_feedback.answered_review_body_ids(data) == set()
+        assert pr.owed_feedback.answered_review_body_ids(
+            data, include_review_bots=False) == set()
     loads = []
 
     def _load():

@@ -127,7 +127,7 @@ def test_fetch_issue_comments_drops_configured_bot_logins_pr_data():
     assert [c["user"] for c in got] == ["alice"]
 
 
-def test_fetch_review_body_comments_drops_configured_bot_logins():
+def test_fetch_review_body_comments_keeps_bot_review_bodies():
     from gh.pr_data import PRData
     pr_data = PRData(
         viewer_login="me", head_sha="h", head_ref="b", base_ref="main",
@@ -135,14 +135,13 @@ def test_fetch_review_body_comments_drops_configured_bot_logins():
             {"databaseId": 1, "state": "COMMENTED", "body": "please",
              "author": {"login": "alice", "__typename": "User"},
              "submittedAt": "2026-01-01T00:00:00Z"},
-            {"databaseId": 2, "state": "COMMENTED", "body": "bump",
-             "author": {"login": "renovate", "__typename": "User"},
+            {"databaseId": 2, "state": "COMMENTED", "body": "## Review summary",
+             "author": {"login": "maximus-reviewer", "__typename": "Bot"},
              "submittedAt": "2026-01-01T00:00:00Z"},
         ],
     )
-    with patch("gh.pr_data.configured_bot_logins", return_value=frozenset({"renovate"})):
-        got = pr.comments.fetch_review_body_comments(REPO, 42, "me", pr_data)
-    assert [c["user"] for c in got] == ["alice"]
+    got = pr.comments.fetch_review_body_comments(REPO, 42, "me", pr_data)
+    assert [c["user"] for c in got] == ["alice", "maximus-reviewer"]
 
 
 def _make_comments(*entries):

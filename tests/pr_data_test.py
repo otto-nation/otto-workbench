@@ -311,12 +311,14 @@ class TestReviewBodyComments:
         ])
         assert pd.review_body_comments("me") == []
 
-    def test_excludes_bot(self):
+    def test_includes_bot_review_body_by_default(self):
         pd = _make_pr_data(reviews=[
-            _make_review(database_id=1, login="codecov", state="COMMENTED",
-                         body="coverage dropped", typename="Bot"),
+            _make_review(database_id=1, login="maximus-reviewer", state="COMMENTED",
+                         body="## Review summary", typename="Bot"),
         ])
-        assert pd.review_body_comments("me") == []
+        result = pd.review_body_comments("me")
+        assert [c["user"] for c in result] == ["maximus-reviewer"]
+        assert pd.review_body_comments("me", include_review_bots=False) == []
 
     def test_excludes_minimized(self):
         pd = _make_pr_data(reviews=[
@@ -573,8 +575,6 @@ def test_is_bot_author_reads_typename_suffix_and_configured_logins():
 def test_pr_data_comment_helpers_default_to_configured_bot_logins():
     pd = _make_pr_data(
         reviews=[
-            _make_review(database_id=1, login="renovate", state="COMMENTED",
-                         body="please bump", typename="User"),
             _make_review(database_id=2, login="alice", state="COMMENTED",
                          body="looks good", typename="User"),
         ],
@@ -584,12 +584,23 @@ def test_pr_data_comment_helpers_default_to_configured_bot_logins():
         ],
     )
     with patch("gh.pr_data.configured_bot_logins", return_value=frozenset({"renovate"})):
-        bodies = pd.review_body_comments("me")
         issues = pd.non_self_issue_comments("me")
-    assert [c["user"] for c in bodies] == ["alice"]
     assert [c["user"] for c in issues] == ["alice"]
     with patch("gh.pr_data.configured_bot_logins", return_value=frozenset({"renovate"})):
-        bodies = pd.review_body_comments("me", extra_logins=())
         issues = pd.non_self_issue_comments("me", extra_logins=())
-    assert [c["user"] for c in bodies] == ["renovate", "alice"]
     assert [c["user"] for c in issues] == ["renovate", "alice"]
+    pd_with_bot_review = _make_pr_data(
+        reviews=[
+            _make_review(database_id=1, login="renovate", state="COMMENTED",
+                         body="please bump", typename="User"),
+            _make_review(database_id=2, login="alice", state="COMMENTED",
+                         body="looks good", typename="User"),
+        ],
+    )
+    with patch("gh.pr_data.configured_bot_logins", return_value=frozenset({"renovate"})):
+        bodies = pd_with_bot_review.review_body_comments("me", include_review_bots=False)
+    assert [c["user"] for c in bodies] == ["alice"]
+    with patch("gh.pr_data.configured_bot_logins", return_value=frozenset({"renovate"})):
+        bodies = pd_with_bot_review.review_body_comments(
+            "me", extra_logins=(), include_review_bots=False)
+    assert [c["user"] for c in bodies] == ["renovate", "alice"]

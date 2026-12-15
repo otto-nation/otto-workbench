@@ -30,7 +30,9 @@ verify-gate verdict is broken or unverified. For a clean round, run
 last `--settle`) and report what was published. Do not ask the user to approve
 drafts, to run a command, or to confirm anything that is ready. Prompting is for
 decisions only: a `needs_human` item, a `--track` choice, a hold, a falsified
-fix, or a destructive act.
+fix, or a destructive act. Shrinking a reviewer's finding set — asking which
+subset of findings to take — is never a decision; every finding on the PR is
+owed.
 
 **Defects in the tool's own output are fixed, not reported.** A summary link that
 404s, a path missing its repo prefix, a mis-attributed commit: fix the
@@ -345,6 +347,14 @@ say so and fix the item instead.
 `issue_comments` or `review_body_comments` exist (e.g., when running without
 `--fix`/`--triage`), present unseen ones with the author and a summary as before.
 
+**Every finding you have read is owed.** Any finding you have read — in
+`comment_items`, a review body, an overflow/leftover issue comment, or a pasted
+review summary — joins the same pipeline as inline threads. Never ask the user
+which subset of a reviewer's findings to take. Narrowing product scope happens
+per item after it is in the pipeline, via `--settle --as dismissed --reason
+"<text>"`, `--track`, or a considered reply — never by pre-filtering a
+reviewer's set before triage.
+
 ### Step 3a: Record threads settled by hand
 
 Whenever the user chose **Fix it** for a `needs_human` or `deferred` thread —
@@ -563,5 +573,9 @@ Print summary: fixes applied, replies posted, threads resolved, threads still op
 - Never auto-resolve contested or ambiguous threads — only verified ones. Never resolve a thread whose verify cell is not `verified` or whose reason says the ask remains; that demotes to `needs_human`, not a hedged `already_addressed`
 - Never `already_addressed` a bundled comment unless every bullet is checked against the published artifact (generated spec / MDX), not a nearby source file
 - A reply that names a `file:line` must be the file that implements the reviewer's claim. A roots list, hide-list, or exclude map is not the rewrite
-- Handle bot reviewers (Gemini, CodeRabbit, etc.) the same as humans
+- Handle bot reviewers (Gemini, CodeRabbit, Maximus, etc.) the same as humans —
+  including their review bodies and overflow issue comments
+- Never ask the user which subset of a reviewer's findings to take; every
+  finding you have read is owed and enters the pipeline before any item is
+  settled as `dismissed` or `--track`ed
 - If conflicting suggestions exist, flag both and apply neither until resolved

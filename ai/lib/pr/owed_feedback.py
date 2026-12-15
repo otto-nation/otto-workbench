@@ -7,7 +7,7 @@ someone else that carry text and are neither pending, dismissed, nor minimized
 (`PRData.review_body_comments`); and PR comments from someone else excluding
 non-reviewing bots (`PRData.non_self_issue_comments`, which keeps comments from
 bots that submitted a visible review on this PR). Passing
-``include_bot_threads=False`` (standup) drops bot-only feedback across all
+``include_bot_threads=False`` drops bot-only feedback across all
 three kinds. The two top-level kinds are then filtered through the seen record
 a successful triage writes (`CommentsSummary.seen_*`), keyed on comment id
 *and* edit stamp, once any items triage decomposed from them are settled and
@@ -56,7 +56,7 @@ if TYPE_CHECKING:
 # ceiling: a reply older than a thread's newest five comments, posted after
 # the thread was settled, leaves the PR with no comments owed; a human-started
 # thread with five or more subsequent bot/viewer comments also falls off this
-# window and looks bot-only in standup. Raise this once a thread is seen to
+# window and looks bot-only when bot threads are excluded. Raise this once a thread is seen to
 # carry that much traffic between two plans.
 THREAD_COMMENTS = 5
 
@@ -292,7 +292,7 @@ def owed_feedback(
     threads (``id``, ``isResolved``, comment nodes), reviews and issue comments.
     A thread whose last word is ours (ADDRESSED) is not owed, matching triage.
     Bot-only threads, bot review bodies, and review-bot issue comments stay
-    owed unless *include_bot_threads* is false (standup).
+    owed unless *include_bot_threads* is false.
     """
     seen_bodies = seen.seen_review_body_comments if seen is not None else {}
     seen_comments = seen.seen_issue_comments if seen is not None else {}

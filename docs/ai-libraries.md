@@ -3044,7 +3044,7 @@ someone else that carry text and are neither pending, dismissed, nor minimized
 (`PRData.review_body_comments`); and PR comments from someone else excluding
 non-reviewing bots (`PRData.non_self_issue_comments`, which keeps comments from
 bots that submitted a visible review on this PR). Passing
-``include_bot_threads=False`` (standup) drops bot-only feedback across all
+``include_bot_threads=False`` drops bot-only feedback across all
 three kinds. The two top-level kinds are then filtered through the seen record
 a successful triage writes (`CommentsSummary.seen_*`), keyed on comment id
 *and* edit stamp, once any items triage decomposed from them are settled and

@@ -7,6 +7,7 @@ from cli.standup import (
     CONFLICTS,
     CONFLICTS_AND_CI_FAILURES,
     DRAFT,
+    DRAFT_WITH_COMMENTS,
     READY_FOR_RE_REVIEW,
     READY_FOR_REVIEW,
     bucket_open,
@@ -41,8 +42,12 @@ def test_draft_wins_over_conflicts():
     assert bucket_open(_pr(isDraft=True, mergeable="CONFLICTING")) == DRAFT
 
 
-def test_draft_wins_over_owed():
-    assert bucket_open(_pr(isDraft=True), owed=True) == DRAFT
+def test_draft_with_owed_is_its_own_bucket():
+    assert bucket_open(_pr(isDraft=True), owed=True) == DRAFT_WITH_COMMENTS
+
+
+def test_draft_without_owed_stays_still_draft():
+    assert bucket_open(_pr(isDraft=True), owed=False) == DRAFT
 
 
 def test_approved_ci_red_is_ci_failures():

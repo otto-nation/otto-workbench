@@ -78,9 +78,9 @@ _pinned() {
 }
 
 @test "mise.toml declares the version the CI action pins" {
-  # The repo's mise.toml is what the pre-push hook and dev-deps resolve a pinned
-  # shellcheck from, and the action is the one owner of the version (it also holds
-  # the download's digest). Two spellings of one fact: they must not drift.
+  # The repo's mise.toml is where the pre-push hook and dev-deps resolve the
+  # pinned linter from, and the action is the one owner of the version (it also
+  # holds the download's digest). Two spellings of one fact: they must not drift.
   local declared
   declared="$(sed -n 's/^shellcheck = "\(.*\)"$/v\1/p' "$REPO_ROOT/mise.toml")"
   [[ -n "$declared" ]]

@@ -369,7 +369,7 @@ def test_build_prompt_hands_the_builder_its_artifact(monkeypatch):
     seen = {}
     monkeypatch.setattr(review.registry, "fit_rendered_prompt", lambda phase, job, **kw: seen.update(kw) or "p")
     monkeypatch.setattr(review.registry, "selected_backend", lambda: None)
-    monkeypatch.setattr(review.registry, "phase_model", lambda *a, **k: "model")
+    monkeypatch.setattr(review.registry, "phase_chain_models", lambda *a, **k: ["model"])
     entry = review.registry._PHASES[Phase.DISPROVE]
     monkeypatch.setitem(review.registry._PHASES, Phase.DISPROVE, replace(entry, artifact=DisproveArtifact))
     review.registry.build_prompt(Phase.DISPROVE, _make_job(_make_preflight()), max_turns=5, review_content="x")

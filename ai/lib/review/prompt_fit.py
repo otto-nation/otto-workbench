@@ -20,7 +20,7 @@ would render the same prompt, and the loop raises after that render.
 from __future__ import annotations
 
 import json
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
 
 import agent.templates
@@ -28,8 +28,8 @@ import core.log
 from core.phases import Backend, Phase
 from core.serde import write_json
 from review.budget import (
-    COMPLETION_RESERVE_TOKENS, ladder_target_bytes, model_window_tokens,
-    overhead_reserve_tokens, prompt_budget_bytes,
+    COMPLETION_RESERVE_TOKENS, chain_budget_bytes, chain_ladder_target_bytes,
+    chain_window_tokens, overhead_reserve_tokens,
 )
 from review.paths import FILENAME_PROMPT_STATS, review_artifact_path
 from review.prompt import (
@@ -57,8 +57,14 @@ def verify_prompt(
     backend: Backend | None,
     budget_bytes: int,
     cwd: str,
+    backups: Sequence[str] = (),
 ) -> PromptVerification:
-    """Bytes always; tokens when countable; missing count is unverified."""
+    """Bytes always; tokens when countable; missing count is unverified.
+
+    Counted with *model*'s tokenizer and held to the narrowest window among
+    *model* and *backups*, since a failover serves the same prompt from any of
+    them.
+    """
     prompt_bytes = len(prompt.encode())
     byte_overshoot = max(0, prompt_bytes - budget_bytes)
     # Counted even when the bytes already overshoot: the render is known not to
@@ -77,7 +83,7 @@ def verify_prompt(
         )
     overhead = overhead_reserve_tokens(backend)
     charged = counted + overhead
-    limit = model_window_tokens(model, cwd=cwd) - COMPLETION_RESERVE_TOKENS
+    limit = chain_window_tokens([model, *backups], cwd=cwd) - COMPLETION_RESERVE_TOKENS
     token_overshoot = max(0, charged - limit)
     return PromptVerification(
         prompt_bytes=prompt_bytes,
@@ -126,15 +132,21 @@ def fit_rendered_prompt(
     backend: Backend | None,
     prefix: str = "",
     ladder_bytes: int | None = None,
+    backups: Sequence[str] = (),
 ) -> str:
     """Render, verify, and re-plan until the prompt fits or the cap is hit.
+
+    The ceiling and the ladder target are the smallest of *model*'s and each of
+    *backups*': a prompt that only the primary's window holds would be
+    rejected on the failover.
 
     One token count per render: the verification's count is what
     `prompt-stats.json` records, so a fit on the first try costs one round
     trip and a miss costs one per attempt.
     """
-    budget_bytes = prompt_budget_bytes(model, backend, cwd=job.wt_path)
-    default_ladder = ladder_target_bytes(model, backend, cwd=job.wt_path)
+    members = [model, *backups]
+    budget_bytes = chain_budget_bytes(members, backend, cwd=job.wt_path)
+    default_ladder = chain_ladder_target_bytes(members, backend, cwd=job.wt_path)
     target = default_ladder if ladder_bytes is None else min(ladder_bytes, default_ladder)
 
     last_verification: PromptVerification | None = None
@@ -147,7 +159,7 @@ def fit_rendered_prompt(
         prompt = prefix + rendered
         verification = verify_prompt(
             prompt, model=model, phase=phase, backend=backend,
-            budget_bytes=budget_bytes, cwd=job.wt_path,
+            budget_bytes=budget_bytes, cwd=job.wt_path, backups=backups,
         )
         last_verification = verification
         log_prompt_size(

@@ -212,9 +212,9 @@ class TestGroupMergeCap:
         return _make_job(preflight)
 
     def _patch(self, monkeypatch, target):
-        monkeypatch.setattr(review.pipeline, "phase_model", lambda *a, **k: "m")
+        monkeypatch.setattr(review.pipeline, "phase_chain_models", lambda *a, **k: ["m"])
         monkeypatch.setattr(
-            review.pipeline, "ladder_target_bytes", lambda *a, **k: target,
+            review.pipeline, "chain_ladder_target_bytes", lambda *a, **k: target,
         )
 
     def test_the_fixed_context_and_template_are_reserved(self, monkeypatch):

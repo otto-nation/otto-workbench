@@ -17,7 +17,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import agent.invoke
-import agent.phases
 import git.client
 import pr.create_content
 from config.workbench_config import WorkbenchConfig, load_config_or_default
@@ -246,7 +245,6 @@ def explain_pr(
 ) -> ExplainResult:
     """Run ``Phase.EXPLAIN`` for *ctx*. Raises ``ExplainError`` on failure."""
     cfg = config if config is not None else load_config_or_default(cwd)
-    model = agent.phases.phase_model(Phase.EXPLAIN, None, cfg) or ""
     result = agent.invoke.run_prompt(
         Phase.EXPLAIN,
         build_prompt(ctx),
@@ -265,5 +263,5 @@ def explain_pr(
         tldr=parsed.tldr,
         before=parsed.before,
         after=parsed.after,
-        model=model,
+        model=result.model,
     )

@@ -7,7 +7,6 @@ Exit codes, remote writes and examples are `CONTRACT` below.
 
 from __future__ import annotations
 
-from dataclasses import replace
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -136,10 +135,8 @@ def _load_context(
 
 
 def _explain_models(cfg: config.workbench_config.WorkbenchConfig):
-    resolved = agent.phases.resolve_phase_model(Phase.EXPLAIN, None, cfg)
-    if resolved is None:
-        return {}
-    return {replace(resolved.ref, level=None): [Phase.EXPLAIN]}
+    chain = agent.phases.phase_chain(Phase.EXPLAIN, None, cfg)
+    return {Phase.EXPLAIN: chain} if chain else {}
 
 
 def cmd_explain(

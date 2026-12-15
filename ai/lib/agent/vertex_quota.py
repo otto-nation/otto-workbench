@@ -5,7 +5,7 @@ configured Vertex AI project/region before any agent is spawned.  Catches
 misconfigured model ids (nothing the project can serve, not even the model's
 family) within ~1s instead of burning ~6 minutes on retries.
 
-Reached through ``agent.backend.preflight()``. The quota check itself is the
+Reached through ``agent.backend.preflight()`` (the Claude backend's `unservable`). The quota check itself is the
 Claude backend's alone, but two things here describe the Vertex endpoint rather
 than the check — ``vertex_env`` and ``access_token`` — and ``agent.token_count``
 reads both. Anything else in this module stays behind the preflight.
@@ -15,8 +15,9 @@ It proceeds — with a note — when the CLI is not on Vertex
 (``CLAUDE_CODE_USE_VERTEX`` not ``1``), when project/region are unset, when there
 are no application-default credentials, when the Service Usage API errors, or
 when the model is a bare alias the CLI resolves internally (``is_checkable`` is
-false). On failure it lists the provisioned models and names the
-``WORKBENCH_AI_<PHASE>_MODEL`` keys worth changing. Quota lookups are cached per
+false). On failure it lists the provisioned models in the reason it returns, and the
+run aborts only when no model in a phase's chain is provisioned
+(`agent.failover.settle_preflight`). Quota lookups are cached per
 project/region for 5 minutes (``_CACHE_TTL_SECS``) under
 ``${WORKBENCH_CACHE_DIR}/vertex-quota/``. Requires application-default credentials
 (``gcloud auth application-default login``) with read access to
@@ -341,29 +342,18 @@ def _verdict(
     )
 
 
-def _report_failure(
-    result: VertexQuotaResult, phases: Sequence[str], project: str, region: str,
-) -> None:
-    core.log.error(
-        f"Vertex AI model '{result.model}' has no quota in"
-        f" project '{project}' region '{region}'"
-    )
-    if result.available_models:
-        core.log.dim(f"  Available: {', '.join(result.available_models)}")
-    keys = ", ".join(Phase(p).model_env_key for p in phases)
-    core.log.dim(f"  Fix: set {keys} to a provisioned model")
-
-
-def run_preflight(models: Mapping[str, Sequence[str]], trail) -> bool:
-    """Check every model the run would use against Vertex quota.
+def unprovisioned(models: Mapping[str, Sequence[str]], trail) -> dict[str, VertexQuotaResult]:
+    """Each model id in *models* the Vertex project provably has no quota for, with the verdict.
 
     ``models`` maps a resolved model id to the ``Phase`` names requesting it.
-    Returns True if the run should proceed, False to abort.  Any condition that leaves
-    quota unknown (not on Vertex, missing config, no credentials, API error)
-    proceeds — this gate only stops runs it can prove are misconfigured.
+    Empty — nothing proven wrong — for any condition that leaves quota unknown:
+    not on Vertex, missing config, no credentials, an API error, or a CLI
+    shorthand. Reports nothing about a failure: a caller deciding whether a
+    chain still has a provisioned model (`agent.failover.settle_preflight`)
+    reports once it knows.
     """
     if os.environ.get("CLAUDE_CODE_USE_VERTEX") != "1":
-        return True
+        return {}
 
     env = vertex_env()
     if not env:
@@ -371,7 +361,7 @@ def run_preflight(models: Mapping[str, Sequence[str]], trail) -> bool:
         core.log.warn(f"Vertex quota check skipped — missing env: {', '.join(missing)}")
         trail.info("vertex_quota", "skipped — missing env vars",
                    data={"missing": missing})
-        return True
+        return {}
 
     project, region = env
 
@@ -379,29 +369,15 @@ def run_preflight(models: Mapping[str, Sequence[str]], trail) -> bool:
     if skipped:
         core.log.dim(f"Vertex quota check skipped for CLI shorthand: {', '.join(skipped)}")
 
-    failures: list[tuple[VertexQuotaResult, Sequence[str]]] = []
+    failures: dict[str, VertexQuotaResult] = {}
     checked = sorted(m for m in models if is_checkable(m))
     for model in checked:
         result = check_quota(model, project, region)
         if not result.ok:
-            failures.append((result, models[model]))
+            failures[model] = result
 
     if not failures:
         trail.info("vertex_quota", "passed",
                    data={"checked": checked, "skipped": skipped,
                          "project": project, "region": region})
-        return True
-
-    for result, phases in failures:
-        _report_failure(result, phases, project, region)
-
-    trail.decision(
-        "vertex_quota", "failed — model not provisioned",
-        reason="; ".join(result.error for result, _ in failures),
-        data={"failures": [
-            {"model": result.model, "phases": list(phases),
-             "available": list(result.available_models)}
-            for result, phases in failures
-        ]},
-    )
-    return False
+    return failures

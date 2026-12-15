@@ -349,32 +349,36 @@ class TestCache:
         assert agent.vertex_quota._check_cache("proj", "us-east5") is None
 
 
-# ── run_preflight ────────────────────────────────────────────────────────────
+# ── unprovisioned ────────────────────────────────────────────────────────────
 
 
-class TestRunPreflight:
+def _not_provisioned(model="anthropic-claude-sonnet-5", **kw):
+    return agent.vertex_quota.VertexQuotaResult(
+        agent.vertex_quota.QuotaVerdict.NOT_PROVISIONED, model, error="no quota", **kw)
+
+
+class TestUnprovisioned:
     def test_skips_when_not_vertex(self, monkeypatch):
         monkeypatch.delenv("CLAUDE_CODE_USE_VERTEX", raising=False)
-        assert agent.vertex_quota.run_preflight({"claude-sonnet-5": ["group"]}, MagicMock()) is True
+        assert agent.vertex_quota.unprovisioned({"claude-sonnet-5": ["group"]}, MagicMock()) == {}
 
     def test_skips_when_vertex_not_1(self, monkeypatch):
         monkeypatch.setenv("CLAUDE_CODE_USE_VERTEX", "0")
-        assert agent.vertex_quota.run_preflight({"claude-sonnet-5": ["group"]}, MagicMock()) is True
+        assert agent.vertex_quota.unprovisioned({"claude-sonnet-5": ["group"]}, MagicMock()) == {}
 
     def test_warns_missing_project(self, monkeypatch):
         monkeypatch.setenv("CLAUDE_CODE_USE_VERTEX", "1")
         monkeypatch.delenv("ANTHROPIC_VERTEX_PROJECT_ID", raising=False)
         monkeypatch.setenv("CLOUD_ML_REGION", "us-east5")
         trail = MagicMock()
-        assert agent.vertex_quota.run_preflight({"claude-sonnet-5": ["group"]}, trail) is True
+        assert agent.vertex_quota.unprovisioned({"claude-sonnet-5": ["group"]}, trail) == {}
         trail.info.assert_called()
 
     def test_warns_missing_region(self, monkeypatch):
         monkeypatch.setenv("CLAUDE_CODE_USE_VERTEX", "1")
         monkeypatch.setenv("ANTHROPIC_VERTEX_PROJECT_ID", "proj")
         monkeypatch.delenv("CLOUD_ML_REGION", raising=False)
-        trail = MagicMock()
-        assert agent.vertex_quota.run_preflight({"claude-sonnet-5": ["group"]}, trail) is True
+        assert agent.vertex_quota.unprovisioned({"claude-sonnet-5": ["group"]}, MagicMock()) == {}
 
     @patch("agent.vertex_quota.check_quota")
     def test_passes_when_model_found(self, mock_check, monkeypatch):
@@ -382,49 +386,22 @@ class TestRunPreflight:
         mock_check.return_value = agent.vertex_quota.VertexQuotaResult(
             agent.vertex_quota.QuotaVerdict.PROVISIONED, "anthropic-claude-sonnet-4-6")
         trail = MagicMock()
-        assert agent.vertex_quota.run_preflight({"claude-sonnet-4-6": ["group"]}, trail) is True
+        assert agent.vertex_quota.unprovisioned({"claude-sonnet-4-6": ["group"]}, trail) == {}
         trail.info.assert_called()
 
     @patch("agent.vertex_quota.check_quota")
-    def test_fails_when_model_not_provisioned(self, mock_check, monkeypatch):
+    def test_names_each_model_without_quota_and_why(self, mock_check, monkeypatch):
         _vertex_env(monkeypatch)
-        mock_check.return_value = agent.vertex_quota.VertexQuotaResult(
-            agent.vertex_quota.QuotaVerdict.NOT_PROVISIONED, "anthropic-claude-sonnet-5",
-            error="no quota",
-            available_models=("anthropic-claude-sonnet-4-6",),
-        )
-        trail = MagicMock()
-        assert agent.vertex_quota.run_preflight({"claude-sonnet-5": ["scout"]}, trail) is False
-        trail.decision.assert_called()
-
-    @patch("agent.vertex_quota.check_quota")
-    def test_failure_trail_names_requesting_phases(self, mock_check, monkeypatch):
-        _vertex_env(monkeypatch)
-        mock_check.return_value = agent.vertex_quota.VertexQuotaResult(
-            agent.vertex_quota.QuotaVerdict.NOT_PROVISIONED, "anthropic-claude-sonnet-5",
-            error="no quota")
-        trail = MagicMock()
-        agent.vertex_quota.run_preflight({"claude-sonnet-5": ["scout", "group"]}, trail)
-        failures = trail.decision.call_args.kwargs["data"]["failures"]
-        assert failures[0]["phases"] == ["scout", "group"]
-
-    def test_failure_names_phase_model_env_keys(self, monkeypatch):
-        lines = []
-        monkeypatch.setattr(core.log, "dim", lines.append)
-        monkeypatch.setattr(core.log, "error", lines.append)
-        agent.vertex_quota._report_failure(
-            agent.vertex_quota.VertexQuotaResult(
-                agent.vertex_quota.QuotaVerdict.NOT_PROVISIONED, "anthropic-claude-sonnet-5"),
-            [agent.vertex_quota.Phase.SCOUT, agent.vertex_quota.Phase.GROUP], "proj", "us-east5",
-        )
-        assert "WORKBENCH_AI_SCOUT_MODEL, WORKBENCH_AI_GROUP_MODEL" in lines[-1]
+        mock_check.return_value = _not_provisioned(available_models=("anthropic-claude-sonnet-4-6",))
+        failures = agent.vertex_quota.unprovisioned({"claude-sonnet-5": ["scout"]}, MagicMock())
+        assert list(failures) == ["claude-sonnet-5"]
+        assert failures["claude-sonnet-5"].available_models == ("anthropic-claude-sonnet-4-6",)
 
     @patch("agent.vertex_quota.check_quota")
     def test_cli_shorthand_skipped_not_failed(self, mock_check, monkeypatch):
         """A bare alias has no Vertex base model name to match against."""
         _vertex_env(monkeypatch)
-        trail = MagicMock()
-        assert agent.vertex_quota.run_preflight({"sonnet": ["group"]}, trail) is True
+        assert agent.vertex_quota.unprovisioned({"sonnet": ["group"]}, MagicMock()) == {}
         mock_check.assert_not_called()
 
     @patch("agent.vertex_quota.check_quota")
@@ -432,7 +409,7 @@ class TestRunPreflight:
         _vertex_env(monkeypatch)
         mock_check.return_value = agent.vertex_quota.VertexQuotaResult(
             agent.vertex_quota.QuotaVerdict.PROVISIONED, "x")
-        agent.vertex_quota.run_preflight(
+        agent.vertex_quota.unprovisioned(
             {"claude-sonnet-5": ["group", "scout"], "claude-opus-5": ["fix"]},
             MagicMock(),
         )

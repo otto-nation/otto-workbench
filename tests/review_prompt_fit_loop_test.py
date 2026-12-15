@@ -177,10 +177,10 @@ class TestTheFitLoop:
         """The floor means every lever is spent; a second render is the same prompt."""
         monkeypatch.setenv("WORKBENCH_AI_MEASURE_TOKENS", "1")
         monkeypatch.setattr(
-            "review.prompt_fit.prompt_budget_bytes", lambda *a, **k: 80,
+            "review.prompt_fit.chain_budget_bytes", lambda *a, **k: 80,
         )
         monkeypatch.setattr(
-            "review.prompt_fit.ladder_target_bytes", lambda *a, **k: 60,
+            "review.prompt_fit.chain_ladder_target_bytes", lambda *a, **k: 60,
         )
         renders = []
 

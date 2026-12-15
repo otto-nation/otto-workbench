@@ -39,7 +39,7 @@ class TestPromptBudgetsArePreflighted:
         """`sonnet` is no longer rewritten through AI_SONNET_MODEL, so it is an
         id with no recorded window, like any other unmeasured model."""
         with contextlib.redirect_stderr(io.StringIO()):
-            ok = ro._budgets_are_derivable({ModelRef("sonnet"): [ro.Phase.SCOUT]}, MagicMock(), ".")
+            ok = ro._budgets_are_derivable({ro.Phase.SCOUT: (ModelRef("sonnet"),)}, MagicMock(), ".")
         assert not ok
 
     def test_no_configured_models_passes(self, ro):
@@ -52,25 +52,26 @@ class TestPromptBudgetsArePreflighted:
     def test_a_resolved_model_warns_about_nothing(self, ro):
         trail = MagicMock()
         with contextlib.redirect_stderr(io.StringIO()) as err:
-            ro._budgets_are_derivable({ModelRef("claude-sonnet-5"): [ro.Phase.SCOUT]}, trail, ".")
+            ro._budgets_are_derivable({ro.Phase.SCOUT: (ModelRef("claude-sonnet-5"),)}, trail, ".")
         assert err.getvalue() == ""
         assert not trail.decision.called
 
     def test_an_unknown_concrete_model_still_aborts(self, ro):
         """A model nobody has measured is not a model to guess a window for."""
         with contextlib.redirect_stderr(io.StringIO()):
-            ok = ro._budgets_are_derivable({ModelRef("gpt-5"): [ro.Phase.SCOUT]}, MagicMock(), ".")
+            ok = ro._budgets_are_derivable({ro.Phase.SCOUT: (ModelRef("gpt-5"),)}, MagicMock(), ".")
         assert not ok
 
     def test_a_known_model_passes(self, ro):
         assert ro._budgets_are_derivable(
-            {ModelRef("claude-sonnet-5"): [ro.Phase.SCOUT]}, MagicMock(), ".",
+            {ro.Phase.SCOUT: (ModelRef("claude-sonnet-5"),)}, MagicMock(), ".",
         )
 
     def test_the_failure_names_the_phases_it_blocks(self, ro):
         trail = MagicMock()
         with contextlib.redirect_stderr(io.StringIO()) as err:
-            ro._budgets_are_derivable({ModelRef("gpt-5"): [ro.Phase.SCOUT, ro.Phase.GROUP]}, trail, ".")
+            ro._budgets_are_derivable(
+                {ro.Phase.SCOUT: (ModelRef("gpt-5"),), ro.Phase.GROUP: (ModelRef("gpt-5"),)}, trail, ".")
         assert "scout" in err.getvalue() and "group" in err.getvalue()
         assert trail.decision.called
 
@@ -641,4 +642,4 @@ class TestBackendPreflightGuardsTheRun:
         args = MagicMock(model="", repo_dir="/the/worktree")
         assert ro.run_orchestrate(MagicMock(), args, "o/r", "log") == 1
         assert seen["cwd"] == "/the/worktree"
-        assert ModelRef("grok-4.6", "xai") in seen["models"]
+        assert seen["models"] == {ro.Phase.SCOUT: (ModelRef("grok-4.6", "xai"),)}

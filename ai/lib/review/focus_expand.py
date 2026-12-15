@@ -20,7 +20,6 @@ from enum import Enum
 from pathlib import Path
 
 import agent.invoke
-import agent.phases
 import agent.retry
 import core.proc
 import pr.create_content
@@ -284,7 +283,6 @@ def expand_focus_text(
 ) -> ExpandedFocus:
     """Expand one operator focus text. Raises ``FocusExpandError`` on failure."""
     cfg = config if config is not None else load_config_or_default(cwd)
-    model = agent.phases.phase_model(Phase.FOCUS, None, cfg) or ""
 
     def retry_hint(raw: str) -> str:
         problem = extract_focus(raw).problem
@@ -341,7 +339,7 @@ def expand_focus_text(
         )
         raise FocusExpandError(detail, problem=problem, sample=sample, artifact=artifact)
     assert verdict.text is not None
-    return ExpandedFocus(text=verdict.text, model=model)
+    return ExpandedFocus(text=verdict.text, model=result.model)
 
 
 def expand_focus_texts(

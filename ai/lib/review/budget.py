@@ -35,15 +35,18 @@ budgets retries, not bytes.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
 import agent.pi_models
 from agent.context_ceiling import backend_ceiling, capped_window, machine_ceiling
-from agent.models import unversioned_id
-from agent.phases import collect_phase_models, unset_review_phases
+from agent.failover import servable
+from agent.models import ModelRef, unversioned_id
+from agent.phases import collect_phase_chains, phase_chain, unset_review_phases
 from agent.pi_models import listed_windows
-from core.phases import Backend
+from config.workbench_config import WorkbenchConfig
+from core.phases import Backend, Phase
 from review.grouping import classify_tier, format_profiles_section
 
 # ── The token ceiling, and the bytes it buys ─────────────────────────────────
@@ -424,6 +427,59 @@ def ladder_target_bytes(
     return prompt_budget_bytes(model, backend, cwd=cwd) - RENDER_MARKUP_RESERVE_BYTES
 
 
+# ── A chain of models: the narrowest window in it ─────────────────────────────
+
+
+def runnable_refs(chain: Sequence[ModelRef]) -> list[ModelRef]:
+    """The references in *chain* the selected backend can run: the primary, then each servable backup.
+
+    A backup naming a provider the backend does not serve is skipped at spawn
+    (`agent.failover.servable`), so it must not narrow the budget either.
+    """
+    from agent.backend import served_provider
+
+    runnable, _ = servable(chain[1:], served_provider() if len(chain) > 1 else None)
+    return [chain[0], *runnable]
+
+
+def phase_chain_models(
+    phase: Phase, explicit_model: str | None, cfg: WorkbenchConfig,
+) -> list[str | None]:
+    """The model ids *phase*'s prompt must fit, in the order they would run.
+
+    ``[None]`` for a phase no layer names a model for, which budgets at the
+    unset-model floor.
+    """
+    chain = phase_chain(phase, explicit_model, cfg)
+    return [ref.id for ref in runnable_refs(chain)] if chain else [None]
+
+
+def chain_window_tokens(
+    models: Sequence[str | None], *, cwd: Path | str, backend: Backend | None = None,
+) -> int:
+    """The smallest context window among *models*, the one a prompt must fit to be sent to any.
+
+    A chain fails over mid-call, so a prompt sized for its widest member is
+    rejected by the narrower one that then serves it. Each window is the one
+    `model_window_tokens` budgets, capped by ``context.compact_at``.
+    """
+    return min(model_window_tokens(model, cwd=cwd, backend=backend) for model in models)
+
+
+def chain_budget_bytes(
+    models: Sequence[str | None], backend: Backend | None = None, *, cwd: Path | str,
+) -> int:
+    """`prompt_budget_bytes` for the member of *models* whose budget is smallest."""
+    return min(prompt_budget_bytes(model, backend, cwd=cwd) for model in models)
+
+
+def chain_ladder_target_bytes(
+    models: Sequence[str | None], backend: Backend | None = None, *, cwd: Path | str,
+) -> int:
+    """`ladder_target_bytes` for the member of *models* whose target is smallest."""
+    return min(ladder_target_bytes(model, backend, cwd=cwd) for model in models)
+
+
 def collection_budget_bytes(
     explicit_model: str | None = None,
     *,
@@ -435,7 +491,8 @@ def collection_budget_bytes(
     Collection runs once and its result is read by every phase, so it has no
     single model to budget against. It takes the smallest phase budget: what
     fits the tightest-windowed phase fits all of them, whereas the largest
-    would hand a phase more than its model can hold. Raises
+    would hand a phase more than its model can hold. That includes each
+    phase's backups, which serve it when its primary fails over. Raises
     `UnknownModelWindow` if any phase resolves a model with no recorded window.
 
     ``project_root`` is the worktree being reviewed, so a per-phase model set
@@ -448,11 +505,12 @@ def collection_budget_bytes(
     collection never outgrows what that phase's prompt is budgeted against.
     """
     models: list[str | None] = [
-        ref.id for ref in collect_phase_models(explicit_model, project_root)
+        ref.id for chain in collect_phase_chains(explicit_model, project_root).values()
+        for ref in runnable_refs(chain)
     ]
     if unset_review_phases(explicit_model, project_root):
         models.append(None)
-    return min(ladder_target_bytes(model, backend, cwd=project_root) for model in models)
+    return chain_ladder_target_bytes(models, backend, cwd=project_root)
 
 
 def fixed_preflight_bytes(

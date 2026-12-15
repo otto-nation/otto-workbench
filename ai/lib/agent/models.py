@@ -77,6 +77,18 @@ class ModelRef:
 # phases that request it. Keyed by reference rather than id because an id is a
 # name in one provider's catalogue.
 PhaseModels: TypeAlias = Mapping[ModelRef, Sequence[Phase]]
+# What a preflight is handed instead, once a phase can fail over: each phase's
+# ordered chain, primary first, so a phase passes when any member is servable.
+PhaseChains: TypeAlias = Mapping[Phase, Sequence[ModelRef]]
+
+
+@dataclass(frozen=True)
+class ModelTarget:
+    """One model a run may spawn: its id, provider and the thinking level it runs at."""
+
+    model: str
+    provider: str | None
+    thinking: str | None
 
 
 class ModelLayer(Enum):

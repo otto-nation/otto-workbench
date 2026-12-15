@@ -151,10 +151,9 @@ def test_explain_pr_returns_result_and_passes_phase(monkeypatch, tmp_path):
             "<<<END_EXPLAIN>>>"
         )
         assert usable is not None and usable(raw)
-        return PromptResult(text=raw, exit_code=0, usable=True)
+        return PromptResult(text=raw, exit_code=0, usable=True, model="xai/grok-4.6")
 
     monkeypatch.setattr(agent.invoke, "run_prompt", fake_run_prompt)
-    monkeypatch.setattr(agent.phases, "phase_model", lambda phase, _r, _c: "xai/grok-4.6")
 
     res = explain_pr(_ctx(), cwd=tmp_path)
     assert seen == {"phase": Phase.EXPLAIN, "repo": "otto-nation/demo", "pr": "42"}

@@ -143,9 +143,7 @@ def test_expand_focus_preflight_includes_the_focus_model(ro, monkeypatch):
         model="", repo_dir="/the/worktree", expand_focus=True, focus=["auth"],
     )
     assert ro.run_orchestrate(MagicMock(), args, "o/r", "log") == 1
-    phases = [p for refs in seen["models"].values() for p in refs]
-    assert Phase.FOCUS in phases
-    assert ModelRef("grok-4.6", "xai") in seen["models"]
+    assert seen["models"][Phase.FOCUS] == (ModelRef("grok-4.6", "xai"),)
 
 
 def test_same_head_resume_reuses_focus_without_reexpanding(ro, monkeypatch, tmp_path):

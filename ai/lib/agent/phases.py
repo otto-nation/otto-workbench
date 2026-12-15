@@ -65,7 +65,7 @@ from pathlib import Path
 import agent.context_ceiling
 import config.workbench_config
 import core.errors
-from agent.models import ModelLayer, ModelRef, ResolvedModel, parse_ref, resolve_layer, tier_chain
+from agent.models import ModelLayer, ModelRef, ModelTarget, ResolvedModel, parse_ref, resolve_layer, tier_chain
 from agent.registry import LIGHT_FLOOR_PHASES, PHASES, REVIEW_PHASES
 from agent.types import EFFORT_PRESETS
 from core.phases import ENV_PREFIX, Effort, Phase, PhaseDomain, Tier
@@ -208,7 +208,7 @@ def reject_removed_provider_env() -> None:
 
     Ignoring it would send a run to Pi's default provider with no sign that the
     operator asked for another. Refused where a phase's settings are resolved,
-    so every path that names a model — `phase_model`, `collect_phase_models`,
+    so every path that names a model — `phase_model`, `collect_phase_chains`,
     `phase_settings` — stops on it.
     """
     if REMOVED_PROVIDER_ENV in os.environ:
@@ -280,15 +280,6 @@ def phase_model(
     """The model id a phase runs on, None when nothing configures one (see `resolve_phase_model`)."""
     resolved = resolve_phase_model(phase, explicit, cfg)
     return resolved.ref.id if resolved is not None else None
-
-
-@dataclass(frozen=True)
-class ModelTarget:
-    """One model a run may spawn: its id, provider and the thinking level it runs at."""
-
-    model: str
-    provider: str | None
-    thinking: str | None
 
 
 @dataclass(frozen=True)
@@ -462,15 +453,33 @@ def phase_settings(
     )
 
 
-def collect_phase_models(
-    explicit: str | None, project_root: Path | str | None = None,
-) -> dict[ModelRef, list[Phase]]:
-    """Map each model the review pipeline would use to the phases requesting it.
+def chain_of(resolved: ResolvedModel | None) -> tuple[ModelRef, ...]:
+    """*resolved*'s primary then its backups, each without its level; empty when nothing resolved.
 
-    Keyed by the reference without its thinking level: an id is a name in one
-    provider's catalogue, so what a backend can serve is the provider and id
-    together, and the level is a setting on a call to it. Two phases that differ
-    only in level share an entry.
+    Keyed without the level because an id is a name in one provider's
+    catalogue: what a backend can serve is the provider and id together, and the
+    level is a setting on a call to it.
+    """
+    if resolved is None:
+        return ()
+    return tuple(replace(ref, level=None) for ref in (resolved.ref, *resolved.backups))
+
+
+def phase_chain(
+    phase: Phase, explicit: str | None, cfg: WorkbenchConfig | None = None,
+) -> tuple[ModelRef, ...]:
+    """The models *phase* would try, in order (`chain_of`); empty when no layer names one."""
+    return chain_of(resolve_phase_model(phase, explicit, cfg))
+
+
+def collect_phase_chains(
+    explicit: str | None, project_root: Path | str | None = None,
+) -> dict[Phase, tuple[ModelRef, ...]]:
+    """Map each review phase the pipeline would run to the chain of models it would try.
+
+    Each chain is the phase's model followed by its backups (`chain_of`), so a
+    preflight can pass a phase when any member is servable and a budget can
+    plan against the narrowest window in it.
 
     Callers use this to check every distinct model once up front and to name
     the env keys worth changing when one of them is unusable.
@@ -486,21 +495,20 @@ def collect_phase_models(
     a tier in its own `.workbench.yml` would be checked against a model it
     never runs.
     """
-    models: dict[ModelRef, list[Phase]] = {}
     cfg = config.workbench_config.load_config_or_default(project_root)
+    chains: dict[Phase, tuple[ModelRef, ...]] = {}
     for phase in REVIEW_PHASES:
-        resolved = resolve_phase_model(phase, explicit, cfg)
         # A phase with no model runs on the backend's default, which preflight
         # cannot name; `unset_review_phases` reports those for the budget floor.
-        if resolved is not None:
-            models.setdefault(replace(resolved.ref, level=None), []).append(phase)
-    return models
+        if chain := phase_chain(phase, explicit, cfg):
+            chains[phase] = chain
+    return chains
 
 
 def unset_review_phases(
     explicit: str | None, project_root: Path | str | None = None,
 ) -> list[Phase]:
-    """The review phases no layer names a model for (see `collect_phase_models`)."""
+    """The review phases no layer names a model for (see `collect_phase_chains`)."""
     cfg = config.workbench_config.load_config_or_default(project_root)
     return [phase for phase in REVIEW_PHASES if not phase_model(phase, explicit, cfg)]
 

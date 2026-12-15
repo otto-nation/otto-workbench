@@ -25,6 +25,16 @@ fails the build on a new call site that omits it.
 
 Every call made through here appends one record to the usage ledger, so what a
 run cost is answerable without instrumenting the call site — see `ai_usage`.
+
+**Failover.** A call carrying ``backups`` (`AgentInvocation.backups`, or the
+``backups`` of `prompt_result`) is tried on the next model when the one before
+it fails with a provider-side error — quota, overload, a 5xx, or a model the
+provider does not serve (`agent.failover` owns which failures those are).
+`invoke_agent_result`, `invoke_fix_result` and `prompt_result` return a
+`FailoverResult` naming the model that served; `invoke_agent`, `invoke_fix` and
+`prompt` are the same calls answering only the exit code and text. Each attempt
+is its own ledger row, written from that attempt's own log before the logs of
+the attempts before it are merged back in front of it.
 """
 
 # doc-group: backend
@@ -46,7 +56,10 @@ import core.errors
 import core.log
 import core.trail
 import git.client
-from agent.models import PhaseModels
+import agent.failover
+import agent.retry
+from agent.failover import FailoverResult, InvocationOutcome, PromptOutcome
+from agent.models import ModelTarget, PhaseChains
 # Backend is defined in core.phases so the config layer can type agent.backend
 # without importing this module, and re-exported here because this is where
 # callers have always read it from.
@@ -240,20 +253,28 @@ def _get_module() -> types.ModuleType:
     return agent.backend_claude
 
 
-def preflight(models: PhaseModels, trail, cwd: str) -> bool:
-    """Verify the backend can serve the requested models before any run.
+def preflight(chains: PhaseChains, trail, cwd: str) -> bool:
+    """Verify the backend can serve each phase's chain of models before any run.
 
-    ``models`` maps each model reference (provider and id) to the phases
-    requesting it; ``cwd`` is the worktree whose tools the run would use, for a
-    backend that has to ask them what they serve. Returns False to abort —
-    backends fail open when they cannot tell.
+    ``chains`` maps each phase to its ordered chain, primary first; a chain
+    with no backups is just its one model. A phase passes when at least one
+    member is servable: a primary that fails with a backup behind it warns, and
+    only a phase whose every member fails aborts. ``cwd`` is the worktree whose
+    tools the run would use, for a backend that has to ask them what they
+    serve. Returns False to abort — backends fail open when they cannot tell.
 
     ``trail`` is a real ``core.trail.Trail``, not a stand-in that records
     decisions: the backends also write ``trail.info`` (Claude and Vertex) and
     ``trail.warn`` (a Pi check that fails open). A command running this outside
     a full run starts one with ``Trail.start(..., record=False)``.
     """
-    return _get_module().preflight(models, trail, cwd)
+    chains = {phase: [replace(ref, level=None) for ref in chain] for phase, chain in chains.items()}
+    models: dict = {}
+    for phase, chain in chains.items():
+        for ref in chain:
+            models.setdefault(ref, []).append(phase)
+    failures = _get_module().unservable(models, trail, cwd)
+    return agent.failover.settle_preflight(chains, failures, trail, abort_preflight)
 
 
 def abort_preflight(trail, reason: str) -> None:
@@ -279,6 +300,78 @@ def _require_cwd(cwd: str, entry_point: str) -> None:
         )
 
 
+def served_provider() -> str | None:
+    """The one provider the selected backend serves, or None when it serves any.
+
+    Only the Claude CLI is pointed at a single provider by its environment; Pi
+    takes ``--provider`` per call. A backup naming another provider cannot run
+    on it (`agent.failover.servable`), which the run and the review budget both
+    ask.
+    """
+    if _require_backend() is not Backend.CLAUDE:
+        return None
+    import agent.backend_claude
+    return agent.backend_claude.ledger_provider()
+
+
+def _only_provider(backups: tuple[ModelTarget, ...]) -> str | None:
+    """`served_provider`, asked only for a chain that has backups to filter."""
+    return served_provider() if backups else None
+
+
+def _as_prompt_outcome(result) -> PromptOutcome:
+    """A backend's reply as a `PromptOutcome`.
+
+    A backend that has not adopted the outcome type still answers with the
+    ``(text, code, usage)`` triple, or the older pair; both degrade to
+    unmeasured rather than crashing dispatch.
+    """
+    if isinstance(result, PromptOutcome):
+        return result
+    if len(result) == 3:
+        return PromptOutcome(*result)
+    return PromptOutcome(result[0], result[1])
+
+
+def prompt_result(
+    text: str, *, cwd: str, model: str | None = None,
+    thinking: str | None = None, provider: str | None = None,
+    task: str | None = None, repo: str | None = None, pr: str | None = None,
+    backups: tuple[ModelTarget, ...] = (), phase: str | None = None, label: str = "",
+) -> FailoverResult:
+    """`prompt`, failing over to *backups* in order on a provider-side error.
+
+    Each attempt is recorded as its own usage-ledger row against the model it
+    ran, so a failed primary is a visible failure rather than cost folded into
+    the backup's. The result names the model whose attempt it is.
+    """
+    _require_cwd(cwd, "prompt")
+
+    def attempt(target: ModelTarget) -> PromptOutcome:
+        outcome = _as_prompt_outcome(_get_module().prompt(
+            text, cwd=cwd, model=target.model or None, thinking=target.thinking,
+            provider=target.provider,
+        ))
+        _record(
+            entry_point="prompt", usage=outcome.usage, exit_code=outcome.exit_code,
+            model=target.model or None, task=task, repo=repo, pr=pr, thinking=target.thinking,
+        )
+        return outcome
+
+    primary = ModelTarget(model or "", provider, thinking)
+    try:
+        run = agent.failover.run_chain(
+            primary, backups, attempt, label=label or phase or "prompt", phase=phase,
+            only_provider=_only_provider(backups),
+        )
+    except agent.machine_env.MachineEnvUnavailable as err:
+        # Not a provider failure: no model would run in an environment that
+        # cannot be built, so the chain ends here with nothing recorded.
+        core.log.error(f"prompt: {err}")
+        return FailoverResult(1)
+    return run.result(run.outcome.text)
+
+
 def prompt(
     text: str, *, cwd: str, model: str | None = None,
     thinking: str | None = None, provider: str | None = None,
@@ -292,27 +385,14 @@ def prompt(
 
     The CLI runs under the machine's environment, as an agent does (see
     `agent.machine_env`); when that cannot be built the call returns exit 1
-    with an empty reply.
+    with an empty reply. A call with no backups to fail over to; see
+    `prompt_result` for one with.
     """
-    _require_cwd(cwd, "prompt")
-    try:
-        result = _get_module().prompt(
-            text, cwd=cwd, model=model, thinking=thinking, provider=provider,
-        )
-    except agent.machine_env.MachineEnvUnavailable as err:
-        core.log.error(f"prompt: {err}")
-        return "", 1
-    # Backends report (text, code, usage); tolerate the older pair so a backend that
-    # has not adopted the triple degrades to unmeasured rather than crashing dispatch.
-    if len(result) == 3:
-        reply, code, usage = result
-    else:
-        (reply, code), usage = result, None
-    _record(
-        entry_point="prompt", usage=usage, exit_code=code,
-        model=model, task=task, repo=repo, pr=pr, thinking=thinking,
+    result = prompt_result(
+        text, cwd=cwd, model=model, thinking=thinking, provider=provider,
+        task=task, repo=repo, pr=pr,
     )
-    return reply, code
+    return result.text, result.exit_code
 
 
 @dataclass(frozen=True)
@@ -331,6 +411,10 @@ class AgentInvocation:
     resolved with the model. Claude Code takes it as ``--autocompact``, since
     ``--bare`` reads no user settings; Pi reads its per-model reserves from the
     settings file sync wrote, which is the machine-wide ceiling.
+
+    ``backups`` are the models `invoke_agent_result` and `invoke_fix_result` try,
+    in order, after this model fails with a provider-side error; each carries the
+    provider and thinking level it runs at. Empty runs the one model.
 
     ``task``, ``repo``, ``pr`` and ``branch`` are not passed to the backend at all: they
     only label the usage ledger record for this call.
@@ -371,6 +455,7 @@ class AgentInvocation:
     # this record, decides what a level it does not know means.
     thinking: str | None = None
     provider: str | None = None
+    backups: tuple[ModelTarget, ...] = ()
     compact_at: int | None = None
     label: str = ""
     task: str | None = None
@@ -435,16 +520,83 @@ def _record_invocation(inv: AgentInvocation, *, entry_point: str, exit_code: int
     )
 
 
+def _run_attempts(
+    inv: AgentInvocation, entry_point: str, call: Callable[[AgentInvocation], InvocationOutcome],
+    *, throttle=None,
+) -> FailoverResult:
+    """Run *inv* against its model and then each backup while the failure is the provider's.
+
+    Each attempt is recorded in the usage ledger from *its own* log, before the
+    attempts before it are merged back in: `usage_from_records` sums every
+    ``result`` record it reads, so a log carrying two attempts would be charged
+    to whichever model's row read it. Once the chain ends, the earlier
+    attempts' logs are restored in front of the last, so the log a caller
+    diagnoses still shows what each attempt did.
+    """
+    carried: list[str] = []
+
+    def attempt(target: ModelTarget) -> InvocationOutcome:
+        attempt_inv = replace(
+            inv, model=target.model or None, provider=target.provider, thinking=target.thinking,
+            backups=(),
+        )
+        outcome = _as_invocation_outcome(call(attempt_inv))
+        _record_invocation(attempt_inv, entry_point=entry_point, exit_code=outcome.exit_code)
+        if inv.backups:
+            carried.append(agent.retry.preserve_log(inv.session_log))
+        return outcome
+
+    primary = ModelTarget(inv.model or "", inv.provider, inv.thinking)
+    try:
+        run = agent.failover.run_chain(
+            primary, inv.backups, attempt, label=inv.label or inv.phase or entry_point,
+            phase=inv.phase, throttle=throttle, only_provider=_only_provider(inv.backups),
+        )
+    except agent.machine_env.MachineEnvUnavailable as err:
+        # Not a provider failure: no model would run in an environment that
+        # cannot be built, so the chain ends here with nothing recorded.
+        core.log.error(f"{_ENTRY_POINT_NAMES[entry_point]}: {err}")
+        return FailoverResult(1)
+    if len(carried) > 1 and inv.session_log:
+        agent.retry.restore_preserved(inv.session_log, "".join(carried[:-1]))
+    return run.result()
+
+
+# What a refusal names the call, as `invoke_agent` and `invoke_fix` always have.
+_ENTRY_POINT_NAMES = {"agent": "invoke_agent", "fix": "invoke_fix"}
+
+
+def _as_invocation_outcome(result) -> InvocationOutcome:
+    """A backend's answer as an `InvocationOutcome`; a bare exit code is one with no error."""
+    return result if isinstance(result, InvocationOutcome) else InvocationOutcome(result)
+
+
+def invoke_agent_result(inv: AgentInvocation, *, throttle=None) -> FailoverResult:
+    """`invoke_agent`, failing over to ``inv.backups`` in order on a provider-side error.
+
+    *throttle* is the review's shared `QuotaThrottle`: each candidate waits out
+    its own provider's backoff, and a quota failure is reported against it.
+    """
+    _require_cwd(inv.cwd, "invoke_agent")
+
+    return _run_attempts(inv, "agent", _get_module().invoke_agent, throttle=throttle)
+
+
 def invoke_agent(inv: AgentInvocation) -> int:
     """Full agent with tool use and JSONL streaming. Returns exit code."""
-    _require_cwd(inv.cwd, "invoke_agent")
-    try:
-        code = _get_module().invoke_agent(inv)
-    except agent.machine_env.MachineEnvUnavailable as err:
-        core.log.error(f"invoke_agent: {err}")
-        return 1
-    _record_invocation(inv, entry_point="agent", exit_code=code)
-    return code
+    return invoke_agent_result(inv).exit_code
+
+
+def invoke_fix_result(inv: AgentInvocation) -> FailoverResult:
+    """`invoke_fix`, failing over to ``inv.backups`` in order on a provider-side error."""
+    _require_cwd(inv.cwd, "invoke_fix")
+
+    def call(attempt_inv: AgentInvocation) -> InvocationOutcome:
+        base = agent.machine_env.base_env(inv.cwd) if inv.env is None else inv.env
+        with agent.git_guard.guarded(base, inv.cwd) as env:
+            return _as_invocation_outcome(_get_module().invoke_fix(replace(attempt_inv, env=env)))
+
+    return _run_attempts(inv, "fix", call)
 
 
 def invoke_fix(inv: AgentInvocation) -> int:
@@ -456,16 +608,7 @@ def invoke_fix(inv: AgentInvocation) -> int:
     the whole environment that caller chose, then guarded: only ``agent_env``
     reads the field, so editor pinning stays as documented there.
     """
-    _require_cwd(inv.cwd, "invoke_fix")
-    try:
-        base = agent.machine_env.base_env(inv.cwd) if inv.env is None else inv.env
-        with agent.git_guard.guarded(base, inv.cwd) as env:
-            code = _get_module().invoke_fix(replace(inv, env=env))
-    except agent.machine_env.MachineEnvUnavailable as err:
-        core.log.error(f"invoke_fix: {err}")
-        return 1
-    _record_invocation(inv, entry_point="fix", exit_code=code)
-    return code
+    return invoke_fix_result(inv).exit_code
 
 
 def is_available() -> bool:

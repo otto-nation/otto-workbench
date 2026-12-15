@@ -60,11 +60,10 @@ from review.paths import phase_log_path, phase_output_path
 from gh.pr_data import PRData, fetch_pr_data
 from gh.pr_reads import fetch_pr_context, fetch_pr_metadata
 from agent.backend import selected_backend
-from agent.phases import phase_model
 from agent.session import diagnose_missing_output
 from review.budget import (
     DERIVED_AREA_RESERVE_BYTES, MIN_DIFF_BYTES, TEMPLATE_OVERHEAD_BYTES,
-    fixed_preflight_bytes, ladder_target_bytes,
+    chain_ladder_target_bytes, fixed_preflight_bytes, phase_chain_models,
 )
 from review.collect import diff_section_sizes, fetch_branch_metadata
 from review.grouping import (
@@ -320,7 +319,7 @@ def _group_merge_cap(job: ReviewJob) -> int:
     target still gets groups the ladder can floor, rather than no merges at
     all.
     """
-    model = phase_model(Phase.GROUP, job.model or None, job.config)
+    models = phase_chain_models(Phase.GROUP, job.model or None, job.config)
     pf = job.preflight
     fixed = TEMPLATE_OVERHEAD_BYTES
     if pf is not None:
@@ -336,7 +335,7 @@ def _group_merge_cap(job: ReviewJob) -> int:
         # this cap is computed before that phase runs. Upgrade trigger: once the
         # merge runs after phase 1, measure the adopted areas instead.
         fixed += MAX_DERIVED_FOCUS * DERIVED_AREA_RESERVE_BYTES
-    return max(MIN_DIFF_BYTES, ladder_target_bytes(model, selected_backend(), cwd=job.wt_path) - fixed)
+    return max(MIN_DIFF_BYTES, chain_ladder_target_bytes(models, selected_backend(), cwd=job.wt_path) - fixed)
 
 
 def _single_group_prompt(

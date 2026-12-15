@@ -20,9 +20,10 @@ failure is remembered only for `UNREADABLE_RETRY_SECONDS`: after that the next
 caller lists again.
 
 The same check runs once, up front, for every model a run would use
-(`check_targets`): each reference is judged by the provider it names, so a run
-mixing providers fails before it pays for anything, not at the first phase that
-reaches the wrong catalogue.
+(`unlisted_targets`, settled per phase chain by `agent.failover`): each
+reference is judged by the provider it names, so a run mixing providers fails
+before it pays for anything, not at the first phase that reaches the wrong
+catalogue.
 """
 
 # doc-group: backend
@@ -41,8 +42,7 @@ import agent.pi_binary
 import core.errors
 import core.proc
 import core.timeouts
-from agent.backend import abort_preflight
-from agent.models import PhaseModels
+from agent.models import ModelRef, PhaseModels
 
 def _pi_settings_path() -> Path:
     """``~/.pi/agent/settings.json``, or ``WORKBENCH_PI_SETTINGS`` when set.
@@ -335,19 +335,17 @@ def require_model_with_provider(provider: str | None, model: str | None) -> None
         raise ModelNotConfigured(provider)
 
 
-def check_targets(models: PhaseModels, trail, cwd: str) -> bool:
-    """False when a phase's model is not listed under the provider it names.
+def unlisted_targets(models: PhaseModels, trail, cwd: str) -> dict[ModelRef, str]:
+    """Each reference *models* names that its provider's catalogue does not list, with why.
 
-    ``models`` maps each model reference to the phases requesting it. Each is
-    checked against the catalogue of the provider it names, or of Pi's default
-    provider when it names none, so a phase on ``xai/grok-4.6`` and one on a
-    Claude id are each judged by their own provider. Every failure is reported
-    before the run stops, so one pass names every model to fix.
+    Each is checked against the catalogue of the provider it names, or of Pi's
+    default provider when it names none, so a phase on ``xai/grok-4.6`` and one
+    on a Claude id are each judged by their own provider.
 
-    Fails open — True — when no pi can be chosen or its catalogue cannot be read:
-    the spawn that needs it reports the reason, and refusing here would turn an
-    optional lookup into a hard dependency. Both skipped checks are recorded on
-    *trail* with their reason, so neither is silent.
+    Fails open — empty — when no pi can be chosen or its catalogue cannot be
+    read: the spawn that needs it reports the reason, and refusing here would
+    turn an optional lookup into a hard dependency. Both skipped checks are
+    recorded on *trail* with their reason, so neither is silent.
     """
     try:
         pi = agent.pi_binary.resolve(cwd).spawn(os.environ).argv
@@ -356,7 +354,7 @@ def check_targets(models: PhaseModels, trail, cwd: str) -> bool:
             "model_preflight",
             f"models not checked against pi's catalogue: no pi could be chosen: {exc}",
         )
-        return True
+        return {}
     try:
         catalogue_text(pi)
     except CatalogueUnreadable as exc:
@@ -364,16 +362,14 @@ def check_targets(models: PhaseModels, trail, cwd: str) -> bool:
             "model_preflight",
             f"models not checked against pi's catalogue: {exc}",
         )
-        return True
-    ok = True
-    for ref, phases in sorted(models.items(), key=lambda item: item[0].spec()):
+        return {}
+    failures: dict[ModelRef, str] = {}
+    for ref in models:
         try:
             require_listed_model(ref.id, ref.provider, pi=pi)
         except ModelNotServed as exc:
-            ok = False
-            named = ", ".join(str(phase) for phase in phases)
-            abort_preflight(trail, f"{exc} Phases: {named}.")
-    return ok
+            failures[ref] = str(exc)
+    return failures
 
 
 def require_listed_model(

@@ -22,7 +22,7 @@ import core.log
 from agent.backend import selected_backend
 from agent.registry import PHASES
 from core.phases import Phase
-from agent.phases import phase_model
+from review.budget import phase_chain_models
 from review.paths import phase_output_path
 from review.prompt import (
     BuiltPrompt,
@@ -122,7 +122,8 @@ def build_prompt(
 
     The byte ceiling is derived from the phase's own model, so a phase pointed
     at a 200k-window model budgets against that rather than against whatever
-    the default happens to be. Raises `review.budget.UnknownModelWindow` when
+    the default happens to be — and from the narrowest window in its chain, so a
+    failover to a backup never receives a prompt it cannot hold. Raises `review.budget.UnknownModelWindow` when
     the model has no recorded window (a phase with no model budgets at the
     unset-model floor instead)
     and `PromptTooLarge` when the result exceeds the ceiling even after the
@@ -138,11 +139,11 @@ def build_prompt(
     extra = {**extra, "artifact": entry.artifact}
     output = phase_output_path(job.review_file, phase, extra.get("group_idx"))
     template_name = spec.template_for(job.mode)
-    model = phase_model(phase, job.model or None, job.config)
+    model, *backups = phase_chain_models(phase, job.model or None, job.config)
     return fit_rendered_prompt(
         phase, job, max_turns=max_turns,
         template_name=template_name, output=output,
         builder=entry.build, extra=extra, model=model,
         backend=selected_backend(), prefix=prefix,
-        ladder_bytes=ladder_bytes,
+        ladder_bytes=ladder_bytes, backups=backups,
     )

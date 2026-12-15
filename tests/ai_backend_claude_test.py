@@ -116,7 +116,8 @@ class TestPromptStderr:
             agent.backend_claude.subprocess, "run",
             lambda *a, **kw: fake_result,
         )
-        stdout, rc, _ = agent.backend_claude.prompt("test prompt", cwd=str(tmp_path))
+        _prompted = agent.backend_claude.prompt("test prompt", cwd=str(tmp_path))
+        stdout, rc, _ = _prompted.text, _prompted.exit_code, _prompted.usage
         assert rc == 1
         captured = capsys.readouterr()
         assert "API rate limit exceeded" in captured.err
@@ -134,7 +135,8 @@ class TestPromptStderr:
             agent.backend_claude.subprocess, "run",
             lambda *a, **kw: fake_result,
         )
-        _, rc, _ = agent.backend_claude.prompt("test prompt", cwd=str(tmp_path))
+        _prompted = agent.backend_claude.prompt("test prompt", cwd=str(tmp_path))
+        _, rc, _ = _prompted.text, _prompted.exit_code, _prompted.usage
         assert rc == 1
         assert "Claude usage limit reached" in capsys.readouterr().err
 
@@ -155,7 +157,8 @@ class TestPromptStderr:
             agent.backend_claude.subprocess, "run",
             lambda *a, **kw: fake_result,
         )
-        _, rc, _ = agent.backend_claude.prompt("test prompt", cwd=str(tmp_path))
+        _prompted = agent.backend_claude.prompt("test prompt", cwd=str(tmp_path))
+        _, rc, _ = _prompted.text, _prompted.exit_code, _prompted.usage
         assert rc == 143
         assert "143" in capsys.readouterr().err
 
@@ -175,61 +178,59 @@ class TestPromptStderr:
             agent.backend_claude.subprocess, "run",
             lambda *a, **kw: fake_result,
         )
-        stdout, rc, _ = agent.backend_claude.prompt("test prompt", cwd=str(tmp_path))
+        _prompted = agent.backend_claude.prompt("test prompt", cwd=str(tmp_path))
+        stdout, rc, _ = _prompted.text, _prompted.exit_code, _prompted.usage
         assert rc == 0
         assert stdout == "response"
         captured = capsys.readouterr()
         assert captured.err == ""
 
 
-class TestPreflight:
-    def test_delegates_to_vertex_quota_with_bare_ids(self, monkeypatch):
-        """The quota check reads ids; a re-keyed map must not hand it a reference."""
-        seen = {}
-
-        def fake_run(models, trail):
-            seen["models"] = models
-            return False
-
-        monkeypatch.setattr(agent.vertex_quota, "run_preflight", fake_run)
-        models = {ModelRef("claude-sonnet-5"): ["group"]}
-        assert agent.backend_claude.preflight(models, object(), ".") is False
-        assert seen["models"] == {"claude-sonnet-5": ["group"]}
-
-    def test_one_id_under_two_references_is_checked_once(self, monkeypatch):
+class TestUnservable:
+    def test_hands_vertex_quota_bare_ids_once_each(self, monkeypatch):
+        """The quota check reads ids; one id under two references is checked once."""
         seen = {}
         monkeypatch.setattr(
-            agent.vertex_quota, "run_preflight",
-            lambda models, trail: seen.setdefault("models", models) is not None,
+            agent.vertex_quota, "unprovisioned",
+            lambda models, trail: seen.setdefault("models", models) and {},
         )
         monkeypatch.setattr(agent.backend_claude, "ledger_provider", lambda: "anthropic")
         models = {
             ModelRef("claude-sonnet-5"): ["group"],
             ModelRef("claude-sonnet-5", "anthropic"): ["scout"],
         }
-        assert agent.backend_claude.preflight(models, object(), ".") is True
+        assert agent.backend_claude.unservable(models, object(), ".") == {}
         assert seen["models"] == {"claude-sonnet-5": ["group", "scout"]}
 
-    def test_a_reference_naming_another_provider_stops_the_run(self, monkeypatch):
+    def test_a_model_without_vertex_quota_is_named_with_what_is_provisioned(self, monkeypatch):
+        monkeypatch.setattr(agent.backend_claude, "ledger_provider", lambda: "anthropic")
+        result = agent.vertex_quota.VertexQuotaResult(
+            agent.vertex_quota.QuotaVerdict.NOT_PROVISIONED, "claude-sonnet-5",
+            error="model 'claude-sonnet-5' has no quota", available_models=("claude-opus-5",))
+        monkeypatch.setattr(agent.vertex_quota, "unprovisioned", lambda *_: {"claude-sonnet-5": result})
+        failures = agent.backend_claude.unservable({ModelRef("claude-sonnet-5"): ["group"]}, object(), ".")
+        assert failures == {
+            ModelRef("claude-sonnet-5"): "model 'claude-sonnet-5' has no quota. Available: claude-opus-5."}
+
+    def test_a_reference_naming_another_provider_is_unservable(self, monkeypatch):
         """The CLI takes --model with no provider, so xai/grok-4.6 would run on the wrong catalogue."""
         monkeypatch.setattr(agent.backend_claude, "ledger_provider", lambda: "anthropic")
+        seen = {}
         monkeypatch.setattr(
-            agent.vertex_quota, "run_preflight",
-            lambda *_: pytest.fail("quota checked a run already refused"),
-        )
-        trail = MagicMock()
+            agent.vertex_quota, "unprovisioned", lambda models, trail: seen.update(models=models) or {})
         models = {ModelRef("grok-4.6", "xai"): ["scout"], ModelRef("claude-sonnet-5"): ["single"]}
-        assert agent.backend_claude.preflight(models, trail, ".") is False
-        reason = trail.decision.call_args.kwargs["reason"]
-        assert "xai/grok-4.6" in reason
-        assert "scout" in reason
-        assert "agent.backend" in reason
+        failures = agent.backend_claude.unservable(models, object(), ".")
+        assert list(failures) == [ModelRef("grok-4.6", "xai")]
+        assert "xai/grok-4.6" in failures[ModelRef("grok-4.6", "xai")]
+        assert "agent.backend" in failures[ModelRef("grok-4.6", "xai")]
+        # The refused reference is not also sent to a quota check for the wrong catalogue.
+        assert seen["models"] == {"claude-sonnet-5": ["single"]}
 
     def test_a_reference_naming_the_served_provider_passes(self, monkeypatch):
         monkeypatch.setattr(agent.backend_claude, "ledger_provider", lambda: "google-vertex-claude")
-        monkeypatch.setattr(agent.vertex_quota, "run_preflight", lambda *_: True)
+        monkeypatch.setattr(agent.vertex_quota, "unprovisioned", lambda *_: {})
         models = {ModelRef("claude-sonnet-5", "google-vertex-claude"): ["single"]}
-        assert agent.backend_claude.preflight(models, object(), ".") is True
+        assert agent.backend_claude.unservable(models, object(), ".") == {}
 
 
 class TestEveryCommandCarriesAnAddDir:

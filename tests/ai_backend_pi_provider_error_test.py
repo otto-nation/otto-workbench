@@ -19,6 +19,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ai" / "lib"))
 
 import agent.backend_pi
+import agent.failover
 import agent.usage
 from agent.backend_events import pi_prompt_result, pi_run_error
 from ai_backend_pi_rpc_test import _RefusingProc
@@ -94,7 +95,8 @@ class TestPromptExit:
         result = _Result()
         result.stdout, result.stderr, result.returncode = stdout, "", returncode
         monkeypatch.setattr(agent.backend_pi.subprocess, "run", lambda *a, **k: result)
-        return agent.backend_pi.prompt("anything", cwd=".")
+        _prompted = agent.backend_pi.prompt("anything", cwd=".")
+        return _prompted.text, _prompted.exit_code, _prompted.usage
 
     def test_a_provider_error_exits_non_zero_with_the_reason(self, monkeypatch, capsys):
         reply, code, usage = self._prompt(monkeypatch, _error_stream())
@@ -102,6 +104,14 @@ class TestPromptExit:
         assert "NOT_FOUND" in reply
         assert "NOT_FOUND" in capsys.readouterr().err
         assert usage is not None
+
+    def test_a_prompts_outcome_carries_the_provider_error_whatever_the_exit_code(self, monkeypatch):
+        class _Result:
+            stdout, stderr, returncode = _error_stream(), "", 0
+        monkeypatch.setattr(agent.backend_pi.subprocess, "run", lambda *a, **k: _Result())
+        outcome = agent.backend_pi.prompt("anything", cwd=".")
+        assert outcome.error and "NOT_FOUND" in outcome.error
+        assert agent.failover.classify(outcome.error) is agent.failover.Reason.PROVIDER_ERROR
 
     def test_pi_s_own_status_wins_when_it_reported_one(self, monkeypatch):
         _reply, code, _usage = self._prompt(monkeypatch, _error_stream(), returncode=7)
@@ -120,10 +130,34 @@ class TestRpcProviderError:
         proc = _RefusingProc(lines)
         monkeypatch.setattr(subprocess, "Popen", lambda *a, **kw: proc)
         log = tmp_path / "s.jsonl"
-        code = getattr(agent.backend_pi, entry_point)(agent.backend_pi.AgentInvocation(
+        outcome = getattr(agent.backend_pi, entry_point)(agent.backend_pi.AgentInvocation(
             prompt="p", cwd=str(tmp_path), session_log=str(log),
         ))
-        return code, proc, log
+        return outcome.exit_code, proc, log
+
+    @pytest.mark.parametrize("entry_point", ["invoke_agent", "invoke_fix"])
+    def test_the_outcome_carries_the_provider_error_for_failover(self, monkeypatch, tmp_path, entry_point):
+        proc = _RefusingProc(self._errored())
+        monkeypatch.setattr(subprocess, "Popen", lambda *a, **kw: proc)
+        outcome = getattr(agent.backend_pi, entry_point)(agent.backend_pi.AgentInvocation(
+            prompt="p", cwd=str(tmp_path), session_log=str(tmp_path / "s.jsonl")))
+        assert outcome.exit_code != 0
+        assert outcome.error == "429 RESOURCE_EXHAUSTED"
+        assert agent.failover.classify(outcome.error) is agent.failover.Reason.QUOTA
+
+    def test_a_fix_pass_with_no_session_log_still_reports_why_it_failed(self, monkeypatch, tmp_path):
+        proc = _RefusingProc(self._errored())
+        monkeypatch.setattr(subprocess, "Popen", lambda *a, **kw: proc)
+        outcome = agent.backend_pi.invoke_fix(agent.backend_pi.AgentInvocation(
+            prompt="p", cwd=str(tmp_path), session_log=""))
+        assert outcome.error == "429 RESOURCE_EXHAUSTED"
+
+    def test_a_clean_run_carries_no_error(self, monkeypatch, tmp_path):
+        proc = _RefusingProc([_agent_end([_assistant(text="done")]), json.dumps(_stats_response()) + "\n"])
+        monkeypatch.setattr(subprocess, "Popen", lambda *a, **kw: proc)
+        outcome = agent.backend_pi.invoke_agent(agent.backend_pi.AgentInvocation(
+            prompt="p", cwd=str(tmp_path), session_log=str(tmp_path / "s.jsonl")))
+        assert (outcome.exit_code, outcome.error) == (0, None)
 
     def _errored(self):
         return [

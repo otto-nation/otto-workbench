@@ -53,7 +53,7 @@ from __future__ import annotations
 import os
 import shutil
 import tempfile
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Protocol
 
@@ -367,4 +367,6 @@ def resolved_settings(task: EvalTask, explicit: str) -> agent.phases.PhaseSettin
     settings = agent.phases.phase_settings(task.phase, explicit or None, allow_light=True)
     if settings.model is None:
         raise _unset(task)
-    return settings
+    # A benchmark of model A must not record model B's score under A, so an eval
+    # run never fails over, whatever the tier lists.
+    return replace(settings, backups=())

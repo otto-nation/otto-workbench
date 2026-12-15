@@ -34,6 +34,7 @@ import core.log
 from core.quota_throttle import QUOTA_EXHAUSTED_PHRASE, QuotaThrottle
 import agent.session
 from agent.diagnosis import Diagnosis, DiagnosisKind
+from agent.failover import FailoverResult
 from agent.registry import PHASES
 from core.phases import Effort, Phase, PhaseShape
 from agent.backend import AgentInvocation
@@ -85,12 +86,15 @@ class PromptResult:
     ``usable`` is the caller's own predicate applied to ``text`` — the same one
     the retry used to decide whether to ask again, so a caller reads the verdict
     rather than computing it a second time. It is False whenever the call
-    failed: there is no answer to judge.
+    failed: there is no answer to judge. ``model`` is the id that served the last
+    attempt — a backup's when the primary failed over — and empty when the
+    backend's own default ran.
     """
 
     text: str
     exit_code: int
     usable: bool
+    model: str = ""
 
     @property
     def ok(self) -> bool:
@@ -140,22 +144,51 @@ def run_prompt(
     knobs = _resolved(phase, config, cwd)
     ledger_task = task or str(phase)
 
-    text, exit_code = agent.retry.retry_blank_response(
-        lambda attempt: agent.backend.prompt(
+    served = knobs.model or ""
+
+    def call(attempt: str) -> tuple[str, int]:
+        nonlocal served
+        if not knobs.backups:
+            # The one-model call, as it has always been made.
+            return agent.backend.prompt(
+                attempt, cwd=work_dir, model=knobs.model, thinking=knobs.thinking,
+                provider=knobs.provider, task=ledger_task, repo=repo, pr=pr,
+            )
+        result = agent.backend.prompt_result(
             attempt, cwd=work_dir, model=knobs.model, thinking=knobs.thinking,
             provider=knobs.provider, task=ledger_task, repo=repo, pr=pr,
-        ),
-        prompt, label=label or spec.label, usable=usable, hint=retry_hint,
+            backups=knobs.backups, phase=str(phase), label=label or spec.label,
+        )
+        served = result.served_model or ""
+        return result.text, result.exit_code
+
+    text, exit_code = agent.retry.retry_blank_response(
+        call, prompt, label=label or spec.label, usable=usable, hint=retry_hint,
     )
-    return PromptResult(text, exit_code, exit_code == 0 and usable(text))
+    return PromptResult(text, exit_code, exit_code == 0 and usable(text), served)
 
 
 # ── Agent shape ──────────────────────────────────────────────────────────────
 
 
+def _dispatch_agent(inv: AgentInvocation, throttle: QuotaThrottle | None) -> FailoverResult:
+    """One chain of attempts for *inv*, and whether it ended on quota.
+
+    A call with no backups is the single `agent.backend.invoke_agent` it has
+    always been, read for quota from its own log (`agent.session.is_quota_error`).
+    One with backups goes through `invoke_agent_result`, whose last attempt's own
+    classification answers instead: a merged log would replay an earlier
+    attempt's 429 against a different failure on the backup.
+    """
+    if inv.backups:
+        return agent.backend.invoke_agent_result(inv, throttle=throttle)
+    rc = agent.backend.invoke_agent(inv)
+    return FailoverResult(rc, final_is_quota=rc != 0 and agent.session.is_quota_error(inv.session_log))
+
+
 def _invoke_once(inv: AgentInvocation) -> int:
     prior_log = agent.retry.preserve_log(inv.session_log)
-    rc = agent.backend.invoke_agent(inv)
+    rc = _dispatch_agent(inv, None).exit_code
     agent.retry.restore_preserved(inv.session_log, prior_log)
     return rc
 
@@ -174,21 +207,25 @@ def run_agent(
 
     ``throttle`` is shared across a review's parallel agents, so a 429 on any
     one of them holds the rest back. Without one the retry still happens, after
-    a fixed backoff this agent waits out alone.
+    a fixed backoff this agent waits out alone. With ``inv.backups`` the chain
+    runs first, each candidate paced by its own provider's backoff; the retry
+    here is the one more try after the whole chain ended on quota.
     """
-    if throttle:
+    if throttle and not inv.backups:
         throttle.wait_if_needed(inv.provider)
 
-    rc = agent.backend.invoke_agent(inv)
-    if rc != 0 and agent.session.is_quota_error(inv.session_log):
+    result = _dispatch_agent(inv, throttle)
+    rc = result.exit_code
+    if rc != 0 and result.final_is_quota:
         # A phase on the backend's default model has no id to name, and hits
-        # quota like any other.
-        model = inv.model or "the provider default"
+        # quota like any other. The last attempt's, which is the one that failed.
+        model = result.served_model or inv.model or "the provider default"
+        provider = result.served_provider or inv.provider
         if throttle:
-            wait = throttle.report_exhausted(model, inv.provider)
+            wait = throttle.report_exhausted(model, provider)
             time.sleep(wait)
         else:
-            where = f" ({inv.provider})" if inv.provider else ""
+            where = f" ({provider})" if provider else ""
             core.log.warn(f"{QUOTA_EXHAUSTED_PHRASE} {model}{where} — retrying once after 30s backoff")
             time.sleep(30)
         rc = _invoke_once(inv)
@@ -216,8 +253,9 @@ class FixResult:
     having still checked items off, and a caller usually cares about both.
     ``stop`` is why the last attempt ended when that ending is truncation:
     MAX_TURNS even if boxes were ticked. It is not the retry decision.
-    ``model`` is the id the pass ran on, as the phase resolved it; empty when
-    the backend's own default ran, which names no id.
+    ``model`` is the id the pass ran on — the backup's when the primary failed
+    over, else as the phase resolved it — and empty when the backend's own
+    default ran, which names no id.
     """
 
     exit_code: int
@@ -277,10 +315,11 @@ def run_fix(
     knobs = _resolved(phase, config, cwd, effort=effort, model=model)
 
     exit_code = 0
+    served = knobs.model or ""
 
     def invoke(text: str, attempt_turns: int) -> int:
-        nonlocal exit_code
-        exit_code = agent.backend.invoke_fix(agent.backend.AgentInvocation(
+        nonlocal exit_code, served
+        inv = agent.backend.AgentInvocation(
             prompt=text,
             cwd=work_dir,
             session_log=session_log,
@@ -297,14 +336,19 @@ def run_fix(
             pr=pr,
             branch=branch,
             phase=str(phase),
-        ))
+            backups=knobs.backups,
+        )
+        if knobs.backups:
+            result = agent.backend.invoke_fix_result(inv)
+            exit_code, served = result.exit_code, result.served_model or ""
+        else:
+            exit_code = agent.backend.invoke_fix(inv)
         return exit_code
 
     if produced is None:
         invoke(prompt, turns)
         return FixResult(
-            exit_code, None, stop=_truncation(session_log),
-            model=knobs.model or "",
+            exit_code, None, stop=_truncation(session_log), model=served,
         )
 
     def retry_turns(diagnosis: Diagnosis, original: int) -> int:
@@ -320,6 +364,5 @@ def run_fix(
         turns_fn=retry_turns,
     )
     return FixResult(
-        exit_code, unproductive, stop=_truncation(session_log),
-        model=knobs.model or "",
+        exit_code, unproductive, stop=_truncation(session_log), model=served,
     )

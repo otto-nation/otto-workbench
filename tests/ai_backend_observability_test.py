@@ -70,9 +70,10 @@ class TestBuildPromptCmd:
         seen = []
         monkeypatch.setattr(subprocess, "run", lambda cmd, **kw: seen.append(cmd) or
                             subprocess.CompletedProcess(cmd, 0, "answer", ""))
-        text, code, _ = agent.backend_claude.prompt(
+        _prompted = agent.backend_claude.prompt(
             "ask", cwd=str(tmp_path), thinking="high", provider="bedrock",
         )
+        text, code, _ = _prompted.text, _prompted.exit_code, _prompted.usage
         assert (text, code) == ("answer", 0)
         assert "--thinking" not in seen[0]
         assert "--provider" not in seen[0]
@@ -191,7 +192,8 @@ class TestPromptParsesEnvelope:
         def fake_run(cmd, **kwargs):
             return subprocess.CompletedProcess(cmd, returncode, stdout, "")
         monkeypatch.setattr(subprocess, "run", fake_run)
-        return agent.backend_claude.prompt("hi", cwd=str(tmp_path))
+        _prompted = agent.backend_claude.prompt("hi", cwd=str(tmp_path))
+        return _prompted.text, _prompted.exit_code, _prompted.usage
 
     def test_returns_result_text_not_raw_json(self, monkeypatch, tmp_path):
         text, code, usage = self._run(monkeypatch, tmp_path, json.dumps(RESULT_ENVELOPE))
@@ -311,6 +313,7 @@ class TestFixWritesSessionLog:
                 self.stdout = iter(lines)
                 self.stdin = types.SimpleNamespace(write=lambda s: None, close=lambda: None)
                 self.returncode = returncode
+                self.stderr = None
 
             def wait(self, timeout=None):
                 return self.returncode
@@ -328,7 +331,7 @@ class TestFixWritesSessionLog:
 
     def test_no_session_log_path_does_not_crash(self, monkeypatch, capsys):
         self._fake_proc(monkeypatch, [json.dumps(RESULT_ENVELOPE) + "\n"])
-        assert agent.backend_claude.invoke_fix(agent.backend.AgentInvocation(prompt="p")) == 0
+        assert agent.backend_claude.invoke_fix(agent.backend.AgentInvocation(prompt="p")).exit_code == 0
 
     def test_streams_assistant_text_not_raw_json(self, monkeypatch, capsys):
         event = {
@@ -452,7 +455,7 @@ def _backend_calls(tree: ast.Module, names: frozenset[str]):
             yield node
 
 
-_FIX_ONLY = frozenset({"invoke_fix"})
+_FIX_ONLY = frozenset({"invoke_fix", "invoke_fix_result"})
 _PROMPT_ONLY = frozenset({"prompt"})
 
 
@@ -481,9 +484,10 @@ def _scan_call_sites(source: Path) -> tuple[int, list[str]]:
     """Return (call count, "name:line" for each call missing a session_log)."""
     tree = ast.parse(source.read_text(), filename=str(source))
     calls = list(_invoke_fix_calls(tree))
+    built = _built_invocations(tree)
     missing = [
         f"  - {source.name}:{call.lineno}"
-        for call in calls if not _has_session_log(call)
+        for call in calls if not _has_session_log(call, built)
     ]
     return len(calls), missing
 
@@ -530,8 +534,24 @@ def _has_kwarg(call: ast.Call, name: str) -> bool:
     return False
 
 
-def _has_session_log(call: ast.Call) -> bool:
-    return _has_kwarg(call, "session_log")
+def _has_session_log(call: ast.Call, built: dict[str, ast.Call] | None = None) -> bool:
+    """Whether the invocation the call is handed names a session log.
+
+    *built* maps a local name to the ``AgentInvocation(...)`` it was assigned, for
+    a call site that builds the invocation first because it may hand it to
+    ``invoke_fix`` or ``invoke_fix_result``.
+    """
+    arg = next((a for a in call.args if isinstance(a, ast.Name) and a.id in (built or {})), None)
+    return _has_kwarg(built[arg.id] if arg is not None else call, "session_log")
+
+
+def _built_invocations(tree: ast.Module) -> dict[str, ast.Call]:
+    """Each name assigned an inline ``AgentInvocation(...)``, by name."""
+    return {
+        node.targets[0].id: node.value for node in ast.walk(tree)
+        if isinstance(node, ast.Assign) and len(node.targets) == 1
+        and isinstance(node.targets[0], ast.Name) and _is_agent_invocation(node.value)
+    }
 
 
 class TestFixCallSitesPassSessionLog:
@@ -724,7 +744,8 @@ class TestBackendUsageParity:
         def fake_run(cmd, **kwargs):
             return subprocess.CompletedProcess(cmd, 0, json.dumps(RESULT_ENVELOPE), "")
         monkeypatch.setattr(subprocess, "run", fake_run)
-        return agent.backend_claude.prompt("hi", cwd=str(tmp_path))
+        _prompted = agent.backend_claude.prompt("hi", cwd=str(tmp_path))
+        return _prompted.text, _prompted.exit_code, _prompted.usage
 
     def _pi(self, monkeypatch, tmp_path):
         stream = (FIXTURES_DIR / "pi_prompt_session.jsonl").read_text()
@@ -734,7 +755,8 @@ class TestBackendUsageParity:
             returncode = 0
 
         monkeypatch.setattr(agent.backend_pi.subprocess, "run", lambda *a, **k: _Result())
-        return agent.backend_pi.prompt("hi", cwd=str(tmp_path))
+        _prompted = agent.backend_pi.prompt("hi", cwd=str(tmp_path))
+        return _prompted.text, _prompted.exit_code, _prompted.usage
 
     def test_both_backends_return_the_measured_triple(self, monkeypatch, tmp_path):
         for name, run in (("claude", self._claude), ("pi", self._pi)):

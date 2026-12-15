@@ -211,13 +211,18 @@ class PRData:
         return list(by_user.values())
 
     def _review_authors(self) -> frozenset[str]:
-        """Lower-cased logins with a visible submitted review on this PR."""
+        """Lower-cased logins with a visible submitted review on this PR.
+
+        Empty- or whitespace-only ``APPROVED`` reviews do not count, so an
+        auto-approve bot (e.g. github-actions) is not treated as a reviewer.
+        """
         return frozenset(
             login.lower()
             for r in self.reviews
             if r.get("state") not in ("PENDING", "DISMISSED")
             and not r.get("minimizedReason")
             and (login := (r.get("author") or {}).get("login", ""))
+            and (r.get("state") != "APPROVED" or (r.get("body") or "").strip())
         )
 
     def review_body_comments(
@@ -278,6 +283,8 @@ class PRData:
         Comments from bots that submitted a visible review on this PR are kept
         by default so review-bot overflow/leftover findings enter triage, while
         status bots without a review (codecov, dependabot, etc.) stay dropped.
+        Empty-body ``APPROVED`` reviews do not count as a visible review, so
+        auto-approve bots do not promote their CI status comments into triage.
         Pass ``include_review_bots=False`` to drop all bot comments.
 
         ``[{id, user, body, created_at, last_edited_at}]``. See

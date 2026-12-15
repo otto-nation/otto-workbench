@@ -259,13 +259,13 @@ class TestRefusalReachesTheCaller:
 
     @pytest.mark.parametrize("entry_point", ["invoke_agent", "invoke_fix"])
     def test_a_refused_run_exits_non_zero(self, monkeypatch, tmp_path, entry_point):
-        code = self._run(monkeypatch, tmp_path, self._refused(), entry_point)
-        assert code != 0
+        outcome = self._run(monkeypatch, tmp_path, self._refused(), entry_point)
+        assert outcome.exit_code != 0
 
     # passes-at-base: pins the status this change was careful not to clobber
     def test_pi_s_own_status_wins_when_it_reported_one(self, monkeypatch, tmp_path):
         proc = _RefusingProc([_response("prompt", False, _AUTH_ERROR)], returncode=3)
-        assert self._run(monkeypatch, tmp_path, proc) == 3
+        assert self._run(monkeypatch, tmp_path, proc).exit_code == 3
 
     def test_the_error_path_does_not_ask_pi_for_session_stats(self, monkeypatch, tmp_path):
         # The query writes to a child that may be gone and then reads until a
@@ -545,10 +545,10 @@ class TestWritingToADeadPi:
 
         monkeypatch.setattr(agent.backend_pi, "_consume_stream", _must_not_run)
         log = tmp_path / "s.jsonl"
-        code = getattr(agent.backend_pi, entry_point)(agent.backend_pi.AgentInvocation(
+        outcome = getattr(agent.backend_pi, entry_point)(agent.backend_pi.AgentInvocation(
             prompt="p", cwd=str(tmp_path), session_log=str(log),
         ))
-        assert code != 0
+        assert outcome.exit_code != 0
         assert "exited before the prompt" in log.read_text()
 
     _MISE_UNTRUSTED = (

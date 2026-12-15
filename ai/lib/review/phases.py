@@ -148,6 +148,7 @@ class PhaseRunner:
         self.thinking = settings.thinking
         self.provider = settings.provider
         self.compact_at = settings.compact_at
+        self.backups = settings.backups
         self.budget = agent.phases.phase_budget(phase, job.effort)
         self.agent = None if spec.shape is PhaseShape.FIX else (
             spec.agent if spec.agent is not None else preset.agent
@@ -170,6 +171,7 @@ class PhaseRunner:
             model=self.model,
             thinking=self.thinking,
             provider=self.provider,
+            backups=self.backups,
             compact_at=self.compact_at,
             label=label,
             phase=str(self.phase),

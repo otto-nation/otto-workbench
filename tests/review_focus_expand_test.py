@@ -57,10 +57,9 @@ def _stub(monkeypatch, text: str = "", *, ok: bool = True, record: list | None =
         calls.append({"phase": phase, "prompt": prompt, "kwargs": kwargs})
         if not ok:
             return PromptResult("", 1, False)
-        return PromptResult(text, 0, kwargs["usable"](text))
+        return PromptResult(text, 0, kwargs["usable"](text), "claude-opus-4-5")
 
     monkeypatch.setattr(agent.invoke, "run_prompt", run_prompt)
-    monkeypatch.setattr(review.focus_expand.agent.phases, "phase_model", lambda *a, **k: "claude-opus-4-5")
     return calls
 
 

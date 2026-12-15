@@ -27,9 +27,11 @@ meaning.
 ```json
 {
   "schema": 1,
-  "tiers": {"deep": {"value": "anthropic/claude-opus-5:high", "scope": "global"},
-            "standard": {"value": null, "scope": null},
-            "light": {"value": "openai/gpt-6-mini:low", "scope": "project"}},
+  "tiers": {"deep": {"value": "anthropic/claude-opus-5:high", "scope": "global",
+                     "backups": ["xai/grok-4.6"], "backups_scope": "global"},
+            "standard": {"value": null, "scope": null, "backups": [], "backups_scope": null},
+            "light": {"value": "openai/gpt-6-mini:low", "scope": "project",
+                      "backups": [], "backups_scope": null}},
   "phases": {
     "synthesis": {
       "domain": "review", "tier": "deep",
@@ -37,6 +39,7 @@ meaning.
       "model_source": {"layer": "tier", "key": "models.deep", "scope": "global", "via": null},
       "thinking": "high",
       "thinking_source": {"layer": "tier_model", "key": "models.deep", "scope": "global", "via": null},
+      "backups": [{"provider": "xai", "id": "grok-4.6", "level": "high"}],
       "error": null
     }
   }
@@ -45,7 +48,8 @@ meaning.
 
 - ``tiers.<tier>.value`` is ``models.<tier>`` as written, null when unset;
   ``scope`` is the file that set it (``project``, ``container``, ``global``),
-  null when unset.
+  null when unset. ``backups`` is ``models.backups.<tier>`` as written (empty
+  when unset) and ``backups_scope`` the file that set it.
 - ``phases`` is keyed by phase, in registry order. ``model`` is null when
   nothing names one (the backend's default); its ``model_source`` then reads
   ``{"layer": "unset", "key": "models.<tier>", ...}``, the key to set.
@@ -58,6 +62,10 @@ meaning.
   named. ``key`` is the env var or config key, null for ``spec``; ``scope`` is
   ``env``, a file's scope, ``default`` for ``spec``, or null when unset.
   ``via`` names the tier a value borrowed by name (``synthesis: {model: light}``).
+- ``phases.<phase>.backups`` is the chain a failover would try after
+  ``model``, each as ``{provider, id, level}`` with the level it would run at
+  (`agent.phases.resolve_backups`). Empty when the phase names a concrete model,
+  has no model, or its tier lists no backup.
 - ``error`` holds the message when a phase cannot resolve — a setting naming
   an unset tier, or ``WORKBENCH_AI_PROVIDER`` still exported — and every
   resolved field of that phase is null.
@@ -109,11 +117,17 @@ class Source:
 
 @dataclass(frozen=True)
 class TierRow:
-    """One ``models.<tier>`` as written, and the file that wrote it; both None when unset."""
+    """One ``models.<tier>`` as written, and the file that wrote it; both None when unset.
+
+    ``backups`` is ``models.backups.<tier>`` as written, and ``backups_scope``
+    the file that set it, None when it is unset.
+    """
 
     tier: Tier
     value: str | None
     scope: str | None
+    backups: tuple[str, ...] = ()
+    backups_scope: str | None = None
 
 
 @dataclass(frozen=True)
@@ -131,6 +145,7 @@ class PhaseRow:
     model_source: Source | None = None
     thinking: str | None = None
     thinking_source: Source | None = None
+    backups: tuple[ModelRef, ...] = ()
     error: str | None = None
 
     def as_json(self) -> dict:
@@ -143,6 +158,7 @@ class PhaseRow:
             "model_source": self.model_source.as_json() if self.model_source else None,
             "thinking": str(self.thinking) if self.thinking is not None else None,
             "thinking_source": self.thinking_source.as_json() if self.thinking_source else None,
+            "backups": [{"provider": b.provider, "id": b.id, "level": b.level} for b in self.backups],
             "error": self.error,
         }
 
@@ -157,7 +173,10 @@ class PhaseReport:
     def as_json(self) -> dict:
         return {
             "schema": SCHEMA_VERSION,
-            "tiers": {row.tier.value: {"value": row.value, "scope": row.scope} for row in self.tiers},
+            "tiers": {row.tier.value: {
+                "value": row.value, "scope": row.scope,
+                "backups": list(row.backups), "backups_scope": row.backups_scope,
+            } for row in self.tiers},
             "phases": {row.phase.value: row.as_json() for row in self.phases},
         }
 
@@ -213,12 +232,20 @@ def _phase_row(phase: Phase, cfg: WorkbenchConfig, scopes: dict[str, str]) -> Ph
         model_source=_model_source(phase, resolved, scopes),
         thinking=thinking.level if thinking is not None else None,
         thinking_source=_thinking_source(thinking, scopes),
+        backups=tuple(
+            ModelRef(target.model, target.provider, target.thinking)
+            for target in agent.phases.resolve_backups(phase, resolved, cfg)),
     )
 
 
 def _tier_row(tier: Tier, cfg: WorkbenchConfig, scopes: dict[str, str]) -> TierRow:
     value = getattr(cfg.models, tier.value) or None
-    return TierRow(tier, value, scopes.get(f"models.{tier.value}") if value else None)
+    backups = tuple(getattr(cfg.models.backups, tier.value))
+    backups_key = f"models.backups.{tier.value}"
+    return TierRow(
+        tier, value, scopes.get(f"models.{tier.value}") if value else None,
+        backups=backups, backups_scope=scopes.get(backups_key),
+    )
 
 
 def phase_report(project_root: Path | str | None = None) -> PhaseReport:

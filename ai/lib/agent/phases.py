@@ -65,11 +65,11 @@ from pathlib import Path
 import agent.context_ceiling
 import config.workbench_config
 import core.errors
-from agent.models import ModelLayer, ModelRef, ResolvedModel, named_tier, resolve, tier_ref
+from agent.models import ModelLayer, ModelRef, ModelTarget, ResolvedModel, parse_ref, resolve_layer, tier_chain
 from agent.registry import LIGHT_FLOOR_PHASES, PHASES, REVIEW_PHASES
 from agent.types import EFFORT_PRESETS
 from core.phases import ENV_PREFIX, Effort, Phase, PhaseDomain, Tier
-from config.workbench_config import WorkbenchConfig
+from config.workbench_config import ModelsConfig, WorkbenchConfig
 
 # The keys that cover every phase at once, one layer below the per-phase ones.
 GLOBAL_MODEL_ENV = f"{ENV_PREFIX}MODEL"
@@ -122,17 +122,35 @@ def refuses_light(phase: Phase) -> bool:
     return PHASES[phase].domain is PhaseDomain.REVIEW or phase in LIGHT_FLOOR_PHASES
 
 
-def _refuse_light_review(phase: Phase, resolved: ResolvedModel, allow_light: bool) -> None:
+def _chain_tier(phase: Phase, resolved: ResolvedModel) -> Tier | None:
+    """The tier whose backups follow *resolved*: the one it borrowed, or the phase's own at the tier layer."""
+    if resolved.tier is not None:
+        return resolved.tier
+    return PHASES[phase].tier if resolved.layer is ModelLayer.TIER else None
+
+
+def _refuse_light_review(
+    phase: Phase, resolved: ResolvedModel, allow_light: bool, models: ModelsConfig,
+) -> None:
     """Raise `ReviewModelTooLight` when a floored phase resolved to a light model.
 
     Checked on the resolved reference rather than per layer, so ``--model``,
     both env keys, ``agent.phases`` and ``models.<tier>`` are held to one rule:
     a tier name that resolves to Haiku is caught the same as Haiku spelled out.
+    Every backup in the chain the phase would fail over to is held to it too,
+    named by its place in ``models.backups.<tier>``: a failover must not move a
+    review onto the model its primary was refused for.
     """
     if allow_light or not refuses_light(phase):
         return
     if not clears_review_floor(resolved.ref.id, resolved.tier):
         raise ReviewModelTooLight(phase, resolved.key, resolved.ref.id)
+    tier = _chain_tier(phase, resolved)
+    if tier is None or not resolved.backups:
+        return
+    for i, value in enumerate(getattr(models.backups, tier.value)):
+        if is_light_model(parse_ref(value).id):
+            raise ReviewModelTooLight(phase, f"models.backups.{tier.value}[{i}]", value)
 
 
 # ── Per-run overrides ────────────────────────────────────────────────────────
@@ -166,11 +184,10 @@ def phase_model_overrides(
             known = ", ".join(p.value for p in Phase)
             raise BadPhaseModel(f"{source} names no phase '{name}'. Phases: {known}") from None
         where = f"{source} {name}"
-        ref = resolve(value, cfg.models, where=where)
-        if ref is None:
+        resolved = resolve_layer(value, cfg.models, ModelLayer.PHASE_ENV, where=where)
+        if resolved is None:
             raise BadPhaseModel(f"{where}= names no model")
-        _refuse_light_review(
-            phase, ResolvedModel(ref, ModelLayer.PHASE_ENV, key=where, tier=named_tier(value)), False)
+        _refuse_light_review(phase, resolved, False, cfg.models)
         out[phase.model_env_key] = value
     return out
 
@@ -191,7 +208,7 @@ def reject_removed_provider_env() -> None:
 
     Ignoring it would send a run to Pi's default provider with no sign that the
     operator asked for another. Refused where a phase's settings are resolved,
-    so every path that names a model — `phase_model`, `collect_phase_models`,
+    so every path that names a model — `phase_model`, `collect_phase_chains`,
     `phase_settings` — stops on it.
     """
     if REMOVED_PROVIDER_ENV in os.environ:
@@ -244,17 +261,16 @@ def resolve_phase_model(
          f"agent.phases.{phase.value}.model"),
     )
     for layer, value, where in layers:
-        ref = resolve(value, cfg.models, where=where)
-        if ref is not None:
-            resolved = ResolvedModel(ref, layer, key=where, tier=named_tier(value))
-            _refuse_light_review(phase, resolved, allow_light)
+        resolved = resolve_layer(value, cfg.models, layer, where=where)
+        if resolved is not None:
+            _refuse_light_review(phase, resolved, allow_light, cfg.models)
             return resolved
     tier = PHASES[phase].tier
-    ref = tier_ref(tier, cfg.models)
-    if ref is None:
+    chain = tier_chain(tier, cfg.models)
+    if not chain:
         return None
-    resolved = ResolvedModel(ref, ModelLayer.TIER, key=f"models.{tier.value}")
-    _refuse_light_review(phase, resolved, allow_light)
+    resolved = ResolvedModel(chain[0], ModelLayer.TIER, key=f"models.{tier.value}", backups=chain[1:])
+    _refuse_light_review(phase, resolved, allow_light, cfg.models)
     return resolved
 
 
@@ -272,13 +288,16 @@ class PhaseSettings:
 
     ``compact_at`` is ``context.compact_at``, which is machine-wide
     (`agent.context_ceiling.machine_ceiling`), the same value the review budget
-    plans against.
+    plans against. ``backups`` are the models tried, in order, after the
+    primary fails with a provider-side error (`agent.failover`); empty for a
+    phase that names a concrete model.
     """
 
     model: str | None
     provider: str | None
     thinking: str | None
     compact_at: int | None = None
+    backups: tuple[ModelTarget, ...] = ()
 
 
 def _level_from(resolved: ResolvedModel | None, *layers: ModelLayer) -> str | None:
@@ -370,6 +389,33 @@ def resolve_phase_thinking(
     return candidates[0] if candidates else None
 
 
+def resolve_backups(
+    phase: Phase, resolved: ResolvedModel | None, cfg: WorkbenchConfig | None = None,
+    effort: Effort | None = None,
+) -> tuple[ModelTarget, ...]:
+    """The backup models *resolved*'s chain adds to its primary, each at the level it runs at.
+
+    A level written on the tier name (``--model deep:low``) and a thinking key
+    above the tier model apply to the whole chain, because each is read through
+    `_thinking_candidates` with the backup standing in for the primary at the
+    same layer. Otherwise a backup runs at the level its own reference writes,
+    then ``agent.thinking``, the effort preset and the phase's spec.
+    """
+    if resolved is None or not resolved.backups:
+        return ()
+    cfg = _config(cfg)
+    targets = []
+    for backup in resolved.backups:
+        level = resolved.chain_level or backup.level
+        stand_in = replace(resolved, ref=replace(backup, level=level))
+        candidates = _thinking_candidates(phase, stand_in, cfg, effort)
+        targets.append(ModelTarget(
+            model=backup.id, provider=backup.provider,
+            thinking=candidates[0].level if candidates else None,
+        ))
+    return tuple(targets)
+
+
 def phase_settings(
     phase: Phase, explicit: str | None, cfg: WorkbenchConfig | None = None,
     effort: Effort | None = None, *, allow_light: bool = False,
@@ -403,18 +449,37 @@ def phase_settings(
         provider=ref.provider if ref is not None else None,
         thinking=thinking.level if thinking is not None else None,
         compact_at=agent.context_ceiling.machine_ceiling(),
+        backups=resolve_backups(phase, resolved, cfg, effort),
     )
 
 
-def collect_phase_models(
-    explicit: str | None, project_root: Path | str | None = None,
-) -> dict[ModelRef, list[Phase]]:
-    """Map each model the review pipeline would use to the phases requesting it.
+def chain_of(resolved: ResolvedModel | None) -> tuple[ModelRef, ...]:
+    """*resolved*'s primary then its backups, each without its level; empty when nothing resolved.
 
-    Keyed by the reference without its thinking level: an id is a name in one
-    provider's catalogue, so what a backend can serve is the provider and id
-    together, and the level is a setting on a call to it. Two phases that differ
-    only in level share an entry.
+    Keyed without the level because an id is a name in one provider's
+    catalogue: what a backend can serve is the provider and id together, and the
+    level is a setting on a call to it.
+    """
+    if resolved is None:
+        return ()
+    return tuple(replace(ref, level=None) for ref in (resolved.ref, *resolved.backups))
+
+
+def phase_chain(
+    phase: Phase, explicit: str | None, cfg: WorkbenchConfig | None = None,
+) -> tuple[ModelRef, ...]:
+    """The models *phase* would try, in order (`chain_of`); empty when no layer names one."""
+    return chain_of(resolve_phase_model(phase, explicit, cfg))
+
+
+def collect_phase_chains(
+    explicit: str | None, project_root: Path | str | None = None,
+) -> dict[Phase, tuple[ModelRef, ...]]:
+    """Map each review phase the pipeline would run to the chain of models it would try.
+
+    Each chain is the phase's model followed by its backups (`chain_of`), so a
+    preflight can pass a phase when any member is servable and a budget can
+    plan against the narrowest window in it.
 
     Callers use this to check every distinct model once up front and to name
     the env keys worth changing when one of them is unusable.
@@ -430,21 +495,20 @@ def collect_phase_models(
     a tier in its own `.workbench.yml` would be checked against a model it
     never runs.
     """
-    models: dict[ModelRef, list[Phase]] = {}
     cfg = config.workbench_config.load_config_or_default(project_root)
+    chains: dict[Phase, tuple[ModelRef, ...]] = {}
     for phase in REVIEW_PHASES:
-        resolved = resolve_phase_model(phase, explicit, cfg)
         # A phase with no model runs on the backend's default, which preflight
         # cannot name; `unset_review_phases` reports those for the budget floor.
-        if resolved is not None:
-            models.setdefault(replace(resolved.ref, level=None), []).append(phase)
-    return models
+        if chain := phase_chain(phase, explicit, cfg):
+            chains[phase] = chain
+    return chains
 
 
 def unset_review_phases(
     explicit: str | None, project_root: Path | str | None = None,
 ) -> list[Phase]:
-    """The review phases no layer names a model for (see `collect_phase_models`)."""
+    """The review phases no layer names a model for (see `collect_phase_chains`)."""
     cfg = config.workbench_config.load_config_or_default(project_root)
     return [phase for phase in REVIEW_PHASES if not phase_model(phase, explicit, cfg)]
 

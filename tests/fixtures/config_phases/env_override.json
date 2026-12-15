@@ -3,15 +3,21 @@
   "tiers": {
     "deep": {
       "value": "anthropic/claude-opus-5:high",
-      "scope": "global"
+      "scope": "global",
+      "backups": [],
+      "backups_scope": null
     },
     "standard": {
       "value": "anthropic/claude-sonnet-5:medium",
-      "scope": "global"
+      "scope": "global",
+      "backups": [],
+      "backups_scope": null
     },
     "light": {
       "value": "openai/gpt-6-mini:low",
-      "scope": "global"
+      "scope": "global",
+      "backups": [],
+      "backups_scope": null
     }
   },
   "phases": {
@@ -41,6 +47,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "holistic": {
@@ -69,6 +76,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "scout": {
@@ -92,6 +100,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "group": {
@@ -120,6 +129,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "synthesis": {
@@ -148,6 +158,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "disprove": {
@@ -176,6 +187,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "fix": {
@@ -204,6 +216,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "fix_verify": {
@@ -232,6 +245,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "fix_plan": {
@@ -260,6 +274,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "fix_implement": {
@@ -288,6 +303,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "fix_escalate": {
@@ -316,6 +332,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "comments_fix": {
@@ -344,6 +361,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "comments_verify": {
@@ -372,6 +390,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "ci_fix": {
@@ -400,6 +419,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "ci_verify": {
@@ -428,6 +448,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "ci_plan": {
@@ -456,6 +477,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "ci_implement": {
@@ -484,6 +506,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "comments_triage": {
@@ -512,6 +535,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "comments_plan": {
@@ -540,6 +564,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "comments_implement": {
@@ -568,6 +593,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "comments_escalate": {
@@ -596,6 +622,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "rebase": {
@@ -624,6 +651,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "prepush_fix": {
@@ -652,6 +680,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "prepush_plan": {
@@ -680,6 +709,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "prepush_implement": {
@@ -708,6 +738,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "describe": {
@@ -736,6 +767,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "create": {
@@ -764,6 +796,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "focus": {
@@ -792,6 +825,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     },
     "explain": {
@@ -820,6 +854,7 @@
         "scope": "env",
         "via": null
       },
+      "backups": [],
       "error": null
     }
   }

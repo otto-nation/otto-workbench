@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ai" / "lib"))
 import agent.backend_pi
 import agent.pi_binary
 import agent.pi_models
+from agent.failover import RefusalKind
 from ai_backend_pi_rpc_test import _RefusingProc
 from conftest import TEST_PI_ARGV as PI, unreadable_catalogue
 
@@ -171,13 +172,16 @@ class TestInvokeUsesTheConfiguredId:
 
         monkeypatch.setattr(subprocess, "Popen", fake_popen)
         session_log = str(tmp_path / "s.jsonl")
-        exit_code = getattr(agent.backend_pi, entry_point)(
+        outcome = getattr(agent.backend_pi, entry_point)(
             agent.backend_pi.AgentInvocation(
                 prompt="p", cwd=str(tmp_path), session_log=session_log,
                 model=UNLISTED, provider=PROVIDER,
             )
         )
-        assert exit_code != 0
+        assert outcome.exit_code != 0
+        # A model the catalogue does not list is one a backup can serve instead.
+        assert outcome.refusal_kind is RefusalKind.MODEL_NOT_SERVED
+        assert UNLISTED in outcome.error
         logged = Path(session_log).read_text()
         assert UNLISTED in logged
         assert "WORKBENCH_AI_MODEL" in logged
@@ -209,11 +213,13 @@ class TestInvokeUsesTheConfiguredId:
             raise AssertionError("spawned pi with an unlisted model")
 
         monkeypatch.setattr(subprocess, "run", fake_run)
-        reply, exit_code, usage = agent.backend_pi.prompt(
+        _prompted = agent.backend_pi.prompt(
             "hi", cwd=str(tmp_path), model=UNLISTED, provider=PROVIDER,
         )
+        reply, exit_code, usage = _prompted.text, _prompted.exit_code, _prompted.usage
         assert exit_code != 0
         assert usage is None
+        assert _prompted.refusal_kind is RefusalKind.MODEL_NOT_SERVED
 
     def test_prompt_surfaces_the_not_served_message_in_its_reply(
         self, monkeypatch, tmp_path,
@@ -230,11 +236,15 @@ class TestInvokeUsesTheConfiguredId:
             )
 
         monkeypatch.setattr(subprocess, "run", fake_run)
-        reply, exit_code, usage = agent.backend_pi.prompt(
+        _prompted = agent.backend_pi.prompt(
             "hi", cwd=str(tmp_path), model=UNLISTED, provider=PROVIDER,
         )
+        reply, exit_code, usage = _prompted.text, _prompted.exit_code, _prompted.usage
         assert exit_code != 0
         assert UNLISTED in reply
+        # Pi's own "model not found" is the same failure as an unlisted one.
+        assert _prompted.refusal_kind is RefusalKind.MODEL_NOT_SERVED
+        assert UNLISTED in _prompted.error
 
     def test_an_empty_catalogue_spawns_the_configured_id(
         self, monkeypatch, tmp_path,
@@ -473,21 +483,25 @@ class TestNoChoosablePi:
         self, tmp_path, entry_point,
     ):
         session_log = tmp_path / "s.jsonl"
-        exit_code = getattr(agent.backend_pi, entry_point)(agent.backend_pi.AgentInvocation(
+        outcome = getattr(agent.backend_pi, entry_point)(agent.backend_pi.AgentInvocation(
             prompt="p", cwd=str(tmp_path), session_log=str(session_log),
             model=LISTED, provider=PROVIDER,
         ))
-        assert exit_code != 0
+        assert outcome.exit_code != 0
+        # No pi to run is this machine's setup: no backup model would cure it.
+        assert outcome.refusal_kind is RefusalKind.LOCAL_CONFIG
         logged = session_log.read_text()
         assert "current-version" in logged
         assert '"is_error": true' in logged
 
     def test_a_prompt_fails_without_spawning(self, tmp_path, capsys):
-        reply, exit_code, usage = agent.backend_pi.prompt(
+        _prompted = agent.backend_pi.prompt(
             "hi", cwd=str(tmp_path), model=LISTED, provider=PROVIDER,
         )
+        reply, exit_code, usage = _prompted.text, _prompted.exit_code, _prompted.usage
         assert (reply, usage) == ("", None)
         assert exit_code != 0
+        assert _prompted.refusal_kind is RefusalKind.LOCAL_CONFIG
         assert "cannot choose a pi binary" in capsys.readouterr().err
 
 
@@ -552,13 +566,14 @@ class TestModelWithProvider:
 
         monkeypatch.setattr(subprocess, "Popen", fake_popen)
         session_log = str(tmp_path / "s.jsonl")
-        exit_code = getattr(agent.backend_pi, entry_point)(
+        outcome = getattr(agent.backend_pi, entry_point)(
             agent.backend_pi.AgentInvocation(
                 prompt="p", cwd=str(tmp_path), session_log=session_log,
                 model=None, provider=PROVIDER,
             )
         )
-        assert exit_code != 0
+        assert outcome.exit_code != 0
+        assert outcome.refusal_kind is RefusalKind.LOCAL_CONFIG
         logged = Path(session_log).read_text()
         assert "models.<tier>" in logged
         assert '"is_error": true' in logged
@@ -570,9 +585,10 @@ class TestModelWithProvider:
             raise AssertionError("spawned pi with a provider and no model")
 
         monkeypatch.setattr(subprocess, "run", fake_run)
-        _reply, exit_code, usage = agent.backend_pi.prompt(
+        _prompted = agent.backend_pi.prompt(
             "hi", cwd=str(tmp_path), model=None, provider=PROVIDER,
         )
+        _reply, exit_code, usage = _prompted.text, _prompted.exit_code, _prompted.usage
         assert exit_code != 0
         assert usage is None
 

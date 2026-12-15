@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -29,8 +30,12 @@ GUARD_REFUSAL_KEY = "blocked"
 GUARD_REFUSALS_HEADER = "--- guard refusals ---"
 
 
-def _log_stderr(proc: subprocess.Popen, session_log: str) -> None:
-    """Append what a finished agent's stderr says that its session log must keep.
+def _log_stderr(proc: subprocess.Popen, session_log: str) -> str:
+    """Append what a finished agent's stderr says that its session log must keep; return it all.
+
+    The return is the stderr read, "" when none was (no pipe, no log to append
+    to, or nothing written): an attempt's error when it exited non-zero with
+    no better account.
 
     On a non-zero exit, all of it, as before. On a clean exit, only the lines a
     guard wrote for a tool call it refused: a gate that exits 0 having been
@@ -42,16 +47,17 @@ def _log_stderr(proc: subprocess.Popen, session_log: str) -> None:
     until it closes the pipe — which is how both backends call it.
     """
     if proc.stderr is None or not session_log:
-        return
+        return ""
     stderr_output = proc.stderr.read()
     if not stderr_output:
-        return
+        return ""
     if proc.returncode != 0:
         _append(session_log, f"\n--- stderr (exit {proc.returncode}) ---\n{stderr_output}\n")
-        return
+        return stderr_output
     refused = [line for line in stderr_output.splitlines() if _refusal(line)]
     if refused:
         _append(session_log, f"\n{GUARD_REFUSALS_HEADER}\n" + "\n".join(refused) + "\n")
+    return stderr_output
 
 
 def _append(session_log: str, text: str) -> None:
@@ -255,6 +261,54 @@ def pi_run_error(records: list[dict]) -> str:
     if last.get("stopReason") != _PI_ERROR_STOP_REASON:
         return ""
     return str(last.get("errorMessage") or _PI_ERROR_WITHOUT_MESSAGE)
+
+
+def claude_run_error(records: Iterable[dict]) -> str:
+    """Why a Claude Code run that failed ended, from its stream or envelope, or "".
+
+    The last ``result`` record that says ``is_error`` carries the account: the
+    HTTP status in ``api_error_status`` (a model the account cannot reach is
+    ``404``, quota is ``429``) and the CLI's text in ``result``. A run that
+    recorded no such result falls back to the last ``api_retry`` event, whose
+    ``error_status`` is the CLI's own view of what it kept retrying.
+
+    Read from one attempt's records, never a log that merges earlier attempts:
+    an earlier attempt's 429 would otherwise explain a later failure.
+    """
+    records = list(records)
+    for record in reversed(records):
+        if record.get("type") == "result" and record.get("is_error"):
+            status = record.get("api_error_status")
+            text = record.get("result")
+            return " ".join(str(part) for part in (status, text) if part)
+    # A retry followed by a (non-error) result was recovered from: only retries
+    # after the last result can explain the run's ending.
+    last_result = max((i for i, r in enumerate(records) if r.get("type") == "result"), default=-1)
+    retries = [
+        r for r in records[last_result + 1:]
+        if r.get("type") == "system" and r.get("subtype") == "api_retry"
+    ]
+    if not retries:
+        return ""
+    last = retries[-1]
+    return f"API error {last.get('error_status')} {last.get('error') or ''}".strip()
+
+
+def read_claude_records(session_log: str) -> list[dict]:
+    """The JSON object each line of *session_log* holds, skipping any line that is not one."""
+    records = []
+    try:
+        lines = Path(session_log).read_text().splitlines()
+    except OSError:
+        return records
+    for line in lines:
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(record, dict):
+            records.append(record)
+    return records
 
 
 # ── Claude Code parser ────────────────────────────────────────────────────────
@@ -629,3 +683,72 @@ def pi_prompt_result(stdout: str) -> PiPromptResult:
         cost_by_model=cost_by_model,
     )
     return PiPromptResult("" if error else text, usage, error)
+
+
+# ── Result record generation ─────────────────────────────────────────────────
+
+
+def _write_result_record(
+    session_log: str,
+    stop_reason: str,
+    turn_count: int,
+    cost: float,
+    duration_ms: int,
+    stats: dict,
+    model: str | None = None,
+    *,
+    error: str | None = None,
+):
+    """Write a Claude-compatible result record to the session log.
+
+    Maps Pi's get_session_stats fields to Claude's result record format
+    so _parse_session_cost() and parse_session_usage() work without changes.
+
+    ``stats`` is the ``data`` of a get_session_stats response, which is what
+    _get_stats_after_agent_end returns — not the response envelope.
+
+    ``error`` is what ended the run — an RPC refusal or a provider error —
+    and is what makes the record an error record:
+    `agent.session._diagnose_result_type` reads ``is_error`` first and the text
+    second, so without both an auth failure reads as a clean run that happened
+    to write nothing.
+    """
+    tokens = stats.get("tokens", {})
+    total_cost = stats.get("cost", cost)
+
+    record = {
+        "type": "result",
+        "subtype": "success" if stop_reason == "completed" else stop_reason,
+        # Derived from the error text rather than from stop_reason: max_turns
+        # and max_budget are classified from the subtype and must keep a false
+        # flag, or every turn-exhausted run reads as a crash.
+        "is_error": error is not None,
+        "total_cost_usd": total_cost,
+        "num_turns": turn_count,
+        "duration_ms": duration_ms,
+        "usage": {
+            "input_tokens": tokens.get("input", 0),
+            "output_tokens": tokens.get("output", 0),
+            "cache_read_input_tokens": tokens.get("cacheRead", 0),
+            "cache_creation_input_tokens": tokens.get("cacheWrite", 0),
+        },
+    }
+
+    # Claude's result record carries per-model costs and the ledger reads them
+    # into cost_by_model; without this every Pi row is blank under
+    # `otto-log stats --by model`. Pi reports one model per session here, so the
+    # whole cost belongs to it.
+    if model:
+        record["modelUsage"] = {
+            model: {
+                "costUSD": total_cost,
+                "inputTokens": tokens.get("input", 0),
+                "outputTokens": tokens.get("output", 0),
+                "cacheReadInputTokens": tokens.get("cacheRead", 0),
+                "cacheCreationInputTokens": tokens.get("cacheWrite", 0),
+            }
+        }
+    if error is not None:
+        record["error"] = error
+    with open(session_log, "a") as f:
+        f.write(json.dumps(record) + "\n")

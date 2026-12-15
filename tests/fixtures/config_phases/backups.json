@@ -1,0 +1,783 @@
+{
+  "schema": 1,
+  "tiers": {
+    "deep": {
+      "value": "anthropic/claude-opus-5:high",
+      "scope": "global",
+      "backups": [
+        "xai/grok-4.6:low"
+      ],
+      "backups_scope": "global"
+    },
+    "standard": {
+      "value": "anthropic/claude-sonnet-5:medium",
+      "scope": "global",
+      "backups": [],
+      "backups_scope": null
+    },
+    "light": {
+      "value": "openai/gpt-6-mini:low",
+      "scope": "global",
+      "backups": [],
+      "backups_scope": null
+    }
+  },
+  "phases": {
+    "single": {
+      "domain": "review",
+      "tier": "deep",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-opus-5",
+        "level": "high"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.deep",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "high",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.deep",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [
+        {
+          "provider": "xai",
+          "id": "grok-4.6",
+          "level": "low"
+        }
+      ],
+      "error": null
+    },
+    "holistic": {
+      "domain": "review",
+      "tier": "standard",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-sonnet-5",
+        "level": "medium"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "medium",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [],
+      "error": null
+    },
+    "scout": {
+      "domain": "review",
+      "tier": "standard",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-sonnet-5",
+        "level": "medium"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "medium",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [],
+      "error": null
+    },
+    "group": {
+      "domain": "review",
+      "tier": "standard",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-sonnet-5",
+        "level": "medium"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "medium",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [],
+      "error": null
+    },
+    "synthesis": {
+      "domain": "review",
+      "tier": "deep",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-opus-5",
+        "level": "high"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.deep",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "high",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.deep",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [
+        {
+          "provider": "xai",
+          "id": "grok-4.6",
+          "level": "low"
+        }
+      ],
+      "error": null
+    },
+    "disprove": {
+      "domain": "review",
+      "tier": "deep",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-opus-5",
+        "level": "high"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.deep",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "high",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.deep",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [
+        {
+          "provider": "xai",
+          "id": "grok-4.6",
+          "level": "low"
+        }
+      ],
+      "error": null
+    },
+    "fix": {
+      "domain": "review",
+      "tier": "standard",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-sonnet-5",
+        "level": "medium"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "medium",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [],
+      "error": null
+    },
+    "fix_verify": {
+      "domain": "review",
+      "tier": "standard",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-sonnet-5",
+        "level": "medium"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "medium",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [],
+      "error": null
+    },
+    "fix_plan": {
+      "domain": "review",
+      "tier": "deep",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-opus-5",
+        "level": "high"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.deep",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "high",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.deep",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [
+        {
+          "provider": "xai",
+          "id": "grok-4.6",
+          "level": "low"
+        }
+      ],
+      "error": null
+    },
+    "fix_implement": {
+      "domain": "review",
+      "tier": "standard",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-sonnet-5",
+        "level": "medium"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "medium",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [],
+      "error": null
+    },
+    "fix_escalate": {
+      "domain": "review",
+      "tier": "deep",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-opus-5",
+        "level": "high"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.deep",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "high",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.deep",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [
+        {
+          "provider": "xai",
+          "id": "grok-4.6",
+          "level": "low"
+        }
+      ],
+      "error": null
+    },
+    "comments_fix": {
+      "domain": "comments",
+      "tier": "standard",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-sonnet-5",
+        "level": "medium"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "medium",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [],
+      "error": null
+    },
+    "comments_verify": {
+      "domain": "comments",
+      "tier": "standard",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-sonnet-5",
+        "level": "medium"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "medium",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [],
+      "error": null
+    },
+    "ci_fix": {
+      "domain": "ci",
+      "tier": "standard",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-sonnet-5",
+        "level": "medium"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "medium",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [],
+      "error": null
+    },
+    "ci_verify": {
+      "domain": "ci",
+      "tier": "standard",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-sonnet-5",
+        "level": "medium"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "medium",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [],
+      "error": null
+    },
+    "ci_plan": {
+      "domain": "ci",
+      "tier": "deep",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-opus-5",
+        "level": "high"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.deep",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "high",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.deep",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [
+        {
+          "provider": "xai",
+          "id": "grok-4.6",
+          "level": "low"
+        }
+      ],
+      "error": null
+    },
+    "ci_implement": {
+      "domain": "ci",
+      "tier": "standard",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-sonnet-5",
+        "level": "medium"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "medium",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [],
+      "error": null
+    },
+    "comments_triage": {
+      "domain": "comments",
+      "tier": "standard",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-sonnet-5",
+        "level": "medium"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "medium",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [],
+      "error": null
+    },
+    "comments_plan": {
+      "domain": "comments",
+      "tier": "deep",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-opus-5",
+        "level": "high"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.deep",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "high",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.deep",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [
+        {
+          "provider": "xai",
+          "id": "grok-4.6",
+          "level": "low"
+        }
+      ],
+      "error": null
+    },
+    "comments_implement": {
+      "domain": "comments",
+      "tier": "standard",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-sonnet-5",
+        "level": "medium"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "medium",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [],
+      "error": null
+    },
+    "comments_escalate": {
+      "domain": "comments",
+      "tier": "deep",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-opus-5",
+        "level": "high"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.deep",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "high",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.deep",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [
+        {
+          "provider": "xai",
+          "id": "grok-4.6",
+          "level": "low"
+        }
+      ],
+      "error": null
+    },
+    "rebase": {
+      "domain": "rebase",
+      "tier": "standard",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-sonnet-5",
+        "level": "medium"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "medium",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [],
+      "error": null
+    },
+    "prepush_fix": {
+      "domain": "rebase",
+      "tier": "standard",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-sonnet-5",
+        "level": "medium"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "medium",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [],
+      "error": null
+    },
+    "prepush_plan": {
+      "domain": "rebase",
+      "tier": "deep",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-opus-5",
+        "level": "high"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.deep",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "high",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.deep",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [
+        {
+          "provider": "xai",
+          "id": "grok-4.6",
+          "level": "low"
+        }
+      ],
+      "error": null
+    },
+    "prepush_implement": {
+      "domain": "rebase",
+      "tier": "standard",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-sonnet-5",
+        "level": "medium"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "medium",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [],
+      "error": null
+    },
+    "describe": {
+      "domain": "describe",
+      "tier": "light",
+      "model": {
+        "provider": "openai",
+        "id": "gpt-6-mini",
+        "level": "low"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.light",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "low",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.light",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [],
+      "error": null
+    },
+    "create": {
+      "domain": "describe",
+      "tier": "light",
+      "model": {
+        "provider": "openai",
+        "id": "gpt-6-mini",
+        "level": "low"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.light",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "low",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.light",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [],
+      "error": null
+    },
+    "focus": {
+      "domain": "focus",
+      "tier": "deep",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-opus-5",
+        "level": "high"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.deep",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "high",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.deep",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [
+        {
+          "provider": "xai",
+          "id": "grok-4.6",
+          "level": "low"
+        }
+      ],
+      "error": null
+    },
+    "explain": {
+      "domain": "explain",
+      "tier": "standard",
+      "model": {
+        "provider": "anthropic",
+        "id": "claude-sonnet-5",
+        "level": "medium"
+      },
+      "model_source": {
+        "layer": "tier",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "thinking": "medium",
+      "thinking_source": {
+        "layer": "tier_model",
+        "key": "models.standard",
+        "scope": "global",
+        "via": null
+      },
+      "backups": [],
+      "error": null
+    }
+  }
+}

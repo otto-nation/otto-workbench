@@ -7,7 +7,6 @@ Exit codes, remote writes and examples are `CONTRACT` below.
 
 from __future__ import annotations
 
-from dataclasses import replace
 from pathlib import Path
 
 import agent.backend
@@ -130,10 +129,8 @@ def _load_context(
 
 
 def _focus_models(cfg: config.workbench_config.WorkbenchConfig):
-    resolved = agent.phases.resolve_phase_model(Phase.FOCUS, None, cfg)
-    if resolved is None:
-        return {}
-    return {replace(resolved.ref, level=None): [Phase.FOCUS]}
+    chain = agent.phases.phase_chain(Phase.FOCUS, None, cfg)
+    return {Phase.FOCUS: chain} if chain else {}
 
 
 def cmd_focus(

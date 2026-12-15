@@ -123,7 +123,11 @@ class PhaseChoice:
 
 @dataclass(frozen=True)
 class TierChoice:
-    """One ``models.<tier>`` resolved to a ref, and whether a review phase may use it."""
+    """One ``models.<tier>`` resolved to a ref, and whether a review phase may use it.
+
+    A tier whose backups include a Haiku model is not review-ok: a failover
+    would move the review onto it.
+    """
 
     tier: str
     ref: str | None
@@ -233,7 +237,9 @@ def _tier_choice(row: agent.phase_report.TierRow, cfg: WorkbenchConfig) -> TierC
     parsed = _tier_model(row.value, cfg, row.tier)
     ref = _qualified(parsed) if parsed is not None else None
     model_id = parsed.id if parsed is not None else ""
-    return TierChoice(row.tier.value, ref, agent.phases.clears_review_floor(model_id, row.tier))
+    review_ok = agent.phases.clears_review_floor(model_id, row.tier) and all(
+        agent.phases.clears_review_floor(agent.models.parse_ref(value).id) for value in row.backups)
+    return TierChoice(row.tier.value, ref, review_ok)
 
 
 def _enabled(cfg: WorkbenchConfig) -> tuple[str, ...]:

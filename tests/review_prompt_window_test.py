@@ -525,8 +525,11 @@ class TestCollectionBudgetsForEveryPhase:
         # patching `agent.phases` would leave this reading the real resolution
         # and asserting nothing.
         monkeypatch.setattr(
-            review.budget, "collect_phase_models",
-            lambda *_: {ModelRef("claude-sonnet-5"): [], ModelRef("claude-sonnet-4-6"): []},
+            review.budget, "collect_phase_chains",
+            lambda *_: {
+                Phase.SCOUT: (ModelRef("claude-sonnet-5"),),
+                Phase.GROUP: (ModelRef("claude-sonnet-4-6"),),
+            },
         )
         # The ladder's target, since collection is sizing what the ladder will
         # later be handed rather than the ceiling it is refused at.
@@ -547,8 +550,8 @@ class TestCollectionBudgetsForEveryPhase:
 
         def _record(explicit, project_root=None):
             seen["explicit"], seen["root"] = explicit, project_root
-            return {ModelRef("claude-sonnet-5"): []}
+            return {Phase.SCOUT: (ModelRef("claude-sonnet-5"),)}
 
-        monkeypatch.setattr(review.budget, "collect_phase_models", _record)
+        monkeypatch.setattr(review.budget, "collect_phase_chains", _record)
         review.budget.collection_budget_bytes("m", project_root="/wt")
         assert seen == {"explicit": "m", "root": "/wt"}

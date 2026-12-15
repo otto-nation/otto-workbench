@@ -66,7 +66,7 @@ from review.paths import (
 import git.numstat
 from git.client import abbrev
 # Same collision: `core.publishing.run` is not `core.proc.run`.
-from review.budget import UnknownModelWindow, prompt_budget_bytes
+from review.budget import UnknownModelWindow, prompt_budget_bytes, runnable_refs
 from review.collect import collect_preflight_data
 from review.outcome import write_unchanged_review
 from review.reply_threads import fetch_reply_threads
@@ -75,7 +75,7 @@ from review.types import DeltaAttribution, Pipeline, ReviewJob, ViewerRole
 from agent.invoke import QuotaThrottle
 from review.fix import run_fix_pass
 from review.gc import cleaned_on_success
-from agent.phases import collect_phase_models, resolve_effort, resolve_phase_model
+from agent.phases import collect_phase_chains, phase_chain, resolve_effort
 import config.workbench_config
 from review.pipeline import (
     EFFORT_PRESETS, fetch_metadata,
@@ -106,15 +106,21 @@ def _log_ai_backend(trail) -> None:
     trail.info("ai_backend", "resolved AI backend configuration", data=data)
 
 
-def _budgets_are_derivable(phase_models, trail, cwd: str) -> bool:
-    """Whether every phase's model has a context window to budget against.
+def _budgets_are_derivable(chains, trail, cwd: str) -> bool:
+    """Whether every model a phase could run has a context window to budget against.
 
     Checked here, beside the backend preflight, because the alternative is
     discovering it once per phase after the review has already paid for
-    metadata and preflight collection. Phases with no configured model are
-    absent from `phase_models` and budget against the unset-model floor.
+    metadata and preflight collection. A phase's chain is checked in full: a
+    backup that serves it after a failover is budgeted against like the primary
+    (`review.budget.chain_budget_bytes`). Phases with no configured model are
+    absent from `chains` and budget against the unset-model floor.
     """
-    for ref, phases in sorted(phase_models.items(), key=lambda item: item[0].spec()):
+    members: dict = {}
+    for phase, chain in chains.items():
+        for ref in runnable_refs(chain):
+            members.setdefault(ref, []).append(phase)
+    for ref, phases in sorted(members.items(), key=lambda item: item[0].spec()):
         named = ", ".join(str(p) for p in phases)
         try:
             budget = prompt_budget_bytes(ref.id, cwd=cwd)
@@ -487,16 +493,14 @@ def run_orchestrate(trail, args, repo, session_log) -> int:
     # would clear a model the review never runs while missing the one it does.
     # Before metadata and collection are paid for, not at the first phase.
     agent.phases.reject_removed_provider_env()
-    phase_models = collect_phase_models(args.model, args.repo_dir)
+    chains = collect_phase_chains(args.model, args.repo_dir)
     if getattr(args, "expand_focus", False) is True and getattr(args, "focus", ()):
         cfg = config.workbench_config.load_config_or_default(args.repo_dir)
-        resolved = resolve_phase_model(Phase.FOCUS, None, cfg)
-        if resolved is not None:
-            key = replace(resolved.ref, level=None)
-            phase_models.setdefault(key, []).append(Phase.FOCUS)
-    if not agent.backend.preflight(phase_models, trail, args.repo_dir):
+        if chain := phase_chain(Phase.FOCUS, None, cfg):
+            chains[Phase.FOCUS] = chain
+    if not agent.backend.preflight(chains, trail, args.repo_dir):
         return 1
-    if not _budgets_are_derivable(phase_models, trail, args.repo_dir):
+    if not _budgets_are_derivable(chains, trail, args.repo_dir):
         return 1
     run_ctx = fetch_metadata(
         repo, args.pr, args.mode, args.repo_dir, args.recover_sha, base=args.base,

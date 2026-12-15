@@ -230,7 +230,8 @@ class TestPromptUsage:
             returncode = 0
 
         monkeypatch.setattr(agent.backend_pi.subprocess, "run", lambda *a, **k: _Result())
-        reply, code, usage = agent.backend_pi.prompt("anything", cwd=".")
+        _prompted = agent.backend_pi.prompt("anything", cwd=".")
+        reply, code, usage = _prompted.text, _prompted.exit_code, _prompted.usage
 
         assert code == 0
         assert reply.endswith("```")

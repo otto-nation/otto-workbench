@@ -58,7 +58,7 @@ class TestResolveModel:
         assert not hasattr(ro, "resolve_alias")
 
 
-# ── 19b. phase_model / collect_phase_models ─────────────────────────────────
+# ── 19b. phase_model / collect_phase_chains ─────────────────────────────────
 
 
 class TestPhaseModel:
@@ -110,16 +110,17 @@ class TestPhaseModel:
             "models:\n  deep: claude-sonnet-5-5\n  standard: claude-sonnet-5-5\n"
             "  light: claude-sonnet-5-5\n",
         )
-        models = ro.collect_phase_models("", tmp_path)
-        assert set(models) == {ModelRef("claude-sonnet-5-5")}
+        chains = ro.collect_phase_chains("", tmp_path)
+        assert {ref for chain in chains.values() for ref in chain} == {ModelRef("claude-sonnet-5-5")}
 
-    def test_collect_groups_phases_by_model(self, ro, monkeypatch):
+    def test_collect_names_each_phases_model(self, ro, monkeypatch):
         self._clean_env(ro, monkeypatch)
         monkeypatch.setenv("WORKBENCH_AI_MODEL", "claude-sonnet-5")
         monkeypatch.setenv("WORKBENCH_AI_SCOUT_MODEL", "claude-sonnet-5-5")
-        models = ro.collect_phase_models("")
-        assert models[ModelRef("claude-sonnet-5-5")] == ["scout"]
-        assert set(models[ModelRef("claude-sonnet-5")]) == set(ro.REVIEW_PHASES) - {"scout"}
+        chains = ro.collect_phase_chains("")
+        assert chains[ro.Phase.SCOUT] == (ModelRef("claude-sonnet-5-5"),)
+        others = set(ro.REVIEW_PHASES) - {ro.Phase.SCOUT}
+        assert {phase: chains[phase] for phase in others} == {p: (ModelRef("claude-sonnet-5"),) for p in others}
 
     def test_collect_keys_on_provider_and_id_together(self, ro, monkeypatch):
         """An id is a name in one provider's catalogue, so the provider is part of the key."""
@@ -127,32 +128,29 @@ class TestPhaseModel:
         monkeypatch.setenv("WORKBENCH_AI_MODEL", "claude-sonnet-5")
         monkeypatch.setenv("WORKBENCH_AI_SCOUT_MODEL", "xai/grok-4.6")
         monkeypatch.setenv("WORKBENCH_AI_GROUP_MODEL", "google-vertex/grok-4.6")
-        models = ro.collect_phase_models("")
-        assert models[ModelRef("grok-4.6", "xai")] == ["scout"]
-        assert models[ModelRef("grok-4.6", "google-vertex")] == ["group"]
-        assert ModelRef("grok-4.6") not in models
+        chains = ro.collect_phase_chains("")
+        assert chains[ro.Phase.SCOUT] == (ModelRef("grok-4.6", "xai"),)
+        assert chains[ro.Phase.GROUP] == (ModelRef("grok-4.6", "google-vertex"),)
 
     def test_collect_drops_the_thinking_level_from_the_key(self, ro, monkeypatch):
-        """A level is a setting on a call; two phases differing only in it share a model."""
+        """A level is a setting on a call, so it is no part of the model a chain names."""
         self._clean_env(ro, monkeypatch)
         monkeypatch.setenv("WORKBENCH_AI_MODEL", "claude-sonnet-5")
         monkeypatch.setenv("WORKBENCH_AI_SCOUT_MODEL", "claude-sonnet-5:low")
-        models = ro.collect_phase_models("")
-        assert set(models) == {ModelRef("claude-sonnet-5")}
-        assert ro.Phase.SCOUT in models[ModelRef("claude-sonnet-5")]
+        chains = ro.collect_phase_chains("")
+        assert {ref for chain in chains.values() for ref in chain} == {ModelRef("claude-sonnet-5")}
+        assert ro.Phase.SCOUT in chains
 
     def test_collect_covers_every_review_phase_with_a_model(self, ro, monkeypatch):
         self._clean_env(ro, monkeypatch)
         monkeypatch.setenv("WORKBENCH_AI_MODEL", "claude-sonnet-5")
-        models = ro.collect_phase_models("")
-        phases = [p for group in models.values() for p in group]
-        assert sorted(phases) == sorted(ro.REVIEW_PHASES)
+        assert sorted(ro.collect_phase_chains("")) == sorted(ro.REVIEW_PHASES)
 
     def test_collect_skips_phases_with_no_model(self, ro, monkeypatch):
         """An unset model is not a model to preflight; the budget floor covers it."""
         self._clean_env(ro, monkeypatch)
         monkeypatch.setenv("WORKBENCH_AI_SCOUT_MODEL", "claude-sonnet-5-5")
-        assert ro.collect_phase_models("") == {ModelRef("claude-sonnet-5-5"): [ro.Phase.SCOUT]}
+        assert ro.collect_phase_chains("") == {ro.Phase.SCOUT: (ModelRef("claude-sonnet-5-5"),)}
 
     def test_unset_review_phases_names_the_rest(self, ro, monkeypatch):
         self._clean_env(ro, monkeypatch)
@@ -170,6 +168,5 @@ class TestPhaseModel:
         bad model pinned on it must not fail a review before it starts.
         """
         self._clean_env(ro, monkeypatch)
-        models = ro.collect_phase_models("")
-        named = {p for group in models.values() for p in group}
+        named = set(ro.collect_phase_chains(""))
         assert not named & {ro.Phase.COMMENTS_FIX, ro.Phase.CI_FIX}

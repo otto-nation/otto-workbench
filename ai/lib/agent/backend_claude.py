@@ -1,6 +1,6 @@
 """Claude Code CLI backend for agent.backend.
 
-Implements preflight(), prompt(), invoke_agent(), and invoke_fix() by
+Implements unservable(), prompt(), invoke_agent(), and invoke_fix() by
 building `claude -p` commands and running them as subprocesses.
 
 A failure is logged from whichever stream carried the detail, and from the exit
@@ -18,6 +18,8 @@ import json
 import os
 import subprocess
 import sys
+import threading
+from collections import deque
 from pathlib import Path
 
 import agent.git_guard
@@ -28,10 +30,13 @@ import core.children
 import core.log
 import core.timeouts
 import agent.vertex_quota
-from agent.backend import AgentInvocation, abort_preflight, agent_env
-from agent.backend_events import _log_stderr, claude_display_text, parse_claude_event
+from agent.backend import AgentInvocation, agent_env
+from agent.backend_events import (
+    _append, _log_stderr, claude_display_text, claude_run_error, parse_claude_event, read_claude_records,
+)
 from agent.context_ceiling import claude_window
-from agent.models import PhaseModels
+from agent.failover import InvocationOutcome, PromptOutcome
+from agent.models import ModelRef, PhaseModels
 from core.log import ANSI_DIM, ANSI_RESET, _print_lock
 from core.phases import Phase, Thinking
 
@@ -352,35 +357,40 @@ def ledger_thinking(thinking: str | None) -> str | None:
     return effort(thinking)
 
 
-def preflight(models: PhaseModels, trail, cwd: str) -> bool:
-    """Refuse a model another provider serves, then check Vertex AI quota.
+def unservable(models: PhaseModels, trail, cwd: str) -> dict[ModelRef, str]:
+    """Each model this backend provably cannot serve, with why.
 
     The CLI is pointed at one provider by its environment and takes ``--model``
     with no provider, so a reference naming any other would run its id on the
-    wrong catalogue — a different model, or none. Refused here, before the run
-    pays for anything, rather than handed to the CLI with the provider dropped.
+    wrong catalogue — a different model, or none. Those are refused here, before
+    the run pays for anything, rather than handed to the CLI with the provider
+    dropped. The rest are checked against Vertex AI quota, which no-ops on the
+    first-party API, where model availability is not a per-project allocation
+    the client can inspect ahead of time. ``cwd`` is unused: the CLI has no
+    catalogue to ask.
 
-    The quota check no-ops on the first-party API, where model availability is
-    not a per-project allocation the client can inspect ahead of time. ``cwd``
-    is unused: the CLI has no catalogue to ask.
+    Whether a failure stops the run is `agent.failover.settle_preflight`'s: a
+    foreign provider on a backup is skipped at spawn, on a primary it aborts.
     """
     served = ledger_provider()
-    foreign = {ref: phases for ref, phases in models.items()
-               if ref.provider not in (None, served)}
-    for ref, phases in sorted(foreign.items(), key=lambda item: item[0].spec()):
-        named = ", ".join(str(phase) for phase in phases)
-        reason = (
+    failures = {
+        ref: (
             f"{ref.spec()} names provider {ref.provider!r}, but the Claude backend "
-            f"serves only {served!r} (phases: {named}). Write the bare id, or set "
-            "agent.backend to pi."
+            f"serves only {served!r}. Write the bare id, or set agent.backend to pi."
         )
-        abort_preflight(trail, reason)
-    if foreign:
-        return False
+        for ref in models if ref.provider not in (None, served)
+    }
     ids: dict[str, list[Phase]] = {}
     for ref, phases in models.items():
-        ids.setdefault(ref.id, []).extend(phases)
-    return agent.vertex_quota.run_preflight(ids, trail)
+        if ref not in failures:
+            ids.setdefault(ref.id, []).extend(phases)
+    refused = agent.vertex_quota.unprovisioned(ids, trail)
+    for ref in models:
+        result = refused.get(ref.id)
+        if ref not in failures and result is not None:
+            available = f" Available: {', '.join(result.available_models)}." if result.available_models else ""
+            failures[ref] = f"{result.error}.{available}"
+    return failures
 
 
 _FAILURE_DETAIL_MAX_CHARS = 2000
@@ -402,10 +412,12 @@ def _failure_detail(result: subprocess.CompletedProcess) -> str:
 def prompt(
     text: str, *, cwd: str, model: str | None = None,
     thinking: str | None = None, provider: str | None = None,
-) -> tuple[str, int, agent.usage.SessionUsage | None]:
-    """Stateless text-in/text-out via claude -p. Returns (text, exit_code, usage).
+) -> PromptOutcome:
+    """Stateless text-in/text-out via claude -p. Returns a `PromptOutcome`.
 
-    usage is None when the reply carried no envelope to measure.
+    usage is None when the reply carried no envelope to measure. ``error`` is
+    the envelope's own account of a failure (``api_error_status`` and its text),
+    else what the CLI printed, and None for a call that succeeded.
 
     ``thinking`` becomes ``--effort`` (see `effort`), as on this backend's agent
     modes. ``provider`` is accepted and dropped: the CLI is pointed at a provider
@@ -416,10 +428,22 @@ def prompt(
     cmd = _build_prompt_cmd(model=model, thinking=thinking)
     result = subprocess.run(cmd, input=text, capture_output=True, text=True, cwd=cwd,
                             timeout=core.timeouts.UNBOUNDED, env=env)
+    error = None
     if result.returncode != 0:
-        core.log.dim(_failure_detail(result))
+        detail = _failure_detail(result)
+        core.log.dim(detail)
+        error = claude_run_error(_envelope_records(result.stdout)) or detail
     reply, usage = _unwrap_prompt_output(result.stdout)
-    return reply, result.returncode, usage
+    return PromptOutcome(reply, result.returncode, usage, error)
+
+
+def _envelope_records(stdout: str) -> list[dict]:
+    """The one ``--output-format json`` envelope in *stdout*, as a record list; empty when it is not one."""
+    try:
+        envelope = json.loads(stdout)
+    except ValueError:
+        return []
+    return [envelope] if isinstance(envelope, dict) else []
 
 
 def _unwrap_prompt_output(stdout: str) -> tuple[str, agent.usage.SessionUsage | None]:
@@ -467,8 +491,8 @@ def _spawn_env(inv: AgentInvocation) -> dict[str, str]:
     return env
 
 
-def invoke_agent(inv: AgentInvocation) -> int:
-    """Full agent with JSONL streaming to session log. Returns exit code."""
+def invoke_agent(inv: AgentInvocation) -> InvocationOutcome:
+    """Full agent with JSONL streaming to session log. Returns its `InvocationOutcome`."""
     cmd = _build_agent_cmd(inv)
     with core.children.owned(
         cmd,
@@ -487,50 +511,98 @@ def invoke_agent(inv: AgentInvocation) -> int:
         # stream and then refused to exit, which is not a failure this
         # pipeline sees.
         proc.wait(timeout=core.timeouts.UNBOUNDED)
-    _log_stderr(proc, inv.session_log)
-    return proc.returncode
+    stderr = _log_stderr(proc, inv.session_log)
+    if proc.returncode == 0:
+        return InvocationOutcome(0)
+    return InvocationOutcome(
+        proc.returncode,
+        claude_run_error(read_claude_records(inv.session_log)) or stderr.strip() or None,
+    )
 
 
-def invoke_fix(inv: AgentInvocation) -> int:
-    """Agent with workspace write access, progress echoed to stderr. Returns exit code."""
+def invoke_fix(inv: AgentInvocation) -> InvocationOutcome:
+    """Agent with workspace write access, progress echoed to stderr. Returns its `InvocationOutcome`.
+
+    stderr is teed — echoed as it arrives, its tail kept — rather than handed to
+    the terminal, so a fix pass that fails has the same error signal an agent
+    run has, and a log, when there is one, records it as `_log_stderr` does.
+    """
     cmd = _build_fix_cmd(inv)
     with core.children.owned(
         cmd,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
-        stderr=sys.stderr,
+        stderr=subprocess.PIPE,
         text=True,
         cwd=inv.cwd,
         env=_spawn_env(inv),
     ) as proc:
+        tee, tail = _tee_stderr(proc)
         _send_stdin(proc, inv.prompt)
-        _stream_fix_output(proc, inv.session_log)
-        # Same reap as invoke_agent: stdout is already drained. The fix CLI
-        # ends when the turn does; nothing this wait could time out on is a
-        # hang.
-        proc.wait(timeout=core.timeouts.UNBOUNDED)
-    return proc.returncode
+        try:
+            records = _stream_fix_output(proc, inv.session_log)
+            # Same reap as invoke_agent: stdout is already drained. The fix CLI
+            # ends when the turn does; nothing this wait could time out on is a
+            # hang.
+            proc.wait(timeout=core.timeouts.UNBOUNDED)
+        finally:
+            tee.join(timeout=core.timeouts.UNBOUNDED)
+    if proc.returncode == 0:
+        return InvocationOutcome(0)
+    stderr = "".join(tail)
+    if inv.session_log and stderr:
+        _append(inv.session_log, f"\n--- stderr (exit {proc.returncode}) ---\n{stderr}\n")
+    return InvocationOutcome(proc.returncode, claude_run_error(records) or stderr.strip() or None)
 
 
-def _stream_fix_line(raw_line: str, sink) -> None:
-    """Capture one raw line and echo its readable form, if it has one."""
+# How many of a fix run's last stderr lines are kept as its failure's evidence.
+_STDERR_TAIL_LINES = 200
+
+
+def _tee_stderr(proc: subprocess.Popen) -> tuple[threading.Thread, deque[str]]:
+    """Echo *proc*'s stderr to ours as it arrives, keeping its tail; started, with the tail it fills.
+
+    A thread because stdout is read to EOF on the caller's: two pipes drained by
+    one reader deadlock the moment the unread one fills.
+    """
+    tail: deque[str] = deque(maxlen=_STDERR_TAIL_LINES)
+
+    def pump() -> None:
+        for line in proc.stderr or ():
+            sys.stderr.write(line)
+            sys.stderr.flush()
+            tail.append(line)
+
+    thread = threading.Thread(target=pump, daemon=True)
+    thread.start()
+    return thread, tail
+
+
+def _stream_fix_line(raw_line: str, sink, records: list[dict]) -> None:
+    """Capture one raw line, echo its readable form if it has one, and keep it when it says why a run failed."""
     if sink:
         sink.write(raw_line)
         sink.flush()
     display = claude_display_text(raw_line)
     if display:
         print(display, file=sys.stderr, flush=True)
+    if '"result"' in raw_line or "api_retry" in raw_line:
+        records.extend(_envelope_records(raw_line))
 
 
-def _stream_fix_output(proc: subprocess.Popen, session_log: str) -> None:
+def _stream_fix_output(proc: subprocess.Popen, session_log: str) -> list[dict]:
     """Echo readable progress to stderr while capturing the raw stream for accounting.
 
     stdout is stream-json now, so the raw lines it used to print would be unreadable.
+    Returns the ``result`` and ``api_retry`` records seen, which are what says why
+    a pass failed when no session log was asked for.
     """
     sink = open(session_log, "w") if session_log else None
+    records: list[dict] = []
     try:
         for raw_line in proc.stdout:
-            _stream_fix_line(raw_line, sink)
+            _stream_fix_line(raw_line, sink, records)
     finally:
         if sink:
             sink.close()
+    return records

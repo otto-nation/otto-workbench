@@ -104,7 +104,8 @@ def test_as_json_shape(roots):
     out = agent.phase_report.phase_report(project).as_json()
     assert list(out) == ["schema", "tiers", "phases"]
     assert out["schema"] == agent.phase_report.SCHEMA_VERSION
-    assert out["tiers"]["deep"] == {"value": "anthropic/claude-opus-5:high", "scope": "global"}
+    assert out["tiers"]["deep"] == {
+        "value": "anthropic/claude-opus-5:high", "scope": "global", "backups": [], "backups_scope": None}
     assert out["phases"]["synthesis"] == {
         "domain": "review",
         "tier": "deep",
@@ -112,5 +113,6 @@ def test_as_json_shape(roots):
         "model_source": {"layer": "tier", "key": "models.deep", "scope": "global", "via": None},
         "thinking": "high",
         "thinking_source": {"layer": "tier_model", "key": "models.deep", "scope": "global", "via": None},
+        "backups": [],
         "error": None,
     }

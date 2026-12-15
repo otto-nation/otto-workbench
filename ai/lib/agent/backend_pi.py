@@ -1,6 +1,6 @@
 """Pi CLI backend for agent.backend.
 
-Implements preflight(), prompt(), invoke_agent(), and invoke_fix() by
+Implements unservable(), prompt(), invoke_agent(), and invoke_fix() by
 building `pi` commands and running them as subprocesses. Which `pi` runs is
 `agent.pi_binary.resolve`'s answer for the call's cwd, never a bare PATH lookup,
 and the model is checked against that same binary's catalogue. How it starts is
@@ -62,22 +62,22 @@ from pathlib import Path
 
 import agent.machine_env
 import agent.pi_binary
-import agent.usage
 import core.log
 import core.timeouts
 from agent.backend import AgentInvocation, agent_env
 from agent.review_guard_env import apply_guard_env as _guard_env
+from agent.failover import InvocationOutcome, PromptOutcome, RefusalKind
 from agent.models import PhaseModels
 from agent.pi_binary import BARE_FLAGS, PiSpawn, PiUnresolvable
 from agent.pi_models import ModelNotConfigured, ModelNotServed, not_served_message
-from agent.pi_models import check_targets, require_listed_model, require_model_with_provider
+from agent.pi_models import require_listed_model, require_model_with_provider, unlisted_targets
 from agent.rule_prefix import (
     TEMP_PREFIX,
     materialize as materialize_rule_prefix,
     release as release_rule_prefix,
 )
 from agent.backend_events import (
-    _log_stderr, parse_pi_cost, parse_pi_event, pi_prompt_result,
+    _log_stderr, _write_result_record, parse_pi_cost, parse_pi_event, pi_prompt_result,
     pi_run_error, pi_tool_signature, pi_wrote_output,
 )
 from agent.backend_pi_rpc import (
@@ -824,75 +824,6 @@ def _consume_events(
                         provider_error)
 
 
-# ── Result record generation ─────────────────────────────────────────────────
-
-
-def _write_result_record(
-    session_log: str,
-    stop_reason: str,
-    turn_count: int,
-    cost: float,
-    duration_ms: int,
-    stats: dict,
-    model: str | None = None,
-    *,
-    error: str | None = None,
-):
-    """Write a Claude-compatible result record to the session log.
-
-    Maps Pi's get_session_stats fields to Claude's result record format
-    so _parse_session_cost() and parse_session_usage() work without changes.
-
-    ``stats`` is the ``data`` of a get_session_stats response, which is what
-    _get_stats_after_agent_end returns — not the response envelope.
-
-    ``error`` is what ended the run — an RPC refusal or a provider error —
-    and is what makes the record an error record:
-    `agent.session._diagnose_result_type` reads ``is_error`` first and the text
-    second, so without both an auth failure reads as a clean run that happened
-    to write nothing.
-    """
-    tokens = stats.get("tokens", {})
-    total_cost = stats.get("cost", cost)
-
-    record = {
-        "type": "result",
-        "subtype": "success" if stop_reason == "completed" else stop_reason,
-        # Derived from the error text rather than from stop_reason: max_turns
-        # and max_budget are classified from the subtype and must keep a false
-        # flag, or every turn-exhausted run reads as a crash.
-        "is_error": error is not None,
-        "total_cost_usd": total_cost,
-        "num_turns": turn_count,
-        "duration_ms": duration_ms,
-        "usage": {
-            "input_tokens": tokens.get("input", 0),
-            "output_tokens": tokens.get("output", 0),
-            "cache_read_input_tokens": tokens.get("cacheRead", 0),
-            "cache_creation_input_tokens": tokens.get("cacheWrite", 0),
-        },
-    }
-
-    # Claude's result record carries per-model costs and the ledger reads them
-    # into cost_by_model; without this every Pi row is blank under
-    # `otto-log stats --by model`. Pi reports one model per session here, so the
-    # whole cost belongs to it.
-    if model:
-        record["modelUsage"] = {
-            model: {
-                "costUSD": total_cost,
-                "inputTokens": tokens.get("input", 0),
-                "outputTokens": tokens.get("output", 0),
-                "cacheReadInputTokens": tokens.get("cacheRead", 0),
-                "cacheCreationInputTokens": tokens.get("cacheWrite", 0),
-            }
-        }
-    if error is not None:
-        record["error"] = error
-    with open(session_log, "a") as f:
-        f.write(json.dumps(record) + "\n")
-
-
 def _prompt_with_dirs(inv: AgentInvocation) -> str:
     """The prompt text, with the readable directories named in it.
 
@@ -907,7 +838,7 @@ def _prompt_with_dirs(inv: AgentInvocation) -> str:
 
 def _refused_before_spawn(
     err: ModelNotServed | PiUnresolvable | ModelNotConfigured, session_log: str, model: str | None,
-) -> int:
+) -> InvocationOutcome:
     """Record a refusal raised before any spawn the way every other refusal is recorded.
 
     Two causes reach here: a model the chosen pi does not list, and no pi that
@@ -916,6 +847,9 @@ def _refused_before_spawn(
     retry guard, the per-phase accounting — could see it. Logging it here and
     returning the same exit code an RPC refusal returns lets both take the one
     path every other model/auth failure already takes.
+
+    The outcome says which it was (`_refusal_kind`): an unlisted model is a
+    failure a backup can cure, a missing pi or model setting is not.
     """
     error = str(err)
     core.log.error(_refusal_line(err))
@@ -926,7 +860,11 @@ def _refused_before_spawn(
                 "error": error,
             }) + "\n")
         _write_result_record(session_log, "error", 0, 0.0, 0, {}, model, error=error)
-    return _RPC_ERROR_EXIT_CODE
+    return InvocationOutcome(_RPC_ERROR_EXIT_CODE, error, _refusal_kind(err))
+
+
+def _refusal_kind(err: ModelNotServed | PiUnresolvable | ModelNotConfigured) -> RefusalKind:
+    return RefusalKind.MODEL_NOT_SERVED if isinstance(err, ModelNotServed) else RefusalKind.LOCAL_CONFIG
 
 
 def _exit_code(proc: subprocess.Popen, stream: StreamResult) -> int:
@@ -989,20 +927,20 @@ def ledger_thinking(thinking: str | None) -> str | None:
     return thinking or None
 
 
-def preflight(models: PhaseModels, trail, cwd: str) -> bool:
-    """Check each model against the catalogue of the provider it names (`check_targets`).
+def unservable(models: PhaseModels, trail, cwd: str) -> dict:
+    """Each model the catalogue of its provider does not list, with why (`unlisted_targets`).
 
     ``models`` maps each model reference to the phases requesting it, and ``cwd``
     picks the pi whose catalogue answers.
     """
-    return check_targets(models, trail, cwd)
+    return unlisted_targets(models, trail, cwd)
 
 
 def prompt(
     text: str, *, cwd: str, model: str | None = None,
     thinking: str | None = None, provider: str | None = None,
-) -> tuple[str, int, agent.usage.SessionUsage | None]:
-    """Stateless text-in/text-out via pi -p. Returns (text, exit_code, usage).
+) -> PromptOutcome:
+    """Stateless text-in/text-out via pi -p. Returns a `PromptOutcome`.
 
     Usage is read from the JSON stream — see `pi_prompt_result`. It was reported
     as None here for as long as the command omitted ``--mode json``, which is
@@ -1020,17 +958,19 @@ def prompt(
         spawn = _checked_spawn(cwd, model, provider, env)
     except (ModelNotServed, PiUnresolvable, ModelNotConfigured) as err:
         core.log.error(_refusal_line(err))
-        return "", _RPC_ERROR_EXIT_CODE, None
+        return PromptOutcome("", _RPC_ERROR_EXIT_CODE, None, str(err), _refusal_kind(err))
     cmd = _build_prompt_cmd(spawn.argv, model=model, provider=provider, thinking=thinking)
     result = subprocess.run(cmd, input=text, capture_output=True, text=True, cwd=cwd,
                             timeout=core.timeouts.UNBOUNDED, env=spawn.env)
     parsed = pi_prompt_result(result.stdout)
     reply, code = parsed.text, result.returncode
+    error, kind = (parsed.error if not parsed.ok else None), None
     if code:
+        error = error or result.stderr.strip() or None
         msg = not_served_message(model or "", result.stderr or "", provider, pi=spawn.argv)
         if msg:
             core.log.error(msg)
-            reply = msg
+            reply, error, kind = msg, msg, RefusalKind.MODEL_NOT_SERVED
     # Pi exits 0 on a provider error it could not retry past. The reply is the
     # reason, as it is for an unserved model above, so a caller logging what
     # came back logs why rather than an empty string.
@@ -1038,11 +978,11 @@ def prompt(
         core.log.error(f"pi prompt ended on a provider error: {parsed.error}")
         reply = reply if code else parsed.error
         code = code or _RPC_ERROR_EXIT_CODE
-    return reply, code, parsed.usage
+    return PromptOutcome(reply, code, parsed.usage, error, kind)
 
 
-def invoke_agent(inv: AgentInvocation) -> int:
-    """Full agent with RPC streaming to session log. Returns exit code.
+def invoke_agent(inv: AgentInvocation) -> InvocationOutcome:
+    """Full agent with RPC streaming to session log. Returns its `InvocationOutcome`.
 
     Uses Pi's RPC mode for bidirectional control:
     - add_dirs are injected into the prompt text (Pi has no --add-dir flag)
@@ -1071,7 +1011,9 @@ def invoke_agent(inv: AgentInvocation) -> int:
         _release_rule_prefix(cmd)
 
 
-def _drive_agent(inv: AgentInvocation, proc: subprocess.Popen, pi: tuple[str, ...]) -> int:
+def _drive_agent(
+    inv: AgentInvocation, proc: subprocess.Popen, pi: tuple[str, ...],
+) -> InvocationOutcome:
     """Prompt Pi, consume its stream, and record what the run cost."""
     full_prompt = _prompt_with_dirs(inv)
     prefix = f"  {ANSI_DIM}[{inv.label}]{ANSI_RESET} " if inv.label else ""
@@ -1107,8 +1049,8 @@ def _drive_agent(inv: AgentInvocation, proc: subprocess.Popen, pi: tuple[str, ..
     return _finish(proc, stream, inv.session_log)
 
 
-def _finish(proc: subprocess.Popen, stream: StreamResult, session_log: str) -> int:
-    """Shut the RPC process down and report the exit code the caller should see."""
+def _finish(proc: subprocess.Popen, stream: StreamResult, session_log: str) -> InvocationOutcome:
+    """Shut the RPC process down and report how the run ended, with the exit code a caller should see."""
     # Close stdin to terminate the RPC process — tolerate early exit
     try:
         proc.stdin.close()
@@ -1116,13 +1058,15 @@ def _finish(proc: subprocess.Popen, stream: StreamResult, session_log: str) -> i
         pass
     # Reading stderr blocks until the child closes it, so it is only safe once
     # the child is gone. A group that survived SIGKILL never closes it.
+    stderr = ""
     if _wait_for_exit(proc, abandoned=stream.error is not None):
-        _log_stderr(proc, session_log)
-    return _exit_code(proc, stream)
+        stderr = _log_stderr(proc, session_log)
+    code = _exit_code(proc, stream)
+    return InvocationOutcome(code, stream.failure or ((stderr.strip() or None) if code else None))
 
 
-def invoke_fix(inv: AgentInvocation) -> int:
-    """Agent with workspace write access via RPC. Returns exit code.
+def invoke_fix(inv: AgentInvocation) -> InvocationOutcome:
+    """Agent with workspace write access via RPC. Returns its `InvocationOutcome`.
 
     Uses RPC mode for budget tracking and turn limits, same as invoke_agent.
     If session_log is empty, events are consumed but not persisted.
@@ -1148,7 +1092,9 @@ def invoke_fix(inv: AgentInvocation) -> int:
         _release_rule_prefix(cmd)
 
 
-def _drive_fix(inv: AgentInvocation, proc: subprocess.Popen, pi: tuple[str, ...]) -> int:
+def _drive_fix(
+    inv: AgentInvocation, proc: subprocess.Popen, pi: tuple[str, ...],
+) -> InvocationOutcome:
     """Prompt Pi and consume its stream, persisting the run only if asked to."""
     start_time = time.monotonic()
 

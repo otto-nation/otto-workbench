@@ -188,8 +188,9 @@ class TestPreflightDispatch:
     def test_routes_to_claude_backend(self, monkeypatch):
         monkeypatch.setenv("AI_BACKEND", "claude")
         import agent.backend_claude
-        monkeypatch.setattr(agent.backend_claude, "preflight", lambda models, trail, cwd: False)
-        assert agent.backend.preflight({ModelRef("claude-sonnet-5"): ["group"]}, MagicMock(), ".") is False
+        ref = ModelRef("claude-sonnet-5")
+        monkeypatch.setattr(agent.backend_claude, "unservable", lambda models, trail, cwd: {ref: "gone"})
+        assert agent.backend.preflight({"group": [ref]}, MagicMock(), ".") is False
 
     def test_pi_backend_skips_vertex_quota(self, monkeypatch):
         """Regression: Vertex env left exported must not abort a Pi run."""
@@ -204,7 +205,7 @@ class TestPreflightDispatch:
             pytest.fail("Pi run reached the Vertex quota API")
 
         monkeypatch.setattr(agent.vertex_quota, "check_quota", _unreachable)
-        assert agent.backend.preflight({ModelRef("claude-sonnet-5"): ["group"]}, MagicMock(), ".") is True
+        assert agent.backend.preflight({"group": [ModelRef("claude-sonnet-5")]}, MagicMock(), ".") is True
 
 
 class TestAgentInvocation:

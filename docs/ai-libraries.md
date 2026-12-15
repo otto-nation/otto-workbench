@@ -240,6 +240,18 @@ Two separators, each read so that a real id cannot be misread:
 
 A tier name takes a level too: ``deep:high`` is the deep tier's model at high.
 
+**Backups.** ``models.backups.<tier>`` lists the models a tier falls back to, in
+order, when its primary fails with a provider-side error (`agent.failover`);
+`tier_chain` is the primary followed by them. A chain follows the *tier*: a
+value that names a tier (``--model deep``, ``agent.phases.scout.model: deep``)
+and the phase's own tier layer carry it, while a concrete model carries none. A
+level written on the tier name (``deep:low``) applies to the whole chain.
+Writing a backup equal to the same file's primary, a tier name, or a repeated
+``provider/id`` is refused; a backup equal to the winning primary — a repo
+overriding only ``models.deep`` — is dropped on read, and ``models.backups.<tier>:
+[]`` drops the inherited list. Standard and deep backups are held to the review
+floor with their primaries (`agent.phases`).
+
 Not: which layer wins (``agent.phases``), what a backend does with the parts.
 
 ### agent/phase_report.py
@@ -273,9 +285,11 @@ meaning.
 ```json
 {
   "schema": 1,
-  "tiers": {"deep": {"value": "anthropic/claude-opus-5:high", "scope": "global"},
-            "standard": {"value": null, "scope": null},
-            "light": {"value": "openai/gpt-6-mini:low", "scope": "project"}},
+  "tiers": {"deep": {"value": "anthropic/claude-opus-5:high", "scope": "global",
+                     "backups": ["xai/grok-4.6"], "backups_scope": "global"},
+            "standard": {"value": null, "scope": null, "backups": [], "backups_scope": null},
+            "light": {"value": "openai/gpt-6-mini:low", "scope": "project",
+                      "backups": [], "backups_scope": null}},
   "phases": {
     "synthesis": {
       "domain": "review", "tier": "deep",
@@ -283,6 +297,7 @@ meaning.
       "model_source": {"layer": "tier", "key": "models.deep", "scope": "global", "via": null},
       "thinking": "high",
       "thinking_source": {"layer": "tier_model", "key": "models.deep", "scope": "global", "via": null},
+      "backups": [{"provider": "xai", "id": "grok-4.6", "level": "high"}],
       "error": null
     }
   }
@@ -291,7 +306,8 @@ meaning.
 
 - ``tiers.<tier>.value`` is ``models.<tier>`` as written, null when unset;
   ``scope`` is the file that set it (``project``, ``container``, ``global``),
-  null when unset.
+  null when unset. ``backups`` is ``models.backups.<tier>`` as written (empty
+  when unset) and ``backups_scope`` the file that set it.
 - ``phases`` is keyed by phase, in registry order. ``model`` is null when
   nothing names one (the backend's default); its ``model_source`` then reads
   ``{"layer": "unset", "key": "models.<tier>", ...}``, the key to set.
@@ -304,6 +320,10 @@ meaning.
   named. ``key`` is the env var or config key, null for ``spec``; ``scope`` is
   ``env``, a file's scope, ``default`` for ``spec``, or null when unset.
   ``via`` names the tier a value borrowed by name (``synthesis: {model: light}``).
+- ``phases.<phase>.backups`` is the chain a failover would try after
+  ``model``, each as ``{provider, id, level}`` with the level it would run at
+  (`agent.phases.resolve_backups`). Empty when the phase names a concrete model,
+  has no model, or its tier lists no backup.
 - ``error`` holds the message when a phase cannot resolve — a setting naming
   an unset tier, or ``WORKBENCH_AI_PROVIDER`` still exported — and every
   resolved field of that phase is null.
@@ -5863,11 +5883,21 @@ fails the build on a new call site that omits it.
 Every call made through here appends one record to the usage ledger, so what a
 run cost is answerable without instrumenting the call site — see `ai_usage`.
 
+**Failover.** A call carrying ``backups`` (`AgentInvocation.backups`, or the
+``backups`` of `prompt_result`) is tried on the next model when the one before
+it fails with a provider-side error — quota, overload, a 5xx, or a model the
+provider does not serve (`agent.failover` owns which failures those are).
+`invoke_agent_result`, `invoke_fix_result` and `prompt_result` return a
+`FailoverResult` naming the model that served; `invoke_agent`, `invoke_fix` and
+`prompt` are the same calls answering only the exit code and text. Each attempt
+is its own ledger row, written from that attempt's own log before the logs of
+the attempts before it are merged back in front of it.
+
 ### agent/backend_claude.py
 
 Claude Code CLI backend for agent.backend.
 
-Implements preflight(), prompt(), invoke_agent(), and invoke_fix() by
+Implements unservable(), prompt(), invoke_agent(), and invoke_fix() by
 building `claude -p` commands and running them as subprocesses.
 
 A failure is logged from whichever stream carried the detail, and from the exit
@@ -5888,7 +5918,7 @@ works identically regardless of backend.
 
 Pi CLI backend for agent.backend.
 
-Implements preflight(), prompt(), invoke_agent(), and invoke_fix() by
+Implements unservable(), prompt(), invoke_agent(), and invoke_fix() by
 building `pi` commands and running them as subprocesses. Which `pi` runs is
 `agent.pi_binary.resolve`'s answer for the call's cwd, never a bare PATH lookup,
 and the model is checked against that same binary's catalogue. How it starts is
@@ -5940,6 +5970,38 @@ Owns the JSONL stdin/stdout protocol around a ``pi --mode rpc`` child:
 sending commands, reading replies, classifying a fatal response, and
 starting/stopping the process group. The event loop that consumes the
 stream lives in ``agent.backend_pi``.
+
+### agent/failover.py
+
+Provider-error failover: which failures move a run to a backup, and the loop that does it.
+
+A tier's backups (``models.backups.<tier>``, resolved onto a phase as
+`agent.models.ModelTarget` entries) serve a call only after the model before
+them fails with a *provider-side* error: quota, overload or capacity, a 5xx, or
+a model the provider does not serve. This module is the one owner of that
+distinction (`classify`) and of the loop that acts on it (`run_chain`).
+
+**Triggers** (the reason says which): ``QUOTA`` — a 429, ``Quota exceeded``,
+``TPM quota exhausted``, ``RESOURCE_EXHAUSTED``, ``Too many requests``, and
+Claude's ``api_retry`` with ``error_status: 429``; ``PROVIDER_ERROR`` — 529 and
+``overloaded``, text-only capacity or degradation notices, a 5xx
+(500, 502, 503, 504, 520, 524, 525, 529), ``Internal error during token
+generation``, a 404 or ``model_not_found``, and a refusal before spawn because
+the catalogue does not serve the model (`RefusalKind.MODEL_NOT_SERVED`).
+
+**Never a trigger** — checked first, so a 400 or 403 whose text mentions a model
+cannot read as ``not found``: a user abort, 401/403 and anything about
+credentials or permission, 400 / ``INVALID_ARGUMENT`` and ``prompt is too
+long`` (a second model would reject the same prompt), timeouts, stalls and
+socket drops, ``max_turns`` / ``max_budget`` / ``no_write_tool``, and a local
+setup refusal (`RefusalKind.LOCAL_CONFIG`: no pi, no model configured).
+
+The classifier reads what the backend reported for *that attempt* — never a
+session log that carries earlier attempts, where one attempt's 429 would
+replay the whole chain after a different failure on the next.
+
+Not: which backups a phase has (`agent.phases.resolve_backups`), how an attempt
+is spawned and recorded (`agent.backend`).
 
 ### agent/git_guard.py
 
@@ -6051,9 +6113,10 @@ failure is remembered only for `UNREADABLE_RETRY_SECONDS`: after that the next
 caller lists again.
 
 The same check runs once, up front, for every model a run would use
-(`check_targets`): each reference is judged by the provider it names, so a run
-mixing providers fails before it pays for anything, not at the first phase that
-reaches the wrong catalogue.
+(`unlisted_targets`, settled per phase chain by `agent.failover`): each
+reference is judged by the provider it names, so a run mixing providers fails
+before it pays for anything, not at the first phase that reaches the wrong
+catalogue.
 
 ### agent/review_guard_env.py
 
@@ -6191,7 +6254,7 @@ configured Vertex AI project/region before any agent is spawned.  Catches
 misconfigured model ids (nothing the project can serve, not even the model's
 family) within ~1s instead of burning ~6 minutes on retries.
 
-Reached through ``agent.backend.preflight()``. The quota check itself is the
+Reached through ``agent.backend.preflight()`` (the Claude backend's `unservable`). The quota check itself is the
 Claude backend's alone, but two things here describe the Vertex endpoint rather
 than the check — ``vertex_env`` and ``access_token`` — and ``agent.token_count``
 reads both. Anything else in this module stays behind the preflight.
@@ -6201,8 +6264,9 @@ It proceeds — with a note — when the CLI is not on Vertex
 (``CLAUDE_CODE_USE_VERTEX`` not ``1``), when project/region are unset, when there
 are no application-default credentials, when the Service Usage API errors, or
 when the model is a bare alias the CLI resolves internally (``is_checkable`` is
-false). On failure it lists the provisioned models and names the
-``WORKBENCH_AI_<PHASE>_MODEL`` keys worth changing. Quota lookups are cached per
+false). On failure it lists the provisioned models in the reason it returns, and the
+run aborts only when no model in a phase's chain is provisioned
+(`agent.failover.settle_preflight`). Quota lookups are cached per
 project/region for 5 minutes (``_CACHE_TTL_SECS``) under
 ``${WORKBENCH_CACHE_DIR}/vertex-quota/``. Requires application-default credentials
 (``gcloud auth application-default login``) with read access to

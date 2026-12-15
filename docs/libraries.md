@@ -188,6 +188,9 @@ Every key any of them accepts:
 | `models.standard` | string | — |
 | `models.light` | string | — |
 | `models.session` | string | — |
+| `models.backups.deep` | list of string | `[]` |
+| `models.backups.standard` | list of string | `[]` |
+| `models.backups.light` | list of string | `[]` |
 | `context.compact_at` | integer | — |
 | `review.effort` | `low`, `medium`, `high` | — |
 | `review.self_effort` | `low`, `medium`, `high` | — |

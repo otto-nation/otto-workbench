@@ -306,7 +306,9 @@ def _models(_args: argparse.Namespace) -> int:
     installed with; a tier absent there installs its agents as `inherit`.
     `claude.tier_names` is every tier an agent may declare, so sync can tell a
     tier that names no model from one that does not exist. `tiers` is each set
-    tier's reference, for the Pi model router; neither sync reads it.
+    tier's reference, for the Pi model router, and `backups` each set tier's
+    backup references in order (`models.backups.<tier>`), which Herdr Settings
+    shows; neither sync reads them.
     """
     cfg = config.workbench_config.load_config(None)
     view = agent.harness_models.harness_models(cfg.models)
@@ -335,6 +337,10 @@ def _models(_args: argparse.Namespace) -> int:
         "tiers": {
             tier.value: {"provider": ref.provider, "id": ref.id, "level": ref.level}
             for tier, ref in view.tiers.items()
+        },
+        "backups": {
+            tier.value: [{"provider": ref.provider, "id": ref.id, "level": ref.level} for ref in refs]
+            for tier, refs in view.backups.items()
         },
     }, separators=(",", ":")))
     return 0
@@ -519,9 +525,50 @@ def _status(_args: argparse.Namespace) -> int:
     return 0 if status.ok else 1
 
 
+def _scope_path(args: argparse.Namespace) -> Path | None:
+    """The config file ``args`` writes, or None when its scope has no file here."""
+    if not (args.project or args.container):
+        return config.workbench_config.global_config_path()
+    root = _project_root()
+    if root is None:
+        return None
+    if args.container:
+        return config.workbench_config.container_config_path(root)
+    return config.workbench_config.project_config_path(root)
+
+
+def _check_backups(args: argparse.Namespace) -> None:
+    """Refuse a ``models.backups.<tier>`` write the chain could not use, before it lands.
+
+    The list is parsed as the resolver will read it (`agent.models.parse_backups`),
+    against the primary the same file sets, so a backup equal to it is refused
+    here though `tier_chain` would drop it on read. The standard and deep tiers'
+    backups are held to the review floor, as their primaries are: review phases
+    read their model from those tiers.
+    """
+    name = args.key.removeprefix("models.backups.")
+    if name == args.key or name not in {t.value for t in Tier}:
+        return
+    tier = Tier(name)
+    path = _scope_path(args)
+    models = config.workbench_config.read_yaml(path).get("models") if path is not None else None
+    primary = models.get(name) if isinstance(models, dict) else None
+    backups = agent.models.parse_backups(
+        tier, config.workbench_config_write.coerce_value(args.key, args.value),
+        primary=primary if isinstance(primary, str) else None)
+    if tier is Tier.LIGHT:
+        return
+    for i, ref in enumerate(backups):
+        if agent.phases.is_light_model(ref.id):
+            raise config.workbench_config.ConfigValueError(
+                f"{args.key}[{i}] cannot be '{ref.id}': Haiku is too light, "
+                "and review phases read their model from this tier")
+
+
 def _write(args: argparse.Namespace) -> int:
     if (why := agent.harness_models.alias_tier_refusal(args.key, args.value)):
         raise config.workbench_config.ConfigValueError(why)
+    _check_backups(args)
     if not (args.project or args.container):
         config.workbench_config_write.set_value(args.key, args.value)
         return _wrote(args, config.workbench_config.global_config_path(), "every repo")

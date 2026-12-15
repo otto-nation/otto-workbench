@@ -272,6 +272,21 @@ class PhaseOverride:
 
 
 @dataclass(frozen=True)
+class ModelBackupsConfig:
+    """Ordered backup models per tier, each ``[provider/]model[:level]``.
+
+    Raw strings only: parsing, duplicate and review-floor checks live in
+    `agent.models.tier_chain`, which a config layer may not import. A tier's
+    backups serve a run only after its primary (``models.<tier>``) fails with a
+    provider-side error; unset or empty, the tier has no backup.
+    """
+
+    deep: list[str] = field(default_factory=list)
+    standard: list[str] = field(default_factory=list)
+    light: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
 class ModelsConfig:
     """Which model each tier runs on: ``provider/model[:level]``, any provider.
 
@@ -301,12 +316,21 @@ class ModelsConfig:
     ``gemini`` (or a Superpowers tier word) is rewritten onto the matching key
     unless the user named that alias on this turn. Auto needs all three tiers
     set, each naming its provider.
+
+    ``backups.<tier>`` lists models the Python agent pipeline (``pr``, ``review``,
+    ``fix``) tries, in order, when the tier's primary fails with a provider-side
+    error — quota, overload, 5xx or model not served. A backup follows the
+    tier, not the phase: a phase that names a concrete model has none. A
+    backup equal to the winning primary (a project overriding ``models.deep``
+    to a model the global backups list) is dropped, and a review phase's
+    backups are held to the same light-tier floor as its primary.
     """
 
     deep: str | None = None
     standard: str | None = None
     light: str | None = None
     session: str | None = None
+    backups: ModelBackupsConfig = field(default_factory=ModelBackupsConfig)
 
 
 @dataclass(frozen=True)

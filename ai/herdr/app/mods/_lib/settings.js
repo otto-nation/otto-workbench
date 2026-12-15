@@ -96,6 +96,12 @@ export function currentValues(doc) {
   };
 }
 
+// Read-only: backups are edited with `otto-workbench config set models.backups.<tier>`.
+export function backupRefs(doc, target) {
+  const list = doc?.backups?.[target];
+  return Array.isArray(list) ? list.map(formatModelRef).filter(Boolean) : [];
+}
+
 export function machineSummary(result) {
   if (result == null) return { counts: "", status: { kind: "running", word: "loading" } };
   if (!result.ok) return { counts: "", status: { kind: "fail", word: "error" } };

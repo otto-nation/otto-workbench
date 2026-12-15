@@ -5,7 +5,7 @@ import { h_flex, v_flex, Popover } from "gpui-base";
 import { theme } from "herdr";
 import { SP } from "./_lib/tokens.js";
 import {
-  SETTINGS_TARGETS, TARGET_LABEL, currentValues, displayValue, isCustomValue,
+  SETTINGS_TARGETS, TARGET_LABEL, backupRefs, currentValues, displayValue, isCustomValue,
   previewModel, syncBarModel, targetOptions,
 } from "./_lib/settings.js";
 import {
@@ -84,7 +84,7 @@ function renderPopoverContent(target, current, props) {
     .child(renderCustomInput(target, props, customOpen));
 }
 
-function renderTargetRow(target, current, props) {
+function renderTargetRow(target, current, props, backups = []) {
   const label = TARGET_LABEL[target];
   const shown = displayValue(current);
   const hasValue = Boolean(current);
@@ -94,21 +94,24 @@ function renderTargetRow(target, current, props) {
     .on_open_change((open) => props.onToggleTarget(target, open, current))
     .trigger(trigger)
     .content(renderPopoverContent(target, current, props));
-  return h_flex().gap(SP.sm).items_center().min_w(0)
+  const row = h_flex().gap(SP.sm).items_center().min_w(0)
     .child(popover)
     .child(
       hasValue
         ? text("code", shown).min_w(0).flex_1().truncate()
         : caption(shown).min_w(0).flex_1().truncate(),
     );
+  if (backups.length === 0) return row;
+  return v_flex().gap(SP.xxs).child(row)
+    .child(caption(`Backups: ${backups.join(", ")}`).min_w(0).truncate());
 }
 
-function renderModelsCard(values, props) {
+function renderModelsCard(values, props, doc) {
   const host = props.page?.title ?? "this machine";
   return card("settings-models", { linked: false }).gap(SP.sm)
     .child(laneTitle("Models"))
     .child(caption(`Defaults on ${host} via otto-workbench (~/.config/workbench/config.yml)`))
-    .children(SETTINGS_TARGETS.map((t) => renderTargetRow(t, values[t], props)));
+    .children(SETTINGS_TARGETS.map((t) => renderTargetRow(t, values[t], props, backupRefs(doc, t))));
 }
 
 function renderPreviewCard(doc) {
@@ -155,7 +158,7 @@ function renderMachine(props) {
   }
   const values = currentValues(props.models.doc);
   return scrollBody().p(SP.lg).gap(SP.md)
-    .child(renderModelsCard(values, props))
+    .child(renderModelsCard(values, props, props.models.doc))
     .child(renderPreviewCard(props.models.doc));
 }
 

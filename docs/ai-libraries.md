@@ -240,6 +240,18 @@ Two separators, each read so that a real id cannot be misread:
 
 A tier name takes a level too: ``deep:high`` is the deep tier's model at high.
 
+**Backups.** ``models.backups.<tier>`` lists the models a tier falls back to, in
+order, when its primary fails with a provider-side error (`agent.failover`);
+`tier_chain` is the primary followed by them. A chain follows the *tier*: a
+value that names a tier (``--model deep``, ``agent.phases.scout.model: deep``)
+and the phase's own tier layer carry it, while a concrete model carries none. A
+level written on the tier name (``deep:low``) applies to the whole chain.
+Writing a backup equal to the same file's primary, a tier name, or a repeated
+``provider/id`` is refused; a backup equal to the winning primary — a repo
+overriding only ``models.deep`` — is dropped on read, and ``models.backups.<tier>:
+[]`` drops the inherited list. Standard and deep backups are held to the review
+floor with their primaries (`agent.phases`).
+
 Not: which layer wins (``agent.phases``), what a backend does with the parts.
 
 ### agent/phase_report.py
@@ -273,9 +285,11 @@ meaning.
 ```json
 {
   "schema": 1,
-  "tiers": {"deep": {"value": "anthropic/claude-opus-5:high", "scope": "global"},
-            "standard": {"value": null, "scope": null},
-            "light": {"value": "openai/gpt-6-mini:low", "scope": "project"}},
+  "tiers": {"deep": {"value": "anthropic/claude-opus-5:high", "scope": "global",
+                     "backups": ["xai/grok-4.6"], "backups_scope": "global"},
+            "standard": {"value": null, "scope": null, "backups": [], "backups_scope": null},
+            "light": {"value": "openai/gpt-6-mini:low", "scope": "project",
+                      "backups": [], "backups_scope": null}},
   "phases": {
     "synthesis": {
       "domain": "review", "tier": "deep",
@@ -283,6 +297,7 @@ meaning.
       "model_source": {"layer": "tier", "key": "models.deep", "scope": "global", "via": null},
       "thinking": "high",
       "thinking_source": {"layer": "tier_model", "key": "models.deep", "scope": "global", "via": null},
+      "backups": [{"provider": "xai", "id": "grok-4.6", "level": "high"}],
       "error": null
     }
   }
@@ -291,7 +306,8 @@ meaning.
 
 - ``tiers.<tier>.value`` is ``models.<tier>`` as written, null when unset;
   ``scope`` is the file that set it (``project``, ``container``, ``global``),
-  null when unset.
+  null when unset. ``backups`` is ``models.backups.<tier>`` as written (empty
+  when unset) and ``backups_scope`` the file that set it.
 - ``phases`` is keyed by phase, in registry order. ``model`` is null when
   nothing names one (the backend's default); its ``model_source`` then reads
   ``{"layer": "unset", "key": "models.<tier>", ...}``, the key to set.
@@ -304,6 +320,10 @@ meaning.
   named. ``key`` is the env var or config key, null for ``spec``; ``scope`` is
   ``env``, a file's scope, ``default`` for ``spec``, or null when unset.
   ``via`` names the tier a value borrowed by name (``synthesis: {model: light}``).
+- ``phases.<phase>.backups`` is the chain a failover would try after
+  ``model``, each as ``{provider, id, level}`` with the level it would run at
+  (`agent.phases.resolve_backups`). Empty when the phase names a concrete model,
+  has no model, or its tier lists no backup.
 - ``error`` holds the message when a phase cannot resolve — a setting naming
   an unset tier, or ``WORKBENCH_AI_PROVIDER`` still exported — and every
   resolved field of that phase is null.

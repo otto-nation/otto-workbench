@@ -73,6 +73,9 @@ agent:
         "WORKBENCH_AI_SCOUT_MODEL": "xai/grok-4.6:high",
         "WORKBENCH_AI_THINKING": "minimal",
     }),
+    "backups": Case(TIERS + """  backups:
+    deep: [xai/grok-4.6:low]
+"""),
     "project_outranks_global": Case(TIERS, project_yaml="models:\n  standard: openai/gpt-6\n"),
     "tier_name_value": Case(TIERS, project_yaml="agent:\n  phases:\n    synthesis:\n      model: standard\n"),
     "unset_tier_name": Case("""
@@ -138,7 +141,7 @@ def _src(layer, key, scope, via=None):
 
 def test_no_tiers_is_data_not_failure(roots, monkeypatch, capsys):
     got = _render(CASES["no_tiers"], roots, monkeypatch, capsys)
-    assert got["tiers"]["deep"] == {"value": None, "scope": None}
+    assert got["tiers"]["deep"] == {"value": None, "scope": None, "backups": [], "backups_scope": None}
     single = got["phases"]["single"]
     assert single["model"] is None
     assert single["model_source"] == _src("unset", "models.deep", None)
@@ -148,11 +151,19 @@ def test_no_tiers_is_data_not_failure(roots, monkeypatch, capsys):
 
 def test_tiers_set_carry_their_level_into_thinking(roots, monkeypatch, capsys):
     got = _render(CASES["tiers_set"], roots, monkeypatch, capsys)
-    assert got["tiers"]["deep"] == {"value": "anthropic/claude-opus-5:high", "scope": "global"}
+    assert got["tiers"]["deep"] == {"value": "anthropic/claude-opus-5:high", "scope": "global", "backups": [], "backups_scope": None}
     synthesis = got["phases"]["synthesis"]
     assert synthesis["thinking"] == "high"
     assert synthesis["thinking_source"] == _src("tier_model", "models.deep", "global")
     assert got["phases"]["describe"]["thinking_source"] == _src("tier_model", "models.light", "global")
+
+
+def test_a_tiers_backups_reach_its_phases_with_the_level_each_runs_at(roots, monkeypatch, capsys):
+    got = _render(CASES["backups"], roots, monkeypatch, capsys)
+    assert got["tiers"]["deep"]["backups"] == ["xai/grok-4.6:low"]
+    assert got["tiers"]["deep"]["backups_scope"] == "global"
+    assert got["phases"]["synthesis"]["backups"] == [{"provider": "xai", "id": "grok-4.6", "level": "low"}]
+    assert got["phases"]["scout"]["backups"] == []
 
 
 def test_a_phase_thinking_key_beats_the_level_on_its_model(roots, monkeypatch, capsys):
@@ -179,7 +190,7 @@ def test_the_phase_env_beats_the_global_env(roots, monkeypatch, capsys):
 
 def test_the_project_file_outranks_the_global_one(roots, monkeypatch, capsys):
     got = _render(CASES["project_outranks_global"], roots, monkeypatch, capsys)
-    assert got["tiers"]["standard"] == {"value": "openai/gpt-6", "scope": "project"}
+    assert got["tiers"]["standard"] == {"value": "openai/gpt-6", "scope": "project", "backups": [], "backups_scope": None}
     assert got["tiers"]["deep"]["scope"] == "global"
     assert got["phases"]["single"]["model_source"] == _src("tier", "models.deep", "global")
 

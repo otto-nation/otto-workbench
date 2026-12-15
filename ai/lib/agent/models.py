@@ -22,6 +22,18 @@ Two separators, each read so that a real id cannot be misread:
 
 A tier name takes a level too: ``deep:high`` is the deep tier's model at high.
 
+**Backups.** ``models.backups.<tier>`` lists the models a tier falls back to, in
+order, when its primary fails with a provider-side error (`agent.failover`);
+`tier_chain` is the primary followed by them. A chain follows the *tier*: a
+value that names a tier (``--model deep``, ``agent.phases.scout.model: deep``)
+and the phase's own tier layer carry it, while a concrete model carries none. A
+level written on the tier name (``deep:low``) applies to the whole chain.
+Writing a backup equal to the same file's primary, a tier name, or a repeated
+``provider/id`` is refused; a backup equal to the winning primary — a repo
+overriding only ``models.deep`` — is dropped on read, and ``models.backups.<tier>:
+[]`` drops the inherited list. Standard and deep backups are held to the review
+floor with their primaries (`agent.phases`).
+
 Not: which layer wins (``agent.phases``), what a backend does with the parts.
 """
 
@@ -91,12 +103,19 @@ class ResolvedModel:
     layer. ``tier`` is the tier a value borrowed by name (``synthesis: {model:
     deep}``), and None when the value named a model itself — including the tier
     layer, whose ``key`` already names it.
+
+    ``backups`` is the rest of that tier's chain (`tier_chain`), populated for
+    the tier layer and for a value that borrowed a tier by name; a concrete
+    model has none. ``chain_level`` is the level written on the tier name
+    itself (``deep:low``), which every member of the chain runs at.
     """
 
     ref: ModelRef
     layer: ModelLayer
     key: str | None = None
     tier: Tier | None = None
+    backups: tuple[ModelRef, ...] = ()
+    chain_level: str | None = None
 
 
 class UnsetTier(OperatorError):
@@ -107,6 +126,10 @@ class UnsetTier(OperatorError):
             f"{where} names the {value} tier, but models.{value} is not set — "
             f"set models.{value} or name a model instead"
         )
+
+
+class BadBackups(OperatorError):
+    """``models.backups.<tier>`` names something a chain cannot use."""
 
 
 def _split_level(value: str) -> ModelRef:
@@ -196,6 +219,56 @@ def tier_ref(tier: Tier, models: ModelsConfig) -> ModelRef | None:
     return parse_ref(value) if value else None
 
 
+def _identity(ref: ModelRef) -> tuple[str | None, str]:
+    """What a backend serves: the provider and id, not the level run on them."""
+    return ref.provider, ref.id
+
+
+def parse_backups(
+    tier: Tier, values: Sequence[str], *, primary: str | None = None, key: str | None = None,
+) -> tuple[ModelRef, ...]:
+    """*values* — one tier's ``models.backups.<tier>`` — as references, in order.
+
+    Raises `BadBackups`, naming ``models.backups.<tier>[i]``, for an empty
+    entry, a tier name (a backup is a model, and a chain never nests), or a
+    ``(provider, id)`` an earlier entry already named. *primary* is the raw
+    ``models.<tier>`` the list will sit beside: an entry equal to it is refused
+    too, which is the write-time rule; `tier_chain` instead drops it, because
+    a repo overriding only the primary must not fail on the machine's list.
+    """
+    key = key or f"models.backups.{tier.value}"
+    refs: list[ModelRef] = []
+    seen = {_identity(parse_ref(primary))} if primary else set()
+    for i, value in enumerate(values):
+        where = f"{key}[{i}]"
+        if not value.strip():
+            raise BadBackups(f"{where} is empty — name a [provider/]model[:level]")
+        if named_tier(value) is not None:
+            raise BadBackups(f"{where} cannot be the tier name '{value}': a backup is a model")
+        ref = parse_ref(value.strip())
+        if _identity(ref) in seen:
+            raise BadBackups(f"{where} repeats {replace(ref, level=None).spec()}")
+        seen.add(_identity(ref))
+        refs.append(ref)
+    return tuple(refs)
+
+
+def tier_chain(tier: Tier, models: ModelsConfig) -> tuple[ModelRef, ...]:
+    """``models.<tier>`` then its backups, in the order a run tries them; empty when the primary is unset.
+
+    A backup naming the primary is dropped without a word. Scopes merge key by
+    key, so a repo that sets only ``models.deep`` to a model the machine lists
+    as a backup would otherwise chain a model to itself; the write path refuses
+    that same entry in a single scope (`parse_backups`). A repo wanting none of
+    the inherited backups sets ``models.backups.<tier>: []``.
+    """
+    primary = tier_ref(tier, models)
+    if primary is None:
+        return ()
+    backups = parse_backups(tier, getattr(models.backups, tier.value))
+    return (primary, *(ref for ref in backups if _identity(ref) != _identity(primary)))
+
+
 def named_tier(value: str | None) -> Tier | None:
     """The tier *value* names — ``deep``, ``deep:high`` — or None when it names a model or nothing."""
     if not value:
@@ -224,3 +297,23 @@ def resolve(value: str | None, models: ModelsConfig, *, where: str = "a model se
         raise UnsetTier(tier.value, where)
     level = _split_level(value).level
     return replace(ref, level=level) if level else ref
+
+
+def resolve_layer(
+    value: str | None, models: ModelsConfig, layer: ModelLayer, *, where: str,
+) -> ResolvedModel | None:
+    """*value*, read by `resolve`, as a `ResolvedModel` of *layer*; None for an empty value.
+
+    A value that names a tier carries that tier's backups and any level written
+    on the name, so the chain follows the tier wherever it is borrowed.
+    """
+    ref = resolve(value, models, where=where)
+    if ref is None:
+        return None
+    tier = named_tier(value)
+    if tier is None:
+        return ResolvedModel(ref, layer, key=where)
+    return ResolvedModel(
+        ref, layer, key=where, tier=tier,
+        backups=tier_chain(tier, models)[1:], chain_level=_split_level(value).level,
+    )

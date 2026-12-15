@@ -204,3 +204,18 @@ _js() {
   [ "$status" -eq 0 ]
   [ "$output" = '[{"counts":"","status":{"kind":"running","word":"loading"}},{"counts":"","status":{"kind":"fail","word":"error"}},{"counts":"Auto (workbench tiers)"}]' ]
 }
+
+@test "backupRefs formats a tier's configured backups in order and is empty when none" {
+  _js '
+    const doc = {backups: {deep: [{provider: "xai", id: "grok-4.6", level: "high"}, {id: "claude-sonnet-5-5", provider: null, level: null}], light: []}};
+    out([s.backupRefs(doc, "deep"), s.backupRefs(doc, "light"), s.backupRefs(doc, "standard"), s.backupRefs({}, "deep"), s.backupRefs(doc, "session")]);
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '[["xai/grok-4.6:high","claude-sonnet-5-5"],[],[],[],[]]' ]
+}
+
+@test "a tier write keeps going through config model, never the backup list" {
+  _js 'out(s.writeTargetArgv("deep", "xai/grok-4.6"))'
+  [ "$status" -eq 0 ]
+  [ "$output" = '["config","model","deep","xai/grok-4.6"]' ]
+}

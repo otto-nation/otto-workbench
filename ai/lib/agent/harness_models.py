@@ -63,7 +63,9 @@ import re
 from dataclasses import dataclass, field, replace
 
 import agent.backend_claude
-from agent.models import ModelRef, parse_ref, resolve, with_default_level
+import config.workbench_config
+import config.workbench_config_write
+from agent.models import ModelRef, parse_ref, resolve, tier_chain, with_default_level
 from core.errors import OperatorError
 from config.workbench_config import ModelsConfig
 from core.phases import Tier
@@ -128,11 +130,16 @@ class PiModels:
 
 @dataclass(frozen=True)
 class HarnessModels:
-    """What the model tiers say each harness's settings should hold, and each tier's reference."""
+    """What the model tiers say each harness's settings should hold, and each tier's reference.
+
+    ``backups`` is each set tier's ``models.backups.<tier>`` as references,
+    levels filled like the primaries'; informational here, as `tiers` is.
+    """
 
     claude: ClaudeModels
     pi: PiModels
     tiers: dict[Tier, ModelRef] = field(default_factory=dict)
+    backups: dict[Tier, list[ModelRef]] = field(default_factory=dict)
 
 
 class AutoNeedsTiers(OperatorError):
@@ -182,20 +189,36 @@ def is_claude_alias(ref: ModelRef) -> bool:
 def alias_tier_refusal(key: str, value: str) -> str | None:
     """Why ``config set`` must not write *value* to *key*, or None when it may.
 
-    Only a tier key (``models.deep`` and its siblings) is held to it: the
-    session takes an alias because the CLI resolves it there. A write the sync
-    would only report is refused where it is made, so the file never holds a
-    tier that leaves its env var unset.
+    Only a tier key (``models.deep`` and its siblings) and a tier's backup list
+    (``models.backups.deep``, every entry of it) are held to it: the session
+    takes an alias because the CLI resolves it there. A write the sync would
+    only report is refused where it is made, so the file never holds a tier
+    that leaves its env var unset.
     """
     tier = key.removeprefix("models.")
-    if tier == key or tier not in {t.value for t in Tier}:
+    if tier != key and tier in {t.value for t in Tier}:
+        return _alias_refusal(key, value, "claude-sonnet-5-5")
+    backups = key.removeprefix("models.backups.")
+    if backups == key or backups not in {t.value for t in Tier}:
         return None
+    try:
+        entries = config.workbench_config_write.coerce_value(key, value)
+    except config.workbench_config.ConfigValueError:
+        # A list the writer cannot read is the writer's to refuse, in its words.
+        return None
+    for entry in entries:
+        if (why := _alias_refusal(key, entry, "'[claude-sonnet-5-5]'")):
+            return why
+    return None
+
+
+def _alias_refusal(key: str, value: str, example: str) -> str | None:
     if not is_claude_alias(parse_ref(value)):
         return None
     return (
         f"{key} cannot be the Claude alias '{value}': Claude Code sends the tier's "
         "ANTHROPIC_DEFAULT_*_MODEL value to the API as written, so name a full "
-        f"claude-… model id (e.g. {key} claude-sonnet-5-5)"
+        f"claude-… model id (e.g. {key} {example})"
     )
 
 
@@ -284,11 +307,13 @@ def harness_models(models: ModelsConfig) -> HarnessModels:
         for tier in Tier
         if (ref := resolve(getattr(models, tier.value), models, where=f"models.{tier.value}"))
     }
+    backups = {tier: [with_default_level(ref) for ref in tier_chain(tier, models)[1:]] for tier in tiers}
     if models.session == AUTO_SESSION:
-        return _auto(tiers)
+        return replace(_auto(tiers), backups=backups)
     if (models.session or "").partition(":")[0] == AUTO_SESSION:
         raise AutoTakesNoLevel(models.session)
     session = resolve(models.session, models, where="models.session")
     if session is not None:
         session = with_default_level(session)
-    return HarnessModels(claude=_claude(tiers, session), pi=_pi(tiers, session), tiers=tiers)
+    return HarnessModels(
+        claude=_claude(tiers, session), pi=_pi(tiers, session), tiers=tiers, backups=backups)

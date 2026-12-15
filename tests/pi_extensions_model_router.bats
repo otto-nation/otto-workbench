@@ -436,7 +436,7 @@ _route() {
     };
     const request = JSON.parse(process.argv[1]);
     try {
-      const route = definition.route({ thinkingLevel: 'medium', messages: [], ...request }, ctx);
+      const route = await definition.route({ thinkingLevel: 'medium', messages: [], ...request }, ctx);
       console.log(definition.provider + '/' + definition.id, route.model.provider + '/' + route.model.id, route.thinkingLevel);
     } catch (error) { console.log('ERROR ' + error.message); process.exit(3); }
   " "$1" "$BATS_TEST_TMPDIR"

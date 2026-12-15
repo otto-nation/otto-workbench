@@ -4,9 +4,19 @@ import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
 import { statements } from "../_shared/statements.ts";
 import { tokenize, type Token } from "../_shared/tokenize.ts";
 import { nearestExistingDir, workspaceFor } from "../_shared/workspace.ts";
-import { ROUTER_ID, ROUTER_PROVIDER } from "./route.ts";
+import { ROUTER_ID, ROUTER_PROVIDER, skillDirFromPath } from "./route.ts";
 
 export * from "./route.ts";
+export {
+  CLASSIFY_MAX_TOKENS,
+  CLASSIFY_PROMPT_CAP,
+  CLASSIFY_TIMEOUT_MS,
+  buildTurn0ClassifyContext,
+  parseTurn0Classification,
+  shouldClassifyTurn0,
+  type Turn0ClassifyGateInput,
+  type Turn0Verdict,
+} from "./classify.ts";
 export {
   latestSuccessfulAssistant,
   sessionVendor,
@@ -230,7 +240,13 @@ function gitSubcommand(words: readonly string[]): string | undefined {
   return words[i];
 }
 
-function sedInPlaceMutates(words: readonly string[], isPlan: (path: string) => boolean): boolean {
+interface ParsedSed {
+  inplace: boolean;
+  hasScriptFlag: boolean;
+  operands: string[];
+}
+
+function parseSedInvocation(words: readonly string[]): ParsedSed {
   let i = 1;
   let inplace = false;
   let hasScriptFlag = false;
@@ -275,6 +291,11 @@ function sedInPlaceMutates(words: readonly string[], isPlan: (path: string) => b
     operands.push(w);
     i++;
   }
+  return { inplace, hasScriptFlag, operands };
+}
+
+function sedInPlaceMutates(words: readonly string[], isPlan: (path: string) => boolean): boolean {
+  const { inplace, hasScriptFlag, operands } = parseSedInvocation(words);
   if (!inplace) return false;
   // A lone positional is the file (`sed -i src/app.py`); otherwise the first is the script.
   const files = hasScriptFlag || operands.length <= 1 ? operands : operands.slice(1);
@@ -305,4 +326,89 @@ function statementMutates(statement: string, isPlan: (path: string) => boolean):
  */
 export function mutatingBashTest(isPlan: (path: string) => boolean): (command: string) => boolean {
   return (command) => statements(command).some((statement) => statementMutates(statement, isPlan));
+}
+
+/** Read-only file viewers whose file operands count as loading a skill when naming `<skill>/SKILL.md`. */
+const SKILL_READ_COMMANDS = new Set(["cat", "head", "tail", "sed", "bat", "less", "more", "nl"]);
+
+const READER_VALUE_FLAGS: Readonly<Record<string, ReadonlySet<string>>> = {
+  head: new Set(["-n", "-c"]),
+  tail: new Set(["-n", "-c"]),
+  bat: new Set(["-r", "--line-range", "-l", "--language", "--theme", "--style", "--color", "--pager", "--tabs"]),
+  nl: new Set(["-b", "-d", "-f", "-h", "-i", "-l", "-n", "-s", "-v", "-w"]),
+  less: new Set(["-p", "-P", "-x", "-j", "-z"]),
+  more: new Set(["-p", "-n"]),
+};
+
+function readRedirectTargets(tokens: readonly Token[]): string[] {
+  const targets: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (!tok.operator || tok.value !== "<") continue;
+    const next = tokens[i + 1];
+    if (!next || next.operator) continue;
+    targets.push(next.value);
+  }
+  return targets;
+}
+
+function sedReadOperands(words: readonly string[]): string[] | undefined {
+  const { inplace, hasScriptFlag, operands } = parseSedInvocation(words);
+  if (inplace) return undefined;
+  return hasScriptFlag ? operands : operands.slice(1);
+}
+
+function readerFileOperands(head: string, words: readonly string[]): string[] | undefined {
+  if (head === "sed") return sedReadOperands(words);
+  const valueFlags = READER_VALUE_FLAGS[head];
+  const operands: string[] = [];
+  let i = 1;
+  while (i < words.length) {
+    const w = words[i];
+    if (w === "--") {
+      operands.push(...words.slice(i + 1));
+      break;
+    }
+    if (valueFlags?.has(w)) {
+      i += 2;
+      continue;
+    }
+    if (w.startsWith("-") && w !== "-") {
+      i++;
+      continue;
+    }
+    operands.push(w);
+    i++;
+  }
+  return operands;
+}
+
+function statementSkillReads(statement: string): string[] {
+  const tokens = tokenize(statement);
+  const words = commandWords(tokens);
+  const head = commandName(words[0] ?? "");
+  if (!SKILL_READ_COMMANDS.has(head)) return [];
+  const operands = readerFileOperands(head, words);
+  if (operands === undefined) return [];
+  const candidates = [...operands, ...readRedirectTargets(tokens)];
+  const skills: string[] = [];
+  for (const candidate of candidates) {
+    const skill = skillDirFromPath(candidate);
+    if (skill && !skills.includes(skill)) skills.push(skill);
+  }
+  return skills;
+}
+
+/**
+ * Skill names whose `SKILL.md` is read by a read-only file viewer in COMMAND
+ * (`cat`, `head`, `tail`, `sed` without `-i`, `bat`, `less`, `more`, `nl`).
+ */
+export function bashReadSkills(command: string): string[] {
+  const skills: string[] = [];
+  for (const statement of statements(command)) {
+    for (const skill of statementSkillReads(statement)) {
+      if (!skills.includes(skill)) skills.push(skill);
+    }
+  }
+  return skills;
 }

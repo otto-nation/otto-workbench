@@ -2,14 +2,17 @@
 and standup share.
 
 Owed feedback is three things: review threads triage would still classify
-(not RESOLVED or ADDRESSED, and nobody has settled); review bodies from
-someone else that carry text and are neither pending, dismissed, minimized,
-nor a bot's (`PRData.review_body_comments`); and PR comments from someone else
-that are not a bot's (`PRData.non_self_issue_comments`). The two top-level
-kinds are then filtered through the seen record a successful triage writes
-(`CommentsSummary.seen_*`), keyed on comment id *and* edit stamp, once any
-items triage decomposed from them are settled and their summary is published. A
-review body is also answered when GitHub shows it so (`answered_review_body_ids`):
+(not RESOLVED or ADDRESSED, and nobody has settled); visible review bodies from
+someone else that carry text and are neither pending, dismissed, nor minimized
+(`PRData.review_body_comments`); and PR comments from someone else excluding
+non-reviewing bots (`PRData.non_self_issue_comments`, which keeps comments from
+bots that submitted a visible review on this PR). Passing
+``include_bot_threads=False`` (standup) drops bot-only feedback across all
+three kinds. The two top-level kinds are then filtered through the seen record
+a successful triage writes (`CommentsSummary.seen_*`), keyed on comment id
+*and* edit stamp, once any items triage decomposed from them are settled and
+their summary is published. A review body is also answered when GitHub shows it
+so (`answered_review_body_ids`):
 a reply the viewer published, or a later approval from the same reviewer — read
 off the PR itself, so another machine's answer counts.
 
@@ -168,6 +171,7 @@ def _approval_stamps(pr_data: PRData) -> dict[str, str]:
 
 def answered_review_body_ids(
     pr_data: PRData, extra_logins: Collection[str] | None = None,
+    *, include_review_bots: bool = True,
 ) -> set[int]:
     """The review bodies GitHub already shows answered, whatever this machine recorded.
 
@@ -190,7 +194,8 @@ def answered_review_body_ids(
     approved = _approval_stamps(pr_data)
     answered: set[int] = set()
     for review in pr_data.review_body_comments(
-            pr_data.viewer_login, extra_logins=extra_logins):
+            pr_data.viewer_login, extra_logins=extra_logins,
+            include_review_bots=include_review_bots):
         if review.get("id") is None:
             continue
         written = _written_at(review["last_edited_at"], review["submitted_at"])
@@ -286,7 +291,8 @@ def owed_feedback(
     run, which leaves every top-level comment unseen. Reads `pr_data`'s review
     threads (``id``, ``isResolved``, comment nodes), reviews and issue comments.
     A thread whose last word is ours (ADDRESSED) is not owed, matching triage.
-    Bot-only threads stay owed unless *include_bot_threads* is false (standup).
+    Bot-only threads, bot review bodies, and review-bot issue comments stay
+    owed unless *include_bot_threads* is false (standup).
     """
     seen_bodies = seen.seen_review_body_comments if seen is not None else {}
     seen_comments = seen.seen_issue_comments if seen is not None else {}
@@ -295,17 +301,23 @@ def owed_feedback(
         configured_bot_logins() if bot_logins is None
         else frozenset(login.lower() for login in bot_logins)
     )
-    answered = answered_review_body_ids(pr_data, extra_logins=extras)
+    answered = answered_review_body_ids(
+        pr_data, extra_logins=extras, include_review_bots=include_bot_threads,
+    )
     return OwedFeedback(
         threads=sum(1 for t in pr_data.review_threads if _thread_owed(
             t, settled, me, include_bot_threads=include_bot_threads,
             extra_logins=extras,
         )),
         review_bodies=sum(
-            1 for c in pr_data.review_body_comments(me, extra_logins=extras)
+            1 for c in pr_data.review_body_comments(
+                me, extra_logins=extras,
+                include_review_bots=include_bot_threads)
             if not is_seen(c, seen_bodies) and c["id"] not in answered),
         issue_comments=sum(
-            1 for c in pr_data.non_self_issue_comments(me, extra_logins=extras)
+            1 for c in pr_data.non_self_issue_comments(
+                me, extra_logins=extras,
+                include_review_bots=include_bot_threads)
             if not is_seen(c, seen_comments)),
     )
 

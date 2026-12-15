@@ -664,10 +664,15 @@ def fetch_issue_comments(
 ) -> list[dict]:
     """Fetch issue-level comments (general discussion). Returns non-self ones.
 
-    Bot comments are always dropped, and so are ``my_login``'s own — the caller
-    is normally reading what reviewers said, and our replies are noise in that.
+    ``my_login``'s own comments are dropped by default — the caller is normally
+    reading what reviewers said, and our replies are noise in that.
     ``include_self`` keeps them, for the caller whose subject is our own
     standing reply on the PR rather than the review it answers.
+
+    With ``pr_data``, comments from bots that submitted a visible review on
+    this PR are kept (matching ``PRData.non_self_issue_comments``), while
+    non-reviewing bots are dropped. Without ``pr_data`` (the REST path), no
+    reviews are fetched so all bot comments are dropped.
     """
     if pr_data is not None:
         # `non_self_issue_comments` names the login to leave out, so naming no

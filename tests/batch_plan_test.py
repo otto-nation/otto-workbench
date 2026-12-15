@@ -147,13 +147,12 @@ def test_rows_from_search_loads_config_once_for_multiple_prs(monkeypatch):
         "headRefOid": "sha", "mergeStateStatus": "CLEAN",
         "repository": {"nameWithOwner": "o/a"},
         "reviewThreads": {"nodes": []},
-        "reviews": {"nodes": [
-            {"databaseId": 11, "state": "COMMENTED", "body": "bump",
-             "minimizedReason": None,
+        "reviews": {"nodes": []},
+        "comments": {"nodes": [
+            {"databaseId": 11, "body": "bump",
              "author": {"login": "renovate", "__typename": "User"},
-             "submittedAt": "2026-01-01T00:00:00Z"},
+             "createdAt": "2026-01-01T00:00:00Z"},
         ]},
-        "comments": {"nodes": []},
     }
     other = dict(node, number=2)
     data = {"viewer": {"login": "me"}, "search": {"nodes": [node, other]}}

@@ -210,20 +210,41 @@ class PRData:
                 by_user[user] = {"user": user, "state": state, "submitted_at": submitted}
         return list(by_user.values())
 
+    def _review_authors(self) -> frozenset[str]:
+        """Lower-cased logins with a visible submitted review on this PR.
+
+        Empty- or whitespace-only ``APPROVED`` reviews do not count, so an
+        auto-approve bot (e.g. github-actions) is not treated as a reviewer.
+        """
+        return frozenset(
+            login.lower()
+            for r in self.reviews
+            if r.get("state") not in ("PENDING", "DISMISSED")
+            and not r.get("minimizedReason")
+            and (login := (r.get("author") or {}).get("login", ""))
+            and (r.get("state") != "APPROVED" or (r.get("body") or "").strip())
+        )
+
     def review_body_comments(
         self, my_login: str, *, extra_logins: Collection[str] | None = None,
+        include_review_bots: bool = True,
     ) -> list[dict]:
-        """Non-self, non-bot reviews with substantive body text.
+        """Non-self visible reviews with substantive body text.
 
-        Pending and dismissed reviews are omitted. ``[{id, user, body, state,
-        submitted_at, last_edited_at}]``.
+        Pending, dismissed, and minimized reviews are omitted. Bot reviewers
+        are kept by default so bot review summaries enter triage; pass
+        ``include_review_bots=False`` to exclude bots (e.g. standup).
+        ``[{id, user, body, state, submitted_at, last_edited_at}]``.
 
         ``last_edited_at`` is what lets a caller tell a review it has already
         read from the same review re-worded since. An edit keeps the id and
         does not move the review, so id alone cannot: see
         `cli.review_threads`, which keys seen-ness on both.
         """
-        extras = configured_bot_logins() if extra_logins is None else extra_logins
+        extras = (
+            () if include_review_bots
+            else (configured_bot_logins() if extra_logins is None else extra_logins)
+        )
         my_lower = my_login.lower()
         results = []
         for r in self.reviews:
@@ -231,7 +252,7 @@ class PRData:
             login = author.get("login", "")
             if login.lower() == my_lower:
                 continue
-            if is_bot_author(author, extra_logins=extras):
+            if not include_review_bots and is_bot_author(author, extra_logins=extras):
                 continue
             state = r.get("state", "")
             if state in ("PENDING", "DISMISSED"):
@@ -255,13 +276,22 @@ class PRData:
 
     def non_self_issue_comments(
         self, my_login: str, *, extra_logins: Collection[str] | None = None,
+        include_review_bots: bool = True,
     ) -> list[dict]:
-        """Issue-level comments excluding my_login and bots.
+        """Issue-level comments excluding my_login and non-reviewing bots.
+
+        Comments from bots that submitted a visible review on this PR are kept
+        by default so review-bot overflow/leftover findings enter triage, while
+        status bots without a review (codecov, dependabot, etc.) stay dropped.
+        Empty-body ``APPROVED`` reviews do not count as a visible review, so
+        auto-approve bots do not promote their CI status comments into triage.
+        Pass ``include_review_bots=False`` to drop all bot comments.
 
         ``[{id, user, body, created_at, last_edited_at}]``. See
         `review_body_comments` for why the edit stamp travels with the id.
         """
         extras = configured_bot_logins() if extra_logins is None else extra_logins
+        reviewers = self._review_authors() if include_review_bots else frozenset()
         my_lower = my_login.lower()
         results = []
         for c in self.issue_comments:
@@ -269,7 +299,7 @@ class PRData:
             login = author.get("login", "")
             if login.lower() == my_lower:
                 continue
-            if is_bot_author(author, extra_logins=extras):
+            if is_bot_author(author, extra_logins=extras) and login.lower() not in reviewers:
                 continue
             results.append({
                 "id": c.get("databaseId"),

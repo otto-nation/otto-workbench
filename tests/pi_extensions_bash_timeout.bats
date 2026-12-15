@@ -98,14 +98,14 @@ _guard() {
   [ "$output" = null ]
 }
 
-@test "bash-timeout-guard: a coreutils timeout shorter than the tool's is the gentle bound" {
+@test "bash-timeout-guard: a timeout wrapper shorter than the tool's is the gentle bound" {
   _finding 'timeout 10 git fetch origin' 15
   [ "$output" = null ]
   _finding 'timeout -k 5 10s git fetch origin' 15
   [ "$output" = null ]
 }
 
-@test "bash-timeout-guard: a coreutils timeout longer than the tool's is still cut off by it" {
+@test "bash-timeout-guard: a timeout wrapper longer than the tool's is still cut off by it" {
   _finding 'timeout 600 git fetch origin' 30
   [ "$output" = "short_on_writer git" ]
   _finding 'timeout 2m pytest tests/' 60

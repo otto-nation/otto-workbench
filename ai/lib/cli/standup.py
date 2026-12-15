@@ -47,8 +47,8 @@ BUCKETS = (
     CI_FAILURES,
     CONFLICTS_AND_CI_FAILURES,
     APPROVED,
-    DRAFT,
     DRAFT_WITH_COMMENTS,
+    DRAFT,
 )
 
 _FAIL = frozenset(c.upper() for c in gh.run_reads.FAILURE_CONCLUSIONS) | pr.ci_need.FAILED

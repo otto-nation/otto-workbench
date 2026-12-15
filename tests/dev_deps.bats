@@ -109,13 +109,13 @@ _sc_lab() {
   [[ "$output" != *"HELPER"* ]]
 }
 
-@test "with mise but no shellcheck at all, the helper supplies one and mise then pins it" {
+@test "with mise and no shellcheck on PATH, only mise installs the repo pin" {
   local dir="$TMPDIR/sc-lab-none"
   mkdir -p "$dir"
   ln -sf "$STUBS/mise" "$dir/mise"
   run _run _install_pinned_shellcheck "$dir:/usr/bin:/bin"
   [ "$status" -eq 0 ]
-  [[ "$output" == *"HELPER shellcheck"* ]]
+  [[ "$output" != *"HELPER"* ]]
   [ "$(cat "$MISE_LOG")" = "-C $REPO_ROOT install shellcheck" ]
 }
 
@@ -278,8 +278,43 @@ EOF
   chmod +x "$lab/mise"
 
   run _run dev_deps_check "$lab:/usr/bin:/bin"
-  [ "$status" -eq 1 ]
-  [[ "$output" == *"shellcheck 0.10.0 on PATH shadows CI pin $(_sc_pin) (installed at $pinned_dir/shellcheck)"* ]]
+  [[ "$output" == *"WARN shellcheck 0.10.0 on PATH shadows CI pin $(_sc_pin) (installed at $pinned_dir/shellcheck)"* ]]
+  [[ "$output" != *"ERR"*"shellcheck"* ]]
+}
+
+_sc_shadow_lab() {
+  local pinned_dir="$TMPDIR/mise-pinned-$1" lab="$TMPDIR/sc-lab-shadow-$1"
+  mkdir -p "$pinned_dir" "$lab"
+  printf '#!/bin/sh\necho "ShellCheck"\necho "version: %s"\n' "$(_sc_pin)" > "$pinned_dir/shellcheck"
+  chmod +x "$pinned_dir/shellcheck"
+  if [[ "$1" == shadow ]]; then
+    printf '#!/bin/sh\necho "ShellCheck"\necho "version: 0.10.0"\n' > "$lab/shellcheck"
+    chmod +x "$lab/shellcheck"
+  fi
+  cat > "$lab/mise" <<EOF
+#!/usr/bin/env bash
+if [[ "\$1" == "which" && "\$2" == "-C" && "\$4" == "shellcheck" ]]; then
+  echo "$pinned_dir/shellcheck"
+fi
+exit 0
+EOF
+  chmod +x "$lab/mise"
+  echo "$lab:/usr/bin:/bin"
+}
+
+@test "dev_deps_install followed by dev_deps_check succeeds when Homebrew shellcheck shadows the mise pin" {
+  local p
+  p="$(_sc_shadow_lab shadow)"
+  run _run dev_deps_install "$p"
+  run _run dev_deps_check "$p"
+  [[ "$output" != *"shellcheck — run"* ]]
+  [[ "$output" != *"ERR"*"shellcheck"* ]]
+  [[ "$output" == *"WARN shellcheck 0.10.0"*"shadows"* ]]
+}
+
+@test "check accepts a mise-resolved repo pin when no shellcheck is on PATH" {
+  run _run dev_deps_check "$(_sc_shadow_lab none)"
+  [[ "$output" != *"shellcheck — run"* ]]
 }
 
 @test "check does not report a shellcheck version mismatch when PATH matches the CI pin" {

@@ -136,7 +136,7 @@ function commandArgument(block: Block): string {
   return typeof command === "string" ? command : "";
 }
 
-function skillDirFromPath(path: string): string | undefined {
+export function skillDirFromPath(path: string): string | undefined {
   const parts = path.split("/");
   return parts.at(-1) === "SKILL.md" ? parts.at(-2) : undefined;
 }
@@ -146,27 +146,82 @@ function knownPhase(phase: unknown): Phase {
   return "standard";
 }
 
-function loadsNamedSkill(message: RouteMessage, names: readonly string[]): boolean {
+function successfulToolCallIds(messages: readonly RouteMessage[]): Set<string> {
+  const ids = new Set<string>();
+  for (const message of messages) {
+    if (message.role === "toolResult" && !message.isError && message.toolCallId) {
+      ids.add(message.toolCallId);
+    }
+  }
+  return ids;
+}
+
+function loadsNamedSkill(
+  message: RouteMessage,
+  names: readonly string[],
+  succeeded: ReadonlySet<string>,
+  bashReadSkills?: (command: string) => readonly string[],
+): boolean {
   if (message.role === "user") {
     const name = /^<skill name="([^"]+)"/.exec(messageText(message))?.[1];
     return name !== undefined && names.includes(name);
   }
-  return blocks(message).some(
-    (block) => block.type === "toolCall" && block.name === "read" && names.includes(skillDirFromPath(pathArgument(block)) ?? ""),
-  );
+  return blocks(message).some((block) => {
+    if (block.type !== "toolCall") return false;
+    if (block.name === "read") {
+      return names.includes(skillDirFromPath(pathArgument(block)) ?? "");
+    }
+    if (block.name === "bash" && bashReadSkills && block.id && succeeded.has(block.id)) {
+      return bashReadSkills(commandArgument(block)).some((skill) => names.includes(skill));
+    }
+    return false;
+  });
 }
 
 /**
  * Where a deep skill last loaded, -1 for nowhere: expanded from
- * `/skill:name`, which Pi sends as a user message opening `<skill name="…"`, or
- * read by the model, which is a `read` of its SKILL.md.
+ * `/skill:name`, which Pi sends as a user message opening `<skill name="…"`,
+ * read by the model via `read`, or read via a successful read-only `bash`
+ * command naming its SKILL.md.
  */
-export function lastDeepSkillAt(messages: readonly RouteMessage[]): number {
-  return messages.findLastIndex((message) => loadsNamedSkill(message, DEEP_SKILLS));
+export function lastDeepSkillAt(
+  messages: readonly RouteMessage[],
+  bashReadSkills?: (command: string) => readonly string[],
+): number {
+  const succeeded = bashReadSkills ? successfulToolCallIds(messages) : new Set<string>();
+  return messages.findLastIndex((message) => loadsNamedSkill(message, DEEP_SKILLS, succeeded, bashReadSkills));
 }
 
-export function lastExecutionSkillAt(messages: readonly RouteMessage[]): number {
-  return messages.findLastIndex((message) => loadsNamedSkill(message, EXECUTION_SKILLS));
+export function lastExecutionSkillAt(
+  messages: readonly RouteMessage[],
+  bashReadSkills?: (command: string) => readonly string[],
+): number {
+  const succeeded = bashReadSkills ? successfulToolCallIds(messages) : new Set<string>();
+  return messages.findLastIndex((message) => loadsNamedSkill(message, EXECUTION_SKILLS, succeeded, bashReadSkills));
+}
+
+/**
+ * Where a `write` (new file or full rewrite, not `edit`) last succeeded on a
+ * plan, spec, or session postmortem file, -1 for nowhere. Scored at the
+ * assistant message holding the tool call so a parallel source-file edit in the
+ * same turn (scored at its later toolResult) still wins the tie into building.
+ */
+export function lastPlanWriteAt(
+  messages: readonly RouteMessage[],
+  isPlanFile: (path: string) => boolean,
+): number {
+  const succeeded = successfulToolCallIds(messages);
+  return messages.findLastIndex((message) => {
+    if (message.role !== "assistant") return false;
+    return blocks(message).some(
+      (block) =>
+        block.type === "toolCall" &&
+        block.name === "write" &&
+        block.id !== undefined &&
+        succeeded.has(block.id) &&
+        isPlanFile(pathArgument(block)),
+    );
+  });
 }
 
 /**
@@ -217,6 +272,22 @@ export function lastMutatingBashAt(
   });
 }
 
+/**
+ * The latest non-synthetic user prompt text, or `undefined` when none is
+ * present or when it opens with an expanded `<skill name="...">` command
+ * (whose skill name `loadsNamedSkill` already routes).
+ */
+export function freeformUserPrompt(messages: readonly RouteMessage[]): string | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    if (messages[i].role !== "user") continue;
+    const text = messageText(messages[i]).trim();
+    if (SYNTHETIC_USER_PREFIXES.some((prefix) => text.startsWith(prefix))) continue;
+    if (/^<skill name="[^"]+"/.test(text)) return undefined;
+    return text || undefined;
+  }
+  return undefined;
+}
+
 function lastUserPrompt(messages: readonly RouteMessage[]): string {
   for (let i = messages.length - 1; i >= 0; i--) {
     if (messages[i].role !== "user") continue;
@@ -248,12 +319,16 @@ export function nextPhase(
   messages: readonly RouteMessage[],
   isPlanFile: (path: string) => boolean,
   isMutatingBash: (command: string) => boolean,
+  bashReadSkills?: (command: string) => readonly string[],
 ): Phase {
-  const enter = lastDeepSkillAt(messages);
+  const enter = Math.max(
+    lastDeepSkillAt(messages, bashReadSkills),
+    lastPlanWriteAt(messages, isPlanFile),
+  );
   const exit = Math.max(
     lastEditOutsidePlansAt(messages, isPlanFile),
     lastMutatingBashAt(messages, isMutatingBash),
-    lastExecutionSkillAt(messages),
+    lastExecutionSkillAt(messages, bashReadSkills),
   );
   if (exit !== -1 && exit >= enter) return "building";
   if (enter > exit) return "planning";
@@ -278,13 +353,21 @@ export interface RouteInput {
   isPlanFile: (path: string) => boolean;
   /** Whether a bash command writes outside scratch and plans. Optional for callers that never pass bash. */
   isMutatingBash?: (command: string) => boolean;
+  /** Skill names read via read-only bash commands. Optional for callers that never pass bash. */
+  bashReadSkills?: (command: string) => readonly string[];
 }
 
 /** Where one request goes. */
 export function decide(input: RouteInput): Decision {
   if (input.reason === "direct") return { tier: "light" };
   const current = knownPhase(input.state?.phase);
-  const phase = nextPhase(current, input.messages, input.isPlanFile, input.isMutatingBash ?? (() => false));
+  const phase = nextPhase(
+    current,
+    input.messages,
+    input.isPlanFile,
+    input.isMutatingBash ?? (() => false),
+    input.bashReadSkills,
+  );
   let tier: Tier = PHASE_TIER[phase];
   if (input.reason === "user" && phase !== "planning" && matchesDeepPhrase(input.messages)) {
     tier = "deep";

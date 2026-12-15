@@ -4,7 +4,7 @@ import { basename, dirname, isAbsolute, relative, resolve } from "node:path";
 import { statements } from "../_shared/statements.ts";
 import { tokenize, type Token } from "../_shared/tokenize.ts";
 import { nearestExistingDir, workspaceFor } from "../_shared/workspace.ts";
-import { ROUTER_ID, ROUTER_PROVIDER } from "./route.ts";
+import { ROUTER_ID, ROUTER_PROVIDER, skillDirFromPath } from "./route.ts";
 
 export * from "./route.ts";
 export {
@@ -305,4 +305,116 @@ function statementMutates(statement: string, isPlan: (path: string) => boolean):
  */
 export function mutatingBashTest(isPlan: (path: string) => boolean): (command: string) => boolean {
   return (command) => statements(command).some((statement) => statementMutates(statement, isPlan));
+}
+
+/** Read-only file viewers whose file operands count as loading a skill when naming `<skill>/SKILL.md`. */
+const SKILL_READ_COMMANDS = new Set(["cat", "head", "tail", "sed", "bat", "less", "more", "nl"]);
+
+const READER_VALUE_FLAGS: Readonly<Record<string, ReadonlySet<string>>> = {
+  head: new Set(["-n", "-c"]),
+  tail: new Set(["-n", "-c"]),
+  bat: new Set(["-r", "--line-range", "-l", "--language", "--theme", "--style", "--color", "--pager", "--tabs"]),
+  nl: new Set(["-b", "-d", "-f", "-h", "-i", "-l", "-n", "-s", "-v", "-w"]),
+  less: new Set(["-p", "-P", "-x", "-j", "-z"]),
+  more: new Set(["-p", "-n"]),
+};
+
+function readRedirectTargets(tokens: readonly Token[]): string[] {
+  const targets: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const tok = tokens[i];
+    if (!tok.operator || tok.value !== "<") continue;
+    const next = tokens[i + 1];
+    if (!next || next.operator) continue;
+    targets.push(next.value);
+  }
+  return targets;
+}
+
+function sedReadOperands(words: readonly string[]): string[] | undefined {
+  let i = 1;
+  let hasScriptFlag = false;
+  const operands: string[] = [];
+  while (i < words.length) {
+    const w = words[i];
+    if (w === "--") {
+      operands.push(...words.slice(i + 1));
+      break;
+    }
+    if (w === "--in-place" || w.startsWith("--in-place=") || (w.startsWith("-i") && !w.startsWith("--"))) {
+      return undefined;
+    }
+    if (w === "-e" || w === "-f") {
+      hasScriptFlag = true;
+      i += 2;
+      continue;
+    }
+    if ((w.startsWith("-e") || w.startsWith("-f")) && w.length > 2 && !w.startsWith("--")) {
+      hasScriptFlag = true;
+      i++;
+      continue;
+    }
+    if (w.startsWith("-") && w !== "-") {
+      i++;
+      continue;
+    }
+    operands.push(w);
+    i++;
+  }
+  return hasScriptFlag ? operands : operands.slice(1);
+}
+
+function readerFileOperands(head: string, words: readonly string[]): string[] | undefined {
+  if (head === "sed") return sedReadOperands(words);
+  const valueFlags = READER_VALUE_FLAGS[head];
+  const operands: string[] = [];
+  let i = 1;
+  while (i < words.length) {
+    const w = words[i];
+    if (w === "--") {
+      operands.push(...words.slice(i + 1));
+      break;
+    }
+    if (valueFlags?.has(w)) {
+      i += 2;
+      continue;
+    }
+    if (w.startsWith("-") && w !== "-") {
+      i++;
+      continue;
+    }
+    operands.push(w);
+    i++;
+  }
+  return operands;
+}
+
+function statementSkillReads(statement: string): string[] {
+  const tokens = tokenize(statement);
+  const words = commandWords(tokens);
+  const head = commandName(words[0] ?? "");
+  if (!SKILL_READ_COMMANDS.has(head)) return [];
+  const operands = readerFileOperands(head, words);
+  if (operands === undefined) return [];
+  const candidates = [...operands, ...readRedirectTargets(tokens)];
+  const skills: string[] = [];
+  for (const candidate of candidates) {
+    const skill = skillDirFromPath(candidate);
+    if (skill && !skills.includes(skill)) skills.push(skill);
+  }
+  return skills;
+}
+
+/**
+ * Skill names whose `SKILL.md` is read by a read-only file viewer in COMMAND
+ * (`cat`, `head`, `tail`, `sed` without `-i`, `bat`, `less`, `more`, `nl`).
+ */
+export function bashReadSkills(command: string): string[] {
+  const skills: string[] = [];
+  for (const statement of statements(command)) {
+    for (const skill of statementSkillReads(statement)) {
+      if (!skills.includes(skill)) skills.push(skill);
+    }
+  }
+  return skills;
 }

@@ -10,6 +10,7 @@ import {
   type TierRef,
   type Tiers,
   UnresolvedModelError,
+  bashReadSkills,
   buildHandoffSystemPrompt,
   buildHandoffUserPrompt,
   clearHandoffTarget,
@@ -51,6 +52,7 @@ export interface ModelRouterDeps {
   loadPartialTiers: () => ReturnType<typeof loadPartialTiers>;
   planFileTest: (cwd: string) => (path: string) => boolean;
   mutatingBashTest: (isPlan: (path: string) => boolean) => (command: string) => boolean;
+  bashReadSkills: (command: string) => readonly string[];
   convertToLlm: (messages: readonly unknown[]) => unknown[];
   serializeConversation: (messages: readonly unknown[]) => string;
   newLoader: (tui: unknown, theme: unknown, message: string) => HandoffLoader;
@@ -62,6 +64,7 @@ const DEFAULT_DEPS: ModelRouterDeps = {
   loadPartialTiers,
   planFileTest,
   mutatingBashTest,
+  bashReadSkills,
   convertToLlm: (messages) => [...messages],
   serializeConversation: () => "",
   newLoader: () => ({ signal: new AbortController().signal }),
@@ -313,6 +316,7 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
         hasFailed: request.failed !== undefined,
         isPlanFile: isPlanFileIn(ctx.cwd),
         isMutatingBash: isMutatingBashIn(ctx.cwd),
+        bashReadSkills: deps.bashReadSkills,
       });
       const branch = ctx.sessionManager?.getBranch?.();
       const pinned = sessionVendor(

@@ -17,9 +17,10 @@
  *
  * A deep skill is a planning skill (brainstorming, writing-plans, migrate) or
  * an investigation skill (debugger, incident, systematic-debugging,
- * session-postmortem, postmortem). Writing the plan keeps a session planning,
- * as does writing a session POSTMORTEM.md under the state dir (detect.ts).
- * The first successful edit or write outside those paths, a successful
+ * session-postmortem, postmortem), loaded via `/skill:name`, `read`, or a
+ * read-only `bash` file viewer (detect.ts). Writing a plan, spec, or session
+ * POSTMORTEM.md (via `write`, not `edit`) also enters `planning` and keeps it
+ * there. The first successful edit or write outside those paths, a successful
  * mutating bash outside scratch and those paths, or an execution skill
  * (executing-plans, subagent-driven-development, test-driven-development,
  * finishing-a-development-branch) moves it to building. Loading a deep skill

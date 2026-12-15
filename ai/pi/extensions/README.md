@@ -163,8 +163,14 @@ the exemption removes the guard against a fix pass committing over them.
 
 `workbench/auto` routes each parent request to `models.deep` / `models.standard`
 / `models.light`. Each conversation pins to the vendor of its first completed
-reply (`vendor.ts`): a phase that wants another vendor's tier stays on the first
-same-vendor fallback (`deep → standard → light`, `light → standard → deep`,
+reply (`vendor.ts`): when `models.deep` and `models.standard` span vendors, a
+free-form opening user prompt is classified once on `models.light` (`classify.ts`)
+before turn 1 runs so planning and investigation sessions form their pin on
+`deep`'s vendor from the first reply; classifier failures warn and start on
+`standard`. In-session planning signals cover `/skill:<name>`, `read`, read-only
+`bash` viewers (`detect.ts`), and `write` calls to plans, specs, or session
+postmortems (`route.ts`). A phase that wants another vendor's tier stays on the
+first same-vendor fallback (`deep → standard → light`, `light → standard → deep`,
 `standard → deep → light`) or `previous`, never crossing mid-thread. A
 `session_start` notice fires when the tiers span vendors, and a substitution
 notice fires at most once per `(phase, vendor)` pair. `/model` and `Ctrl+P`
@@ -172,7 +178,9 @@ revert a cross-vendor switch on a non-empty branch and point at `/handoff` or a
 subagent. `/handoff <target> [goal]` (`handoff.ts`) summarises on the current
 physical model and opens a fresh linked session on the target; an empty branch
 switches in place. After settlement, a substitution offers `/handoff <tier>`
-once per `(phase, tier)` pair. Hyphen-bounded nicknames in `latest.ts` resolve
+once per `(phase, tier)` pair, and accepting that offer keeps the replacement
+session on `workbench/auto` seeded to the target phase so later phase flips can
+offer the handoff back. Hyphen-bounded nicknames in `latest.ts` resolve
 `neon` to `gemini-4-neon`. The same extension also owns subagent model names: a `tool_call`
 for `subagent` rewrites slash-free aliases (`opus`, `grok`, `gemini`, Superpowers
 tier words) onto the matching `models.*` target unless the user named that alias

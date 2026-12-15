@@ -179,7 +179,7 @@ _seed_settings() {
     '  light: anthropic/claude-haiku-5-5' \
     '  session: auto' \
     '  backups:' \
-    '    standard: [claude-sonnet-4-6]'
+    '    standard: [anthropic/claude-sonnet-4-6]'
   _sync_run "$HOME_DIR" "$STATE_DIR"
   run jq -c '{model, fallbackModel}' "$SETTINGS_OUT"
   [ "$output" = '{"model":"opusplan","fallbackModel":["claude-sonnet-4-6"]}' ]

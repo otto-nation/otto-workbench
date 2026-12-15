@@ -118,9 +118,13 @@ class FailoverResult:
 
 
 def _status(codes: str) -> str:
-    """*codes* as an HTTP status in a status context, not as any bare number."""
+    """*codes* as an HTTP status in a status context, not as any bare number.
+
+    Written in the syntax Python and JavaScript share (``^`` where Python has its own
+    start-of-string escape), because the Pi router compiles these same sources (`marker_sources`).
+    """
     return (
-        rf"\A\s*(?:{codes})\b"
+        rf"^\s*(?:{codes})\b"
         rf"|\bHTTP(?:/[\d.]+)?\s+(?:{codes})\b"
         rf"|\b(?:API error|status|error|code)\W{{0,4}}(?:{codes})\b"
         rf"|\((?:{codes})\)"
@@ -149,6 +153,21 @@ _PROVIDER_ERROR = re.compile(
     r"|" + _status("404") + r"|not_found_error|model_not_found|model not found|is not available on",
     re.IGNORECASE,
 )
+
+
+def marker_sources() -> dict[str, str]:
+    """The three classifier patterns as source text, for the Pi router to compile.
+
+    Case-insensitive, no other flag. The router classifies a Pi error message
+    with the same patterns in the same order as `classify`
+    (``non_trigger``, then ``quota``, then ``provider_error``), so the two
+    cannot read one message differently; a test holds them to one table.
+    """
+    return {
+        "non_trigger": _NON_TRIGGER.pattern,
+        "quota": _QUOTA.pattern,
+        "provider_error": _PROVIDER_ERROR.pattern,
+    }
 
 
 def classify(error: str | None, refusal_kind: RefusalKind | None = None) -> Reason:

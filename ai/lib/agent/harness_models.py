@@ -47,6 +47,8 @@ Pi:
   Both are keyed ``provider/id`` where the reference names a provider and by the bare
   id where it does not: Pi's sync qualifies a bare id with the
   ``defaultProvider`` the settings end up with, which only the live file knows.
+  Every tier's backups follow the session, so Pi's sync checks them for typos too and
+  the router can fail over to one by provider and id.
   ``models.session: auto`` is the exception: ``workbench/auto`` is prepended
   because Pi uses ``scopedModels[0]`` when the saved default is not in that
   list — a project ``defaultProvider`` that cannot resolve ``auto`` would
@@ -57,9 +59,9 @@ it as ``opusplan`` — the deep tier (its ``opus`` alias) while planning, the
 standard tier (``sonnet``) otherwise. Pi takes it as the ``workbench/auto``
 virtual model the ``model-router`` extension registers, which routes each
 request to a tier and reads the tiers from ``config models``' ``tiers``. It
-needs all three tiers set and each to name its provider: the router looks a
-model up by provider and id, and a bare id would be qualified with
-``workbench``, the virtual model's provider, on its way into ``enabledModels``.
+needs all three tiers set and each to name its provider, and so does every
+backup: the router looks a model up by provider and id, and a bare id would be
+qualified with ``workbench``, the virtual model's provider, on its way into ``enabledModels``.
 
 Not: writing the settings files (``ai/claude/steps.sh``, ``ai/pi/steps.sh``),
 the grammar a reference is written in (``agent.models``), routing a request
@@ -308,8 +310,10 @@ def _session_backups(session_value: str | None, backups: dict[Tier, list[ModelRe
     return backups.get(tier, []) if tier is not None else []
 
 
-def _pi(tiers: dict[Tier, ModelRef], session: ModelRef | None) -> PiModels:
-    refs = [*tiers.values(), *([session] if session is not None else [])]
+def _pi(
+    tiers: dict[Tier, ModelRef], session: ModelRef | None, backups: dict[Tier, list[ModelRef]],
+) -> PiModels:
+    refs = [*tiers.values(), *([session] if session is not None else []), *(r for rs in backups.values() for r in rs)]
     enabled = list(dict.fromkeys(_qualified(ref) for ref in refs))
     levels = {_qualified(ref): ref.level for ref in refs if ref.level}
     if session is None:
@@ -320,9 +324,14 @@ def _pi(tiers: dict[Tier, ModelRef], session: ModelRef | None) -> PiModels:
     )
 
 
-def _auto(tiers: dict[Tier, ModelRef]) -> HarnessModels:
+def _auto(tiers: dict[Tier, ModelRef], backups: dict[Tier, list[ModelRef]]) -> HarnessModels:
     """The routed session: ``opusplan`` on Claude Code, ``workbench/auto`` on Pi."""
     missing = [f"models.{tier.value}" for tier in Tier if tier not in tiers or not tiers[tier].provider]
+    # The router looks a backup up by provider and id, as it does a tier.
+    missing += [
+        f"models.backups.{tier.value}[{i}]"
+        for tier, refs in backups.items() for i, ref in enumerate(refs) if not ref.provider
+    ]
     if missing:
         raise AutoNeedsTiers(missing)
     claude = _claude(tiers, None)
@@ -337,7 +346,7 @@ def _auto(tiers: dict[Tier, ModelRef]) -> HarnessModels:
             "models.session: auto needs Claude models on the deep and standard tiers for "
             f"Claude Code's {CLAUDE_AUTO_MODEL}, so Claude Code keeps its own model"
         )])
-    pi = _pi(tiers, None)
+    pi = _pi(tiers, None, backups)
     return HarnessModels(
         claude=claude,
         pi=replace(pi, default_model=ROUTER_ID, default_provider=ROUTER_PROVIDER,
@@ -368,7 +377,7 @@ def harness_models(models: ModelsConfig) -> HarnessModels:
     }
     backups = {tier: _tier_backups(tier, models) for tier in tiers}
     if models.session == AUTO_SESSION:
-        auto = _auto(tiers)
+        auto = _auto(tiers, backups)
         claude = _with_fallback(auto.claude, _session_backups(models.session, backups))
         return replace(auto, claude=claude, backups=backups)
     if (models.session or "").partition(":")[0] == AUTO_SESSION:
@@ -377,4 +386,4 @@ def harness_models(models: ModelsConfig) -> HarnessModels:
     if session is not None:
         session = with_default_level(session)
     claude = _with_fallback(_claude(tiers, session), _session_backups(models.session, backups))
-    return HarnessModels(claude=claude, pi=_pi(tiers, session), tiers=tiers, backups=backups)
+    return HarnessModels(claude=claude, pi=_pi(tiers, session, backups), tiers=tiers, backups=backups)

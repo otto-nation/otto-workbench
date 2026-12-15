@@ -44,19 +44,19 @@ def test_the_session_tiers_level_does_not_reach_the_fallback_ids():
 
 
 def test_only_the_session_tiers_backups_are_followed():
-    claude = harness_models(_models("deep", standard=["claude-sonnet-4-6"])).claude
+    claude = harness_models(_models("deep", standard=["anthropic/claude-sonnet-4-6"])).claude
     assert claude.fallback == []
 
 
 def test_a_routed_session_follows_the_standard_tier_its_opusplan_builds_on():
-    claude = harness_models(_models("auto", deep=["claude-opus-4-6"], standard=["claude-sonnet-4-6"])).claude
+    claude = harness_models(_models("auto", deep=["anthropic/claude-opus-4-6"], standard=["anthropic/claude-sonnet-4-6"])).claude
     assert (claude.model, claude.fallback) == ("opusplan", ["claude-sonnet-4-6"])
 
 
 def test_a_routed_session_with_no_claude_model_has_nothing_to_fall_back_from():
     models = ModelsConfig(
         deep="xai/grok-4.6", standard=SONNET, light="openai/gpt-6-luna", session="auto",
-        backups=ModelBackupsConfig(standard=["claude-sonnet-4-6"]),
+        backups=ModelBackupsConfig(standard=["anthropic/claude-sonnet-4-6"]),
     )
     claude = harness_models(models).claude
     assert (claude.model, claude.fallback) == (None, [])

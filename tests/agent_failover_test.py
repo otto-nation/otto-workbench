@@ -32,46 +32,10 @@ SECOND = ModelTarget("gemini", "google-vertex", None)
 
 # ── The classifier: every real log shape ─────────────────────────────────────
 
-QUOTA = [
-    '429 [{"error":{"code":429,"message":"Quota exceeded for aiplatform.googleapis.com/online_prediction",'
-    '"status":"RESOURCE_EXHAUSTED"}}]',
-    '{"error":{"message":"{\\"code\\": 429, \\"message\\": \\"TPM quota exhausted\\", '
-    '\\"status\\": \\"RESOURCE_EXHAUSTED\\"}","code":429,"status":"Too Many Requests"}}',
-    'xai API error (429): 429 "Too many requests for team abc and model grok-4.6"',
-    "API error 429 rate_limit",
-    "RESOURCE_EXHAUSTED",
-]
-PROVIDER = [
-    "529 overloaded_error",
-    "Overloaded",
-    "The model is currently at capacity due to high demand. Please try again later.",
-    "Service temporarily unavailable. The model's availability is currently degraded.",
-    'xai API error (503): 503 "Service temporarily unavailable. The model did not respond to this request."',
-    "xai API error (520): 520 <html>cloudflare-5xx-errors/error-520</html>",
-    "Internal error during token generation",
-    "500 Internal Server Error",
-    *(f"HTTP {code}" for code in (502, 504, 524, 525)),
-    "504 Gateway Timeout", "524 A Timeout Occurred", "xai API error (504): 504 Gateway Timeout",
-    "ModelNotServed: grok-9 is not served",
-    "404 not_found_error: model: claude-x",
-    "model_not_found",
-    "404 There's an issue with the selected model (claude-x). It may not exist",
-    "Model foo is not available on provider bar",
-]
-NON_TRIGGER = [
-    "Operation aborted", "This operation was aborted", "Request aborted",
-    "xai API error (403): 403 status code (no body)",
-    "401 Unauthorized", "permission denied", "authentication failed", "invalid_api_key",
-    "Provider is not configured", "no credentials for google-vertex",
-    "400 INVALID_ARGUMENT", "prompt is too long: 250000 tokens > 200000",
-    "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_SOCKET other side closed", "getaddrinfo EAI_AGAIN", "connect ETIMEDOUT",
-    "request timed out", "agent stalled", "error_max_turns", "max_budget exceeded", "no_write_tool",
-    "PiUnresolvable: no pi", "ModelNotConfigured: provider without model",
-    # A 400 or 403 that mentions a model must never read as "not found".
-    "403 forbidden: model gemini not found in your allow-list",
-    "400 invalid_argument: model_not_found in request body",
-    "", "something went wrong",
-]
+# One table for the Python classifier and the Pi router's compiled copy of it
+# (`pi_extensions_model_router_failover.bats` runs the same file through node).
+_CASES = json.loads((Path(__file__).parent / "fixtures" / "failover_classifier_cases.json").read_text())
+QUOTA, PROVIDER, NON_TRIGGER = _CASES["quota"], _CASES["provider_error"], _CASES["non_trigger"]
 
 
 @pytest.mark.parametrize("text", QUOTA)

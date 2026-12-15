@@ -320,6 +320,40 @@ _live() {
   [ "$(_live '.modelThinkingLevels | tojson')" = '{"anthropic/claude-opus-5-5":"high","anthropic/claude-sonnet-5-5":"high"}' ]
 }
 
+@test "each tier's backups are enabled after the tiers, with their levels" {
+  _seed_config 'models:' \
+    '  deep: anthropic/claude-opus-5-5:high' \
+    '  standard: anthropic/claude-sonnet-5-5' \
+    '  light: anthropic/claude-haiku-5-5' \
+    '  session: auto' \
+    '  backups:' \
+    '    standard: [xai/grok-4.6:low]'
+  _stub_gh 'echo "{}"'
+
+  run _run_step
+  [ "$status" -eq 0 ]
+  [ "$(_live '.enabledModels | join(",")')" = "workbench/auto,anthropic/claude-opus-5-5,anthropic/claude-sonnet-5-5,anthropic/claude-haiku-5-5,xai/grok-4.6" ]
+  [ "$(_live '.modelThinkingLevels["xai/grok-4.6"]')" = "low" ]
+}
+
+@test "a routed session with a backup that names no provider warns and leaves the model keys alone" {
+  _write_template_without_model
+  _write_live '{"defaultProvider": "anthropic", "defaultModel": "old"}'
+  _seed_config 'models:' \
+    '  deep: anthropic/claude-opus-5-5' \
+    '  standard: anthropic/claude-sonnet-5-5' \
+    '  light: anthropic/claude-haiku-5-5' \
+    '  session: auto' \
+    '  backups:' \
+    '    standard: [grok-4.6]'
+  _stub_gh 'echo "{}"'
+
+  run _run_step
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"models.backups.standard[0]"* ]]
+  [ "$(_live '.defaultModel')" = "old" ]
+}
+
 @test "a routed session starts Pi on workbench/auto beside the tiers" {
   _write_live '{"defaultProvider": "google-vertex-claude", "defaultModel": "claude-opus-4-8"}'
   _seed_config 'models:' \

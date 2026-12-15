@@ -112,6 +112,7 @@ for _path in (_LIB_DIR, os.path.join(_WORKBENCH_DIR, 'ai', 'lib')):
         sys.path.insert(0, _path)
 
 import agent.context_ceiling  # noqa: E402
+import agent.failover  # noqa: E402
 import agent.harness_models  # noqa: E402
 import agent.models  # noqa: E402
 import agent.phase_report  # noqa: E402
@@ -307,8 +308,11 @@ def _models(_args: argparse.Namespace) -> int:
     `claude.tier_names` is every tier an agent may declare, so sync can tell a
     tier that names no model from one that does not exist. `tiers` is each set
     tier's reference, for the Pi model router, and `backups` each set tier's
-    backup references in order (`models.backups.<tier>`), which Herdr Settings
-    shows; neither sync reads them. `claude.fallbackModel` is the list the sync
+    backup references in order (`models.backups.<tier>`), which the router
+    fails over to and Herdr Settings shows; neither sync reads them.
+    `failover_markers` are the patterns that tell a provider-side error from
+    any other (`agent.failover.marker_sources`), for the router to apply to a
+    Pi error message. `claude.fallbackModel` is the list the sync
     writes as Claude Code's `fallbackModel` — empty when it should be withdrawn.
     """
     cfg = config.workbench_config.load_config(None)
@@ -344,6 +348,7 @@ def _models(_args: argparse.Namespace) -> int:
             tier.value: [{"provider": ref.provider, "id": ref.id, "level": ref.level} for ref in refs]
             for tier, refs in view.backups.items()
         },
+        "failover_markers": agent.failover.marker_sources(),
     }, separators=(",", ":")))
     return 0
 

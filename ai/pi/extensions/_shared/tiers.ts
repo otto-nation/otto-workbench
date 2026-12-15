@@ -31,6 +31,25 @@ export interface PartialTierRef {
 export type Tiers = Record<Tier, TierRef>;
 export type PartialTiers = Partial<Record<Tier, PartialTierRef>>;
 
+/** Each tier's backups in order (`models.backups.<tier>`), those that name a provider. */
+export type Backups = Partial<Record<Tier, TierRef[]>>;
+
+/**
+ * The patterns `agent.failover` tells a provider-side error from any other
+ * with, as source text. Compiled case-insensitively by `model-router/failover.ts`.
+ */
+export interface FailoverMarkerSources {
+  non_trigger: string;
+  quota: string;
+  provider_error: string;
+}
+
+/** What failing over needs from `config models`; both parts absent when it cannot be read. */
+export interface FailoverConfig {
+  backups: Backups;
+  markers: FailoverMarkerSources | undefined;
+}
+
 /** `lib/config_cli.py`, the single reader of config.yml, resolved from this file. */
 const CONFIG_CLI = fileURLToPath(new URL("../../../../lib/config_cli.py", import.meta.url));
 
@@ -62,6 +81,43 @@ export function parsePartialTiers(text: string | null): PartialTiers {
     return out;
   } catch {
     return {};
+  }
+}
+
+/**
+ * The backups and failover markers in `config models` output TEXT.
+ *
+ * Never throws: text that is null, malformed or older than the markers reads as
+ * no failover, so a router on a machine that has not synced yet fails as it did.
+ * A backup naming no provider is dropped, since the router looks a model up by
+ * provider and id (sync refuses one under `models.session: auto`).
+ */
+export function parseFailover(text: string | null): FailoverConfig {
+  const none: FailoverConfig = { backups: {}, markers: undefined };
+  if (!text) return none;
+  try {
+    const raw = JSON.parse(text) as {
+      backups?: Partial<Record<Tier, Partial<TierRef>[]>>;
+      failover_markers?: Partial<FailoverMarkerSources>;
+    };
+    const backups: Backups = {};
+    for (const tier of TIERS) {
+      const entries = Array.isArray(raw.backups?.[tier]) ? raw.backups![tier]! : [];
+      const refs = entries.flatMap((entry) =>
+        typeof entry?.provider === "string" && entry.provider && typeof entry.id === "string" && entry.id
+          ? [{ provider: entry.provider, id: entry.id, level: typeof entry.level === "string" && entry.level ? entry.level : null }]
+          : [],
+      );
+      if (refs.length > 0) backups[tier] = refs;
+    }
+    const m = raw.failover_markers;
+    const markers =
+      m && typeof m.non_trigger === "string" && typeof m.quota === "string" && typeof m.provider_error === "string"
+        ? { non_trigger: m.non_trigger, quota: m.quota, provider_error: m.provider_error }
+        : undefined;
+    return { backups, markers };
+  } catch {
+    return none;
   }
 }
 
@@ -154,4 +210,20 @@ export function loadPartialTiers(): PartialTiers {
     cachedPartial = parsePartialTiers(readTiersText());
   }
   return cachedPartial;
+}
+
+let cachedFailover: FailoverConfig | undefined;
+
+/**
+ * The backups and failover markers, asked of `config models` once per process,
+ * and only when a request has failed: a session that never fails never pays the
+ * Python start. Never throws.
+ *
+ * ceiling: read once, with the same trigger as loadTiers(), and a second Python
+ * start rather than a shared read because loadTiers() caches a parse, not the
+ * text. Upgrade to one cached read if the extra start is ever measured.
+ */
+export function loadFailover(): FailoverConfig {
+  if (cachedFailover === undefined) cachedFailover = parseFailover(readTiersText());
+  return cachedFailover;
 }

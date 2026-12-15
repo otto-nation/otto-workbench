@@ -109,3 +109,11 @@ def test_config_models_prints_an_empty_fallback_when_there_is_none(capsys, roots
     _write(config_root / "config.yml", "models:\n  deep: anthropic/claude-opus-5-5\n  session: deep\n")
     assert config_cli.main(["models"]) == 0
     assert json.loads(capsys.readouterr().out)["claude"]["fallbackModel"] == []
+
+
+def test_a_routed_session_leaves_out_a_backup_naming_the_standard_primary():
+    claude = harness_models(_models(
+        "auto", standard=["google-vertex-claude/claude-sonnet-5-5", "anthropic/claude-sonnet-4-6"],
+    )).claude
+    assert claude.fallback == ["claude-sonnet-4-6"]
+    assert any("claude-sonnet-5-5 repeats" in line for line in claude.skipped)

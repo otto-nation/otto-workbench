@@ -65,7 +65,10 @@ export function tierChain(tier: Tier, tiers: Tiers, backups: Backups): TierRef[]
 
 /** The tier whose chain holds KEY, primaries first, or undefined for a model no tier names. */
 export function tierOfModel(key: string, tiers: Tiers, backups: Backups): Tier | undefined {
-  return TIERS.find((tier) => tierChain(tier, tiers, backups).some((ref) => modelKey(ref) === key));
+  return (
+    TIERS.find((tier) => modelKey(tiers[tier]) === key) ??
+    TIERS.find((tier) => (backups[tier] ?? []).some((ref) => modelKey(ref) === key))
+  );
 }
 
 export interface CandidateQuery {

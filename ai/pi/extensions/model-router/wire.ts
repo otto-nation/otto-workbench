@@ -586,7 +586,25 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
         };
         const match = FALLBACK_ORDER[decisionTier].find((candidate) => vendorOf(tiers[candidate]) === pinned);
         if (!match) {
-          if (request.previous) {
+          const pinnedNext = request.previous && tried.has(modelKey(request.previous.model))
+            ? nextCandidate({
+                tier: decisionTier,
+                tiers,
+                backups: deps.loadFailover().backups,
+                pinned,
+                tried,
+                servable: servableIn(ctx),
+              })
+            : undefined;
+          if (pinnedNext) {
+            recordOffer();
+            ctx.ui?.notify?.(
+              `workbench/auto: ${[...tried].join(", ")} failed with a provider error; continuing on ${modelKey(pinnedNext.ref)}.`,
+              "warning",
+            );
+            chosenTier = pinnedNext.tier;
+            chosenRef = pinnedNext.ref;
+          } else if (request.previous) {
             recordOffer();
             if (request.reason !== "direct") {
               notifySubstitution(
@@ -604,25 +622,27 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
               thinkingLevel: request.previous.thinkingLevel ?? request.thinkingLevel,
               state: request.reason === "direct" ? undefined : decisionState,
             };
+          } else {
+            throw new Error(
+              `workbench/auto: this conversation is on ${pinned}, and no models.* tier is — ` +
+                `run /handoff ${decisionTier} to continue on another vendor.`,
+            );
           }
-          throw new Error(
-            `workbench/auto: this conversation is on ${pinned}, and no models.* tier is — ` +
-              `run /handoff ${decisionTier} to continue on another vendor.`,
-          );
-        }
-        chosenTier = match;
-        chosenRef = tiers[match];
-        recordOffer();
-        if (request.reason !== "direct") {
-          notifySubstitution(
-            ctx,
-            effectivePhase,
-            decisionTier,
-            desiredRef,
-            desiredVendor,
-            `models.${chosenTier} (${chosenRef.provider}/${chosenRef.id})`,
-            pinned,
-          );
+        } else {
+          chosenTier = match;
+          chosenRef = tiers[match];
+          recordOffer();
+          if (request.reason !== "direct") {
+            notifySubstitution(
+              ctx,
+              effectivePhase,
+              decisionTier,
+              desiredRef,
+              desiredVendor,
+              `models.${chosenTier} (${chosenRef.provider}/${chosenRef.id})`,
+              pinned,
+            );
+          }
         }
       } else if (request.reason !== "direct") {
         pendingOffer = undefined;

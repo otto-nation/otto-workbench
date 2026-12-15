@@ -282,10 +282,13 @@ def _with_fallback(claude: ClaudeModels, backups: list[ModelRef]) -> ClaudeModel
         return claude
     skipped = list(claude.skipped)
     fallback: list[str] = []
+    session_models = {claude.model}
+    if claude.model == CLAUDE_AUTO_MODEL and Tier.STANDARD in claude.tiers:
+        session_models.add(claude.tiers[Tier.STANDARD].model)
     for ref in backups:
         if not _claude_servable(ref):
             skipped.append(f"models.backups: {replace(ref, level=None).spec()} is not a Claude model, so fallbackModel leaves it out")
-        elif ref.id == claude.model or ref.id in fallback:
+        elif ref.id in session_models or ref.id in fallback:
             skipped.append(f"models.backups: {ref.id} repeats the session model or an earlier entry, so fallbackModel leaves it out")
         elif len(fallback) == CLAUDE_FALLBACK_MAX:
             skipped.append(

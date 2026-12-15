@@ -147,10 +147,13 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
     pinnedVendor: string;
   }
   let pendingOffer: PendingOffer | undefined;
+  let pendingOfferHandoff: { tier: Tier; phase: Phase } | undefined;
+  let seededPhase: Phase | undefined;
   const declinedOffers = new Set<string>();
 
   pi.on("session_start", async (event, ctx) => {
     const stashed = consumeHandoffTarget(event.reason, event.previousSessionFile);
+    seededPhase = stashed?.initialPhase;
     if (stashed) {
       const model = ctx.modelRegistry?.find(stashed.provider, stashed.id);
       if (model) {
@@ -225,6 +228,7 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
           ctx.ui.notify("Handoff skipped: a turn started.", "info");
           return;
         }
+        pendingOfferHandoff = { tier: offer.tier, phase: offer.phase };
         pi.sendUserMessage(`/handoff ${offer.tier}`, { expandPromptTemplates: true });
       })
       .catch(() => {
@@ -239,6 +243,7 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
   // a dispatched alias onto the matching tier unless the user named it.
   let lastUserPrompt = "";
   pi.on("before_agent_start", (event) => {
+    pendingOfferHandoff = undefined;
     lastUserPrompt = event.messageType === "user" ? (event.prompt ?? "") : "";
     const extra = subagentTierGuidelines(deps.loadPartialTiers());
     if (extra.length === 0) return;
@@ -383,9 +388,15 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
     // The same vocabulary as a tier's `:level` (core.phases.Thinking).
     thinkingLevels: ["off", "minimal", "low", "medium", "high", "xhigh", "max"],
     async route(request, ctx): Promise<ModelRoute<RouterState>> {
+      let phaseSeed: Phase | undefined;
+      if (seededPhase !== undefined && request.state === undefined && request.reason !== "direct") {
+        phaseSeed = seededPhase;
+        seededPhase = undefined;
+      }
+      const effectiveInputState = request.state ?? (phaseSeed ? { phase: phaseSeed } : undefined);
       const decision = decide({
         reason: request.reason,
-        state: request.state,
+        state: effectiveInputState,
         messages: request.messages as readonly RouteMessage[],
         hasPrevious: request.previous !== undefined,
         hasFailed: request.failed !== undefined,
@@ -411,18 +422,19 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
         return {
           model: kept.model,
           thinkingLevel: kept.thinkingLevel ?? request.thinkingLevel,
-          state: decision.state,
+          state: decision.state ?? (phaseSeed ? { phase: phaseSeed } : undefined),
         };
       }
 
       const tiers = deps.loadTiers();
       let decisionTier: Tier = decision.tier;
-      let decisionState: RouterState | undefined = decision.state;
+      let decisionState: RouterState | undefined =
+        decision.state ?? (phaseSeed ? { phase: phaseSeed } : undefined);
 
       const promptToClassify = shouldClassifyTurn0({
         reason: request.reason,
         pinned,
-        hasState: request.state !== undefined,
+        hasState: effectiveInputState !== undefined,
         decidedTier: decisionTier,
         deepVendor: vendorOf(tiers.deep),
         standardVendor: vendorOf(tiers.standard),
@@ -534,8 +546,25 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
       }
       const parsed = parseHandoffArgs(args);
       if (!parsed) {
+        pendingOfferHandoff = undefined;
         ctx.ui.notify("Usage: /handoff <tier|model> [goal]", "error");
         return;
+      }
+      const offerHandoff = pendingOfferHandoff;
+      pendingOfferHandoff = undefined;
+      const targetLower = parsed.target.toLowerCase();
+      let autoHandoffPhase: Phase | undefined;
+      if (
+        offerHandoff &&
+        targetLower === offerHandoff.tier &&
+        !parsed.goal &&
+        isAutoModel(ctx.model)
+      ) {
+        if (offerHandoff.tier === "deep") {
+          autoHandoffPhase = "planning";
+        } else if (offerHandoff.tier === "standard") {
+          autoHandoffPhase = offerHandoff.phase === "building" ? "building" : "standard";
+        }
       }
       await ctx.waitForIdle();
       const tiers = deps.loadPartialTiers();
@@ -621,20 +650,31 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
         prompt = outcome.text;
       }
       const currentFile = ctx.sessionManager.getSessionFile();
-      stashHandoffTarget({
-        previousSessionFile: currentFile,
-        provider: targetModel.provider,
-        id: targetModel.id,
-        thinkingLevel: resolved.thinkingLevel,
-      });
+      const autoModel = autoHandoffPhase ? ctx.modelRegistry.find(ROUTER_PROVIDER, ROUTER_ID) : undefined;
+      if (autoModel && autoHandoffPhase) {
+        stashHandoffTarget({
+          previousSessionFile: currentFile,
+          provider: autoModel.provider,
+          id: autoModel.id,
+          initialPhase: autoHandoffPhase,
+        });
+      } else {
+        stashHandoffTarget({
+          previousSessionFile: currentFile,
+          provider: targetModel.provider,
+          id: targetModel.id,
+          thinkingLevel: resolved.thinkingLevel,
+        });
+      }
+      const readyLabel =
+        autoModel && autoHandoffPhase
+          ? `${ROUTER_PROVIDER}/${ROUTER_ID} (${autoHandoffPhase} → ${targetModel.provider}/${targetModel.id})`
+          : `${targetModel.provider}/${targetModel.id}`;
       const created = await ctx.newSession({
         parentSession: currentFile,
         withSession: async (rctx) => {
           if (prompt) rctx.ui.setEditorText(prompt);
-          rctx.ui.notify(
-            `Handoff ready on ${targetModel.provider}/${targetModel.id}. Review and press Enter.`,
-            "info",
-          );
+          rctx.ui.notify(`Handoff ready on ${readyLabel}. Review and press Enter.`, "info");
         },
       });
       if (created.cancelled) clearHandoffTarget();

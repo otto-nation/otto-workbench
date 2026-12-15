@@ -1,6 +1,6 @@
 import { TIERS, type PartialTiers, type Tier } from "../_shared/tiers.ts";
 import { resolveNamedModel, type ModelRef } from "./latest.ts";
-import { ROUTER_ID, ROUTER_PROVIDER } from "./route.ts";
+import { ROUTER_ID, ROUTER_PROVIDER, type Phase } from "./route.ts";
 
 /**
  * Pure helpers for `/handoff <target> [goal]`: argument parsing, target
@@ -16,6 +16,7 @@ export interface HandoffStash {
   provider: string;
   id: string;
   thinkingLevel?: string | null;
+  initialPhase?: Phase;
 }
 
 export interface ResolvedHandoffTarget {

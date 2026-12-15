@@ -412,3 +412,124 @@ _route_turn0() {
   [ "$status" -eq 0 ]
   [[ "$output" == *'"error":"provider down"'* ]]
 }
+
+@test "offer-triggered /handoff deep keeps workbench/auto with seeded planning phase and offers standard on later build edit" {
+  run node --input-type=module -e '
+    const { wire } = await import(process.argv[1]);
+    const tiers = JSON.parse(process.argv[2]);
+    const available = [
+      { provider: "workbench", id: "auto" },
+      { provider: "google-vertex", id: "gemini-4-neon" },
+      { provider: "google-vertex-claude", id: "claude-sonnet-5-5" },
+      { provider: "google-vertex-claude", id: "claude-haiku-5-5" },
+    ];
+    const makeSession = () => {
+      let def;
+      const handlers = {};
+      const commands = {};
+      const setModels = [];
+      const notices = [];
+      const confirms = [];
+      const sent = [];
+      const completeCalls = [];
+      const pi = {
+        registerVirtualModel(d) { def = d; },
+        registerCommand(name, c) { commands[name] = c; },
+        on(ev, fn) { handlers[ev] = fn; },
+        async setModel(m) { setModels.push(`${m.provider}/${m.id}`); return true; },
+        setThinkingLevel() {},
+        sendUserMessage(msg, opts) { sent.push({ msg, opts }); },
+      };
+      wire(pi, {
+        loadTiers: () => tiers,
+        loadPartialTiers: () => tiers,
+        planFileTest: () => () => false,
+        mutatingBashTest: () => () => false,
+        serializeConversation: () => "CONV",
+        convertToLlm: (m) => m,
+      });
+      return { get def() { return def; }, handlers, commands, setModels, notices, confirms, sent, completeCalls };
+    };
+
+    const s1 = makeSession();
+    const s2 = makeSession();
+    const s1Branch = [
+      { type: "message", message: { role: "assistant", provider: "google-vertex-claude", model: "claude-sonnet-5-5", stopReason: "stop", content: [{ type: "text", text: "ok" }] } },
+      { type: "message", message: { role: "user", content: "dig deeper into this" } },
+    ];
+    const makeCtx = (sess, branch, file, onNewSession) => ({
+      cwd: "/tmp",
+      mode: "tui",
+      model: { provider: "workbench", id: "auto" },
+      isIdle: () => true,
+      hasPendingMessages: () => false,
+      waitForIdle: async () => {},
+      ui: {
+        setStatus() {},
+        notify(msg, level) { sess.notices.push({ msg, level }); },
+        async confirm(title, body) { sess.confirms.push({ title, body }); return true; },
+        setEditorText() {},
+        async custom(factory) {
+          return await new Promise((resolve) => factory({}, {}, {}, resolve));
+        },
+      },
+      sessionManager: { getEntries: () => branch, getBranch: () => branch, getSessionFile: () => file },
+      modelRegistry: {
+        getAvailable: () => available,
+        find(provider, id) { return { provider, id, contextWindow: 1000000 }; },
+        async complete(model) {
+          sess.completeCalls.push(`${model.provider}/${model.id}`);
+          return { stopReason: "stop", content: [{ type: "text", text: "SUMMARY" }] };
+        },
+      },
+      newSession: onNewSession,
+    });
+
+    const ctx1 = makeCtx(s1, s1Branch, "/sessions/s1.jsonl", async (opts) => {
+      const ctx2 = makeCtx(s2, [], "/sessions/s2.jsonl", async () => ({ cancelled: true }));
+      await s2.handlers.session_start({ type: "session_start", reason: "new", previousSessionFile: opts.parentSession }, ctx2);
+      await opts.withSession(ctx2);
+      return { cancelled: false };
+    });
+
+    // Trigger deep offer from building via "dig deeper" (offer.phase=building, offer.tier=deep)
+    await s1.def.route({ reason: "user", state: { phase: "building" }, thinkingLevel: "medium", messages: s1Branch.map((e) => e.message) }, ctx1);
+    await s1.handlers.agent_settled({ type: "agent_settled", aborted: false }, ctx1);
+    await new Promise((r) => setImmediate(r));
+    // Dispatch the /handoff deep command that agent_settled queued
+    await s1.commands.handoff.handler("deep", ctx1);
+
+    // Fresh session s2: turn 0 must route directly to gemini-4-neon with state planning and zero classifier calls
+    const ctx2 = makeCtx(s2, [], "/sessions/s2.jsonl", async () => ({ cancelled: true }));
+    const r0 = await s2.def.route({ reason: "user", thinkingLevel: "medium", messages: [{ role: "user", content: "SUMMARY" }] }, ctx2);
+
+    // Later non-plan edit in s2 flips to building and offers /handoff standard
+    const editMsg = { role: "assistant", provider: "google-vertex", model: "gemini-4-neon", stopReason: "toolUse", content: [{ type: "toolCall", id: "e1", name: "edit", arguments: { path: "src/a.ts" } }] };
+    const editOk = { role: "toolResult", toolCallId: "e1", isError: false, content: [] };
+    const ctx2Build = makeCtx(s2, [{ type: "message", message: editMsg }, { type: "message", message: editOk }], "/sessions/s2.jsonl", async () => ({ cancelled: true }));
+    const r1 = await s2.def.route({ reason: "continuation", state: r0.state, thinkingLevel: "medium", messages: [editMsg, editOk] }, ctx2Build);
+    await s2.handlers.agent_settled({ type: "agent_settled", aborted: false }, ctx2Build);
+    await new Promise((r) => setImmediate(r));
+
+    console.log(JSON.stringify({
+      s2SetModels: s2.setModels,
+      s2Turn0Model: `${r0.model.provider}/${r0.model.id}`,
+      s2Turn0State: r0.state,
+      s2CompleteCalls: s2.completeCalls,
+      s2BuildState: r1.state,
+      s2BuildConfirms: s2.confirms.map((c) => c.title),
+      s2BuildSent: s2.sent.map((x) => x.msg),
+    }));
+  ' -- "$ROUTER/wire.ts" "$INCIDENT_TIERS_JSON"
+  [ "$status" -eq 0 ]
+  node --input-type=module -e '
+    const out = JSON.parse(process.argv[1]);
+    if (out.s2SetModels[0] !== "workbench/auto") process.exit(11);
+    if (out.s2Turn0Model !== "google-vertex/gemini-4-neon") process.exit(12);
+    if (out.s2Turn0State?.phase !== "planning") process.exit(13);
+    if (out.s2CompleteCalls.length !== 0) process.exit(14);
+    if (out.s2BuildState?.phase !== "building") process.exit(15);
+    if (out.s2BuildConfirms[0] !== "Hand off to standard?") process.exit(16);
+    if (out.s2BuildSent[0] !== "/handoff standard") process.exit(17);
+  ' "$output"
+}

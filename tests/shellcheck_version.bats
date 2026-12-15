@@ -76,6 +76,16 @@ _pinned() {
   }
 }
 
+@test "mise.toml declares the version the CI action pins" {
+  # The repo's mise.toml is what the pre-push hook and dev-deps resolve a pinned
+  # shellcheck from, and the action is the one owner of the version (it also holds
+  # the download's digest). Two spellings of one fact: they must not drift.
+  local declared
+  declared="$(sed -n 's/^shellcheck = "\(.*\)"$/v\1/p' "$REPO_ROOT/mise.toml")"
+  [[ -n "$declared" ]]
+  [[ "$declared" == "$(_pinned)" ]]
+}
+
 @test "the download is checksum-verified against a pinned digest" {
   # Every other binary this repo pulls into CI is verified — install-worktrunk
   # checks a published .sha256, and the release workflow checksums its own

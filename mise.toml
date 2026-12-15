@@ -1,0 +1,6 @@
+# Tool versions the repo's own gates need. shellcheck mirrors the CI pin in
+# .github/actions/install-shellcheck/action.yml, which owns it; the version is
+# installed by bin/local/dev-deps and found by the pre-push hook through
+# `mise which -C`. tests/shellcheck_version.bats fails when the two disagree.
+[tools]
+shellcheck = "0.11.0"

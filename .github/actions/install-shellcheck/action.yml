@@ -18,9 +18,9 @@ runs:
     - name: Install ShellCheck
       shell: bash
       env:
-        # Keep in step with what packages/Brewfile installs locally. There is no
-        # machine-readable link between the two, so the check that they agree
-        # is tests/shellcheck_version.bats.
+        # This is the one owner of the version. The repo's mise.toml spells it
+        # again for local installs (bin/local/dev-deps, the pre-push hook), and
+        # tests/shellcheck_version.bats fails when the two disagree.
         SHELLCHECK_VERSION: v0.11.0
         # sha256 of shellcheck-v0.11.0.linux.x86_64.tar.xz. ShellCheck
         # publishes no .sha256 beside its assets, so unlike install-worktrunk

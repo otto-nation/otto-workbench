@@ -74,29 +74,32 @@ _shellcheck_pin() {
   pinned_shellcheck_version "$WORKBENCH_DIR"
 }
 
-# _install_pinned_shellcheck — installs shellcheck through install_package,
-# at the CI pin on the mise path. A runnable shellcheck at any other version —
-# newer ones included, so this can downgrade; the CI pin is the reference — is
-# moved to the pin as well, since the helper skips anything that already runs.
-# Only where mise exists to do the moving: a distro shellcheck on a machine with
-# neither installer is left as it is, as the installer would leave it.
-# Homebrew does not pin, as tests/shellcheck_version.bats already accepts.
+# _install_pinned_shellcheck — gets shellcheck to the CI pin. Where mise exists,
+# the repo's mise.toml declares the pin and `mise install` fetches it, so a
+# Homebrew machine whose formula has moved past the pin is brought back to it
+# without touching the global mise config; the pre-push hook finds that binary
+# with `mise which -C` (resolve_pinned_shellcheck). Homebrew cannot pin, so it
+# only supplies a shellcheck where none runs. Without mise the helper installs
+# the pin itself, which bootstraps mise.
 _install_pinned_shellcheck() {
-  local pin have
+  local pin
   pin="$(_shellcheck_pin)"
-  if [[ -n "$pin" ]] && ! command -v brew >/dev/null 2>&1 \
-    && command -v mise >/dev/null 2>&1 && _cmd_runnable shellcheck; then
-    have="$(installed_shellcheck_version)"
-    [[ "$have" == "$pin" ]] && { success "shellcheck $pin already installed"; return 0; }
-    info "Moving shellcheck $have to the CI pin $pin via mise..."
-    mise use -g "shellcheck@$pin" || { warn "mise could not install shellcheck $pin — run: mise use -g shellcheck@$pin"; return 1; }
+  if [[ -z "$pin" ]]; then
+    install_package shellcheck
+    return
+  fi
+  if ! command -v mise >/dev/null 2>&1; then
+    install_package shellcheck --version "$pin"
+    return
+  fi
+  if _cmd_runnable shellcheck && [[ "$(installed_shellcheck_version)" == "$pin" ]]; then
+    success "shellcheck $pin already installed"
     return 0
   fi
-  if [[ -n "$pin" ]]; then
-    install_package shellcheck --version "$pin"
-  else
-    install_package shellcheck
-  fi
+  _cmd_runnable shellcheck || install_package shellcheck || true
+  info "Installing shellcheck $pin through mise.toml..."
+  mise -C "$WORKBENCH_DIR" install shellcheck \
+    || { warn "mise could not install shellcheck $pin — run: mise -C $WORKBENCH_DIR install shellcheck"; return 1; }
 }
 
 # _shellcheck_pin_mismatch — prints a diagnostic and returns 0 when shellcheck
@@ -113,7 +116,7 @@ _shellcheck_pin_mismatch() {
       "${have:-unknown}" "$pin" "$pinned_dir"
     return 0
   fi
-  if ! command -v brew >/dev/null 2>&1 && command -v mise >/dev/null 2>&1; then
+  if command -v mise >/dev/null 2>&1; then
     printf 'shellcheck %s on PATH, CI pins %s — run: bin/local/dev-deps' \
       "${have:-unknown}" "$pin"
     return 0

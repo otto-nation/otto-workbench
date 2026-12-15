@@ -90,11 +90,33 @@ _sc_lab() {
 }
 
 
-@test "a shellcheck at another version is moved to the CI pin on the mise path" {
+@test "a shellcheck at another version is moved to the CI pin through the repo's mise.toml" {
   [ -n "$(_sc_pin)" ]
   run _run _install_pinned_shellcheck "$(_sc_lab 0.0.1)"
   [ "$status" -eq 0 ]
-  [ "$(cat "$MISE_LOG")" = "use -g shellcheck@$(_sc_pin)" ]
+  # Installs from the repo's declaration; the global mise config is never written.
+  [ "$(cat "$MISE_LOG")" = "-C $REPO_ROOT install shellcheck" ]
+}
+
+@test "a Homebrew machine with mise is moved to the pin through mise too" {
+  local lab
+  lab="$(_sc_lab 0.0.1)"
+  printf '#!/bin/sh\nexit 0\n' > "$TMPDIR/sc-lab-0.0.1-yes/brew"
+  chmod +x "$TMPDIR/sc-lab-0.0.1-yes/brew"
+  run _run _install_pinned_shellcheck "$lab"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$MISE_LOG")" = "-C $REPO_ROOT install shellcheck" ]
+  [[ "$output" != *"HELPER"* ]]
+}
+
+@test "with mise but no shellcheck at all, the helper supplies one and mise then pins it" {
+  local dir="$TMPDIR/sc-lab-none"
+  mkdir -p "$dir"
+  ln -sf "$STUBS/mise" "$dir/mise"
+  run _run _install_pinned_shellcheck "$dir:/usr/bin:/bin"
+  [ "$status" -eq 0 ]
+  [[ "$output" == *"HELPER shellcheck"* ]]
+  [ "$(cat "$MISE_LOG")" = "-C $REPO_ROOT install shellcheck" ]
 }
 
 @test "a distro shellcheck with no mise is left to the helper rather than run through mise" {
@@ -216,11 +238,23 @@ _sc_lab() {
   [[ "$output" == *"shellcheck 0.10.0 on PATH, CI pins $(_sc_pin) — run: bin/local/dev-deps"* ]]
 }
 
-@test "check reports a non-looping shellcheck mismatch hint when brew or no mise is active" {
+@test "check reports a non-looping shellcheck mismatch hint when mise is absent" {
   run _run dev_deps_check "$(_sc_lab 0.10.0 no)"
   [ "$status" -eq 1 ]
   [[ "$output" == *"shellcheck 0.10.0 on PATH, CI pins $(_sc_pin) — install shellcheck $(_sc_pin)"* ]]
   [[ "$output" != *"shellcheck 0.10.0"*"run: bin/local/dev-deps"* ]]
+}
+
+@test "check points a Homebrew machine with mise at dev-deps, which can move it to the pin" {
+  local lab="$TMPDIR/sc-brew-mise"
+  mkdir -p "$lab"
+  printf '#!/bin/sh\necho "ShellCheck"\necho "version: 0.12.0"\n' > "$lab/shellcheck"
+  printf '#!/bin/sh\nexit 1\n' > "$lab/mise"
+  printf '#!/bin/sh\nexit 0\n' > "$lab/brew"
+  chmod +x "$lab/shellcheck" "$lab/mise" "$lab/brew"
+  run _run dev_deps_check "$lab:/usr/bin:/bin"
+  [ "$status" -eq 1 ]
+  [[ "$output" == *"shellcheck 0.12.0 on PATH, CI pins $(_sc_pin) — run: bin/local/dev-deps"* ]]
 }
 
 @test "check notes when a mismatched shellcheck on PATH shadows a mise-installed pin" {

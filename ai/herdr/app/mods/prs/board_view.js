@@ -7,7 +7,7 @@ import {
   exec, spaces, panes, focused, shared, setShared, watchFolder, theme, run, props, layout,
 } from "herdr";
 import { locate } from "./_lib/location.js";
-import { fullscreenState, isPanelCopy, panelShown, shouldExitOnKey } from "./_lib/fullscreen.js";
+import { fullscreenState, isPanelCopy, panelShown } from "./_lib/fullscreen.js";
 import { enterFullscreen, exitFullscreen } from "./_lib/fullscreen_run.js";
 import { cardId, friendlyError, spaceTargets } from "./_lib/scope.js";
 import { LOAD_DELAY_MS, loadState, errorsStatus } from "./_lib/load_state.js";
@@ -268,15 +268,6 @@ export default class PrsBoard extends View {
   }
 
   render(cx) {
-    if (this.escCatcher) {
-      return div().id("prs-fs-esc").w(1).h(1)
-        .track_focus(this.escHandle)
-        .on_key_down((e, cx) => {
-          if (!shouldExitOnKey(fullscreenState(layout()), e.key)) return;
-          cx.stop_propagation();
-          exitFullscreen();
-        });
-    }
     if (tabOf() !== "mine" && this.selecting) this.endSelecting();
     this.workflows.show();
     const t = theme();

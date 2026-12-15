@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # Tests for herdr-app PRs panel full-screen helpers.
 bats_require_minimum_version 1.5.0
-# select-on: ai/herdr/app/mods/_lib/*.js
+# select-on: ai/herdr/app/mods/_lib/*.js ai/herdr/app/mods/prs/*.js
 
 setup() {
   load 'test_helper'
@@ -71,45 +71,7 @@ _js() {
   grep -qF 'leaveDue(fullscreenState(root), this.space, space)' "$REPO_ROOT/ai/herdr/app/mods/_lib/panel_button.js"
 }
 
-@test "isEscCatcher is only the overlay copy with role fs-esc" {
-  _js '[m.isEscCatcher({role:m.FS_ESC_ROLE}), m.isEscCatcher({placement:"panel"}), m.isEscCatcher({}), m.isEscCatcher(undefined)]'
-  [ "$status" -eq 0 ]
-  [ "$output" = '[true,false,false,false]' ]
-}
-
-@test "shouldExitOnKey is only Escape while full screen is on" {
-  _js '[m.shouldExitOnKey("on","escape"), m.shouldExitOnKey("off","escape"), m.shouldExitOnKey("stranded","escape"), m.shouldExitOnKey("on","enter"), m.shouldExitOnKey("on","Escape")]'
-  [ "$status" -eq 0 ]
-  [ "$output" = '[true,false,false,false,false]' ]
-}
-
-@test "escOverlaySpec is a content-sized frameless window of prs with role fs-esc" {
-  # herdr reads overlay width/height <= 1 as a share of the window (1 = 100%).
-  # Omitting both sizes the window to its 1x1 catcher view instead of covering the board.
-  _js '(() => { const s = m.escOverlaySpec(); return [s, "width" in s, "height" in s]; })()'
-  [ "$status" -eq 0 ]
-  [ "$output" = '[{"mod":"prs","props":{"role":"fs-esc"},"kind":"window","frame":"none","at":{"x":0,"y":0}},false,false]' ]
-}
-
-@test "enterFullscreen opens the Esc overlay and exitFullscreen closes it" {
-  grep -qF 'openOverlay(escOverlaySpec())' "$REPO_ROOT/ai/herdr/app/mods/_lib/fullscreen_run.js"
-  grep -qF 'closeOverlay(id)' "$REPO_ROOT/ai/herdr/app/mods/_lib/fullscreen_run.js"
-  grep -qF 'isEscCatcher(props())' "$REPO_ROOT/ai/herdr/app/mods/prs/main.js"
-  grep -qF 'shouldExitOnKey(fullscreenState(layout()), e.key)' "$REPO_ROOT/ai/herdr/app/mods/prs/board_view.js"
-}
-
-@test "closeEscOverlay clears the overlay key only when an id is present" {
-  run grep -A6 'function closeEscOverlay' "$REPO_ROOT/ai/herdr/app/mods/_lib/fullscreen_run.js"
-  [ "$status" -eq 0 ]
-  echo "$output" | grep -qF 'if (id) {'
-  echo "$output" | grep -qF 'setShared(FS_ESC_OVERLAY_KEY, null)'
-  run ! grep -qE 'if \(id\) closeOverlay' <<<"$output"
-}
-
-@test "the Esc catcher reclaims GPUI focus while it is open" {
-  run grep -A20 'isEscCatcher(props())' "$REPO_ROOT/ai/herdr/app/mods/prs/main.js"
-  [ "$status" -eq 0 ]
-  echo "$output" | grep -qF 'timer.every(100'
-  echo "$output" | grep -qF 'this.escHandle.is_focused()'
-  echo "$output" | grep -qF 'this.escHandle.focus()'
+@test "full screen opens no overlay and nothing in the PRs mod reclaims keyboard focus" {
+  run grep -rnE 'openOverlay|focus_handle|escHandle' "$REPO_ROOT/ai/herdr/app/mods/prs" "$REPO_ROOT/ai/herdr/app/mods/_lib/fullscreen_run.js"
+  [ "$status" -eq 1 ]
 }

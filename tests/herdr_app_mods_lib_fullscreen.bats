@@ -1,7 +1,7 @@
 #!/usr/bin/env bats
 # Tests for herdr-app PRs panel full-screen helpers.
 bats_require_minimum_version 1.5.0
-# select-on: ai/herdr/app/mods/_lib/*.js
+# select-on: ai/herdr/app/mods/_lib/*.js ai/herdr/app/mods/prs/*.js
 
 setup() {
   load 'test_helper'

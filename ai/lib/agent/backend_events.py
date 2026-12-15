@@ -281,7 +281,13 @@ def claude_run_error(records: Iterable[dict]) -> str:
             status = record.get("api_error_status")
             text = record.get("result")
             return " ".join(str(part) for part in (status, text) if part)
-    retries = [r for r in records if r.get("type") == "system" and r.get("subtype") == "api_retry"]
+    # A retry followed by a (non-error) result was recovered from: only retries
+    # after the last result can explain the run's ending.
+    last_result = max((i for i, r in enumerate(records) if r.get("type") == "result"), default=-1)
+    retries = [
+        r for r in records[last_result + 1:]
+        if r.get("type") == "system" and r.get("subtype") == "api_retry"
+    ]
     if not retries:
         return ""
     last = retries[-1]

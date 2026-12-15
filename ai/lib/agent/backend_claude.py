@@ -539,12 +539,14 @@ def invoke_fix(inv: AgentInvocation) -> InvocationOutcome:
     ) as proc:
         tee, tail = _tee_stderr(proc)
         _send_stdin(proc, inv.prompt)
-        records = _stream_fix_output(proc, inv.session_log)
-        # Same reap as invoke_agent: stdout is already drained. The fix CLI
-        # ends when the turn does; nothing this wait could time out on is a
-        # hang.
-        proc.wait(timeout=core.timeouts.UNBOUNDED)
-        tee.join(timeout=core.timeouts.UNBOUNDED)
+        try:
+            records = _stream_fix_output(proc, inv.session_log)
+            # Same reap as invoke_agent: stdout is already drained. The fix CLI
+            # ends when the turn does; nothing this wait could time out on is a
+            # hang.
+            proc.wait(timeout=core.timeouts.UNBOUNDED)
+        finally:
+            tee.join(timeout=core.timeouts.UNBOUNDED)
     if proc.returncode == 0:
         return InvocationOutcome(0)
     stderr = "".join(tail)

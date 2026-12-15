@@ -183,12 +183,14 @@ def _dispatch_agent(inv: AgentInvocation, throttle: QuotaThrottle | None) -> Fai
     if inv.backups:
         return agent.backend.invoke_agent_result(inv, throttle=throttle)
     rc = agent.backend.invoke_agent(inv)
-    return FailoverResult(rc, final_is_quota=rc != 0 and agent.session.is_quota_error(inv.session_log))
+    return FailoverResult(
+        rc, served_model=inv.model, served_provider=inv.provider,
+        final_is_quota=rc != 0 and agent.session.is_quota_error(inv.session_log))
 
 
-def _invoke_once(inv: AgentInvocation) -> int:
+def _invoke_once(inv: AgentInvocation, throttle: QuotaThrottle | None) -> int:
     prior_log = agent.retry.preserve_log(inv.session_log)
-    rc = _dispatch_agent(inv, None).exit_code
+    rc = _dispatch_agent(inv, throttle).exit_code
     agent.retry.restore_preserved(inv.session_log, prior_log)
     return rc
 
@@ -219,8 +221,8 @@ def run_agent(
     if rc != 0 and result.final_is_quota:
         # A phase on the backend's default model has no id to name, and hits
         # quota like any other. The last attempt's, which is the one that failed.
-        model = result.served_model or inv.model or "the provider default"
-        provider = result.served_provider or inv.provider
+        model = result.served_model or "the provider default"
+        provider = result.served_provider
         if throttle:
             wait = throttle.report_exhausted(model, provider)
             time.sleep(wait)
@@ -228,7 +230,7 @@ def run_agent(
             where = f" ({provider})" if provider else ""
             core.log.warn(f"{QUOTA_EXHAUSTED_PHRASE} {model}{where} — retrying once after 30s backoff")
             time.sleep(30)
-        rc = _invoke_once(inv)
+        rc = _invoke_once(inv, throttle)
     return rc
 
 

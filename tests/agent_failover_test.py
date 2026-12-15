@@ -51,10 +51,11 @@ PROVIDER = [
     "Internal error during token generation",
     "500 Internal Server Error",
     *(f"HTTP {code}" for code in (502, 504, 524, 525)),
+    "504 Gateway Timeout", "524 A Timeout Occurred", "xai API error (504): 504 Gateway Timeout",
     "ModelNotServed: grok-9 is not served",
     "404 not_found_error: model: claude-x",
     "model_not_found",
-    "There's an issue with the selected model (claude-x). 404 It may not exist",
+    "404 There's an issue with the selected model (claude-x). It may not exist",
     "Model foo is not available on provider bar",
 ]
 NON_TRIGGER = [
@@ -334,23 +335,6 @@ def test_the_last_candidates_quota_is_left_for_the_one_backoff_after_the_chain(c
 # ── run_agent: the single backoff after a chain ──────────────────────────────
 
 
-def _run(chain, monkeypatch, answers_by_call, **inv_kw):
-    """Run `run_agent` over a backend answering from *answers_by_call*, one dict per chain."""
-    sleeps = []
-    monkeypatch.setattr(agent.invoke.time, "sleep", sleeps.append)
-    module = chain({})
-    queue = list(answers_by_call)
-
-    def current(inv):
-        module.answers = queue[0]
-        outcome = FakeModule.invoke_agent(module, inv)
-        if inv.model == "opus" and not inv.backups or inv.model in {"grok", "gemini"} or outcome.exit_code == 0:
-            pass
-        return outcome
-    module.invoke_agent = current
-    return module, sleeps, queue
-
-
 def test_a_chain_that_ends_on_quota_backs_off_once_and_runs_the_chain_again(chain, monkeypatch):
     sleeps = []
     monkeypatch.setattr(agent.invoke.time, "sleep", sleeps.append)
@@ -362,14 +346,42 @@ def test_a_chain_that_ends_on_quota_backs_off_once_and_runs_the_chain_again(chai
         outcome = original(inv)
         if inv.model == "grok":
             runs["n"] += 1
-            if runs["n"] == 2:
-                module.answers["opus"] = InvocationOutcome(0)
+            if runs["n"] == 1:
+                module.answers["grok"] = InvocationOutcome(0)
         return outcome
     module.invoke_agent = invoke
     rc = agent.invoke.run_agent(_inv(chain, backups=(BACKUP,)), throttle=Throttle())
     assert sleeps == [7.0]
-    assert module.calls == ["opus", "grok", "opus", "grok"][:len(module.calls)]
-    assert rc == 1 or rc == 0
+    assert module.calls == ["opus", "grok", "opus", "grok"]
+    assert rc == 0
+
+
+def test_post_chain_retry_passes_throttle_to_replayed_candidates(chain, monkeypatch):
+    monkeypatch.setattr(agent.invoke.time, "sleep", lambda s: None)
+    chain({"opus": InvocationOutcome(1, "429"), "grok": InvocationOutcome(1, "429")})
+    throttle = Throttle()
+    agent.invoke.run_agent(_inv(chain, backups=(BACKUP,)), throttle=throttle)
+    assert throttle.events[-3:] == [
+        ("wait", "anthropic"), ("exhausted", "opus", "anthropic"), ("wait", "xai")]
+
+
+def test_a_bare_backup_quota_error_is_not_attributed_to_the_primary_provider(chain, monkeypatch):
+    monkeypatch.setattr(agent.invoke.time, "sleep", lambda s: None)
+    chain({"opus": InvocationOutcome(1, "529"), "gemini": InvocationOutcome(1, "429")})
+    throttle = Throttle()
+    agent.invoke.run_agent(_inv(chain, backups=(ModelTarget("gemini", None, None),)), throttle=throttle)
+    assert ("exhausted", "gemini", None) in throttle.events
+    assert ("exhausted", "gemini", "anthropic") not in throttle.events
+
+
+@pytest.mark.parametrize("text", ["foo.py:500", "bar.py:404", "used 429 tokens", "line 403 of foo.py"])
+def test_bare_numbers_in_free_form_errors_do_not_match_status_codes(text):
+    assert classify(text) is Reason.NON_TRIGGER
+
+
+def test_a_leading_quota_status_is_not_overridden_by_a_later_line_number():
+    assert classify("429 Quota exceeded\nfoo.py:403") is Reason.QUOTA
+    assert classify("API rate limit exceeded: 429") is Reason.QUOTA
 
 
 def test_a_chain_that_ends_on_a_non_quota_failure_does_not_replay_an_earlier_429(chain, monkeypatch):

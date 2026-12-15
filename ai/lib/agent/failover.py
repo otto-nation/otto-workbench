@@ -117,24 +117,36 @@ class FailoverResult:
     final_is_quota: bool = False
 
 
+def _status(codes: str) -> str:
+    """*codes* as an HTTP status in a status context, not as any bare number."""
+    return (
+        rf"\A\s*(?:{codes})\b"
+        rf"|\bHTTP(?:/[\d.]+)?\s+(?:{codes})\b"
+        rf"|\b(?:API error|status|error|code)\W{{0,4}}(?:{codes})\b"
+        rf"|\((?:{codes})\)"
+        rf"|\"code\"\s*:\s*(?:{codes})\b"
+        rf"|\b(?:{codes}) status code\b"
+    )
+
+
 # Checked in this order: a message that is both (a 403 naming a model that was
-# "not found" in a fallback list) is the non-trigger.
+# "not found" in a fallback list) is the non-trigger. Transport and timeout
+# texts are non-triggers by default, after the provider's own status codes.
 _NON_TRIGGER = re.compile(
-    r"\baborted\b|\b40[013]\b|permission denied|authentication|invalid_api_key"
+    r"\baborted\b|" + _status("40[013]") + r"|permission denied|authentication|invalid_api_key"
     r"|provider is not configured|no credentials|invalid_argument|prompt is too long"
-    r"|UND_ERR_\w+|EAI_AGAIN|ETIMEDOUT|\btime[sd]? ?out\b|\bstall(ed|s)?\b"
     r"|max_turns|max_budget|no_write_tool|PiUnresolvable|ModelNotConfigured",
     re.IGNORECASE,
 )
 _QUOTA = re.compile(
-    r"\b429\b|quota exceeded|quota exhausted|resource_exhausted|too many requests",
+    _status("429") + r"|rate[_ ]limit|quota exceeded|quota exhausted|resource_exhausted|too many requests",
     re.IGNORECASE,
 )
 _PROVIDER_ERROR = re.compile(
-    r"\b(?:500|502|503|504|520|524|525|529)\b|overloaded(?:_error)?"
+    _status("500|502|503|504|520|524|525|529") + r"|overloaded(?:_error)?"
     r"|at capacity|availability is currently degraded|service temporarily unavailable"
     r"|internal error during token generation|ModelNotServed"
-    r"|\b404\b|not_found_error|model_not_found|model not found|is not available on",
+    r"|" + _status("404") + r"|not_found_error|model_not_found|model not found|is not available on",
     re.IGNORECASE,
 )
 

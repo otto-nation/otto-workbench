@@ -534,16 +534,20 @@ def _run_attempts(
     diagnoses still shows what each attempt did.
     """
     carried: list[str] = []
+    started: list[ModelTarget] = []
 
     def attempt(target: ModelTarget) -> InvocationOutcome:
         attempt_inv = replace(
             inv, model=target.model or None, provider=target.provider, thinking=target.thinking,
             backups=(),
         )
+        # The log is read only when a later attempt is about to overwrite it,
+        # so a chain that ends on its first attempt never reads it.
+        if started:
+            carried.append(agent.retry.preserve_log(inv.session_log))
+        started.append(target)
         outcome = _as_invocation_outcome(call(attempt_inv))
         _record_invocation(attempt_inv, entry_point=entry_point, exit_code=outcome.exit_code)
-        if inv.backups:
-            carried.append(agent.retry.preserve_log(inv.session_log))
         return outcome
 
     primary = ModelTarget(inv.model or "", inv.provider, inv.thinking)
@@ -557,8 +561,8 @@ def _run_attempts(
         # cannot be built, so the chain ends here with nothing recorded.
         core.log.error(f"{_ENTRY_POINT_NAMES[entry_point]}: {err}")
         return FailoverResult(1)
-    if len(carried) > 1 and inv.session_log:
-        agent.retry.restore_preserved(inv.session_log, "".join(carried[:-1]))
+    if carried and inv.session_log:
+        agent.retry.restore_preserved(inv.session_log, "".join(carried))
     return run.result()
 
 

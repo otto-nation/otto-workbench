@@ -149,3 +149,7 @@ def test_a_fix_pass_with_a_log_appends_the_stderr_it_captured(fake_proc, tmp_pat
     log = Path(inv.session_log).read_text()
     assert "--- stderr (exit 1) ---" in log and "unrecognized_model" in log
     assert outcome.error.startswith("404 ")
+
+
+def test_a_recovered_retry_before_a_non_error_result_is_not_the_account():
+    assert claude_run_error([RETRY_429, OK]) == ""

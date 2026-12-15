@@ -225,6 +225,12 @@ def test_harness_models_lists_each_set_tiers_backups_with_default_levels():
     assert view.backups == {Tier.DEEP: [ModelRef("grok-4.6", "xai", "high"), ModelRef("unknown", "x")]}
 
 
+def test_harness_models_degrades_malformed_backups_to_empty_without_failing():
+    view = harness_models(_models(deep="p/primary", backups={"deep": ["deep"]}))
+    assert view.backups[Tier.DEEP] == []
+    assert view.tiers and view.claude is not None and view.pi is not None
+
+
 def test_a_backup_naming_a_claude_alias_is_refused_on_write():
     assert "Claude alias 'sonnet'" in alias_tier_refusal("models.backups.deep", "[xai/grok-4.6, sonnet]")
     assert alias_tier_refusal("models.backups.deep", "[xai/grok-4.6, claude-sonnet-5-5]") is None

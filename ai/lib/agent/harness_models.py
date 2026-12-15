@@ -65,7 +65,7 @@ from dataclasses import dataclass, field, replace
 import agent.backend_claude
 import config.workbench_config
 import config.workbench_config_write
-from agent.models import ModelRef, parse_ref, resolve, tier_chain, with_default_level
+from agent.models import BadBackups, ModelRef, parse_ref, resolve, tier_chain, with_default_level
 from core.errors import OperatorError
 from config.workbench_config import ModelsConfig
 from core.phases import Tier
@@ -294,6 +294,13 @@ def _auto(tiers: dict[Tier, ModelRef]) -> HarnessModels:
     )
 
 
+def _tier_backups(tier: Tier, models: ModelsConfig) -> list[ModelRef]:
+    try:
+        return [with_default_level(ref) for ref in tier_chain(tier, models)[1:]]
+    except BadBackups:
+        return []
+
+
 def harness_models(models: ModelsConfig) -> HarnessModels:
     """Each harness's model settings, from *models*.
 
@@ -307,7 +314,7 @@ def harness_models(models: ModelsConfig) -> HarnessModels:
         for tier in Tier
         if (ref := resolve(getattr(models, tier.value), models, where=f"models.{tier.value}"))
     }
-    backups = {tier: [with_default_level(ref) for ref in tier_chain(tier, models)[1:]] for tier in tiers}
+    backups = {tier: _tier_backups(tier, models) for tier in tiers}
     if models.session == AUTO_SESSION:
         return replace(_auto(tiers), backups=backups)
     if (models.session or "").partition(":")[0] == AUTO_SESSION:

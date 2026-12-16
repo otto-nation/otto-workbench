@@ -320,6 +320,10 @@ _claude_mirror_env() {
 #   Claude Code itself also writes here. The cost: a level this sync wrote is
 #   not withdrawn when the config stops naming one — sync cannot tell its own
 #   write from an /effort choice, and losing the operator's is the worse error.
+# - `fallbackModel` is owned outright, as the env block is: Claude Code has no
+#   command that writes it, so a value is the config's (the session tier's
+#   backups, `models.backups.<tier>`) or it is withdrawn, and a hand edit does
+#   not survive a sync.
 #
 # A config that cannot be read leaves the document unchanged and warns: a sync
 # that withdrew every alias over a typo would be worse than one a line late.
@@ -347,6 +351,8 @@ _claude_apply_models() {
     | if (.settings.env | length) == 0 then del(.settings.env) else . end
     | if $c.model == null then . else .settings.model = $c.model end
     | if $c.effortLevel == null then . else .settings.effortLevel = $c.effortLevel end
+    | if ($c.fallbackModel | length) == 0 then del(.settings.fallbackModel)
+      else .settings.fallbackModel = $c.fallbackModel end
   ' <<< "$__cam_result")
 }
 

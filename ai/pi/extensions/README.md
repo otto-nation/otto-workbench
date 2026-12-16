@@ -190,6 +190,29 @@ turn (`opus`, `opus-5.5`, an id) resolves to the newest matching `provider/id`
 Pi serves, or exactly the named version, and blocks the call with a reason when
 none does (`model-router/latest.ts`). `provider/id` values pass through. The rewrite lives in `model-router/subagent.ts`; the `config models`
 reader is `_shared/tiers.ts`, which session-brief uses for the light tier too.
+**Backups.** `models.backups.<tier>` (`config models` prints `backups` and the
+`failover_markers` it classifies errors with) is where a failed request goes
+next. The patterns are the Python pipeline's own (`agent/failover.py`
+`marker_sources`), compiled in `failover.ts`, so the router and the pipeline
+read a message the same way; `tests/fixtures/failover_classifier_cases.json` is
+the one table both are held to. A provider-side failure — quota, overload, a
+5xx, a model not served — records the failed model in a per-prompt `tried` set,
+and `route()` then answers with the first untried model of that tier's chain
+(`failover.ts` `nextCandidate`), then the other tiers' in the fallback order
+above, on the conversation's own vendor only. Pi retries some errors itself,
+and `route()` sees those as `reason: "retry"`; it does not retry Vertex's
+`Quota exceeded`, a 404 or xAI's bare "currently at capacity", so
+`agent_before_settle` drops such a reply from the context (`context_edit`) and
+continues, and the next `route()` skips the model in `tried`. `tried` is
+cleared on a new prompt, a session start and a completed turn, never in
+`route()`, so a turn makes at most one failover per model. A `subagent` result
+is the other extension's to produce and cannot be re-run from here: `tool_result`
+appends a note naming the next backup as `provider/id`
+(`subagent-failover.ts`), which the parent model is left to follow; subagents are
+separate processes, so that backup may be on another vendor. Backups are read
+from `config models` only after a request has failed, once per process
+(`loadFailover`).
+
 `wire.ts` holds the handlers with SDK types only so the model-router bats suites
 load it under plain `node`; `index.ts` supplies Pi's runtime imports.
 

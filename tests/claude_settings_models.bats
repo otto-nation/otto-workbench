@@ -127,3 +127,60 @@ _seed_settings() {
   _sync_run "$HOME_DIR" "$STATE_DIR"
   diff "$BATS_TEST_TMPDIR/first.json" "$SETTINGS_OUT"
 }
+
+@test "the session tier's backups become fallbackModel, as ids" {
+  _seed_config 'models:' \
+    '  deep: anthropic/claude-opus-5-5' \
+    '  session: deep' \
+    '  backups:' \
+    '    deep: [anthropic/claude-opus-4-6, claude-sonnet-5-5:low]'
+  _sync_run "$HOME_DIR" "$STATE_DIR"
+  run jq -c '.fallbackModel' "$SETTINGS_OUT"
+  [ "$status" -eq 0 ]
+  [ "$output" = '["claude-opus-4-6","claude-sonnet-5-5"]' ]
+}
+
+@test "a changed backup list rewrites fallbackModel, and an emptied one withdraws it" {
+  _seed_config 'models:' '  deep: anthropic/claude-opus-5-5' '  session: deep' \
+    '  backups:' '    deep: [claude-opus-4-6]'
+  _sync_run "$HOME_DIR" "$STATE_DIR"
+  _seed_config 'models:' '  deep: anthropic/claude-opus-5-5' '  session: deep' \
+    '  backups:' '    deep: [claude-sonnet-5-5]'
+  _sync_run "$HOME_DIR" "$STATE_DIR"
+  run jq -c '.fallbackModel' "$SETTINGS_OUT"
+  [ "$output" = '["claude-sonnet-5-5"]' ]
+  _seed_config 'models:' '  deep: anthropic/claude-opus-5-5' '  session: deep'
+  _sync_run "$HOME_DIR" "$STATE_DIR"
+  run jq -c 'has("fallbackModel")' "$SETTINGS_OUT"
+  [ "$output" = 'false' ]
+}
+
+@test "a hand-written fallbackModel does not survive a sync that names none" {
+  _seed_settings '{"fallbackModel":["claude-haiku-5-5"]}'
+  _seed_config 'models:' '  deep: anthropic/claude-opus-5-5' '  session: deep'
+  _sync_run "$HOME_DIR" "$STATE_DIR"
+  run jq -c 'has("fallbackModel")' "$SETTINGS_OUT"
+  [ "$output" = 'false' ]
+}
+
+@test "a backup that is not a Claude model is left out of fallbackModel, with a warning" {
+  _seed_config 'models:' '  deep: anthropic/claude-opus-5-5' '  session: deep' \
+    '  backups:' '    deep: [xai/grok-4.6, claude-opus-4-6]'
+  run _sync_run "$HOME_DIR" "$STATE_DIR"
+  [[ "$output" == *"xai/grok-4.6 is not a Claude model, so fallbackModel leaves it out"* ]]
+  run jq -c '.fallbackModel' "$SETTINGS_OUT"
+  [ "$output" = '["claude-opus-4-6"]' ]
+}
+
+@test "a routed session follows the standard tier's backups" {
+  _seed_config 'models:' \
+    '  deep: anthropic/claude-opus-5-5' \
+    '  standard: anthropic/claude-sonnet-5-5' \
+    '  light: anthropic/claude-haiku-5-5' \
+    '  session: auto' \
+    '  backups:' \
+    '    standard: [anthropic/claude-sonnet-4-6]'
+  _sync_run "$HOME_DIR" "$STATE_DIR"
+  run jq -c '{model, fallbackModel}' "$SETTINGS_OUT"
+  [ "$output" = '{"model":"opusplan","fallbackModel":["claude-sonnet-4-6"]}' ]
+}

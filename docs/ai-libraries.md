@@ -92,6 +92,17 @@ Claude Code:
   at ``off`` installs ``effort: low`` and still thinks: agent frontmatter has
   no counterpart to the ``MAX_THINKING_TOKENS=0`` a pipeline phase at ``off``
   is spawned with.
+- ``fallbackModel`` takes the backups of the tier ``models.session`` names
+  (``models.session: standard`` → ``models.backups.standard``), and of the
+  standard tier under ``auto``, whose ``opusplan`` builds on it. A concrete
+  session model or none has no backups to follow. Claude Code switches to a
+  fallback for the current turn only, on overload and unavailable-model errors
+  — not on a rate limit or quota, which is what the pipeline's own failover
+  adds. It takes model ids, at most `CLAUDE_FALLBACK_MAX` of them, and refuses
+  one equal to the session model, so a backup that is not a Claude model, repeats
+  the session model or another entry, or falls past the cap is dropped and
+  reported. The sync owns the key outright, as it does the env block: Claude
+  Code has no command that writes it, so a hand edit is overwritten.
 - A tier naming a provider the Claude CLI cannot be pointed at, or a bare id
   that is not a Claude model, has no Claude model, and is reported rather than
   written: the CLI runs Claude models only.
@@ -107,6 +118,8 @@ Pi:
   Both are keyed ``provider/id`` where the reference names a provider and by the bare
   id where it does not: Pi's sync qualifies a bare id with the
   ``defaultProvider`` the settings end up with, which only the live file knows.
+  Every tier's backups follow the session, so Pi's sync checks them for typos too and
+  the router can fail over to one by provider and id.
   ``models.session: auto`` is the exception: ``workbench/auto`` is prepended
   because Pi uses ``scopedModels[0]`` when the saved default is not in that
   list — a project ``defaultProvider`` that cannot resolve ``auto`` would
@@ -117,9 +130,9 @@ it as ``opusplan`` — the deep tier (its ``opus`` alias) while planning, the
 standard tier (``sonnet``) otherwise. Pi takes it as the ``workbench/auto``
 virtual model the ``model-router`` extension registers, which routes each
 request to a tier and reads the tiers from ``config models``' ``tiers``. It
-needs all three tiers set and each to name its provider: the router looks a
-model up by provider and id, and a bare id would be qualified with
-``workbench``, the virtual model's provider, on its way into ``enabledModels``.
+needs all three tiers set and each to name its provider, and so does every
+backup: the router looks a model up by provider and id, and a bare id would be
+qualified with ``workbench``, the virtual model's provider, on its way into ``enabledModels``.
 
 Not: writing the settings files (``ai/claude/steps.sh``, ``ai/pi/steps.sh``),
 the grammar a reference is written in (``agent.models``), routing a request

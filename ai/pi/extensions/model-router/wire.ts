@@ -40,6 +40,17 @@ import {
   subagentTierGuidelines,
   vendorOf,
 } from "./detect.ts";
+import {
+  FALLBACK_ORDER,
+  compileMarkers,
+  isProviderFailure,
+  modelKey,
+  nextCandidate,
+  tierOfModel,
+  type FailoverMarkers,
+} from "./failover.ts";
+import { SubagentFailover, callModels, type SubagentResultDetails } from "./subagent-failover.ts";
+import { loadFailover, type FailoverConfig } from "../_shared/tiers.ts";
 import { injectThoughtSignatures } from "./thought.ts";
 
 /**
@@ -56,6 +67,8 @@ export interface HandoffLoader {
 export interface ModelRouterDeps {
   loadTiers: () => Tiers;
   loadPartialTiers: () => ReturnType<typeof loadPartialTiers>;
+  /** Backups and failover markers; read only once a request has failed. */
+  loadFailover: () => FailoverConfig;
   planFileTest: (cwd: string) => (path: string) => boolean;
   mutatingBashTest: (isPlan: (path: string) => boolean) => (command: string) => boolean;
   bashReadSkills: (command: string) => readonly string[];
@@ -69,6 +82,7 @@ export interface ModelRouterDeps {
 const DEFAULT_DEPS: ModelRouterDeps = {
   loadTiers,
   loadPartialTiers,
+  loadFailover,
   planFileTest,
   mutatingBashTest,
   bashReadSkills,
@@ -77,12 +91,6 @@ const DEFAULT_DEPS: ModelRouterDeps = {
   newLoader: () => ({ signal: new AbortController().signal }),
   uuid: () => "handoff",
   classifyTimeoutMs: CLASSIFY_TIMEOUT_MS,
-};
-
-const FALLBACK_ORDER: Record<Tier, readonly Tier[]> = {
-  deep: ["deep", "standard", "light"],
-  light: ["light", "standard", "deep"],
-  standard: ["standard", "deep", "light"],
 };
 
 const TIER_NAMES: readonly Tier[] = ["deep", "standard", "light"];
@@ -150,8 +158,37 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
   let pendingOfferHandoff: { tier: Tier; phase: Phase } | undefined;
   let seededPhase: Phase | undefined;
   const declinedOffers = new Set<string>();
+  // The models that failed with a provider error since the last prompt, as
+  // `provider/id`. route() skips them, so every model is tried at most once a
+  // turn and a failover cannot loop. Cleared on a new prompt, a session start
+  // and a completed turn — never in route(), which a continuation after a
+  // failover re-enters on the same turn.
+  const tried = new Set<string>();
+  const subagentFailover = new SubagentFailover();
+  let compiledFor: FailoverConfig["markers"];
+  let compiled: FailoverMarkers | undefined;
+  const providerFailed = (message: string | undefined): boolean => {
+    if (!message) return false;
+    const { markers } = deps.loadFailover();
+    if (markers !== compiledFor) {
+      compiledFor = markers;
+      compiled = compileMarkers(markers);
+    }
+    return isProviderFailure(message, compiled);
+  };
+  const servableIn = (ctx: ExtensionContext) => (ref: TierRef): boolean => {
+    const registry = ctx.modelRegistry as {
+      getAvailable?: () => readonly { provider: string; id: string }[];
+      find: (provider: string, id: string) => unknown;
+    };
+    if (typeof registry.getAvailable === "function") {
+      return registry.getAvailable().some((model) => model.provider === ref.provider && model.id === ref.id);
+    }
+    return Boolean(registry.find(ref.provider, ref.id));
+  };
 
   pi.on("session_start", async (event, ctx) => {
+    tried.clear();
     const stashed = consumeHandoffTarget(event.reason, event.previousSessionFile);
     seededPhase = stashed?.initialPhase;
     if (stashed) {
@@ -206,7 +243,10 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
   pi.on("agent_end", (_event, ctx) => applySpend(ctx));
   // turn_end, not message_end: Pi emits message_end before it appends the
   // assistant entry, so getEntries() would still be one message behind.
-  pi.on("turn_end", (_event, ctx) => applySpend(ctx));
+  pi.on("turn_end", (event, ctx) => {
+    if ((event as { outcome?: string }).outcome === "completed") tried.clear();
+    applySpend(ctx);
+  });
   pi.on("agent_settled", (_event, ctx) => {
     if (!pendingOffer) return;
     if (ctx.mode !== "tui" || ctx.hasPendingMessages()) return;
@@ -244,6 +284,8 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
   let lastUserPrompt = "";
   pi.on("before_agent_start", (event) => {
     pendingOfferHandoff = undefined;
+    tried.clear();
+    if (event.messageType === "user") subagentFailover.reset();
     lastUserPrompt = event.messageType === "user" ? (event.prompt ?? "") : "";
     const extra = subagentTierGuidelines(deps.loadPartialTiers());
     if (extra.length === 0) return;
@@ -260,17 +302,84 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
   });
   pi.on("tool_call", (event, ctx) => {
     if (event.toolName !== "subagent") return;
+    const input = event.input as SubagentCallInput;
+    const asked = callModels(input);
+    const partial = deps.loadPartialTiers();
     try {
-      rewriteSubagentInput(
-        event.input as SubagentCallInput,
-        lastUserPrompt,
-        deps.loadPartialTiers(),
-        ctx.modelRegistry.getAvailable(),
-      );
+      rewriteSubagentInput(input, lastUserPrompt, partial, ctx.modelRegistry.getAvailable());
     } catch (error) {
       if (error instanceof UnresolvedModelError) return { block: true, reason: error.message };
       throw error;
     }
+    subagentFailover.record(event.toolCallId, asked, input, partial);
+  });
+  // A subagent that failed on a provider error is told, in its result, which
+  // backup to run again on. The tool is another extension's and cannot be
+  // re-run from here, so the parent model follows the note.
+  pi.on("tool_result", (event, ctx) => {
+    if (event.toolName !== "subagent" || !subagentFailover.has(event.toolCallId)) return;
+    const { backups, markers } = deps.loadFailover();
+    const text = event.content
+      .flatMap((block) => (block.type === "text" ? [block.text] : []))
+      .join("\n");
+    const note = subagentFailover.directive(
+      event.toolCallId,
+      event.details as SubagentResultDetails | undefined,
+      event.isError,
+      text,
+      compileMarkers(markers),
+      deps.loadPartialTiers(),
+      backups,
+      servableIn(ctx),
+    );
+    if (!note) return;
+    ctx.ui?.notify?.(`workbench/auto: a subagent failed on a provider error; ${note.split("\n")[0]}`, "warning");
+    return { content: [...event.content, { type: "text" as const, text: note }] };
+  });
+
+  // A failure Pi will not retry (Vertex's "Quota exceeded", a 404, xAI's bare
+  // "currently at capacity") ends the run with an error response. When another
+  // model in the failed one's chain can answer, drop that response from the
+  // context and continue: route() then picks the next model, which it can
+  // because the failed one is in `tried`.
+  pi.on("agent_before_settle", (event, ctx) => {
+    if (event.outcome !== "error" || !isAutoModel(ctx.model)) return;
+    const entries = event.context?.contextEntries ?? [];
+    const last = entries.findLast((entry) => (entry.messages?.length ?? 0) > 0);
+    const source = last?.sourceEntry as
+      | { id?: string; type?: string; message?: { role?: string; stopReason?: string; errorMessage?: string; provider?: string; model?: string } }
+      | undefined;
+    const message = source?.message;
+    if (!source?.id || source.type !== "message" || message?.role !== "assistant" || message.stopReason !== "error") return;
+    if (!message.provider || !message.model || !providerFailed(message.errorMessage)) return;
+    const failed = modelKey({ provider: message.provider, id: message.model });
+    tried.add(failed);
+    let next;
+    try {
+      const tiers = deps.loadTiers();
+      const { backups } = deps.loadFailover();
+      const tier = tierOfModel(failed, tiers, backups);
+      if (!tier) return;
+      next = nextCandidate({
+        tier,
+        tiers,
+        backups,
+        pinned: sessionVendor(ctx.sessionManager?.getBranch?.() ?? []),
+        tried,
+        servable: servableIn(ctx),
+      });
+    } catch {
+      return;
+    }
+    if (!next) {
+      ctx.ui?.notify?.(`workbench/auto: ${failed} failed with a provider error and no backup is left.`, "warning");
+      return;
+    }
+    ctx.ui?.notify?.(`workbench/auto: ${failed} failed with a provider error; continuing on ${modelKey(next.ref)}.`, "warning");
+    return {
+      entries: [...event.entries, { type: "context_edit" as const, targetId: source.id, replacement: null }],
+      continue: true,
+    };
   });
 
   // One predicate per working directory: resolving the workspace spawns git and
@@ -394,6 +503,10 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
         seededPhase = undefined;
       }
       const effectiveInputState = request.state ?? (phaseSeed ? { phase: phaseSeed } : undefined);
+      if (request.reason === "retry" && request.failed) {
+        const failedMessage = (request.failed.message as { errorMessage?: string } | undefined)?.errorMessage;
+        if (providerFailed(failedMessage)) tried.add(modelKey(request.failed.model));
+      }
       const decision = decide({
         reason: request.reason,
         state: effectiveInputState,
@@ -419,6 +532,9 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
       if (decision.keep === "failed" && kept && pinned !== undefined && vendorOf(kept.model) !== pinned) {
         kept = undefined;
       }
+      // A model that failed this turn is not kept; if nothing else can answer, it is.
+      const triedKept = kept && tried.has(modelKey(kept.model)) ? kept : undefined;
+      if (triedKept) kept = undefined;
       if (kept) {
         return {
           model: kept.model,
@@ -470,7 +586,25 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
         };
         const match = FALLBACK_ORDER[decisionTier].find((candidate) => vendorOf(tiers[candidate]) === pinned);
         if (!match) {
-          if (request.previous) {
+          const pinnedNext = request.previous && tried.has(modelKey(request.previous.model))
+            ? nextCandidate({
+                tier: decisionTier,
+                tiers,
+                backups: deps.loadFailover().backups,
+                pinned,
+                tried,
+                servable: servableIn(ctx),
+              })
+            : undefined;
+          if (pinnedNext) {
+            recordOffer();
+            ctx.ui?.notify?.(
+              `workbench/auto: ${[...tried].join(", ")} failed with a provider error; continuing on ${modelKey(pinnedNext.ref)}.`,
+              "warning",
+            );
+            chosenTier = pinnedNext.tier;
+            chosenRef = pinnedNext.ref;
+          } else if (request.previous) {
             recordOffer();
             if (request.reason !== "direct") {
               notifySubstitution(
@@ -488,30 +622,56 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
               thinkingLevel: request.previous.thinkingLevel ?? request.thinkingLevel,
               state: request.reason === "direct" ? undefined : decisionState,
             };
+          } else {
+            throw new Error(
+              `workbench/auto: this conversation is on ${pinned}, and no models.* tier is — ` +
+                `run /handoff ${decisionTier} to continue on another vendor.`,
+            );
           }
-          throw new Error(
-            `workbench/auto: this conversation is on ${pinned}, and no models.* tier is — ` +
-              `run /handoff ${decisionTier} to continue on another vendor.`,
-          );
-        }
-        chosenTier = match;
-        chosenRef = tiers[match];
-        recordOffer();
-        if (request.reason !== "direct") {
-          notifySubstitution(
-            ctx,
-            effectivePhase,
-            decisionTier,
-            desiredRef,
-            desiredVendor,
-            `models.${chosenTier} (${chosenRef.provider}/${chosenRef.id})`,
-            pinned,
-          );
+        } else {
+          chosenTier = match;
+          chosenRef = tiers[match];
+          recordOffer();
+          if (request.reason !== "direct") {
+            notifySubstitution(
+              ctx,
+              effectivePhase,
+              decisionTier,
+              desiredRef,
+              desiredVendor,
+              `models.${chosenTier} (${chosenRef.provider}/${chosenRef.id})`,
+              pinned,
+            );
+          }
         }
       } else if (request.reason !== "direct") {
         pendingOffer = undefined;
       }
 
+      if (tried.has(modelKey(chosenRef))) {
+        const next = nextCandidate({
+          tier: chosenTier,
+          tiers,
+          backups: deps.loadFailover().backups,
+          pinned,
+          tried,
+          servable: servableIn(ctx),
+        });
+        if (next) {
+          ctx.ui?.notify?.(
+            `workbench/auto: ${[...tried].join(", ")} failed with a provider error; continuing on ${modelKey(next.ref)}.`,
+            "warning",
+          );
+          chosenTier = next.tier;
+          chosenRef = next.ref;
+        } else if (triedKept) {
+          return {
+            model: triedKept.model,
+            thinkingLevel: triedKept.thinkingLevel ?? request.thinkingLevel,
+            state: decisionState,
+          };
+        }
+      }
       const model = findTierModel(ctx, chosenTier, chosenRef);
       // A compaction summary is sent the whole conversation. Light takes it only
       // when its window is no smaller than the model holding the conversation;

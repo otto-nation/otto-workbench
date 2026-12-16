@@ -21,6 +21,17 @@ Claude Code:
   at ``off`` installs ``effort: low`` and still thinks: agent frontmatter has
   no counterpart to the ``MAX_THINKING_TOKENS=0`` a pipeline phase at ``off``
   is spawned with.
+- ``fallbackModel`` takes the backups of the tier ``models.session`` names
+  (``models.session: standard`` → ``models.backups.standard``), and of the
+  standard tier under ``auto``, whose ``opusplan`` builds on it. A concrete
+  session model or none has no backups to follow. Claude Code switches to a
+  fallback for the current turn only, on overload and unavailable-model errors
+  — not on a rate limit or quota, which is what the pipeline's own failover
+  adds. It takes model ids, at most `CLAUDE_FALLBACK_MAX` of them, and refuses
+  one equal to the session model, so a backup that is not a Claude model, repeats
+  the session model or another entry, or falls past the cap is dropped and
+  reported. The sync owns the key outright, as it does the env block: Claude
+  Code has no command that writes it, so a hand edit is overwritten.
 - A tier naming a provider the Claude CLI cannot be pointed at, or a bare id
   that is not a Claude model, has no Claude model, and is reported rather than
   written: the CLI runs Claude models only.
@@ -36,6 +47,8 @@ Pi:
   Both are keyed ``provider/id`` where the reference names a provider and by the bare
   id where it does not: Pi's sync qualifies a bare id with the
   ``defaultProvider`` the settings end up with, which only the live file knows.
+  Every tier's backups follow the session, so Pi's sync checks them for typos too and
+  the router can fail over to one by provider and id.
   ``models.session: auto`` is the exception: ``workbench/auto`` is prepended
   because Pi uses ``scopedModels[0]`` when the saved default is not in that
   list — a project ``defaultProvider`` that cannot resolve ``auto`` would
@@ -46,9 +59,9 @@ it as ``opusplan`` — the deep tier (its ``opus`` alias) while planning, the
 standard tier (``sonnet``) otherwise. Pi takes it as the ``workbench/auto``
 virtual model the ``model-router`` extension registers, which routes each
 request to a tier and reads the tiers from ``config models``' ``tiers``. It
-needs all three tiers set and each to name its provider: the router looks a
-model up by provider and id, and a bare id would be qualified with
-``workbench``, the virtual model's provider, on its way into ``enabledModels``.
+needs all three tiers set and each to name its provider, and so does every
+backup: the router looks a model up by provider and id, and a bare id would be
+qualified with ``workbench``, the virtual model's provider, on its way into ``enabledModels``.
 
 Not: writing the settings files (``ai/claude/steps.sh``, ``ai/pi/steps.sh``),
 the grammar a reference is written in (``agent.models``), routing a request
@@ -65,7 +78,7 @@ from dataclasses import dataclass, field, replace
 import agent.backend_claude
 import config.workbench_config
 import config.workbench_config_write
-from agent.models import BadBackups, ModelRef, parse_ref, resolve, tier_chain, with_default_level
+from agent.models import BadBackups, ModelRef, named_tier, parse_ref, resolve, tier_chain, with_default_level
 from core.errors import OperatorError
 from config.workbench_config import ModelsConfig
 from core.phases import Tier
@@ -94,6 +107,8 @@ AUTO_SESSION = "auto"
 CLAUDE_AUTO_MODEL = "opusplan"
 ROUTER_PROVIDER = "workbench"
 ROUTER_ID = "auto"
+# Claude Code's `fallbackModel` takes at most this many distinct entries.
+CLAUDE_FALLBACK_MAX = 3
 # The context-window suffix an alias or id may carry, as in `sonnet[1m]`.
 _WINDOW_SUFFIX = re.compile(r"\[[^\]]*\]$")
 
@@ -115,6 +130,7 @@ class ClaudeModels:
     effort: str | None = None
     skipped: list[str] = field(default_factory=list)
     tiers: dict[Tier, ClaudeTier] = field(default_factory=dict)
+    fallback: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -256,8 +272,51 @@ def _claude(tiers: dict[Tier, ModelRef], session: ModelRef | None) -> ClaudeMode
     return ClaudeModels(env=env, model=model, effort=effort, skipped=skipped, tiers=claude_tiers)
 
 
-def _pi(tiers: dict[Tier, ModelRef], session: ModelRef | None) -> PiModels:
-    refs = [*tiers.values(), *([session] if session is not None else [])]
+def _with_fallback(claude: ClaudeModels, backups: list[ModelRef]) -> ClaudeModels:
+    """*claude* with ``fallbackModel`` taken from *backups*, the session tier's, in order.
+
+    Needs a session model for Claude Code to fall back from; entries are dropped
+    and reported rather than written where Claude Code would refuse them.
+    """
+    if claude.model is None or not backups:
+        return claude
+    skipped = list(claude.skipped)
+    fallback: list[str] = []
+    session_models = {claude.model}
+    if claude.model == CLAUDE_AUTO_MODEL and Tier.STANDARD in claude.tiers:
+        session_models.add(claude.tiers[Tier.STANDARD].model)
+    for ref in backups:
+        if not _claude_servable(ref):
+            skipped.append(f"models.backups: {replace(ref, level=None).spec()} is not a Claude model, so fallbackModel leaves it out")
+        elif ref.id in session_models or ref.id in fallback:
+            skipped.append(f"models.backups: {ref.id} repeats the session model or an earlier entry, so fallbackModel leaves it out")
+        elif len(fallback) == CLAUDE_FALLBACK_MAX:
+            skipped.append(
+                f"models.backups: {ref.id} is past the {CLAUDE_FALLBACK_MAX} entries Claude Code's "
+                "fallbackModel takes, so it is left out"
+            )
+        else:
+            fallback.append(ref.id)
+    return replace(claude, fallback=fallback, skipped=skipped)
+
+
+def _session_backups(session_value: str | None, backups: dict[Tier, list[ModelRef]]) -> list[ModelRef]:
+    """The backups ``fallbackModel`` follows: the session tier's, or the standard tier's under auto.
+
+    ceiling: one fallbackModel chain per session — ``opusplan`` plans on the deep
+    tier and builds on standard, and only standard's backups are followed.
+    Upgrade trigger: plan-mode fallback quality matters.
+    """
+    if session_value == AUTO_SESSION:
+        return backups.get(Tier.STANDARD, [])
+    tier = named_tier(session_value)
+    return backups.get(tier, []) if tier is not None else []
+
+
+def _pi(
+    tiers: dict[Tier, ModelRef], session: ModelRef | None, backups: dict[Tier, list[ModelRef]],
+) -> PiModels:
+    refs = [*tiers.values(), *([session] if session is not None else []), *(r for rs in backups.values() for r in rs)]
     enabled = list(dict.fromkeys(_qualified(ref) for ref in refs))
     levels = {_qualified(ref): ref.level for ref in refs if ref.level}
     if session is None:
@@ -268,9 +327,14 @@ def _pi(tiers: dict[Tier, ModelRef], session: ModelRef | None) -> PiModels:
     )
 
 
-def _auto(tiers: dict[Tier, ModelRef]) -> HarnessModels:
+def _auto(tiers: dict[Tier, ModelRef], backups: dict[Tier, list[ModelRef]]) -> HarnessModels:
     """The routed session: ``opusplan`` on Claude Code, ``workbench/auto`` on Pi."""
     missing = [f"models.{tier.value}" for tier in Tier if tier not in tiers or not tiers[tier].provider]
+    # The router looks a backup up by provider and id, as it does a tier.
+    missing += [
+        f"models.backups.{tier.value}[{i}]"
+        for tier, refs in backups.items() for i, ref in enumerate(refs) if not ref.provider
+    ]
     if missing:
         raise AutoNeedsTiers(missing)
     claude = _claude(tiers, None)
@@ -285,7 +349,7 @@ def _auto(tiers: dict[Tier, ModelRef]) -> HarnessModels:
             "models.session: auto needs Claude models on the deep and standard tiers for "
             f"Claude Code's {CLAUDE_AUTO_MODEL}, so Claude Code keeps its own model"
         )])
-    pi = _pi(tiers, None)
+    pi = _pi(tiers, None, backups)
     return HarnessModels(
         claude=claude,
         pi=replace(pi, default_model=ROUTER_ID, default_provider=ROUTER_PROVIDER,
@@ -316,11 +380,13 @@ def harness_models(models: ModelsConfig) -> HarnessModels:
     }
     backups = {tier: _tier_backups(tier, models) for tier in tiers}
     if models.session == AUTO_SESSION:
-        return replace(_auto(tiers), backups=backups)
+        auto = _auto(tiers, backups)
+        claude = _with_fallback(auto.claude, _session_backups(models.session, backups))
+        return replace(auto, claude=claude, backups=backups)
     if (models.session or "").partition(":")[0] == AUTO_SESSION:
         raise AutoTakesNoLevel(models.session)
     session = resolve(models.session, models, where="models.session")
     if session is not None:
         session = with_default_level(session)
-    return HarnessModels(
-        claude=_claude(tiers, session), pi=_pi(tiers, session), tiers=tiers, backups=backups)
+    claude = _with_fallback(_claude(tiers, session), _session_backups(models.session, backups))
+    return HarnessModels(claude=claude, pi=_pi(tiers, session, backups), tiers=tiers, backups=backups)

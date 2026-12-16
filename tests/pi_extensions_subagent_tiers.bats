@@ -160,7 +160,7 @@ _resolve() {
   [ "$output" = '{"bare":true,"newest":true,"passthrough":true,"blocks":true,"oldContract":false,"preferTiers":true}' ]
 }
 
-@test "the tier guidelines route mid-conversation model requests to subagent and /handoff, and survive stripping" {
+@test "the tier guidelines route mid-conversation model requests to subagent and /otto-handoff, and survive stripping" {
   run node --input-type=module -e "
     const { isVendorSubagentGuideline, subagentTierGuidelines } = await import('$ROUTER/subagent.ts');
     const bullets = subagentTierGuidelines(JSON.parse(process.argv[1]));
@@ -168,7 +168,7 @@ _resolve() {
     console.log(JSON.stringify({
       allKept: bullets.every((b) => !isVendorSubagentGuideline(b)),
       isolation: joined.includes('in-thread switch to another vendor'),
-      handoff: joined.includes('/handoff <tier|model> [goal]'),
+      handoff: joined.includes('/otto-handoff <tier|model> [goal]'),
       neonExample: joined.includes('use neon to investigate'),
     }));
   " "$TIERS_JSON"

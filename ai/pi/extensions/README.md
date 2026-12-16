@@ -174,10 +174,10 @@ first same-vendor fallback (`deep → standard → light`, `light → standard �
 `standard → deep → light`) or `previous`, never crossing mid-thread. A
 `session_start` notice fires when the tiers span vendors, and a substitution
 notice fires at most once per `(phase, vendor)` pair. `/model` and `Ctrl+P`
-revert a cross-vendor switch on a non-empty branch and point at `/handoff` or a
-subagent. `/handoff <target> [goal]` (`handoff.ts`) summarises on the current
+revert a cross-vendor switch on a non-empty branch and point at `/otto-handoff` or a
+subagent. `/otto-handoff <target> [goal]` (`handoff.ts`) summarises on the current
 physical model and opens a fresh linked session on the target; an empty branch
-switches in place. After settlement, a substitution offers `/handoff <tier>`
+switches in place. After settlement, a substitution offers `/otto-handoff <tier>`
 once per `(phase, tier)` pair, and accepting that offer keeps the replacement
 session on `workbench/auto` seeded to the target phase so later phase flips can
 offer the handoff back. Hyphen-bounded nicknames in `latest.ts` resolve

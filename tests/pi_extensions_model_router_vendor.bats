@@ -278,7 +278,7 @@ _route_vendor() {
   [[ "$output" == *'"model":"google-vertex/gemini-4-neon"'* ]]
 }
 
-@test "no same-vendor tier falls back to previous, and throws naming /handoff when previous is absent" {
+@test "no same-vendor tier falls back to previous, and throws naming /otto-handoff when previous is absent" {
   local xai_msg='{"role":"assistant","provider":"xai","model":"grok-4.6","stopReason":"stop","content":[]}'
   local with_prev="[{\"reason\":\"user\",\"previous\":{\"model\":{\"provider\":\"xai\",\"id\":\"grok-4.6\"},\"thinkingLevel\":\"high\"},\"messages\":[$xai_msg]}]"
   run _route_vendor "$INCIDENT_TIERS_JSON" "$with_prev"
@@ -288,7 +288,7 @@ _route_vendor() {
   local no_prev="[{\"reason\":\"user\",\"messages\":[$xai_msg]}]"
   run _route_vendor "$INCIDENT_TIERS_JSON" "$no_prev"
   [ "$status" -eq 0 ]
-  [[ "$output" == *'"error":"workbench/auto: this conversation is on xai, and no models.* tier is — run /handoff standard to continue on another vendor."'* ]]
+  [[ "$output" == *'"error":"workbench/auto: this conversation is on xai, and no models.* tier is — run /otto-handoff standard to continue on another vendor."'* ]]
 }
 
 @test "substitution notice fires once per (phase, vendor) pair; session_start notice fires only for mixed vendors" {
@@ -298,7 +298,7 @@ _route_vendor() {
   node --input-type=module -e '
     const out = JSON.parse(process.argv[1]);
     if (out.startNotices.length !== 1) process.exit(11);
-    if (!out.startNotices[0].msg.includes("tiers span") || !out.startNotices[0].msg.includes("/handoff <tier>")) process.exit(12);
+    if (!out.startNotices[0].msg.includes("tiers span") || !out.startNotices[0].msg.includes("/otto-handoff <tier>")) process.exit(12);
     if (out.routeNotices.length !== 1) process.exit(13);
   ' "$output"
 
@@ -377,11 +377,11 @@ _run_offer() {
     if (out.confirms.length !== 1) process.exit(12);
     if (out.confirms[0].title !== "Hand off to deep?") process.exit(13);
     if (out.sent.length !== 1) process.exit(14);
-    if (out.sent[0].msg !== "/handoff deep") process.exit(15);
+    if (out.sent[0].msg !== "/otto-handoff deep") process.exit(15);
   ' "$output"
 }
 
-@test "phase-boundary offer never confirms from route and sends /handoff deep on yes while idle" {
+@test "phase-boundary offer never confirms from route and sends /otto-handoff deep on yes while idle" {
   local spec="{\"answers\":[true],\"steps\":[{\"type\":\"route\",\"req\":{\"reason\":\"user\",\"messages\":[$CLAUDE_REPLY,$SKILL_COMMAND]}},{\"type\":\"settle\"}]}"
   run _run_offer "$spec" "$INCIDENT_TIERS_JSON"
   [ "$status" -eq 0 ]
@@ -391,7 +391,7 @@ _run_offer() {
     if (out.confirms.length !== 1) process.exit(12);
     if (out.confirms[0].title !== "Hand off to deep?") process.exit(13);
     if (out.sent.length !== 1) process.exit(14);
-    if (out.sent[0].msg !== "/handoff deep") process.exit(15);
+    if (out.sent[0].msg !== "/otto-handoff deep") process.exit(15);
     if (out.sent[0].opts?.expandPromptTemplates !== true) process.exit(16);
   ' "$output"
 }
@@ -416,7 +416,7 @@ _run_offer() {
   node --input-type=module -e '
     const out = JSON.parse(process.argv[1]);
     if (out.confirms.length !== 2) process.exit(11);
-    if (out.sent.length !== 1 || out.sent[0].msg !== "/handoff deep") process.exit(12);
+    if (out.sent.length !== 1 || out.sent[0].msg !== "/otto-handoff deep") process.exit(12);
   ' "$output"
 }
 

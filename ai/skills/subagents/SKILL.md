@@ -22,7 +22,7 @@ named no model, use the tier name. When the user asks for a different model mid-
 ("use opus to review", "use neon to investigate", "use grok for implementation"),
 dispatch that work through `subagent` — never expect or attempt an in-thread switch
 to another vendor. When the user wants a multi-turn conversation on another vendor,
-point them to `/handoff <tier|model> [goal]`. Rebase-output, fix-pass, and test specifics live with their
+point them to `/otto-handoff <tier|model> [goal]`. Rebase-output, fix-pass, and test specifics live with their
 owners (pointers below).
 
 ## Implementation

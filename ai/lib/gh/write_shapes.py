@@ -30,6 +30,12 @@ A write is:
   hyphenated shims of those commands — ``pr-describe --post``,
   ``review-post``, ``review-threads --post`` — are the same writes.
 
+A help request is never a write: ``-h`` or ``--help`` (and ``--tool-schema`` on
+the workbench ``pr`` and ``review`` commands) prints usage and posts nothing.
+It counts only as a real flag — before any ``--``, and not directly after an
+option that could take it as its value, so ``gh pr comment 1 --body --help``
+still posts the text ``--help``. See ``_asks_for_help``.
+
 ``NAME=value`` prefixes are carried on ``Invocation.env`` (``GH_REPO`` and
 ``GH_HOST`` decide a target), and the program is matched on its basename, so
 ``/usr/local/bin/gh`` is gh.
@@ -110,6 +116,13 @@ _WORKBENCH_PR_SUBCOMMANDS = frozenset({
 })
 _POSTING_SUBCOMMANDS = frozenset({"describe", "comments", "fix", "ci"})
 _REVIEW_READ_FLAGS = frozenset({"--self", "--no-post", "--summary", "--list"})
+_HELP_FLAGS = frozenset({"-h", "--help"})
+# Flags known to take no value, so a help flag after one is still a flag. Any
+# other dashed word before it may be an option whose value it is, which is a write.
+_VALUELESS_FLAGS = frozenset({
+    "--post", "--draft", "--fix", "--push", "--self", "--no-post", "--summary", "--list",
+})
+_SHIMS = frozenset({"review", "review-post", "pr-describe", "review-threads"})
 _SHELLS = frozenset({"bash", "sh", "zsh"})
 _SHELL_VALUE_OPTIONS = frozenset({"-o", "+o", "-O", "+O"})
 _SPLIT_STRING = frozenset({"-S", "--split-string"})
@@ -277,8 +290,29 @@ def gh_subcommands(args: Sequence[str], depth: int = 2) -> tuple[str, ...]:
     return tuple(found)
 
 
+def _asks_for_help(args: Sequence[str], *, include_tool_schema: bool = False) -> bool:
+    """Whether *args* holds ``-h``/``--help`` (``--tool-schema`` too when asked) as a real flag.
+
+    Words after ``--`` are operands, and a word right after a dashed option that
+    is not known to be valueless may be that option's value (``--body --help``),
+    so neither asks for help.
+    """
+    wanted = _HELP_FLAGS | ({"--tool-schema"} if include_tool_schema else set())
+    for i, word in enumerate(args):
+        if word == "--":
+            return False
+        if word not in wanted:
+            continue
+        before = args[i - 1] if i else ""
+        if not before.startswith("-") or before in _VALUELESS_FLAGS:
+            return True
+    return False
+
+
 def gh_is_write(args: Sequence[str], input_text: str | None = None) -> bool:
     """Whether ``gh *args`` writes to GitHub. *input_text* is the body gh reads on stdin."""
+    if _asks_for_help(args):
+        return False
     i = skip_repo_flags(args)
     if i < len(args) and args[i] == "api":
         return _api_is_write(args[i + 1:], input_text)
@@ -298,6 +332,8 @@ def _review_posts(args: Sequence[str]) -> bool:
 
 
 def _workbench_pr_posts(args: Sequence[str]) -> bool:
+    if _asks_for_help(args, include_tool_schema=True):
+        return False
     at = next((i for i, word in enumerate(args) if word in _WORKBENCH_PR_SUBCOMMANDS), -1)
     if at < 0:
         return False
@@ -494,6 +530,8 @@ def statement_is_write(statement: Sequence[str]) -> bool:
         return gh_is_write(inv.args)
     if inv.program == "pr":
         return _workbench_pr_posts(inv.args)
+    if inv.program in _SHIMS and _asks_for_help(inv.args, include_tool_schema=True):
+        return False
     if inv.program == "pr-describe":
         return "--post" in inv.args
     if inv.program == "review":

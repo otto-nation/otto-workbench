@@ -32,7 +32,7 @@ _run_migration() {
   ' _ "$MIGRATION" "$REPO_ROOT" "$TMPDIR"
 }
 
-@test "removes plain and object pi-extensions entries while keeping other settings" {
+@test "removes object pi-extensions entry while keeping other settings" {
   cat > "$LIVE" <<'JSON'
 {
   "defaultProvider": "google-vertex-claude",
@@ -117,6 +117,26 @@ JSON
   _run_migration
   [ "$status" -eq 3 ]
   [ ! -e "$LIVE" ]
+}
+
+@test "fails and retries on invalid JSON settings" {
+  echo '{not json' > "$LIVE"
+
+  _run_migration
+  [ "$status" -eq 1 ]
+  [[ "$output" == *WARN* ]]
+  [ "$(cat "$LIVE")" = '{not json' ]
+}
+
+@test "preserves malformed sibling package entries while removing pi-extensions" {
+  cat > "$LIVE" <<'JSON'
+{"packages":[{"extensions":[]},"git:github.com/usemaximum/pi-extensions",42]}
+JSON
+
+  _run_migration
+  [ "$status" -eq 0 ]
+  run jq -c '.packages' "$LIVE"
+  [ "$output" = '[{"extensions":[]},42]' ]
 }
 
 @test "the shipped template does not re-add pi-extensions" {

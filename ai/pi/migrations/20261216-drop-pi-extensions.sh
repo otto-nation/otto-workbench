@@ -16,14 +16,26 @@ migration_20261216_drop_pi_extensions() {
   local clone_dir="$PI_AGENT_DIR/git/github.com/usemaximum/pi-extensions"
   local changed=0
 
-  if [[ -f "$PI_SETTINGS_FILE" ]] && jq -e --arg id "$ident" '
-    (.packages // [])
-    | any((if type == "object" then .source else . end | sub("@[^@/:]+$"; "")) == $id)
-  ' "$PI_SETTINGS_FILE" > /dev/null 2>&1; then
+  local present=1
+  if [[ -f "$PI_SETTINGS_FILE" ]]; then
+    local rc=0
+    jq -e --arg id "$ident" '
+      (.packages // [])
+      | any((if type == "object" then .source else . end) | type == "string" and (sub("@[^@/:]+$"; "") == $id))
+    ' "$PI_SETTINGS_FILE" > /dev/null || rc=$?
+    if [[ $rc -eq 0 ]]; then
+      present=0
+    elif [[ $rc -ne 1 ]]; then
+      warn "Could not parse $PI_SETTINGS_FILE; left unchanged"
+      return 1
+    fi
+  fi
+
+  if [[ $present -eq 0 ]]; then
     # Sibling temp file and atomic rename, so a failure mid-write leaves the original.
     local tmp="$PI_SETTINGS_FILE.tmp.$$"
     if ! jq --arg id "$ident" '
-      .packages |= map(select((if type == "object" then .source else . end | sub("@[^@/:]+$"; "")) != $id))
+      .packages |= map(select(((if type == "object" then .source else . end) | type == "string" and (sub("@[^@/:]+$"; "") == $id)) | not))
     ' "$PI_SETTINGS_FILE" > "$tmp"; then
       rm -f "$tmp"
       warn "Could not remove pi-extensions from $PI_SETTINGS_FILE; left unchanged"

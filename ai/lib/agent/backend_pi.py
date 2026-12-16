@@ -18,9 +18,9 @@ prompt() uses print mode (pi -p) for simplicity.
 
 Tool allowlists:
   --tools is a membership filter over every registered tool, built-in and
-  extension alike, so naming a tool this machine does not have costs nothing and
-  nothing here mirrors the package reachability check in ai/pi/steps.sh — a
-  machine that cannot fetch the package simply runs with the built-ins. Agent runs
+  extension alike, so naming a tool this machine does not have costs nothing.
+  The non-built-in tools come from the operator's installed Pi extensions, not
+  the template; a machine without them simply runs with the built-ins. Agent runs
   get the read-only GitHub tools plus web and Go navigation; fix runs get web and
   Go navigation only, because a fix pass has no GitHub business. The extension's
   gh_pr_reply_comment, gh_pr_bulk_reply and gh_pr_post_comment are in neither

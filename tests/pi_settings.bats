@@ -241,10 +241,12 @@ _live() {
   [ "$(cat "$LIVE")" = "$first" ]
 }
 
-@test "the shipped template declares the pi-extensions package" {
-  run jq -r '.packages[0] | if type == "object" then .source else . end' "$REPO_ROOT/ai/pi/settings.json"
-  [ "$status" -eq 0 ]
-  [ "$output" = "$PKG" ]
+@test "the shipped template does not declare the retired pi-extensions package" {
+  run jq -e '
+    (.packages // [])
+    | any((if type == "object" then .source else . end | sub("@[^@/:]+$"; "")) == "git:github.com/usemaximum/pi-extensions")
+  ' "$REPO_ROOT/ai/pi/settings.json"
+  [ "$status" -ne 0 ]
 }
 
 @test "the shipped template pins superpowers to a ref" {

@@ -32,6 +32,7 @@ import argparse
 from pathlib import Path
 
 import cli.boundary
+import core.publishing
 from core.trail import Trail, add_trail_args
 import gh.client
 import review.dedup
@@ -164,7 +165,11 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     try:
-        return review.post_file.run_post(trail, args, repo, sidecar, review_path)
+        # Open the gate for a real post only: run_post reaches write paths
+        # (thread resolution, review creation) that consult the gate, and a
+        # closed one would draft them instead of sending them.
+        with core.publishing.run(post=not args.dry_run):
+            return review.post_file.run_post(trail, args, repo, sidecar, review_path)
     except KeyboardInterrupt:
         return core.proc.INTERRUPT_RETURNCODE
     except Exception as exc:

@@ -744,7 +744,10 @@ def resolve_thread(thread_id: str, repo: str = "") -> bool:
         "query": GRAPHQL_RESOLVE,
         "variables": {"threadId": thread_id},
     })
-    return gh.client.graphql("", input_text=document, target_repo=repo).ok
+    r = gh.client.graphql("", input_text=document, target_repo=repo)
+    if not r.ok and r.detail:
+        core.log.error(f"resolve thread {thread_id} failed: {r.detail}")
+    return r.ok
 
 
 # ── State sync ─────────────────────────────────────────────────────────────

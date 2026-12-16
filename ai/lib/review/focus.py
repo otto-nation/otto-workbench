@@ -59,14 +59,16 @@ def add_focus_args(parser: argparse.ArgumentParser) -> None:
         "--focus", action="append", default=[], metavar="TEXT",
         help=(
             f"An area the review must cover (repeatable; each text at most "
-            f"{MAX_FOCUS_BYTES} bytes; at most {MAX_FOCUS_AREAS} texts)"
+            f"{MAX_FOCUS_BYTES} bytes; at most {MAX_FOCUS_AREAS} texts). "
+            f"Requested areas carry forward automatically on re-review unless overridden"
         ),
     )
     parser.add_argument(
         "--focus-file", action="append", default=[], metavar="PATH",
         help=(
             f"A file whose contents are a focus area (repeatable; each file at most "
-            f"{MAX_FOCUS_BYTES} bytes; at most {MAX_FOCUS_AREAS} texts)"
+            f"{MAX_FOCUS_BYTES} bytes; at most {MAX_FOCUS_AREAS} texts). "
+            f"Requested areas carry forward automatically on re-review unless overridden"
         ),
     )
 

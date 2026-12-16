@@ -647,8 +647,8 @@ class TestPostedCommentsKeepRecordIds:
 class TestPublishingGate:
     """`review-post` opens the publishing gate for a real post, not a dry run.
 
-    `run_post` reaches write paths (resolving last round's [Verified] threads,
-    creating the review) that draft instead of write while the gate is closed.
+    `run_post` resolves last round's [Verified] threads, a write path that drafts
+    instead of writing while the gate is closed.
     """
 
     def _gate_during_run_post(self, tmp_path, *extra):

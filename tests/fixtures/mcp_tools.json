@@ -646,12 +646,12 @@
         },
         "focus": {
           "default": [],
-          "description": "An area the review must cover (repeatable; each text at most 4096 bytes; at most 5 texts). Requested areas carry forward automatically on re-review unless overridden",
+          "description": "An area the review must cover (repeatable; each text at most 4096 bytes; at most 5 texts)",
           "type": "string"
         },
         "focus_file": {
           "default": [],
-          "description": "A file whose contents are a focus area (repeatable; each file at most 4096 bytes; at most 5 texts). Requested areas carry forward automatically on re-review unless overridden",
+          "description": "A file whose contents are a focus area (repeatable; each file at most 4096 bytes; at most 5 texts)",
           "type": "string"
         },
         "json": {

@@ -165,9 +165,9 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     try:
-        # Open the gate for a real post only: run_post reaches write paths
-        # (thread resolution, review creation) that consult the gate, and a
-        # closed one would draft them instead of sending them.
+        # Open the gate for a real post only: run_post resolves [Verified]
+        # threads through pr.comments.resolve_thread, which consults the gate
+        # and would draft the resolution instead of sending it.
         with core.publishing.run(post=not args.dry_run):
             return review.post_file.run_post(trail, args, repo, sidecar, review_path)
     except KeyboardInterrupt:

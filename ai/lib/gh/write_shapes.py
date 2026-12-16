@@ -117,6 +117,8 @@ _WORKBENCH_PR_SUBCOMMANDS = frozenset({
 _POSTING_SUBCOMMANDS = frozenset({"describe", "comments", "fix", "ci"})
 _REVIEW_READ_FLAGS = frozenset({"--self", "--no-post", "--summary", "--list"})
 _HELP_FLAGS = frozenset({"-h", "--help"})
+# gh subcommands whose -h is --homepage URL, not help: only --help asks for help there.
+_SHORT_H_IS_VALUE = frozenset({("repo", "create"), ("repo", "edit")})
 # Flags known to take no value, so a help flag after one is still a flag. Any
 # other dashed word before it may be an option whose value it is, which is a write.
 _VALUELESS_FLAGS = frozenset({
@@ -290,14 +292,18 @@ def gh_subcommands(args: Sequence[str], depth: int = 2) -> tuple[str, ...]:
     return tuple(found)
 
 
-def _asks_for_help(args: Sequence[str], *, include_tool_schema: bool = False) -> bool:
+def _asks_for_help(
+    args: Sequence[str], *, include_tool_schema: bool = False, short_help: bool = True,
+) -> bool:
     """Whether *args* holds ``-h``/``--help`` (``--tool-schema`` too when asked) as a real flag.
 
     Words after ``--`` are operands, and a word right after a dashed option that
     is not known to be valueless may be that option's value (``--body --help``),
     so neither asks for help.
     """
-    wanted = _HELP_FLAGS | ({"--tool-schema"} if include_tool_schema else set())
+    wanted = (_HELP_FLAGS if short_help else frozenset({"--help"})) | (
+        {"--tool-schema"} if include_tool_schema else set()
+    )
     for i, word in enumerate(args):
         if word == "--":
             return False
@@ -311,12 +317,12 @@ def _asks_for_help(args: Sequence[str], *, include_tool_schema: bool = False) ->
 
 def gh_is_write(args: Sequence[str], input_text: str | None = None) -> bool:
     """Whether ``gh *args`` writes to GitHub. *input_text* is the body gh reads on stdin."""
-    if _asks_for_help(args):
+    path = gh_subcommands(args)
+    if _asks_for_help(args, short_help=tuple(path[:2]) not in _SHORT_H_IS_VALUE):
         return False
     i = skip_repo_flags(args)
     if i < len(args) and args[i] == "api":
         return _api_is_write(args[i + 1:], input_text)
-    path = gh_subcommands(args)
     verbs = GH_WRITES.get(path[0]) if path else None
     if verbs is not None and len(path) == 2 and path[1] in verbs:
         return True

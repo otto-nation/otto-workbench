@@ -267,3 +267,8 @@ write	gh pr comment 1 -- --help
 write	review-post --body --help
 write	pr review --focus --help
 write	pr describe --post --body --help
+write	gh repo edit stranger/lib -h https://example.com
+write	gh repo edit -h https://example.com stranger/lib
+write	gh -R stranger/lib repo edit -h https://example.com
+write	gh repo create stranger/new -h https://example.com --public
+read	gh repo edit --help

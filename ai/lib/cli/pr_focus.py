@@ -86,7 +86,7 @@ def build_parser() -> ToolParser:
         prog=SCRIPT,
         description="Expand a terse review focus into a thorough prompt (JSON)",
     )
-    review.focus.add_focus_args(parser)
+    review.focus.add_focus_args(parser, carry_forward=False)
     parser.add_argument(
         "--json", action="store_true",
         help="Print the expanded focus as JSON",

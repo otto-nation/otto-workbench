@@ -1262,8 +1262,8 @@ Exit codes: `0` ok · `1` failure · `2` usage — writes nothing remotely; [con
 
 | Flag | Description |
 |------|-------------|
-| `--focus` `<text>` | An area the review must cover (repeatable; each text at most 4096 bytes; at most 5 texts). Requested areas carry forward automatically on re-review unless overridden. |
-| `--focus-file` `<path>` | A file whose contents are a focus area (repeatable; each file at most 4096 bytes; at most 5 texts). Requested areas carry forward automatically on re-review unless overridden. |
+| `--focus` `<text>` | An area the review must cover (repeatable; each text at most 4096 bytes; at most 5 texts). |
+| `--focus-file` `<path>` | A file whose contents are a focus area (repeatable; each file at most 4096 bytes; at most 5 texts). |
 | `--json` | Print the expanded focus as JSON. |
 | `--out` `<file>` | Write the JSON to FILE atomically instead of printing it. |
 

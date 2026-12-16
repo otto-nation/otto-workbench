@@ -67,8 +67,9 @@ skip: "Do not use for X (use Y instead)."
 - `description` is what the model matches against, so it decides whether the
   skill ever fires. Write the `TRIGGER when:` / `SKIP:` clauses in it
 - `trigger` and `skip` are full sentences, not comma-separated phrase lists
-- `invocation` is the bare `/<name>` form. `/skill:<name>` is upstream
-  Superpowers' syntax and resolves nowhere here
+- `invocation` is the bare `/<name>` form. Pi also registers every skill as
+  `/skill:<name>`, which is how a skill is reached when a repo command takes
+  the bare name; never write a plugin prefix such as `superpowers:<name>`
 - `invocation` is required unless the skill declares `agent:`
 - **Give every procedural invocable skill an imperative procedure (`## Steps` or `## Run`)** —
   not `kind: rule` skills, which are rule text rather than a procedure even when

@@ -117,6 +117,16 @@ class TestPromptExit:
         _reply, code, _usage = self._prompt(monkeypatch, _error_stream(), returncode=7)
         assert code == 7
 
+    def test_a_crash_before_any_model_call_reports_its_stderr_as_the_reply(self, monkeypatch, capsys):
+        class _Result:
+            stdout, returncode = "", 1
+            stderr = "Error: Failed to load extension: Tool \"x\" conflicts\n"
+        monkeypatch.setattr(agent.backend_pi.subprocess, "run", lambda *a, **k: _Result())
+        outcome = agent.backend_pi.prompt("anything", cwd=".")
+        assert outcome.exit_code == 1
+        assert outcome.text == outcome.error == "Error: Failed to load extension: Tool \"x\" conflicts"
+        assert "Failed to load extension" in capsys.readouterr().err
+
     def test_a_normal_reply_exits_zero(self, monkeypatch):
         reply, code, _usage = self._prompt(monkeypatch, _ok_stream())
         assert code == 0

@@ -319,7 +319,9 @@ def expand_focus_text(
             "focus expansion failed",
             data={"exit_code": result.exit_code, "error": sample},
         )
-        raise FocusExpandError("focus expansion failed", sample=sample)
+        reason = sample.splitlines()[0] if sample else ""
+        detail = f"focus expansion failed: {reason}" if reason else "focus expansion failed"
+        raise FocusExpandError(detail, sample=sample)
     verdict = extract_focus(result.text)
     if not verdict.ok:
         problem = verdict.problem

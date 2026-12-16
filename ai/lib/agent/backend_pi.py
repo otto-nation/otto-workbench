@@ -96,7 +96,7 @@ from core.log import ANSI_DIM, ANSI_RESET, _print_lock
 
 PI_TOOLS = "bash,read,write,edit,grep,find,ls"
 
-# Tools from the shared pi-extensions package, installed globally by ai/pi/steps.sh.
+# Tools provided by the operator's installed Pi extensions (not bundled in the template).
 # See the module docstring for why the posting tools are absent from both lists.
 PI_GITHUB_TOOLS = (
     "gh_pr_context,gh_pr_diff,gh_pr_unresolved_comments,"

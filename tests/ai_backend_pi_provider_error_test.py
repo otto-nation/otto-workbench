@@ -127,6 +127,24 @@ class TestPromptExit:
         assert outcome.text == outcome.error == "Error: Failed to load extension: Tool \"x\" conflicts"
         assert "Failed to load extension" in capsys.readouterr().err
 
+    def test_ansi_codes_are_stripped_from_stderr_reply(self, monkeypatch):
+        class _Result:
+            stdout, returncode = "", 1
+            stderr = "\x1b[31mError: boom\x1b[0m\n"
+        monkeypatch.setattr(agent.backend_pi.subprocess, "run", lambda *a, **k: _Result())
+        outcome = agent.backend_pi.prompt("anything", cwd=".")
+        assert outcome.text == outcome.error == "Error: boom"
+
+    @pytest.mark.parametrize("stdout", ["  \n", '{"type":"session","id":"x"}\n'])
+    def test_a_crash_after_partial_stdout_still_reports_stderr_as_the_reply(self, monkeypatch, stdout):
+        class _Result:
+            returncode = 1
+            stderr = "Error: boom\n"
+        _Result.stdout = stdout
+        monkeypatch.setattr(agent.backend_pi.subprocess, "run", lambda *a, **k: _Result())
+        outcome = agent.backend_pi.prompt("anything", cwd=".")
+        assert outcome.text == outcome.error == "Error: boom"
+
     def test_a_normal_reply_exits_zero(self, monkeypatch):
         reply, code, _usage = self._prompt(monkeypatch, _ok_stream())
         assert code == 0

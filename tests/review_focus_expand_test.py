@@ -237,6 +237,17 @@ def test_expand_focus_text_raises_on_non_ok_result(tmp_path, monkeypatch):
         review.focus_expand.expand_focus_text("auth races", _ctx(), cwd=tmp_path)
 
 
+def test_expand_focus_text_failure_names_the_backends_reason(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        agent.invoke, "run_prompt",
+        lambda *a, **k: PromptResult("Error: boom\nmore", 1, False),
+    )
+    with pytest.raises(review.focus_expand.FocusExpandError) as exc_info:
+        review.focus_expand.expand_focus_text("auth races", _ctx(), cwd=tmp_path)
+    assert str(exc_info.value) == "focus expansion failed: Error: boom"
+    assert exc_info.value.sample == "Error: boom\nmore"
+
+
 def test_expand_focus_text_raises_with_reason_and_bounded_sample_not_in_message(tmp_path, monkeypatch):
     raw = "preamble " + ("Z" * (core.proc.DETAIL_LIMIT + 80))
     _stub(monkeypatch, raw)

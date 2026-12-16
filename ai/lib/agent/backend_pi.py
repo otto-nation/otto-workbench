@@ -966,11 +966,19 @@ def prompt(
     reply, code = parsed.text, result.returncode
     error, kind = (parsed.error if not parsed.ok else None), None
     if code:
-        error = error or result.stderr.strip() or None
-        msg = not_served_message(model or "", result.stderr or "", provider, pi=spawn.argv)
+        stderr = re.sub(r"\x1b\[[0-9;]*[A-Za-z]", "", result.stderr or "")
+        error = error or stderr.strip() or None
+        msg = not_served_message(model or "", stderr, provider, pi=spawn.argv)
         if msg:
             core.log.error(msg)
             reply, error, kind = msg, msg, RefusalKind.MODEL_NOT_SERVED
+        elif error and parsed.ok:
+            # A crash before any model call (an extension failing to load, a bad
+            # flag) leaves the reason only on stderr. It becomes the reply, as
+            # for an unserved model, so every caller reports why rather than an
+            # empty string.
+            core.log.error(f"pi exited {code}: {error}")
+            reply = error
     # Pi exits 0 on a provider error it could not retry past. The reply is the
     # reason, as it is for an unserved model above, so a caller logging what
     # came back logs why rather than an empty string.

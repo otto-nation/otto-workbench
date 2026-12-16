@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Tests for model-router /model cross-vendor guard and /handoff command.
+# Tests for model-router /model cross-vendor guard and /otto-handoff command.
 # select-on: ai/pi/extensions/model-router/* ai/pi/extensions/_shared/tiers.ts
 
 bats_require_minimum_version 1.5.0
@@ -158,7 +158,7 @@ _run_model_select() {
     run _run_model_select "{\"reemitOnSetModel\":true,\"branch\":$branch,\"event\":{\"model\":{\"provider\":\"xai\",\"id\":\"grok-4.6\"},\"previousModel\":{\"provider\":\"google-vertex\",\"id\":\"gemini-4-neon\"},\"source\":\"$src\"}}"
     [ "$status" -eq 0 ]
     [[ "$output" == *'"setModelCalls":["google-vertex/gemini-4-neon"]'* ]]
-    [[ "$output" == *'Cannot switch vendors mid-conversation (google → xai) — run /handoff xai/grok-4.6 for a fresh session, or ask for a subagent.'* ]]
+    [[ "$output" == *'Cannot switch vendors mid-conversation (google → xai) — run /otto-handoff xai/grok-4.6 for a fresh session, or ask for a subagent.'* ]]
   done
   run node --input-type=module -e "
     const { resolveHandoffTarget } = await import('$ROUTER/handoff.ts');
@@ -326,7 +326,7 @@ _run_handoff() {
       },
     };
 
-    await commands.handoff.handler(spec.args ?? "", ctx);
+    await commands["otto-handoff"].handler(spec.args ?? "", ctx);
     log.stashAfter = globalThis[HANDOFF_STASH_KEY] ?? null;
     console.log(JSON.stringify(log));
   ' -- "$ROUTER/wire.ts" "$ROUTER/handoff.ts" "$1" "$TIERS_JSON" "$AVAILABLE_JSON"

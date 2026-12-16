@@ -271,4 +271,4 @@ def test_a_skill_heading_follows_the_heading_boundary_rule(tmp_path, tools, name
 
 
 def test_pi_extension_registered_slash_command_resolves(tmp_path, tools, names):
-    assert _reasons(tmp_path, "run `/handoff standard` to cross vendors\n", tools, names) == []
+    assert _reasons(tmp_path, "run `/otto-handoff standard` to cross vendors\n", tools, names) == []

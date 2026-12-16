@@ -138,7 +138,7 @@ _route_and_settle() {
   done
 }
 
-@test "reading a deep SKILL.md via bash sed enters planning and offers /handoff deep on Claude-pinned branch" {
+@test "reading a deep SKILL.md via bash sed enters planning and offers /otto-handoff deep on Claude-pinned branch" {
   local sed_call='{"role":"assistant","provider":"google-vertex-claude","model":"claude-sonnet-5-5","stopReason":"toolUse","content":[{"type":"toolCall","id":"b1","name":"bash","arguments":{"command":"sed -n 1,60p /home/agent-maximum/.agents/skills/debugger/SKILL.md"}}]}'
   local sed_ok='{"role":"toolResult","toolCallId":"b1","isError":false,"content":[]}'
   local spec="{\"req\":{\"reason\":\"continuation\",\"messages\":[$CLAUDE_REPLY,$sed_call,$sed_ok]}}"
@@ -151,7 +151,7 @@ _route_and_settle() {
     if (out.state?.phase !== "planning") process.exit(12);
     if (out.notices.length !== 1) process.exit(13);
     if (out.confirms[0] !== "Hand off to deep?") process.exit(14);
-    if (out.sent[0]?.msg !== "/handoff deep") process.exit(15);
+    if (out.sent[0]?.msg !== "/otto-handoff deep") process.exit(15);
   ' "$output"
 }
 
@@ -174,7 +174,7 @@ _route_and_settle() {
   [ "$output" = '{"tier":"standard","state":{"phase":"building"}}' ]
 }
 
-@test "writing a plan file enters planning and triggers /handoff deep offer on Claude-pinned branch" {
+@test "writing a plan file enters planning and triggers /otto-handoff deep offer on Claude-pinned branch" {
   local write_plan='{"role":"assistant","provider":"google-vertex-claude","model":"claude-sonnet-5-5","stopReason":"toolUse","content":[{"type":"toolCall","id":"w1","name":"write","arguments":{"path":"/ws/plans/tier-backup-models.md"}}]}'
   local write_ok='{"role":"toolResult","toolCallId":"w1","isError":false,"content":[]}'
   local spec="{\"planFiles\":[\"/ws/plans/tier-backup-models.md\"],\"req\":{\"reason\":\"continuation\",\"messages\":[$CLAUDE_REPLY,$write_plan,$write_ok]}}"
@@ -187,7 +187,7 @@ _route_and_settle() {
     if (out.state?.phase !== "planning") process.exit(12);
     if (out.notices.length !== 1) process.exit(13);
     if (out.confirms[0] !== "Hand off to deep?") process.exit(14);
-    if (out.sent[0]?.msg !== "/handoff deep") process.exit(15);
+    if (out.sent[0]?.msg !== "/otto-handoff deep") process.exit(15);
   ' "$output"
 }
 
@@ -428,7 +428,7 @@ _route_turn0() {
   [[ "$output" == *'"error":"provider down"'* ]]
 }
 
-@test "offer-triggered /handoff deep keeps workbench/auto with seeded planning phase and offers standard on later build edit" {
+@test "offer-triggered /otto-handoff deep keeps workbench/auto with seeded planning phase and offers standard on later build edit" {
   run node --input-type=module -e '
     const { wire } = await import(process.argv[1]);
     const tiers = JSON.parse(process.argv[2]);
@@ -511,15 +511,15 @@ _route_turn0() {
     await s1.def.route({ reason: "user", state: { phase: "building" }, thinkingLevel: "medium", messages: s1Branch.map((e) => e.message) }, ctx1);
     await s1.handlers.agent_settled({ type: "agent_settled", aborted: false }, ctx1);
     await new Promise((r) => setImmediate(r));
-    // Dispatch the /handoff deep command that agent_settled queued
-    await s1.commands.handoff.handler("deep", ctx1);
+    // Dispatch the /otto-handoff deep command that agent_settled queued
+    await s1.commands["otto-handoff"].handler("deep", ctx1);
 
     // Fresh session s2: turn 0 must route directly to gemini-4-neon with state planning and zero classifier calls
     const ctx2 = makeCtx(s2, [], "/sessions/s2.jsonl", async () => ({ cancelled: true }));
     const r0 = await s2.def.route({ reason: "user", thinkingLevel: "medium", messages: [{ role: "user", content: "SUMMARY" }] }, ctx2);
     const s2Turn0CompleteCalls = s2.completeCalls.length;
 
-    // Later non-plan edit in s2 flips to building and offers /handoff standard
+    // Later non-plan edit in s2 flips to building and offers /otto-handoff standard
     const editMsg = { role: "assistant", provider: "google-vertex", model: "gemini-4-neon", stopReason: "toolUse", content: [{ type: "toolCall", id: "e1", name: "edit", arguments: { path: "src/a.ts" } }] };
     const editOk = { role: "toolResult", toolCallId: "e1", isError: false, content: [] };
     const ctx2Build = makeCtx(s2, [{ type: "message", message: editMsg }, { type: "message", message: editOk }], "/sessions/s2.jsonl", async () => ({ cancelled: true }));
@@ -527,7 +527,7 @@ _route_turn0() {
     await s2.handlers.agent_settled({ type: "agent_settled", aborted: false }, ctx2Build);
     await new Promise((r) => setImmediate(r));
 
-    // Accept the /handoff standard offer; summary containing a DEEP_PHRASES string must still route to standard
+    // Accept the /otto-handoff standard offer; summary containing a DEEP_PHRASES string must still route to standard
     const s3 = makeSession();
     const ctx2Handoff = makeCtx(s2, [{ type: "message", message: editMsg }, { type: "message", message: editOk }], "/sessions/s2.jsonl", async (opts) => {
       const ctx3 = makeCtx(s3, [], "/sessions/s3.jsonl", async () => ({ cancelled: true }));
@@ -535,7 +535,7 @@ _route_turn0() {
       await opts.withSession(ctx3);
       return { cancelled: false };
     });
-    await s2.commands.handoff.handler("standard", ctx2Handoff);
+    await s2.commands["otto-handoff"].handler("standard", ctx2Handoff);
     const ctx3 = makeCtx(s3, [], "/sessions/s3.jsonl", async () => ({ cancelled: true }));
     const r3 = await s3.def.route({
       reason: "user",
@@ -566,7 +566,7 @@ _route_turn0() {
     if (out.s2Turn0CompleteCalls !== 0) process.exit(14);
     if (out.s2BuildState?.phase !== "building") process.exit(15);
     if (out.s2BuildConfirms[0] !== "Hand off to standard?") process.exit(16);
-    if (out.s2BuildSent[0] !== "/handoff standard") process.exit(17);
+    if (out.s2BuildSent[0] !== "/otto-handoff standard") process.exit(17);
     if (out.s3SetModels[0] !== "workbench/auto") process.exit(18);
     if (out.s3Turn0Model !== "google-vertex-claude/claude-sonnet-5-5") process.exit(19);
     if (out.s3Turn0State?.phase !== "building") process.exit(20);

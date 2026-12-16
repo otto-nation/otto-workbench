@@ -203,7 +203,7 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
     const vendors = distinctTierVendors(deps.loadPartialTiers);
     if (vendors.length > 1) {
       ctx.ui?.notify?.(
-        `workbench/auto: tiers span ${vendors.join(", ")}; this session routes only within the vendor of its first reply — /handoff <tier> crosses vendors.`,
+        `workbench/auto: tiers span ${vendors.join(", ")}; this session routes only within the vendor of its first reply — /otto-handoff <tier> crosses vendors.`,
         "info",
       );
     }
@@ -236,7 +236,7 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
       }
     }
     ctx.ui?.notify?.(
-      `Cannot switch vendors mid-conversation (${pinned} → ${target}) — run /handoff ${event.model.provider}/${event.model.id} for a fresh session, or ask for a subagent.`,
+      `Cannot switch vendors mid-conversation (${pinned} → ${target}) — run /otto-handoff ${event.model.provider}/${event.model.id} for a fresh session, or ask for a subagent.`,
       "warning",
     );
   });
@@ -269,7 +269,7 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
           return;
         }
         pendingOfferHandoff = { tier: offer.tier, phase: offer.phase };
-        pi.sendUserMessage(`/handoff ${offer.tier}`, { expandPromptTemplates: true });
+        pi.sendUserMessage(`/otto-handoff ${offer.tier}`, { expandPromptTemplates: true });
       })
       .catch(() => {
         // UI dismissed or unavailable; leave unanswered rather than failing settlement.
@@ -417,7 +417,7 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
     notifiedSubstitutions.add(key);
     ctx.ui?.notify?.(
       `workbench/auto: ${phase} wants models.${desiredTier} (${desiredRef.provider}/${desiredRef.id}, ${desiredVendor}); ` +
-        `staying on ${chosenLabel} (${pinned}) — /handoff ${desiredTier} crosses vendors.`,
+        `staying on ${chosenLabel} (${pinned}) — /otto-handoff ${desiredTier} crosses vendors.`,
       "info",
     );
   };
@@ -625,7 +625,7 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
           } else {
             throw new Error(
               `workbench/auto: this conversation is on ${pinned}, and no models.* tier is — ` +
-                `run /handoff ${decisionTier} to continue on another vendor.`,
+                `run /otto-handoff ${decisionTier} to continue on another vendor.`,
             );
           }
         } else {
@@ -694,7 +694,7 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
     | { status: "failed"; reason: string }
     | { status: "ok"; text: string };
 
-  pi.registerCommand("handoff", {
+  pi.registerCommand("otto-handoff", {
     description: "Continue in a fresh session on another model or tier",
     handler: async (args, ctx) => {
       if (ctx.mode !== "tui") {
@@ -708,7 +708,7 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
       const parsed = parseHandoffArgs(args);
       if (!parsed) {
         pendingOfferHandoff = undefined;
-        ctx.ui.notify("Usage: /handoff <tier|model> [goal]", "error");
+        ctx.ui.notify("Usage: /otto-handoff <tier|model> [goal]", "error");
         return;
       }
       const offerHandoff = pendingOfferHandoff;

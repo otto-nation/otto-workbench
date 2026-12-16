@@ -3,7 +3,7 @@ import { resolveNamedModel, type ModelRef } from "./latest.ts";
 import { ROUTER_ID, ROUTER_PROVIDER, type Phase } from "./route.ts";
 
 /**
- * Pure helpers for `/handoff <target> [goal]`: argument parsing, target
+ * Pure helpers for `/otto-handoff <target> [goal]`: argument parsing, target
  * resolution, compaction-aware branch extraction, prompt construction, and the
  * `globalThis` handoff target stash consumed by the replacement session's
  * `session_start`.

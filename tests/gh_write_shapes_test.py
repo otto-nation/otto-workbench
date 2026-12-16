@@ -163,3 +163,17 @@ def test_pr_update_is_not_classified_as_a_github_write_when_args_name_review():
     """`update` is a workbench subcommand; `--branch review` is not `pr review`."""
     assert not gh.write_shapes.command_is_write("pr update --branch review")
     assert not gh.write_shapes.command_is_write("pr update --branch create")
+
+
+@pytest.mark.parametrize("args,include_schema,asks", [
+    (["--help"], False, True),
+    (["create", "-h"], False, True),
+    (["--post", "--help"], False, True),
+    (["--tool-schema"], True, True),
+    (["--tool-schema"], False, False),
+    (["--body", "--help"], False, False),
+    (["-t", "-h"], False, False),
+    (["1", "--", "--help"], False, False),
+])
+def test_asks_for_help_reads_only_real_flags(args, include_schema, asks):
+    assert gh.write_shapes._asks_for_help(args, include_tool_schema=include_schema) is asks

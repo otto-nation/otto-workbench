@@ -75,6 +75,13 @@ def resolve_prior_review(review_file: Path, session_log: str, resume: bool) -> s
     A run that is not resuming also drops the `pipeline.json` of the run it
     replaces: a state file left beside a fresh review at the same HEAD would be
     read by the pipeline as a run to resume, skipping groups it never ran.
+
+    A retry after a re-review that died before writing a new `review.md` finds
+    no review to archive but an already-archived `prior.*` from the attempt that
+    failed. That prior is the last completed round and carries its persisted
+    `--focus` areas, so it is kept and returned rather than rotated: calling
+    `archive_prior` here would clear it and the retry would lose both. Only a
+    round that had a `review.md` to archive rotates `review.json` into prior.
     """
     review_dir = review_file.parent
     if resume:
@@ -83,7 +90,10 @@ def resolve_prior_review(review_file: Path, session_log: str, resume: bool) -> s
             return str(prior)
         return ""
     path = archive_review(review_file, session_log)
-    archive_prior(review_dir)
+    if path:
+        archive_prior(review_dir)
+    elif (review_dir / FILENAME_PRIOR).is_file():
+        path = str(review_dir / FILENAME_PRIOR)
     (review_dir / FILENAME_PIPELINE_STATE).unlink(missing_ok=True)
     return path
 

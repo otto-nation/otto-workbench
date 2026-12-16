@@ -194,6 +194,29 @@ class TestResolveVerifiedThreads:
         with patch("review.notes.resolve_thread", return_value=False):
             assert resolve_verified_threads("o/r", _pr_data(_thread("T1", self.VERIFIED))) == 0
 
+    def test_a_draft_is_not_reported_as_a_failed_resolve(self, capsys):
+        data = _pr_data(_thread("T1", self.VERIFIED))
+        assert resolve_verified_threads("o/r", data) == 0
+        err = capsys.readouterr().err
+        assert "DRAFT (not published) — resolve thread T1" in err
+        assert "Could not resolve" not in err
+
+    def test_a_failed_resolve_is_warned_when_publishing(self, publishing_on, capsys):
+        data = _pr_data(_thread("T1", self.VERIFIED))
+        with patch("review.notes.resolve_thread", return_value=False):
+            assert resolve_verified_threads("o/r", data) == 0
+        assert "Could not resolve [Verified] thread T1" in capsys.readouterr().err
+
+    def test_a_graphql_error_reason_is_logged(self, publishing_on, capsys):
+        from core.proc import CmdResult
+        data = _pr_data(_thread("T1", self.VERIFIED))
+        failed = CmdResult(returncode=1, stderr="GraphQL: Forbidden")
+        with patch("gh.client.graphql", return_value=failed):
+            assert resolve_verified_threads("o/r", data) == 0
+        err = capsys.readouterr().err
+        assert "resolve thread T1 failed: GraphQL: Forbidden" in err
+        assert "Could not resolve [Verified] thread T1" in err
+
     def test_without_a_login_nothing_is_resolved(self):
         data = PRData(viewer_login="", head_sha="a", head_ref="f", base_ref="m",
                       review_threads=[_thread("T1", self.VERIFIED)])

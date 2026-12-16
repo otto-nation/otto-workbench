@@ -53,13 +53,18 @@ class FocusInputError(ValueError):
     """Operator focus `review`/`pr batch run` refuse, with the message to print."""
 
 
-def add_focus_args(parser: argparse.ArgumentParser) -> None:
+def add_focus_args(parser: argparse.ArgumentParser, *, carry_forward: bool = True) -> None:
     """`--focus TEXT` and `--focus-file PATH`, both repeatable (dest `focus`, `focus_file`)."""
+    carried = (
+        ". Requested areas carry forward automatically on re-review unless overridden"
+        if carry_forward else ""
+    )
     parser.add_argument(
         "--focus", action="append", default=[], metavar="TEXT",
         help=(
             f"An area the review must cover (repeatable; each text at most "
             f"{MAX_FOCUS_BYTES} bytes; at most {MAX_FOCUS_AREAS} texts)"
+            f"{carried}"
         ),
     )
     parser.add_argument(
@@ -67,6 +72,7 @@ def add_focus_args(parser: argparse.ArgumentParser) -> None:
         help=(
             f"A file whose contents are a focus area (repeatable; each file at most "
             f"{MAX_FOCUS_BYTES} bytes; at most {MAX_FOCUS_AREAS} texts)"
+            f"{carried}"
         ),
     )
 

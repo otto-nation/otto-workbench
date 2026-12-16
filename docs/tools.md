@@ -1134,8 +1134,8 @@ Exit codes: `0` ok · `1` failure · `2` usage · `75` tempfail · `130` cancell
 | `--disprove` | Enable the disprove-it gate (default: effort-based). |
 | `--json-summary` | Print one REVIEW_SUMMARY:{json} line on stdout (the only stdout). |
 | `--issue` `<url>` | Related issue to include in the review prompt. |
-| `--focus` `<text>` | An area the review must cover (repeatable; each text at most 4096 bytes; at most 5 texts). |
-| `--focus-file` `<path>` | A file whose contents are a focus area (repeatable; each file at most 4096 bytes; at most 5 texts). |
+| `--focus` `<text>` | An area the review must cover (repeatable; each text at most 4096 bytes; at most 5 texts). Requested areas carry forward automatically on re-review unless overridden. |
+| `--focus-file` `<path>` | A file whose contents are a focus area (repeatable; each file at most 4096 bytes; at most 5 texts). Requested areas carry forward automatically on re-review unless overridden. |
 | `--expand-focus` | Expand --focus text with the configured deep model before reviewing. |
 | `--base`, `--onto` `<base>` | Branch to review against, as a bare name. Default: the PR's base, else the branch this one is stacked on, else the repo's default branch. |
 | `--max-parallel` `<n>` | Max concurrent group reviews (default: from the machine slot pool, cap 4). |
@@ -1299,8 +1299,8 @@ Exit codes: `0` ok · `1` failure · `2` usage — writes nothing remotely; [con
 | `--prs` `<prs>` | Comma-separated repo#number keys to include. |
 | `--select` `<key=steps>` | Run exactly these steps for one PR. Repeatable. |
 | `--no-verify` | Skip the pre-push hook on every publish push (CI still runs the gates). Persisted on the run so --continue honors it. |
-| `--focus` `<text>` | An area the review must cover (repeatable; each text at most 4096 bytes; at most 5 texts). |
-| `--focus-file` `<path>` | A file whose contents are a focus area (repeatable; each file at most 4096 bytes; at most 5 texts). |
+| `--focus` `<text>` | An area the review must cover (repeatable; each text at most 4096 bytes; at most 5 texts). Requested areas carry forward automatically on re-review unless overridden. |
+| `--focus-file` `<path>` | A file whose contents are a focus area (repeatable; each file at most 4096 bytes; at most 5 texts). Requested areas carry forward automatically on re-review unless overridden. |
 | `--verbose` | Also stream each step's stderr as step_log events (it is always in the run's logs/). |
 
 **`pr batch cancel`** — Stop the run; a recorded cancel is final
@@ -1576,8 +1576,8 @@ resolution, model selection, and Vertex quota preflight are in
 | `--disprove` | Enable the disprove-it gate (default: effort-based). |
 | `--json-summary` | Print one REVIEW_SUMMARY:{json} line on stdout (the only stdout). |
 | `--issue` `<url>` | Related issue to include in the review prompt. |
-| `--focus` `<text>` | An area the review must cover (repeatable; each text at most 4096 bytes; at most 5 texts). |
-| `--focus-file` `<path>` | A file whose contents are a focus area (repeatable; each file at most 4096 bytes; at most 5 texts). |
+| `--focus` `<text>` | An area the review must cover (repeatable; each text at most 4096 bytes; at most 5 texts). Requested areas carry forward automatically on re-review unless overridden. |
+| `--focus-file` `<path>` | A file whose contents are a focus area (repeatable; each file at most 4096 bytes; at most 5 texts). Requested areas carry forward automatically on re-review unless overridden. |
 | `--expand-focus` | Expand --focus text with the configured deep model before reviewing. |
 | `--base`, `--onto` `<base>` | Branch to review against, as a bare name. Default: the PR's base, else the branch this one is stacked on, else the repo's default branch. |
 | `--max-parallel` `<n>` | Max concurrent group reviews (default: from the machine slot pool, cap 4). |

@@ -20,6 +20,7 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 
 import core.log
+import core.publishing
 from gh.pr_data import PRData
 from pr.comments import resolve_thread
 from review.dedup import dedup_against_posted
@@ -177,7 +178,7 @@ def resolve_verified_threads(repo: str, pr_data: PRData) -> int:
             continue
         if resolve_thread(thread["id"], repo):
             resolved += 1
-        else:
+        elif core.publishing.enabled():
             core.log.warn(f"Could not resolve [Verified] thread {thread['id']}")
     if resolved:
         core.log.info(f"Resolved {resolved} [Verified] thread{'s' if resolved != 1 else ''} from earlier rounds")

@@ -394,6 +394,68 @@ def test_resolve_prior_resume_false_archives(tmp_path):
     assert result != ""
 
 
+def _seed_prior(review_dir):
+    """prior.md/prior.json/prior-meta.json as an earlier re-review's archive leaves them."""
+    from review.record import FocusArea, FocusSource
+    from review.store import write_review
+    from review.types import ReviewMeta
+    from review_record_support import record
+
+    write_review(
+        review_dir / "review.md",
+        record(focus=(FocusArea(id="F1", title="auth flow", source=FocusSource.USER),)),
+        ReviewMeta(head_sha="abc1234", date="2026-10-19"),
+    )
+    review.run.resolve_prior_review(review_dir / "review.md", "", False)
+    assert not (review_dir / "review.md").exists()
+    assert (review_dir / "prior.json").is_file()
+
+
+def test_resolve_prior_retry_after_failed_rereview_keeps_prior_and_focus(tmp_path):
+    from review.store import read_prior
+
+    review_dir = tmp_path / "reviews" / "test-repo-44"
+    review_dir.mkdir(parents=True)
+    _seed_prior(review_dir)
+    session_log = review_dir / "session.jsonl"
+    session_log.write_text("{}")
+
+    result = review.run.resolve_prior_review(review_dir / "review.md", str(session_log), False)
+
+    assert result == str(review_dir / "prior.md")
+    prior = read_prior(review_dir)
+    assert prior is not None
+    assert [a.title for a in prior.record.focus] == ["auth flow"]
+    assert prior.meta.head_sha == "abc1234"
+    assert not session_log.exists()
+    assert (review_dir / "prior-meta.json").is_file()
+
+
+def test_resolve_prior_first_run_returns_empty_and_no_prior(tmp_path):
+    from review.store import read_prior
+
+    review_dir = tmp_path / "reviews" / "test-repo-45"
+    review_dir.mkdir(parents=True)
+
+    assert review.run.resolve_prior_review(review_dir / "review.md", "", False) == ""
+    assert read_prior(review_dir) is None
+
+
+def test_resolve_prior_stale_review_md_without_record_clears_leftover_prior_json(tmp_path):
+    from review.store import read_prior
+
+    review_dir = tmp_path / "reviews" / "test-repo-46"
+    review_dir.mkdir(parents=True)
+    _seed_prior(review_dir)
+    (review_dir / "review.md").write_text("## Review")
+
+    result = review.run.resolve_prior_review(review_dir / "review.md", "", False)
+
+    assert result == str(review_dir / "prior.md")
+    assert read_prior(review_dir) is None
+    assert not (review_dir / "prior-meta.json").exists()
+
+
 # ── cleanup_prior_review ─────────────────────────────────────────────────────
 
 

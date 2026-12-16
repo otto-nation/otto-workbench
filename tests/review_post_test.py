@@ -642,3 +642,42 @@ class TestPostedCommentsKeepRecordIds:
         tagged = [line for line in body.splitlines() if "**[M3] [must-fix]**" in line]
         assert tagged and "lock never released" in tagged[0]
         assert "**[M2]" not in body
+
+
+class TestPublishingGate:
+    """`review-post` opens the publishing gate for a real post, not a dry run.
+
+    `run_post` resolves last round's [Verified] threads, a write path that drafts
+    instead of writing while the gate is closed.
+    """
+
+    def _gate_during_run_post(self, tmp_path, *extra):
+        import cli.review_post
+        import core.publishing
+        review_dir = tmp_path / "review"
+        review_dir.mkdir()
+        review_file = review_dir / "review.md"
+        store_record(review_file, record(finding("M1", "bug", path="a.go", line=1)),
+                     ReviewMeta(head_sha="abc", repo="o/r"))
+        seen = []
+
+        def fake_run_post(*_a, **_k):
+            seen.append(core.publishing.enabled())
+            return 0
+
+        with patch("review.post_file.run_post", side_effect=fake_run_post):
+            rc = cli.review_post.main(
+                ["--pr", "1", "--review-file", str(review_file), *extra])
+        assert rc == 0
+        return seen
+
+    def test_a_real_post_runs_with_publishing_open(self, tmp_path):
+        assert self._gate_during_run_post(tmp_path) == [True]
+
+    def test_a_dry_run_keeps_publishing_closed(self, tmp_path):
+        assert self._gate_during_run_post(tmp_path, "--dry-run") == [False]
+
+    def test_the_gate_closes_again_after_the_post(self, tmp_path):
+        import core.publishing
+        self._gate_during_run_post(tmp_path)
+        assert core.publishing.enabled() is False

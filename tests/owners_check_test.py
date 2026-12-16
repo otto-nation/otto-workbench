@@ -217,3 +217,17 @@ def test_text_honours_the_cross_ref_override_with_a_warning(
         ["--text", _text_file(tmp_path, "see me/lib#12"), "--cwd", str(repo)])
     assert code == 0
     assert capsys.readouterr().err
+
+
+def test_a_help_request_after_cd_is_not_a_write(github_owners, tmp_path):
+    github_owners({"work": ["otto-nation"]})
+    repo = remote_repo(tmp_path / "r", "git@github.com:otto-nation/svc.git")
+    command = f"cd {repo} && pr review --help | grep focus; git worktree list"
+    assert cli.owners_check.main(["--cwd", str(repo), "--", command]) == 0
+
+
+def test_a_help_word_taken_as_a_body_after_cd_is_still_refused(github_owners, tmp_path):
+    github_owners({"work": ["otto-nation"]})
+    repo = remote_repo(tmp_path / "r", "git@github.com:otto-nation/svc.git")
+    command = f"cd {repo} && gh pr comment 1 --body --help"
+    assert cli.owners_check.main(["--cwd", str(repo), "--", command]) == cli.owners_check.REFUSED

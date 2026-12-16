@@ -238,3 +238,37 @@ write	echo "$(gh issue comment 1 --body x)"
 write	x="$(gh pr close 1)"
 write	echo `gh pr close 1`
 read	x="$(gh pr view 1 --json body)"
+read	pr review --help
+read	pr review -h
+read	pr review --tool-schema
+read	pr create --help
+read	pr create -h
+read	pr create --tool-schema
+read	pr create --draft --help
+read	pr describe --post --help
+read	pr comments --post --help
+read	pr fix --post --help
+read	pr ci --post --help
+read	review --help
+read	review -h
+read	review --tool-schema
+read	review-post --help
+read	review-post -h
+read	pr-describe --post --help
+read	review-threads --post --help
+read	gh pr create --help
+read	gh issue comment -h
+read	gh api -X POST --help
+read	cd /some/repo && pr review --help | grep focus; git worktree list
+write	gh pr comment 1 --body --help
+write	gh issue create --title -h
+write	pr create --title --help
+write	gh pr comment 1 -- --help
+write	review-post --body --help
+write	pr review --focus --help
+write	pr describe --post --body --help
+write	gh repo edit stranger/lib -h https://example.com
+write	gh repo edit -h https://example.com stranger/lib
+write	gh -R stranger/lib repo edit -h https://example.com
+write	gh repo create stranger/new -h https://example.com --public
+read	gh repo edit --help

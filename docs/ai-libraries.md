@@ -8725,6 +8725,12 @@ A write is:
   hyphenated shims of those commands — ``pr-describe --post``,
   ``review-post``, ``review-threads --post`` — are the same writes.
 
+A help request is never a write: ``-h`` or ``--help`` (and ``--tool-schema`` on
+the workbench ``pr`` and ``review`` commands) prints usage and posts nothing.
+It counts only as a real flag — before any ``--``, and not directly after an
+option that could take it as its value, so ``gh pr comment 1 --body --help``
+still posts the text ``--help``. See ``_asks_for_help``.
+
 ``NAME=value`` prefixes are carried on ``Invocation.env`` (``GH_REPO`` and
 ``GH_HOST`` decide a target), and the program is matched on its basename, so
 ``/usr/local/bin/gh`` is gh.

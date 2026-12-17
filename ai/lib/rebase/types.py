@@ -363,6 +363,9 @@ class Resolution:
     # True when any file in the step went to the AI (AI_MERGE); generated-class
     # files are accepted or rebuilt without it.
     ai_used: bool = False
+    # True when files resolved and every one used a generated-class strategy
+    # (ACCEPT_THEIRS or REGENERATE).
+    generated_only: bool = False
 
     @property
     def ok(self) -> bool:
@@ -420,7 +423,9 @@ class ResolutionTally:
         self.stale.extend(resolution.stale)
         self.failed.extend(resolution.failed)
         # "ai" is sticky: one AI-merged file anywhere makes the whole run "ai".
-        if resolution.ai_used:
+        if not resolution.files:
+            return
+        if resolution.ai_used or not resolution.generated_only:
             self.resolution = "ai"
         elif self.resolution != "ai":
             self.resolution = "generated"

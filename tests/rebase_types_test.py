@@ -64,6 +64,21 @@ class TestResolutionTally:
         assert tally.files == ["a.py", "c.py"]
         assert tally.stale == ["b.py"]
 
+    def test_labels_a_generated_only_run_generated_and_ai_is_sticky(self):
+        tally = rebase.types.ResolutionTally()
+        tally.absorb(rebase.types.Resolution(files=["a.pb.go"], generated_only=True))
+        assert tally.resolution == "generated"
+        tally.absorb(rebase.types.Resolution(files=["b.go"], ai_used=True))
+        assert tally.resolution == "ai"
+        tally.absorb(rebase.types.Resolution(files=["c.pb.go"], generated_only=True))
+        assert tally.resolution == "ai"
+
+    def test_absorb_empty_and_failed_resolutions_stay_none(self):
+        tally = rebase.types.ResolutionTally()
+        tally.absorb(rebase.types.Resolution())
+        tally.absorb(rebase.types.Resolution(failed=["image.png"]))
+        assert tally.resolution == "none"
+
 
 class TestRefDivergence:
     """RefDivergence properties read correctly."""

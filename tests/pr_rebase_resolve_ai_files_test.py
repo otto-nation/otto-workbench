@@ -70,6 +70,7 @@ def test_resolve_file_conflicts_accepts_theirs_for_generated():
         assert ["git", "checkout", "--theirs", "service.pb.go"] in calls
         assert ["git", "add", "service.pb.go"] in calls
         assert result.ai_used is False
+        assert result.generated_only is True
 
 
 def test_resolve_file_conflicts_generated_before_binary():
@@ -165,6 +166,8 @@ def test_resolve_file_conflicts_calls_claude():
             )
 
         assert result.files == ["main.go"]
+        assert result.ai_used is True
+        assert result.generated_only is False
         assert conflict_file.read_text() == "merged code\n"
         # git add must target the worktree
         git_add_calls = [(c, w) for c, w in calls if c == ["git", "add", "main.go"]]
@@ -180,6 +183,86 @@ def test_resolve_file_conflicts_calls_claude():
         assert stage_reads == [":1:main.go", ":2:main.go", ":3:main.go"]
         diff_calls = [c for c, _ in calls if "REBASE_HEAD^" in str(c)]
         assert len(diff_calls) == 1
+
+
+def test_resolve_file_conflicts_delete_not_labeled_generated():
+    plan = rebase.types.ConflictPlan(strategy=rebase.types.ConflictStrategy.DELETE) \
+        if hasattr(rebase.types, "ConflictPlan") else mock.Mock(
+            strategy=rebase.types.ConflictStrategy.DELETE)
+    with (
+        mock.patch.object(rebase.conflicts, "classify_conflict", return_value=plan),
+        mock.patch.object(rebase.resolve_ai, "dispatch_conflict", return_value=True),
+        mock.patch.object(
+            rebase.resolve_ai.regen_dispatch, "run_deferred_regenerations",
+            return_value=[],
+        ),
+    ):
+        result = rebase.resolve_ai.resolve_file_conflicts(
+            ["gone.go"], "/tmp", "abc", "feat: x", target_ref=_TARGET,
+        )
+    assert result.files == ["gone.go"]
+    assert result.ai_used is False
+    assert result.generated_only is False
+    tally = rebase.types.ResolutionTally()
+    tally.absorb(result)
+    assert tally.resolution != "generated"
+
+
+def _lifecycle_step(resolution):
+    import rebase.lifecycle as lifecycle
+    tally = rebase.types.ResolutionTally()
+    with (
+        mock.patch.object(lifecycle.agent.backend, "is_available", return_value=True),
+        mock.patch.object(lifecycle.agent.backend, "environment_error", return_value=None),
+        mock.patch.object(lifecycle.rebase_inspect, "rebase_head_info", return_value=("abc", "s")),
+        mock.patch.object(lifecycle.rebase_inspect, "remaining_rebase_commits", return_value=0),
+        mock.patch.object(lifecycle.rebase_resolve, "resolve_file_conflicts", return_value=resolution),
+        mock.patch.object(lifecycle.regen_dispatch, "rebuild_stale"),
+        mock.patch.object(lifecycle.git.client, "lines", return_value=[]),
+        mock.patch.object(lifecycle, "_halt_if_discarding", return_value=None),
+        mock.patch.object(lifecycle, "rebase_continue", return_value=mock.Mock(ok=True)),
+    ):
+        rc = lifecycle.step_conflicts(
+            "/tmp", mock.Mock(), rebase.types.RunMode.FIX, resolution.files, tally,
+            target_ref=_TARGET, force=True,
+        )
+    assert rc is None
+    return tally
+
+
+def test_lifecycle_step_conflicts_fix_preserves_generated_and_ai_resolution():
+    gen = rebase.types.Resolution(files=["a.pb.go"], generated_only=True)
+    assert _lifecycle_step(gen).resolution == "generated"
+    ai = rebase.types.Resolution(files=["a.go"], ai_used=True)
+    assert _lifecycle_step(ai).resolution == "ai"
+
+
+def _merge_fix(resolution):
+    import rebase.merge as merge
+    tally = rebase.types.ResolutionTally()
+    with (
+        mock.patch.object(merge.agent.backend, "is_available", return_value=True),
+        mock.patch.object(merge.agent.backend, "environment_error", return_value=None),
+        mock.patch.object(merge, "_merge_head_info", return_value=("abc", "s")),
+        mock.patch.object(merge.rebase_resolve, "resolve_file_conflicts", return_value=resolution),
+        mock.patch.object(merge, "_audit_one_sided", return_value=True),
+        mock.patch.object(merge, "_complete", return_value=0) as complete,
+    ):
+        rc = merge._fix_conflicts(
+            "/tmp", mock.Mock(), rebase.types.RunMode.FIX, resolution.files, tally,
+            target_ref=_TARGET, lease_expect=None, verify=False, snapshot=None,
+            trail=None,
+        )
+    assert rc == 0
+    complete.assert_called_once()
+    return tally
+
+
+def test_merge_fix_conflicts_preserves_generated_and_ai_resolution():
+    gen = rebase.types.Resolution(files=["a.pb.go"], generated_only=True)
+    assert _merge_fix(gen).resolution == "generated"
+    ai = rebase.types.Resolution(files=["a.go"], ai_used=True)
+    assert _merge_fix(ai).resolution == "ai"
 
 
 def _fake_run_with_context(extra_handler=None):
@@ -747,13 +830,3 @@ class TestAChunkedSpliceMustKeepTheCleanChanges:
         assert result == "f.txt"
         assert path.read_text() == expected
         assert retried == []
-
-
-def test_tally_labels_a_generated_only_run_generated_and_ai_is_sticky():
-    tally = rebase.types.ResolutionTally()
-    tally.absorb(rebase.types.Resolution(files=["a.pb.go"]))
-    assert tally.resolution == "generated"
-    tally.absorb(rebase.types.Resolution(files=["b.py"], ai_used=True))
-    assert tally.resolution == "ai"
-    tally.absorb(rebase.types.Resolution(files=["c.pb.go"]))
-    assert tally.resolution == "ai"

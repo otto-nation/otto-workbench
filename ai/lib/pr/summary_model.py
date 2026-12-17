@@ -241,6 +241,7 @@ class ThreadRestatement:
     — and a file named on both sides has to match too. Only the text is new.
     """
 
+    thread_id: str
     reviewer: str
     file: str
     summary: str
@@ -273,6 +274,7 @@ def thread_restatements(
             continue
         root = thread.comments[0] if thread.comments else {}
         found.append(ThreadRestatement(
+            thread_id=entry.id,
             reviewer=entry.reviewer or thread.reviewer,
             file=entry.file or thread.file,
             summary=normalised_finding_text(entry.summary),
@@ -281,10 +283,10 @@ def thread_restatements(
     return tuple(found)
 
 
-def duplicate_item_ids(
+def duplicate_thread_map(
     entries: list[CommentItem], threads_by_id: dict[str, ReportThread],
-) -> set[str]:
-    """Ids of comment items a review thread in the same table already covers.
+) -> dict[str, str]:
+    """Each comment item a review thread already covers, mapped to that thread's id.
 
     Triage decomposes a top-level comment into items without knowing which of
     its points an inline thread already carries, so one review finding can
@@ -298,20 +300,41 @@ def duplicate_item_ids(
     one and its ceiling comment names what its coarsening costs. An item it
     cannot key at all — no line, which is the ordinary shape of a decomposed
     item — falls to `ThreadRestatement`, where the same reviewer's text has to
-    contain the item's or be contained by it.
+    contain the item's or be contained by it. When several threads cover an
+    item, the first in `entries` order is the one named.
+
+    The one owner of the question, read by the fold (`duplicate_item_ids`) and
+    by reconciliation, which hands a folded item its thread's settlement — two
+    matchers would let an item be hidden from the table yet stay owed.
     """
-    covered = thread_covered_locations(entries, threads_by_id)
+    by_location: dict[str, str] = {}
+    for e in entries:
+        key = finding_location(e) if e.id in threads_by_id else ""
+        if key:
+            by_location.setdefault(key, e.id)
     restated = thread_restatements(entries, threads_by_id)
-    return {
-        e.id for e in entries
-        if e.id not in threads_by_id
-        and pr.permalinks.comment_item_source(e).ok
-        and (
-            finding_location(e) in covered
-            if finding_location(e)
-            else any(r.covers(e) for r in restated)
-        )
-    }
+    covering: dict[str, str] = {}
+    for e in entries:
+        if e.id in threads_by_id or not pr.permalinks.comment_item_source(e).ok:
+            continue
+        location = finding_location(e)
+        if location:
+            thread_id = by_location.get(location)
+        else:
+            thread_id = next((r.thread_id for r in restated if r.covers(e)), None)
+        if thread_id:
+            covering[e.id] = thread_id
+    return covering
+
+
+def duplicate_item_ids(
+    entries: list[CommentItem], threads_by_id: dict[str, ReportThread],
+) -> set[str]:
+    """Ids of comment items a review thread in the same table already covers.
+
+    The key set of `duplicate_thread_map`, which says how the join is made.
+    """
+    return set(duplicate_thread_map(entries, threads_by_id))
 
 
 def folded_item_ids(

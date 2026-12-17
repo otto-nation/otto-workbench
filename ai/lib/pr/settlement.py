@@ -79,7 +79,7 @@ from pr.fix import (
     FixRecord, ItemOutcome, SettledBy, decision_stamp,
 )
 from pr.thread_models import (
-    CommentItem, CommentSourceKind, ReportThread, finding_location,
+    CommentItem, CommentSourceKind, PRReport, ReportThread, finding_location,
 )
 
 
@@ -541,11 +541,16 @@ def reconcile_fix_snapshot(
     """
     answered_sources = answered_sources or {}
     handled_locations = settled_locations(threads_by_id)
+    entries = [
+        CommentItem.from_outcome(o, state.fix.reviewers.get(o.id, ""))
+        for o in state.fix.fix.items
+    ]
+    covering = pr.summary_model.duplicate_thread_map(entries, threads_by_id)
     # What GitHub contradicts, decided here because it takes the review threads
     # this module fetched. The write itself belongs to the record that owns the
     # outcomes — see `FixRecord.reconcile`.
     settlements: dict[str, FixOutcome] = {}
-    for outcome in state.fix.fix.items:
+    for outcome, entry in zip(state.fix.fix.items, entries):
         # `not outcome.id` never actually filters anything here — an id-less
         # entry already misses `threads_by_id` and fails to build a source in
         # `entry_settlement`, so `settlement` comes back None either way. Kept
@@ -554,15 +559,15 @@ def reconcile_fix_snapshot(
         # unstated.
         if outcome.outcome not in UNSETTLED_OUTCOMES or not outcome.id:
             continue
-        entry = CommentItem.from_outcome(
-            outcome, state.fix.reviewers.get(outcome.id, ""),
-        )
         settlement = entry_settlement(
             entry, threads_by_id, answered_sources, handled_locations,
         )
-        if settlement is None:
-            continue
-        settlements[outcome.id] = settlement
+        if settlement is None and outcome.id in covering:
+            # The item is folded out of the table under its thread, so it ends
+            # as the thread did — graded the same way, not left owed.
+            settlement = settlement_for(threads_by_id[covering[outcome.id]])
+        if settlement is not None:
+            settlements[outcome.id] = settlement
     flipped = state.fix.fix.reconcile(settlements)
     if flipped:
         core.log.info(f"Reconciled {flipped} stale outcome(s) against GitHub")
@@ -699,37 +704,77 @@ def quoted_finding(summary: str) -> str:
     return f'"{line}"' if line else ""
 
 
+def report_answered_sources(
+    record: FixRecord, report: PRReport, repo: str, pr_number: int,
+) -> dict[str, FixOutcome]:
+    """`answered_comment_sources` for the comments a report fetched.
+
+    The review-body edit stamps come from the report, so every caller that asks
+    which source comments are answered dates them the same way.
+    """
+    written_at = {
+        str(c.get("id", "")): str(c.get("last_edited_at") or c.get("submitted_at") or "")
+        for c in report.review_body_comments if c.get("id") is not None
+    }
+    return answered_comment_sources(
+        record.items, repo, pr_number, report.my_login, review_written_at=written_at,
+    )
+
+
+def _handback_owed(
+    outcome: ItemOutcome, entry: CommentItem, thread: ReportThread | None,
+    folded: Collection[str], settled: Callable[[CommentItem], FixOutcome | None],
+) -> bool:
+    """Whether one handed-back outcome still owes an answer on GitHub.
+
+    A comment item (no thread) is owed unless folded under a thread or
+    `entry_settlement` — the question `reconcile_fix_snapshot` asks — finds
+    GitHub showing it settled; an id that is neither a thread on the PR nor a
+    comment item has left the report and owes nothing. A thread is owed until
+    GitHub shows it settled or a reply of ours after `decided_at`.
+    """
+    if thread is None:
+        return (pr.permalinks.comment_item_source(outcome).ok
+                and outcome.id not in folded and settled(entry) is None)
+    return settlement_for(thread) is None and not pr.comments.answered_since(
+        thread.comments, thread.my_login, outcome.decided_at)
+
+
 def unanswered_handbacks(
     record: FixRecord,
     threads_by_id: Mapping[str, ReportThread],
     answered_now: Collection[str] = frozenset(),
+    reviewers: Mapping[str, str] | None = None,
+    answered_sources: Mapping[str, FixOutcome] | None = None,
 ) -> list[ItemOutcome]:
     """NEEDS_A_PERSON outcomes that still owe an answer on GitHub.
 
     A handed-back thread may appear in the summary only once something on the
     thread backs the outcome: a reply or edit of ours after `decided_at`, a
     settlement GitHub already shows, or an id this run answered after the
-    report was fetched (`answered_now`). Comment items (`rb-`/`ic-` ids) have
-    no review thread and are not gated. Sorted by id so the error that names
-    them is stable.
+    report was fetched (`answered_now`). A comment item (`rb-`/`ic-` id) has no
+    thread to carry that evidence, so it is owed unless the table folds it under
+    a thread that covers it (the thread is gated in its own right) or
+    `entry_settlement` finds it settled: its source comment answered in
+    `answered_sources` (see `answered_comment_sources`), or a settled thread on
+    the PR at its location, recorded in the snapshot or not. Sorted by id so
+    the error that names them is stable.
     """
-    owed: list[ItemOutcome] = []
-    for outcome in record.items:
-        # Only outcomes handing the thread to a person are published as such, so
-        # only they need a reply on the thread to back the summary.
-        if outcome.outcome not in pr.summary_model.NEEDS_A_PERSON:
-            continue
-        if not outcome.id or outcome.id not in threads_by_id:
-            continue
-        if outcome.id in answered_now:
-            continue
-        thread = threads_by_id[outcome.id]
-        if settlement_for(thread) is not None:
-            continue
-        if pr.comments.answered_since(
-                thread.comments, thread.my_login, outcome.decided_at):
-            continue
-        owed.append(outcome)
+    threads = dict(threads_by_id)
+    handled = settled_locations(threads)
+    entries = [CommentItem.from_outcome(o, (reviewers or {}).get(o.id, "")) for o in record.items]
+    folded = pr.summary_model.duplicate_thread_map(entries, threads)
+    # The one question `reconcile_fix_snapshot` asks of a comment item.
+    sources = dict(answered_sources or {})
+    settled = lambda e: entry_settlement(e, threads, sources, handled)  # noqa: E731
+    # Only outcomes handing the thread to a person are published as such, so
+    # only they need a reply on the thread to back the summary.
+    owed = [
+        outcome for outcome, entry in zip(record.items, entries)
+        if outcome.outcome in pr.summary_model.NEEDS_A_PERSON
+        and outcome.id and outcome.id not in answered_now
+        and _handback_owed(outcome, entry, threads.get(outcome.id), folded, settled)
+    ]
     return sorted(owed, key=lambda item: item.id)
 
 
@@ -750,11 +795,13 @@ def report_unanswered_handbacks(owed: list[ItemOutcome]) -> None:
     lines.extend([
         f"Answer each one, then re-run `{pr.comments_fix.CLOSEOUT_COMMAND}`:",
         "  pr comments --reply <id> --body-file <path> --post         "
-        "answer in your own words",
+        "answer a thread or rb-<review> in your own words",
         '  pr comments --settle <id> --as dismissed --reason "<why>"  '
         "the point does not apply",
         "  pr comments --settle <id> --as fixed|addressed             "
         "the code handles it",
+        "  (an ic-<id> PR comment takes no --reply: --settle it, or post a "
+        "PR comment opening with a verdict that cites its #issuecomment-<id>)",
         "  (a needs_human thread can instead be filed with "
         "--finish --post --track <id>)",
     ])

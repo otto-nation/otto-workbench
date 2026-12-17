@@ -23,6 +23,7 @@ import git.client
 import git.push
 from git.land import CommitStatus
 import pr.comments
+import pr.settlement
 import pr.thread_replies
 import pr.summary_publish
 from pr.fix import FixOutcome, Handoff, ItemOutcome, SettledBy
@@ -171,6 +172,8 @@ class TestFinishDeferredWork:
             return _SUMMARY_NOT_REFUSED
 
         with patch.object(core.log, "info", side_effect=order.append), \
+                patch.object(pr.settlement, "unanswered_handbacks",
+                             return_value=[]), \
                 patch.object(review.closeout, "post_pending_fix_replies"), \
                 patch.object(review.deferred_issue, "finalize_deferred",
                              return_value=True), \
@@ -193,6 +196,8 @@ class TestFinishDeferredWork:
         )])
         with core.publishing.run(post=True), \
                 patch.object(core.log, "info") as info, \
+                patch.object(pr.settlement, "unanswered_handbacks",
+                             return_value=[]), \
                 patch.object(review.closeout, "post_pending_fix_replies"), \
                 patch.object(review.deferred_issue, "finalize_deferred",
                              return_value=True), \

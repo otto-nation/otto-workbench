@@ -504,3 +504,39 @@ class TestCommentItemsSettleThroughTheirSource:
         )}
         assert pr.settlement.reconcile_fix_snapshot(state, threads) == 0
         assert state.fix.fix.items[0].outcome == FixOutcome.NEEDS_HUMAN
+
+
+class TestFoldedItemsInheritTheirThreadsSettlement:
+    """A comment item the table folds under a thread ends where the thread did."""
+
+    POINT = "the retry loop is unbounded and will spin forever"
+
+    def _state(self, line=0):
+        return _make_state(_fix(head_sha="aaaaaaa", items=[
+            ItemOutcome(id="t1", file="a.go", line=7, summary=self.POINT,
+                        outcome=FixOutcome.DISMISSED),
+            ItemOutcome(id="rb-88-0", file="a.go", line=line,
+                        summary="the retry loop is unbounded",
+                        outcome=FixOutcome.DECLINED, reason="Duplicate of t1"),
+        ], reviewers={"t1": "kgn", "rb-88-0": "kgn"}))
+
+    def _thread(self, comments):
+        return {"t1": ReportThread(
+            id="t1", file="a.go", line=7, reviewer="kgn", my_login="me",
+            state=ThreadState.NEW, is_resolved=False, comments=comments,
+        )}
+
+    def test_a_line_less_restatement_takes_the_threads_dismissal(self):
+        state = self._state()
+        threads = self._thread([
+            {"body": self.POINT, "author": {"login": "kgn"}},
+            {"body": "Dismissed: the second read is cached.", "author": {"login": "me"}},
+        ])
+        assert pr.settlement.reconcile_fix_snapshot(state, threads) == 1
+        assert state.fix.fix.items[1].outcome == FixOutcome.DISMISSED
+
+    def test_a_restatement_of_an_unanswered_thread_stays_declined(self):
+        state = self._state()
+        threads = self._thread([{"body": self.POINT, "author": {"login": "kgn"}}])
+        assert pr.settlement.reconcile_fix_snapshot(state, threads) == 0
+        assert state.fix.fix.items[1].outcome == FixOutcome.DECLINED

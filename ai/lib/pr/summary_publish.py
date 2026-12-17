@@ -41,7 +41,7 @@ drops a row it is the only comment holding.
 from __future__ import annotations
 
 import functools
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -632,6 +632,7 @@ def render_deferred_summary(
     threads_by_id: dict[str, ReportThread], host: str = "",
     force_reply_keys: frozenset[str] = frozenset(),
     answered_now: frozenset[str] = frozenset(),
+    answered_sources: Mapping[str, FixOutcome] | None = None,
 ) -> DeferredRender:
     """Re-render fix summary from state and post it.
 
@@ -651,13 +652,19 @@ def render_deferred_summary(
     was handed back refuses the post: the summary would report an outcome
     nothing on the thread backs. `answered_now` is the ids this run answered
     after `report.threads` was fetched (a tracking-issue reply, for example).
+    `answered_sources` is the caller's own `report_answered_sources` when it
+    already holds one for this run; None fetches it here.
     """
     fix = state.fix
     record = fix.fix
     if not fix.summary_deferred:
         return DeferredRender(None)
 
-    owed = pr.settlement.unanswered_handbacks(record, threads_by_id, answered_now)
+    owed = pr.settlement.unanswered_handbacks(
+        record, threads_by_id, answered_now, fix.reviewers,
+        pr.settlement.report_answered_sources(record, report, repo, pr_number)
+        if answered_sources is None else answered_sources,
+    )
     if owed:
         pr.settlement.report_unanswered_handbacks(owed)
         return DeferredRender(None, tuple(owed))

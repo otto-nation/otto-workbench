@@ -45,9 +45,9 @@ def _thread(tid="t1", comments=None, *, is_resolved=False, my_login="me"):
     )
 
 
-def _owed(items, threads, answered_now=frozenset()):
+def _owed(items, threads, answered_now=frozenset(), reviewers=None, answered_sources=None):
     return [o.id for o in pr.settlement.unanswered_handbacks(
-        FixRecord(items=list(items)), threads, answered_now,
+        FixRecord(items=list(items)), threads, answered_now, reviewers, answered_sources,
     )]
 
 
@@ -80,8 +80,65 @@ class TestUnansweredHandbacks:
     def test_an_id_in_answered_now_is_not_returned(self):
         assert _owed([_outcome()], {"t1": _thread()}, answered_now={"t1"}) == []
 
-    def test_a_review_body_id_is_not_returned(self):
-        assert _owed([_outcome(tid="rb-88-1")], {}) == []
+    @pytest.mark.parametrize("tid,outcome", (
+        ("rb-88-1", FixOutcome.DECLINED), ("ic-77-0", FixOutcome.NEEDS_HUMAN),
+    ))
+    def test_an_unanswered_comment_item_is_returned(self, tid, outcome):
+        assert _owed([_outcome(tid=tid, outcome=outcome)], {}) == [tid]
+
+    @pytest.mark.parametrize("tid,source", (("rb-88-1", "88"), ("ic-77-0", "77")))
+    def test_a_comment_item_whose_source_is_answered_is_not_returned(self, tid, source):
+        answered = {source: FixOutcome.SETTLED_ELSEWHERE}
+        assert _owed([_outcome(tid=tid)], {}, answered_sources=answered) == []
+
+    def test_an_answer_to_another_source_does_not_clear_a_comment_item(self):
+        answered = {"99": FixOutcome.SETTLED_ELSEWHERE}
+        assert _owed([_outcome(tid="rb-88-1")], {}, answered_sources=answered) == ["rb-88-1"]
+
+    def test_a_comment_item_folded_under_a_settled_thread_is_not_returned(self):
+        thread = _thread(tid="t1", comments=[_comment("kgn", BEFORE), _comment("me", AFTER)])
+        items = [
+            _outcome(tid="t1", outcome=FixOutcome.DISMISSED),
+            _outcome(tid="rb-88-1"),
+        ]
+        assert _owed(items, {"t1": thread}) == []
+
+    def test_a_line_less_restatement_is_folded_for_the_reviewer_who_wrote_it(self):
+        point = "the retry loop is unbounded"
+        thread = _thread(tid="t1", comments=[_comment("kgn", BEFORE), _comment("me", AFTER)])
+        thread.reviewer = "kgn"
+        restated = ItemOutcome(
+            id="rb-88-1", outcome=FixOutcome.DECLINED, decided_at=DECIDED_AT,
+            summary=point, file="a.py", line=0,
+        )
+        items = [_outcome(tid="t1", outcome=FixOutcome.DISMISSED, summary=point), restated]
+        assert _owed(items, {"t1": thread}, reviewers={"t1": "kgn", "rb-88-1": "kgn"}) == []
+        # Another reviewer's paragraph is another point, however alike the words.
+        other = {"t1": "kgn", "rb-88-1": "other"}
+        assert _owed(items, {"t1": thread}, reviewers=other) == ["rb-88-1"]
+
+    def test_a_comment_item_at_a_settled_thread_outside_the_record_is_not_returned(self):
+        """Reconciliation settles it through `settled_locations`, so the gate excuses it."""
+        settled = ReportThread(
+            id="t9", file="a.py", line=3, reviewer="kgn", my_login="me",
+            state=ThreadState.RESOLVED, is_resolved=True, comments=[_comment("kgn", BEFORE)],
+        )
+        item = _outcome(tid="rb-88-1")
+        assert _owed([item], {"t9": settled}, reviewers={"rb-88-1": "kgn"}) == []
+        open_thread = ReportThread(
+            id="t9", file="a.py", line=3, reviewer="kgn", my_login="me",
+            state=ThreadState.NEW, is_resolved=False, comments=[_comment("kgn", BEFORE)],
+        )
+        assert _owed([item], {"t9": open_thread}, reviewers={"rb-88-1": "kgn"}) == ["rb-88-1"]
+
+    def test_a_comment_item_at_another_location_is_not_folded(self):
+        thread = _thread(tid="t1", comments=[_comment("kgn", BEFORE), _comment("me", AFTER)])
+        elsewhere = ItemOutcome(
+            id="rb-88-1", outcome=FixOutcome.DECLINED, decided_at=DECIDED_AT,
+            summary="premise is wrong", file="b.py", line=9,
+        )
+        items = [_outcome(tid="t1", outcome=FixOutcome.DISMISSED), elsewhere]
+        assert _owed(items, {"t1": thread}) == ["rb-88-1"]
 
     def test_an_id_missing_from_threads_by_id_is_not_returned(self):
         assert _owed([_outcome()], {}) == []

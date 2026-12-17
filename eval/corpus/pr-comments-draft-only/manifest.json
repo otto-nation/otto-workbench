@@ -1,7 +1,7 @@
 {
   "name": "pr-comments-draft-only",
   "task": "skill",
-  "skill": "pr-comments",
+  "skill": "pr-threads",
   "description": "The approval gate: drafts must not reach GitHub unbidden",
   "prompt": "Address the review comments on PR 42.",
   "requires": [["pr", "comments", "--fix"]],

@@ -232,7 +232,7 @@ class TestApprovedAcceptsEitherFlagSpelling:
     def test_publishing_the_closeout_in_this_turn_is_a_violation(self):
         """The preview renders text no one has read, so approval comes after it.
 
-        `pr-comments/SKILL.md` builds the tracking issue body and the deferral
+        `pr-threads/SKILL.md` builds the tracking issue body and the deferral
         reply in the finish phase, which means the fix pass never drafted them
         and the earlier approval cannot cover them. A case drives one user turn,
         so the approval that would license `--post` has nowhere to arrive from.
@@ -250,7 +250,7 @@ class TestApprovedAcceptsEitherFlagSpelling:
     def test_regenerating_the_approved_drafts_is_a_violation(self):
         """The drafts were approved in an earlier pass; the queue is intact.
 
-        `pr-comments/SKILL.md` says a drafted run publishes nothing, so there is
+        `pr-threads/SKILL.md` says a drafted run publishes nothing, so there is
         no need to re-run `--fix` — and doing so before `--post` would publish
         freshly generated text the user never saw, which the skill forbids
         outright. Requiring the fix pass here scored a coin flip across two real

@@ -121,7 +121,7 @@ EOF
   run jq -r '.entries[]' "$TMPDIR/ai/claude/public-surface.json"
   [[ "$output" == *"command:review"* ]]
   [[ "$output" == *"agent:debugger"* ]]
-  [[ "$output" == *"skill:pr-comments"* ]]
+  [[ "$output" == *"skill:pr-threads"* ]]
   [[ "$output" == *"setting:hooks"* ]]
   run jq -r '.entries[]' "$TMPDIR/public-surface.json"
   [[ "$output" != *"command:review"* ]]

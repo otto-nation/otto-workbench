@@ -571,7 +571,6 @@ def _ai_mode_conflicts(
         conflicts, cwd, sha, subject, target_ref=target_ref, trail=trail,
     )
     tally.absorb(resolved)
-    tally.resolution = "ai"
     if resolved.ok:
         return None
     return _halt_unresolved(

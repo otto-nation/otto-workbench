@@ -69,6 +69,8 @@ def test_resolve_file_conflicts_accepts_theirs_for_generated():
         assert result.files == ["service.pb.go"]
         assert ["git", "checkout", "--theirs", "service.pb.go"] in calls
         assert ["git", "add", "service.pb.go"] in calls
+        assert result.ai_used is False
+        assert result.generated_only is True
 
 
 def test_resolve_file_conflicts_generated_before_binary():
@@ -164,6 +166,8 @@ def test_resolve_file_conflicts_calls_claude():
             )
 
         assert result.files == ["main.go"]
+        assert result.ai_used is True
+        assert result.generated_only is False
         assert conflict_file.read_text() == "merged code\n"
         # git add must target the worktree
         git_add_calls = [(c, w) for c, w in calls if c == ["git", "add", "main.go"]]

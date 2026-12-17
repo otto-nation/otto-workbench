@@ -270,7 +270,6 @@ def _fix_conflicts(
         orientation=_ORIENTATION,
     )
     tally.absorb(resolved)
-    tally.resolution = "ai"
     if not resolved.ok:
         remaining = rebase_inspect.detect_conflicts(cwd) or list(resolved.failed)
         return _pause(

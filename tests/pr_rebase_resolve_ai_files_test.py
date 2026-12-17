@@ -69,6 +69,7 @@ def test_resolve_file_conflicts_accepts_theirs_for_generated():
         assert result.files == ["service.pb.go"]
         assert ["git", "checkout", "--theirs", "service.pb.go"] in calls
         assert ["git", "add", "service.pb.go"] in calls
+        assert result.ai_used is False
 
 
 def test_resolve_file_conflicts_generated_before_binary():
@@ -746,3 +747,13 @@ class TestAChunkedSpliceMustKeepTheCleanChanges:
         assert result == "f.txt"
         assert path.read_text() == expected
         assert retried == []
+
+
+def test_tally_labels_a_generated_only_run_generated_and_ai_is_sticky():
+    tally = rebase.types.ResolutionTally()
+    tally.absorb(rebase.types.Resolution(files=["a.pb.go"]))
+    assert tally.resolution == "generated"
+    tally.absorb(rebase.types.Resolution(files=["b.py"], ai_used=True))
+    assert tally.resolution == "ai"
+    tally.absorb(rebase.types.Resolution(files=["c.pb.go"]))
+    assert tally.resolution == "ai"

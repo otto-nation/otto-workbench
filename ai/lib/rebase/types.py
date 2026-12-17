@@ -360,6 +360,9 @@ class Resolution:
     files: list[str] = field(default_factory=list)
     stale: list[str] = field(default_factory=list)
     failed: list[str] = field(default_factory=list)
+    # True when any file in the step went to the AI (AI_MERGE); generated-class
+    # files are accepted or rebuilt without it.
+    ai_used: bool = False
 
     @property
     def ok(self) -> bool:
@@ -416,6 +419,11 @@ class ResolutionTally:
         self.files.extend(resolution.files)
         self.stale.extend(resolution.stale)
         self.failed.extend(resolution.failed)
+        # "ai" is sticky: one AI-merged file anywhere makes the whole run "ai".
+        if resolution.ai_used:
+            self.resolution = "ai"
+        elif self.resolution != "ai":
+            self.resolution = "generated"
 
     @property
     def spread(self) -> int:

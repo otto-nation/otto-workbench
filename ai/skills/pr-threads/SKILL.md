@@ -70,10 +70,11 @@ Run with `/pr-threads`, `/pr-threads <pr_number>`, or `/pr-threads <branch_name>
 
 ## Arguments
 
-- `pr_number_or_branch` (optional): PR number, URL, or branch name to address
-  comments on. Defaults to auto-detection from the current branch.
-  - Numeric values are treated as PR numbers
-  - Values containing `/` are treated as branch names
+- `pr_number_or_branch` (optional): PR number, PR URL, branch name, or sanitized
+  worktree directory name to address comments on. Defaults to auto-detection
+  from the current branch.
+  - Numeric values and `https://...` PR URLs are passed to `--pr`
+  - Other values are treated as branch names or sanitized worktree directory names
 
 ---
 
@@ -87,17 +88,20 @@ internally via `pr_context` — pass the argument through directly.
 **If no argument provided** and CWD is inside the target repo worktree:
 no resolution needed — `pr comments` auto-detects from CWD. Skip to Step 2.
 
-**If a branch name or worktree directory name was provided** (not numeric):
+**If a PR number or PR URL was provided** (numeric or `https://...`): pass it
+directly as `--pr <NUMBER|URL>`.
 
-If the argument may be a sanitized worktree directory name or fuzzy branch (no `/`), resolve it first with `resolve-branch <argument>` to get the exact branch name, then find the worktree path:
+**If a branch name or worktree directory name was provided** (any other value):
+
+If the argument may be a sanitized worktree directory name or fuzzy branch (no `/`),
+resolve it first with `resolve-branch <argument>` to get the exact branch name, then
+find the worktree path:
 ```bash
 wt switch <branch> --no-cd --format json --no-hooks
 ```
-Extract the `path` from the JSON output. This is the only value the CLI
-needs — it derives repo, branch, and PR number from the worktree. (Or pass
-`--branch <argument>` directly to `pr comments`, which resolves via `resolve-branch`.)
-
-**If a PR number was provided** (numeric): pass it directly as `--pr`.
+Extract the `path` from the JSON output and pass it as `--repo-dir <PATH>`.
+This is the only value the CLI needs — it derives repo, branch, and PR number
+from the worktree.
 
 ### Step 2: Run fix pass
 

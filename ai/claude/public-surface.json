@@ -75,7 +75,7 @@
     "skill:machine",
     "skill:migrate",
     "skill:pr-batch",
-    "skill:pr-comments",
+    "skill:pr-threads",
     "skill:promote",
     "skill:prototype",
     "skill:reference",

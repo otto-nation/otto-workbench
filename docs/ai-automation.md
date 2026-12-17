@@ -40,7 +40,7 @@ component configures it and `wt-init` runs it.
 - `~/.claude/CLAUDE.md` — coding guidelines
 - `~/.claude/rules/` — language and tool-specific rules (symlinked)
 
-**Skills:** analyze-project, anatomy, architecture, ceiling-debt, ci-failures, diverge, dream, finishing-a-development-branch, git-workflow, host-load, issue-tracker, machine, pr-batch, pr-comments, promote, prototype, reference, retro, self-review, self-review-fix, session-postmortem, standup, subagents, test-verification, update-branch, using-git-worktrees, wiki, wiki-capture, writing-skills — see [Skill Reference](#skill-reference) for invocation, output, and lifecycle details.
+**Skills:** analyze-project, anatomy, architecture, ceiling-debt, ci-failures, diverge, dream, finishing-a-development-branch, git-workflow, host-load, issue-tracker, machine, pr-batch, pr-threads, promote, prototype, reference, retro, self-review, self-review-fix, session-postmortem, standup, subagents, test-verification, update-branch, using-git-worktrees, wiki, wiki-capture, writing-skills — see [Skill Reference](#skill-reference) for invocation, output, and lifecycle details.
 
 **Agents:**
 
@@ -109,14 +109,14 @@ Scan for ceiling: markers and present the debt ledger. TRIGGER when: user asks a
 
 ### `/ci-failures [<pr_number_or_run_id_or_branch>]`
 
-Diagnose and fix GitHub Actions CI failures with run-aware progression tracking: fetch, classify, diagnose, fix, push, and monitor across workflow runs. TRIGGER when: user asks about CI failures, broken builds, failing checks, or wants to fix CI on their PR branch; CI checks fail after a push; user asks why CI is red. SKIP: reviewing code (use reviewer or pr review instead); addressing PR review comments (use pr-comments instead).
+Diagnose and fix GitHub Actions CI failures with run-aware progression tracking: fetch, classify, diagnose, fix, push, and monitor across workflow runs. TRIGGER when: user asks about CI failures, broken builds, failing checks, or wants to fix CI on their PR branch; CI checks fail after a push; user asks why CI is red. SKIP: reviewing code (use reviewer or pr review instead); addressing PR review comments (use pr-threads instead).
 
 ```
 /ci-failures [<pr_number_or_run_id_or_branch>]
 ```
 **Output schema:** `pr ci --tool-schema`
 **Trigger:** Use when user asks about CI failures, broken builds, failing checks, or wants to fix CI on their PR branch; CI checks fail after a push; user asks why CI is red.
-**Skip:** Do not use for code review (use reviewer or pr review instead); do not use for addressing PR review comments (use pr-comments instead).
+**Skip:** Do not use for code review (use reviewer or pr review instead); do not use for addressing PR review comments (use pr-threads instead).
 
 ### `/diverge`
 
@@ -196,20 +196,20 @@ Refresh the machine profile (~/.claude/machine/machine.md) — hardware, OS, run
 
 ### `/pr-batch`
 
-Sweep many open PRs with pr batch and turn the result into focused per-PR sessions. TRIGGER when: updating, rebasing, triaging or sweeping several open PRs, or running pr batch. SKIP: a single PR (use update-branch, pr-comments, ci-failures).
+Sweep many open PRs with pr batch and turn the result into focused per-PR sessions. TRIGGER when: updating, rebasing, triaging or sweeping several open PRs, or running pr batch. SKIP: a single PR (use update-branch, pr-threads, ci-failures).
 
 ```
 /pr-batch
 ```
 **Trigger:** Use when updating, rebasing, triaging or sweeping several open PRs, or running pr batch.
-**Skip:** Do not use for a single PR (use update-branch, pr-comments, or ci-failures instead).
+**Skip:** Do not use for a single PR (use update-branch, pr-threads, or ci-failures instead).
 
-### `/pr-comments [<pr_number_or_branch>]`
+### `/pr-threads [<pr_number_or_branch>]`
 
 Analyze and address PR review comments with lifecycle tracking: fetch, classify, verify, fix, then publish clean rounds directly and draft contested ones for approval. TRIGGER when: user asks about PR comments, review comments, reviewer feedback, or addressing suggestions on a PR; user references a PR with review threads; user asks to analyze, fix, respond to, or resolve review comments. SKIP: initial code review requests (use reviewer or pr review instead); self-review before PR creation (use self-review-fix instead).
 
 ```
-/pr-comments [<pr_number_or_branch>]
+/pr-threads [<pr_number_or_branch>]
 ```
 **Trigger:** Use when user asks about PR comments, review comments, reviewer feedback, or addressing suggestions on a PR; user references a PR with review threads; user asks to analyze, fix, respond to, or resolve review comments.
 **Skip:** Do not use for initial code review requests (use reviewer or pr review instead); do not use for self-review before PR creation (use self-review-fix instead).
@@ -251,7 +251,7 @@ Show a reference card of all workbench skills, agents, and reuse modes. TRIGGER 
 
 ### `/retro`
 
-Analyze PR review comments to identify gaps in coding rules. Fetches comments from all registered repos, classifies them against existing rules, and proposes specific rule additions or refinements. TRIGGER when: user wants to analyze review patterns for rule gaps, after a batch of PR reviews. SKIP: addressing comments on a specific PR (use pr-comments); memory consolidation (use dream).
+Analyze PR review comments to identify gaps in coding rules. Fetches comments from all registered repos, classifies them against existing rules, and proposes specific rule additions or refinements. TRIGGER when: user wants to analyze review patterns for rule gaps, after a batch of PR reviews. SKIP: addressing comments on a specific PR (use pr-threads); memory consolidation (use dream).
 
 ```
 /retro
@@ -260,7 +260,7 @@ Analyze PR review comments to identify gaps in coding rules. Fetches comments fr
 **Output:** `$WORKBENCH_DATA_DIR/retro/RETRO.md`
 **Auto-trigger:** 72h (via Stop hook, or the maintenance timer)
 **Trigger:** Run to analyze recent PR review comments for coding rule gaps, after a round of PR reviews has been completed, or when rule coverage feels incomplete. Auto-triggers once 72h and 5 sessions have both passed since the last run and the current RETRO.md is drained.
-**Skip:** Do not use when the user wants to address comments on a specific PR (use pr-comments instead). Do not use for memory consolidation (use dream instead).
+**Skip:** Do not use when the user wants to address comments on a specific PR (use pr-threads instead). Do not use for memory consolidation (use dream instead).
 
 ### `/self-review`
 
@@ -274,13 +274,13 @@ The self-review policy before opening a PR: run pr review --self --fix, read wha
 
 ### `/self-review-fix [branch_name]`
 
-Run self-review and auto-fix findings. Wraps pr review --self --fix --push. Can also fix from an existing review without re-running. TRIGGER when: user asks to self-review a branch, run pre-merge review, or auto-fix findings before PR creation. SKIP: reviewing someone else's PR (use reviewer); addressing existing PR review comments (use pr-comments).
+Run self-review and auto-fix findings. Wraps pr review --self --fix --push. Can also fix from an existing review without re-running. TRIGGER when: user asks to self-review a branch, run pre-merge review, or auto-fix findings before PR creation. SKIP: reviewing someone else's PR (use reviewer); addressing existing PR review comments (use pr-threads).
 
 ```
 /self-review-fix [branch_name]
 ```
 **Trigger:** Use when the user asks to self-review a branch, run a pre-merge review, or auto-fix review findings before creating a PR.
-**Skip:** Do not use for reviewing someone else's PR (use reviewer instead). Do not use for addressing existing PR review comments (use pr-comments instead).
+**Skip:** Do not use for reviewing someone else's PR (use reviewer instead). Do not use for addressing existing PR review comments (use pr-threads instead).
 
 ### `/session-postmortem`
 
@@ -296,7 +296,7 @@ Write a friction-only local session postmortem grounded in the JSONL transcript.
 
 ### `/standup`
 
-Inventory the current user's PRs in this GitHub org and format a standup update (landed, ready for review, ready for re-review, comments needing to be addressed, conflicts, CI failures, conflicts and CI failures, approved, drafts). TRIGGER when: user asks for a standup, standup update, or what landed vs what they are working on. SKIP: reviewing a single PR (use reviewer or pr-comments); sweeping many PRs with pr batch; filing or pushing.
+Inventory the current user's PRs in this GitHub org and format a standup update (landed, ready for review, ready for re-review, comments needing to be addressed, conflicts, CI failures, conflicts and CI failures, approved, drafts). TRIGGER when: user asks for a standup, standup update, or what landed vs what they are working on. SKIP: reviewing a single PR (use reviewer or pr-threads); sweeping many PRs with pr batch; filing or pushing.
 
 ```
 /standup

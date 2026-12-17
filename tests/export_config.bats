@@ -181,7 +181,7 @@ _build_tarball() {
 
 @test "_export_claude_config: includes non-excluded skills" {
   [ -d "$EXPORT_DIR/skills/anatomy" ]
-  [ -d "$EXPORT_DIR/skills/pr-comments" ]
+  [ -d "$EXPORT_DIR/skills/pr-threads" ]
 }
 
 # Both subtrahends are read from the data rather than from the code under test —
@@ -294,7 +294,7 @@ _build_tarball() {
 @test "workbench-export: tarball includes non-excluded skills" {
   _build_tarball
   [ -d "$TARBALL_ROOT/skills/anatomy" ]
-  [ -d "$TARBALL_ROOT/skills/pr-comments" ]
+  [ -d "$TARBALL_ROOT/skills/pr-threads" ]
 }
 
 @test "workbench-export: reads version from release-please manifest" {

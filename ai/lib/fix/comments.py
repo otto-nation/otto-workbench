@@ -452,7 +452,7 @@ def _result_for(
     """What this round reports on stdout.
 
     Read off the content rather than rebuilt beside it: the five bucket fields
-    are the round's own, flattened for the JSON shape `pr-comments` documents,
+    are the round's own, flattened for the JSON shape `pr-threads` documents,
     so the content owns them and this projects them. A free function rather
     than a classmethod on `CommentFixResult`, which is layer 4 and must not
     learn what a `FixRun` is.

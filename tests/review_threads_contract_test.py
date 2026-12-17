@@ -43,7 +43,7 @@ def test_comments_exit_codes():
 
 
 def test_skill_lists_every_comment_fix_result_field():
-    skill = (REPO_ROOT / "ai" / "skills" / "pr-comments" / "SKILL.md").read_text()
+    skill = (REPO_ROOT / "ai" / "skills" / "pr-threads" / "SKILL.md").read_text()
     missing = [
         name for name in CommentFixResult.__dataclass_fields__
         if f"`{name}`" not in skill

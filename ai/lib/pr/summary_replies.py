@@ -33,7 +33,7 @@ import pr.published_record
 import pr.settlement
 import pr.summary_model
 import pr.summary_rounds
-from pr.fix import FixOutcome
+from pr.fix import FixOutcome, SettledBy
 from pr.thread_models import CommentItem, CommentSourceKind
 
 REPLIES_HEADING = "### Replies to review comments"
@@ -69,15 +69,22 @@ def _dismissals(content: pr.summary_model.RoundContent) -> dict[str, list[Commen
     dismissal an earlier round made keeps its line when a live round re-renders
     the block, and an operator's `--settle --as dismissed --reason` and the fix
     pass's own justification both count: either is an argument the reviewer
-    may answer. The reason is the entry's
-    `justification` — what the record persists — so a triage dismissal, whose
-    argument is in `reasoning`, renders live exactly as its replay will. A
-    dismissal with no reason has nothing to say beyond the table's Action cell,
-    and adds no line.
+    may answer. An entry the closeout reconciled against GitHub
+    (`SettledBy.RECONCILIATION`, a folded duplicate of a settled thread
+    included) is skipped: its reason is bookkeeping, not an argument.
+
+    The reason is the entry's `justification` — what the record persists — so a
+    triage dismissal, whose argument is in `reasoning`, renders live exactly as
+    its replay will. A dismissal with no reason has nothing to say beyond the
+    table's Action cell, and adds no line.
     """
     found: dict[str, list[CommentItem]] = {}
     for entry in content.record_items:
         if entry.outcome is not FixOutcome.DISMISSED:
+            continue
+        # A reconciled entry's reason is the bookkeeping note that GitHub
+        # showed it settled, not an argument anyone made to the reviewer.
+        if entry.settled_by is SettledBy.RECONCILIATION:
             continue
         source = pr.permalinks.comment_item_source(entry)
         if (source.type is CommentSourceKind.REVIEW_BODY and source.id.isdigit()

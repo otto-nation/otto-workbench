@@ -27,6 +27,7 @@ import cli.review_threads
 import core.run_lock
 import pr.comments
 import pr.context
+import pr.settlement
 import pr.state
 import review.review_body_reply
 from pr.fix import REVIEW_REPLY_REASON, FixOutcome, ItemOutcome, SettledBy
@@ -225,7 +226,12 @@ class TestPublishing:
                         summary="a different review"),
         ])
         pr.state.save_state(ctx.target_dir, state)
-        with core.publishing.run(post=True):
+        # The other review's question is answered on GitHub already, so only the
+        # reply under test decides what the summary may publish.
+        with core.publishing.run(post=True), patch.object(
+            pr.settlement, "report_answered_sources",
+            return_value={"99": FixOutcome.SETTLED_ELSEWHERE},
+        ):
             code, _post = _run(ctx, reply_body)
         assert code == 0
         items = {o.id: o for o in pr.state.load_state(ctx.target_dir).fix.fix.items}

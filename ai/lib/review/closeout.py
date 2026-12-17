@@ -157,8 +157,16 @@ def finish_deferred_work(
         o.id for o in review.deferred_issue.deferred_outcomes(state)
         if o.id in track
     )
+    # Fetched once for the gate, the reconciliation and the render below. Nothing
+    # in between posts a PR comment: the queued replies, the tracking replies and
+    # the description update all write to review threads or the PR body, so the
+    # listing cannot change under this run.
+    answered_sources = pr.settlement.report_answered_sources(
+        state.fix.fix, report, ctx.repo, ctx.pr_number,
+    )
     owed = pr.settlement.unanswered_handbacks(
-        state.fix.fix, threads_by_id, answered_now,
+        state.fix.fix, threads_by_id, answered_now, state.fix.reviewers,
+        answered_sources,
     )
     if owed:
         pr.settlement.report_unanswered_handbacks(owed)
@@ -188,17 +196,7 @@ def finish_deferred_work(
         )
     post_pending_fix_replies(state, ctx.repo, ctx.pr_number, threads_by_id, ctx.host)
     warn_if_snapshot_stale(state, wt_path)
-    written_at = {
-        str(c.get("id", "")): str(c.get("last_edited_at") or c.get("submitted_at") or "")
-        for c in report.review_body_comments if c.get("id") is not None
-    }
-    flipped = pr.settlement.reconcile_fix_snapshot(
-        state, threads_by_id,
-        pr.settlement.answered_comment_sources(
-            state.fix.fix.items, ctx.repo, ctx.pr_number, report.my_login,
-            review_written_at=written_at,
-        ),
-    )
+    flipped = pr.settlement.reconcile_fix_snapshot(state, threads_by_id, answered_sources)
     # After reconciliation, not before: a row this writes is already settled, so
     # reconciling over it would re-examine a thread nothing owes and make the
     # flip count report work it did not do. Before the summary, because these
@@ -225,6 +223,7 @@ def finish_deferred_work(
     render = pr.summary_publish.render_deferred_summary(
         state, report, ctx.repo, ctx.pr_number, threads_by_id, ctx.host,
         answered_now=review.deferred_issue.filed_this_run(state, track),
+        answered_sources=answered_sources,
     )
     pr.state.save_state(ctx.target_dir, state)
     return not render.refused

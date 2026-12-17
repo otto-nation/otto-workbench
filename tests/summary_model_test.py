@@ -634,3 +634,67 @@ class TestHumanReason:
         body = pr.summary_render.build_summary_body(
             content(needs_human=[entry]), cp, "owner/repo", 1, {})
         self._assert_question(body, summary="premise disputed")
+
+
+class TestDuplicateThreadMap:
+    """Which thread covers each comment item the table folds away."""
+
+    POINT = "the retry loop is unbounded and will spin forever"
+
+    @staticmethod
+    def _entry(**kw):
+        defaults = {"id": "rb-88-0", "file": "a.go", "line": 7, "reviewer": "kgn",
+                    "summary": "unrelated"}
+        defaults.update(kw)
+        return CommentItem(**defaults)
+
+    def _threads(self, *ids):
+        from pr.thread_models import ReportThread
+        return {tid: ReportThread(
+            id=tid, file="a.go", line=7, reviewer="kgn",
+            comments=[{"body": self.POINT}],
+        ) for tid in ids}
+
+    def test_a_located_item_maps_to_the_thread_at_its_location(self):
+        entries = [self._entry(id="t1", summary=self.POINT), self._entry()]
+        assert pr.summary_model.duplicate_thread_map(
+            entries, self._threads("t1")) == {"rb-88-0": "t1"}
+
+    def test_a_line_less_restatement_maps_to_the_thread_it_restates(self):
+        entries = [
+            self._entry(id="t1", summary=self.POINT),
+            self._entry(line=0, summary="the retry loop is unbounded"),
+        ]
+        assert pr.summary_model.duplicate_thread_map(
+            entries, self._threads("t1")) == {"rb-88-0": "t1"}
+
+    def test_the_thread_named_is_the_one_that_covers_the_item(self):
+        threads = self._threads("t1", "t2")
+        threads["t2"].file = "b.go"
+        threads["t2"].line = 9
+        threads["t2"].comments = [{"body": "a different point entirely, about naming"}]
+        entries = [
+            self._entry(id="t1", summary=self.POINT),
+            self._entry(id="t2", file="b.go", line=9, summary="naming"),
+            self._entry(line=0, file="b.go", summary="a different point entirely"),
+        ]
+        assert pr.summary_model.duplicate_thread_map(entries, threads) == {"rb-88-0": "t2"}
+
+    def test_an_unrelated_item_and_a_thread_itself_are_not_mapped(self):
+        entries = [
+            self._entry(id="t1", summary=self.POINT),
+            self._entry(file="b.go", line=9),
+        ]
+        assert pr.summary_model.duplicate_thread_map(entries, self._threads("t1")) == {}
+
+    def test_duplicate_item_ids_is_the_key_set_of_the_map(self):
+        entries = [
+            self._entry(id="t1", summary=self.POINT),
+            self._entry(),
+            self._entry(id="rb-88-1", line=0, summary="the retry loop is unbounded"),
+            self._entry(id="rb-88-2", file="b.go", line=9),
+        ]
+        threads = self._threads("t1")
+        mapped = pr.summary_model.duplicate_thread_map(entries, threads)
+        assert set(mapped) == {"rb-88-0", "rb-88-1"}
+        assert pr.summary_model.duplicate_item_ids(entries, threads) == {"rb-88-0", "rb-88-1"}

@@ -445,9 +445,13 @@ closeout is still owed (`pr status` still shows it). A successful bare
 `--finish` (no `--triage`) prints no JSON; `--fix --finish` still does.
 The summary is meant to describe
 a finished conversation, so don't publish before the discussion is done. A
-handed-back (`needs_human` / `declined`) thread with no answer on GitHub
-refuses the summary (exit 1, closeout still owed); answer it with
-`--reply`, `--settle`, or `--finish --post --track <id>` and re-run. A
+handed-back (`needs_human` / `declined`) thread, review-body or PR-comment
+item with no answer on GitHub refuses the summary (exit 1, closeout still owed);
+an item the table folds under a thread that restates it is covered by that thread.
+Answer it with `--reply` (a thread or `rb-<review>`; never a PR-comment `ic-<id>` item),
+`--settle`, or `--finish --post --track <id>` and re-run. A PR-comment item is also answered
+by a PR comment of ours that opens with a verdict (`Fixed`, `Dismissed`, `Applied:`) and cites
+its `#issuecomment-<id>`; prose without one does not count. A
 drafted run recorded nothing as posted, so the queue is intact — never re-run
 `--fix` to get back to it. `--finish` without `--post` logs every snapshot item
 as `<id>  <outcome>` plus `"<finding>"` when the item has a finding (and the

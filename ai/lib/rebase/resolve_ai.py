@@ -737,6 +737,8 @@ def resolve_file_conflicts(
     unresolved = []
     queue = RegenQueue()
     ai_used = False
+    generated_class = (ConflictStrategy.ACCEPT_THEIRS, ConflictStrategy.REGENERATE)
+    all_generated = True
 
     for filepath in conflicts_list:
         full_path = Path(cwd) / filepath
@@ -753,6 +755,8 @@ def resolve_file_conflicts(
                 target_ref=target_ref, trail=trail, orientation=orientation,
             )
         ai_used = ai_used or plan.strategy == ConflictStrategy.AI_MERGE
+        if ok:
+            all_generated = all_generated and plan.strategy in generated_class
         (resolved if ok else unresolved).append(filepath)
 
     queued = [filepath for job in queue for filepath in job.files]
@@ -776,7 +780,7 @@ def resolve_file_conflicts(
             core.log.warn(msg)
         return Resolution(
             files=resolved, stale=queue.unrebuildable + queued, failed=unresolved,
-            ai_used=ai_used,
+            ai_used=ai_used, generated_only=bool(resolved) and all_generated,
         )
 
     failed = regen_dispatch.run_deferred_regenerations(queue, cwd, trail=trail)
@@ -787,5 +791,5 @@ def resolve_file_conflicts(
 
     return Resolution(
         files=resolved, stale=queue.unrebuildable + failed, failed=unresolved,
-        ai_used=ai_used,
+        ai_used=ai_used, generated_only=bool(resolved) and all_generated,
     )

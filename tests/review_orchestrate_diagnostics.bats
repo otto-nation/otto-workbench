@@ -157,7 +157,7 @@ original = abc._build_agent_cmd
 abc._build_agent_cmd = lambda *a, **kw: ['bash', '-c', 'echo fail >&2; exit 42']
 rc = abc.invoke_agent(ab.AgentInvocation(prompt='test', cwd='$TMPDIR', session_log='$TMPDIR/test.jsonl', add_dirs=['/tmp', '/tmp']))
 abc._build_agent_cmd = original
-print(rc)
+print(rc.exit_code)
 ")
   [ "$result" = "42" ]
 }
@@ -185,7 +185,7 @@ original = abc._build_agent_cmd
 abc._build_agent_cmd = lambda *a, **kw: ['bash', '-c', 'exit 7']
 rc = abc.invoke_agent(ab.AgentInvocation(prompt='a]long prompt that the subprocess never reads', cwd='$TMPDIR', session_log='$TMPDIR/pipe_test.jsonl', add_dirs=['/tmp', '/tmp']))
 abc._build_agent_cmd = original
-print(rc)
+print(rc.exit_code)
 ")
   [ "$result" = "7" ]
 }
@@ -198,7 +198,7 @@ original = abc._build_fix_cmd
 abc._build_fix_cmd = lambda *a, **kw: ['bash', '-c', 'exit 13']
 rc = abc.invoke_fix(ab.AgentInvocation(prompt='a long prompt that the subprocess never reads', cwd='$TMPDIR', add_dirs=['/tmp']))
 abc._build_fix_cmd = original
-print(rc)
+print(rc.exit_code)
 ")
   [ "$result" = "13" ]
 }

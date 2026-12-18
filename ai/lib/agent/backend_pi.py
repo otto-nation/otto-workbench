@@ -31,6 +31,7 @@ Pi CLI reference:
   -p / --print     Prompt mode (non-interactive, like claude -p)
   --mode rpc       Bidirectional JSONL over stdin/stdout
   --no-approve     Ignore trust-gated project-local files (.pi/ extensions, settings, packages)
+  --extension <f>  Load one extension file; agent.pi_extensions names a repo's provider extensions
   --no-session     Ephemeral mode (don't persist session)
   --tools <list>   Allowlist specific tools
   --model <id>     Model selection
@@ -129,7 +130,7 @@ def _spawn_env(inv: AgentInvocation) -> dict[str, str]:
     The operator rule prefix is injected on the argv as
     ``--append-system-prompt`` (see ``_rule_prefix_flags``), keeping
     ``--no-context-files``. ``PI_CODING_AGENT_DIR`` is the wrong mapping: it
-    relocates settings, sessions and extensions/ (Vertex provider, gh_*
+    relocates settings, sessions and extensions/ (the gh_*
     tools) rather than the operator rule prefix.
 
     This is the environment before `PiBinary.spawn` sees it: a managed release
@@ -898,7 +899,7 @@ def _checked_spawn(
     that will be spawned.
     """
     require_model_with_provider(provider, model)
-    spawn = agent.pi_binary.resolve(cwd).spawn(env)
+    spawn = agent.pi_binary.spawn_in(cwd, env)
     require_listed_model(model, provider, pi=spawn.argv)
     return spawn
 

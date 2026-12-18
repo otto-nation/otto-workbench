@@ -282,6 +282,7 @@ def unreadable_catalogue(*_args):
 _REAL_CATALOGUE_FOR = None
 _REAL_CATALOGUE_TEXT = None
 _REAL_PI_RESOLVE = None
+_REAL_PROVIDER_EXTENSION_ARGS = None
 _REAL_BASE_ENV = None
 
 
@@ -305,6 +306,7 @@ def pytest_configure(config):
         os.environ.pop(name, None)
     os.environ.pop("GIT_CONFIG_PARAMETERS", None)
     global _REAL_CATALOGUE_FOR, _REAL_CATALOGUE_TEXT, _REAL_PI_RESOLVE, _REAL_BASE_ENV
+    global _REAL_PROVIDER_EXTENSION_ARGS
     if LIB_DIR not in sys.path:
         sys.path.insert(0, LIB_DIR)
     import agent.machine_env
@@ -314,6 +316,7 @@ def pytest_configure(config):
     _REAL_CATALOGUE_FOR = agent.pi_models.catalogue_for
     _REAL_CATALOGUE_TEXT = agent.pi_models.catalogue_text
     _REAL_PI_RESOLVE = agent.pi_binary.resolve
+    _REAL_PROVIDER_EXTENSION_ARGS = agent.pi_binary.provider_extension_args
     agent.pi_models.catalogue_for = unreadable_catalogue
 
 
@@ -372,6 +375,10 @@ def _empty_pi_catalogue(monkeypatch):
         TEST_PI_BINARY_PATH, "0.0.0", agent.pi_binary.Source.PATH, "test stub",
     )
     monkeypatch.setattr(agent.pi_binary, "resolve", lambda _cwd: stub)
+    # Reading `agent.pi_extensions` shells out to git for the container scope,
+    # which a test capturing `subprocess.run` would take for the call it asserts
+    # on. `tests/pi_provider_extensions_test.py` restores the real reader.
+    monkeypatch.setattr(agent.pi_binary, "provider_extension_args", lambda _cwd: ())
     monkeypatch.setattr(agent.pi_models, "catalogue_for", unreadable_catalogue)
     monkeypatch.setattr(agent.pi_models, "catalogue_text", unreadable_catalogue)
     # Clear the real function's cache on both sides, so a failing test cannot

@@ -5962,6 +5962,7 @@ Pi CLI reference:
   -p / --print     Prompt mode (non-interactive, like claude -p)
   --mode rpc       Bidirectional JSONL over stdin/stdout
   --no-approve     Ignore trust-gated project-local files (.pi/ extensions, settings, packages)
+  --extension <f>  Load one extension file; agent.pi_extensions names a repo's provider extensions
   --no-session     Ephemeral mode (don't persist session)
   --tools <list>   Allowlist specific tools
   --model <id>     Model selection
@@ -6101,6 +6102,16 @@ every model call failed with a 403. So pi is spawned as ``[node, <pi script>]``
 with a `real_node` that is not a shim, and ``PATH`` is left as it was: the
 commands pi runs still reach the repo's mise toolchain, only pi's own process
 does not.
+
+An agent is started with project trust refused, so a repo's own ``.pi/extensions``
+never load. A model provider that only a repo registers, the one a ``models.*``
+tier names, reaches the run through ``agent.pi_extensions``: extension files
+relative to the work-tree root, set in the repo's container ``.workbench.yml``
+(the file beside its worktrees). It is read from that file alone: the repo's own
+``.workbench.yml`` and the global ``config.yml`` are ignored. `spawn_in` passes each as ``--extension``, so the spawn, the model
+check and the ``--list-models`` catalogue all load the same files, each worktree
+its own copy. A listed file that does not exist fails the run naming the key and
+the path; with the key unset nothing is added.
 
 ### agent/pi_models.py
 

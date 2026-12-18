@@ -444,11 +444,32 @@ class AgentConfig:
     silent pick sends every review to whichever one the default named — with
     different flags, different auth, and no error to say so. The callers that
     need one ask for it and fail when it is absent.
+
+    ``pi_extensions`` lists extension files, relative to the repo's work-tree
+    root, that every Pi spawn in that repo loads with ``--extension``. A Pi
+    agent runs with project trust refused, so a repo's own ``.pi/`` never loads;
+    this is how a model provider that only the repo registers (one the
+    ``models.*`` tiers name) still reaches the run. A listed file that does not
+    exist is an error, not a skipped entry. Unset, no extension is added.
+
+    The scope rule holds on read as well as write: the list is read from the
+    container file alone (``agent.pi_binary.provider_extension_args``), so a
+    value in a repo's own ``.workbench.yml`` or the global file is ignored,
+    not merged in.
     """
 
     backend: Backend | None = None
     thinking: Thinking | None = None
     phases: dict[Phase, PhaseOverride] = field(default_factory=dict)
+    pi_extensions: list[str] = field(
+        default_factory=list,
+        metadata={"scope": ScopeRule(
+            frozenset({CONTAINER_SCOPE}),
+            "it names code the agent loads, so a repo's own .workbench.yml, read by"
+            " everyone who clones it, must not supply it, and a machine-wide value"
+            " would name a path most repos do not have",
+        )},
+    )
 
 
 @dataclass(frozen=True)

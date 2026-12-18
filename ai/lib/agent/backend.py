@@ -639,7 +639,8 @@ def environment_error(cwd: str) -> str | None:
     machine problem, not a missing binary. Callers that already checked
     ``is_available`` still need this before they spawn. A missing or
     non-directory *cwd* is not probed: unit tests pass a fake path and the
-    binary check already answered.
+    binary check already answered. A broken ``agent.pi_extensions`` config is
+    reported here too, so a rebase fails before its first conflicted file.
     """
     if not cwd or not Path(cwd).is_dir():
         return None
@@ -647,6 +648,7 @@ def environment_error(cwd: str) -> str | None:
         return None
     try:
         agent.pi_binary.resolve(cwd=cwd)
+        agent.pi_binary.provider_extension_args(cwd)
     except agent.pi_binary.PiUnresolvable as err:
         return str(err)
     return None

@@ -247,6 +247,9 @@ def catalogue_text(pi: tuple[str, ...]) -> str:
     nor fail the budget of a model the catalogue would have named, while a pi that
     hangs for good costs one bounded wait per window rather than one per ask.
 
+    *pi* is `agent.pi_binary.spawn_in`'s argv, so the extensions the spawn
+    loads (`agent.pi_extensions`) are loaded for the listing too.
+
     Only the argv is taken, not the spawn's environment: the listing runs in
     this process's environment, and the one variable a direct release spawn
     adds (``PI_MANAGED_INSTALL_ROOT``) governs pi's self-update, not its models.
@@ -294,10 +297,10 @@ def catalogue_for(cwd: str | Path) -> str:
     needs one raises `PiUnresolvable` itself.
     """
     try:
-        binary = agent.pi_binary.resolve(cwd)
+        spawn = agent.pi_binary.spawn_in(cwd, os.environ)
     except agent.pi_binary.PiUnresolvable as exc:
         raise CatalogueUnreadable(f"no pi could be chosen: {exc}") from exc
-    return catalogue_text(binary.spawn(os.environ).argv)
+    return catalogue_text(spawn.argv)
 
 
 def listed_models(provider: str | None, *, pi: tuple[str, ...]) -> frozenset[str]:
@@ -348,7 +351,7 @@ def unlisted_targets(models: PhaseModels, trail, cwd: str) -> dict[ModelRef, str
     recorded on *trail* with their reason, so neither is silent.
     """
     try:
-        pi = agent.pi_binary.resolve(cwd).spawn(os.environ).argv
+        pi = agent.pi_binary.spawn_in(cwd, os.environ).argv
     except agent.pi_binary.PiUnresolvable as exc:
         trail.warn(
             "model_preflight",

@@ -269,7 +269,7 @@ def _providers(text: str) -> tuple[CatalogueProvider, ...]:
 
 def _catalogue(cwd: str) -> Catalogue:
     try:
-        spawn = agent.pi_binary.resolve(cwd).spawn(os.environ)
+        spawn = agent.pi_binary.spawn_in(cwd, os.environ)
         text = agent.pi_models.catalogue_text(spawn.argv)
     except (agent.pi_binary.PiUnresolvable, agent.pi_models.CatalogueUnreadable) as exc:
         return Catalogue(ok=False, error=str(exc), providers=())

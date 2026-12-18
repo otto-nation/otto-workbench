@@ -44,6 +44,10 @@ GQL_THREAD_COMMENTS_LIMIT = 10
 
 GQL_ISSUE_COMMENTS_LIMIT = 100
 GQL_COMMITS_LIMIT = 100
+GQL_FILES_LIMIT = 100
+
+# GitHub caps a PR at 3000 files, which is 30 pages of GQL_FILES_LIMIT.
+GQL_MAX_FILE_PAGES = 30
 
 # Ceiling on review-thread pages, so a server that keeps reporting hasNextPage
 # cannot spin forever. 20 pages is 2000 threads — far beyond any real PR.
@@ -152,6 +156,24 @@ query($owner: String!, $name: String!, $pr: Int!, $endCursor: String) {{
         pageInfo {{ hasNextPage endCursor }}
         nodes {{
 {_THREAD_NODE_FIELDS}
+        }}
+      }}
+    }}
+  }}
+}}
+"""
+
+# Changed files on a PR, paged past GitHub's 100-node cap on `gh pr view --json files`.
+_FILES_PAGE_QUERY = f"""
+query($owner: String!, $name: String!, $pr: Int!, $endCursor: String) {{
+  repository(owner: $owner, name: $name) {{
+    pullRequest(number: $pr) {{
+      files(first: {GQL_FILES_LIMIT}, after: $endCursor) {{
+        pageInfo {{ hasNextPage endCursor }}
+        nodes {{
+          path
+          additions
+          deletions
         }}
       }}
     }}
@@ -410,3 +432,97 @@ def fetch_review_threads(repo: str, pr: str | int) -> ThreadSet:
     if not complete_truncated_comments(found.threads):
         return ThreadSet(found.threads, complete=False)
     return found
+
+
+# ── Changed files ──────────────────────────────────────────────────────────
+
+@dataclass(frozen=True)
+class FileSet:
+    """Every changed file on a PR, and whether the walk actually finished.
+
+    `gh pr view --json files` caps at 100 entries without telling the caller.
+    When `changedFiles` exceeds that page, `complete_pr_files` walks the full
+    GraphQL connection here and reports `complete=False` on any short stop
+    rather than handing a truncated changeset to grouping or coverage.
+    """
+
+    files: list[dict] = field(default_factory=list)
+    complete: bool = True
+
+
+def _normalize_files(nodes: list[dict]) -> list[dict]:
+    return [
+        {
+            "path": f["path"],
+            "additions": f.get("additions", 0),
+            "deletions": f.get("deletions", 0),
+        }
+        for f in nodes
+        if f.get("path")
+    ]
+
+
+def _files_page(owner: str, name: str, pr: int, cursor: str | None) -> dict | None:
+    """One page of PR files, or None when the page could not be read."""
+    variables = {"owner": owner, "name": name, "pr": pr, "endCursor": cursor}
+    r = gh.client.graphql(_FILES_PAGE_QUERY, variables=variables)
+    if not r.ok:
+        core.log.warn(core.proc.failure_message(
+            "Failed to fetch a page of PR files (fetch) — the file list is incomplete", r))
+        return None
+    try:
+        data = json.loads(r.stdout)
+    except (json.JSONDecodeError, TypeError):
+        core.log.warn("Failed to fetch a page of PR files (parse) — the file list is incomplete")
+        return None
+    pr_node = data.get("data", {}).get("repository", {}).get("pullRequest") or {}
+    return pr_node.get("files") or {}
+
+
+def fetch_pr_files(repo: str, pr: str | int) -> FileSet:
+    """Every changed file on a PR via paginated GraphQL, and whether the walk finished."""
+    owner, name = repo.split("/", 1)
+    pr_num = int(pr)
+    files: list[dict] = []
+    seen: set[str] = set()
+    cursor: str | None = None
+
+    for _ in range(GQL_MAX_FILE_PAGES):
+        page = _files_page(owner, name, pr_num, cursor)
+        if page is None:
+            return FileSet(files, complete=False)
+        files.extend(_normalize_files(page.get("nodes") or []))
+        page_info = page.get("pageInfo") or {}
+        if not page_info.get("hasNextPage"):
+            return FileSet(files, complete=True)
+        next_cursor = page_info.get("endCursor")
+        if not next_cursor:
+            core.log.warn(
+                f"PR files report another page but no cursor — stopping at {len(files)} files"
+            )
+            return FileSet(files, complete=False)
+        if next_cursor in seen:
+            core.log.warn(
+                f"PR file pagination repeated cursor {next_cursor} — stopping at {len(files)} files"
+            )
+            return FileSet(files, complete=False)
+        seen.add(next_cursor)
+        cursor = next_cursor
+
+    core.log.warn(
+        f"PR file pagination hit the {GQL_MAX_FILE_PAGES}-page ceiling — stopping at {len(files)} files"
+    )
+    return FileSet(files, complete=False)
+
+
+def complete_pr_files(repo: str, pr: str | int, view_data: dict) -> FileSet:
+    """The PR's changed files from `pr_view`, paginating when `changedFiles` exceeds the page.
+
+    PRs within GitHub's 100-file `pr view` page return immediately with no extra
+    round trip. Larger PRs walk `pullRequest.files` to exhaustion.
+    """
+    files = _normalize_files(view_data.get("files") or [])
+    changed = view_data.get("changedFiles") or 0
+    if changed <= len(files):
+        return FileSet(files, complete=True)
+    return fetch_pr_files(repo, pr)

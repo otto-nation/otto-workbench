@@ -49,6 +49,10 @@ const POSTS = {
 };
 
 const FAILED = new Set(['partial', 'error']);
+const APPROVE_POSTS = new Set(['post-approve', 'publish-approve']);
+const INCOMPLETE_PARTIAL = 'Review incomplete — recover or re-run before posting';
+const INCOMPLETE_ERROR = 'Review failed — recover or re-run before posting';
+const INCOMPLETE_COVERAGE = 'Incomplete coverage — Approve withheld; re-run or force review';
 
 const FEATURE = 'review-publish';
 const FORCE_FEATURE = 'full-review';
@@ -123,11 +127,18 @@ function headMovedReason(pending) {
   return pending ? 'Head moved since the draft — re-run' : 'Head moved since the review — re-run';
 }
 
-// Caption when posts are hidden because HEAD moved; null otherwise. The bar still draws Re-run.
+// Caption when posts (or Approve) are hidden because HEAD moved or the review is incomplete;
+// null otherwise. The bar still draws Re-run (and Recover on partial/error).
 // Reads disabled POST reasons from actionsFor so prReason stays the only gate.
 export function actionBarWarn(actions) {
-  const moved = new Set([headMovedReason(false), headMovedReason(true)]);
-  const post = (actions ?? []).find((a) => POSTS[a.id] && !a.enabled && moved.has(a.reason));
+  const warned = new Set([
+    headMovedReason(false),
+    headMovedReason(true),
+    INCOMPLETE_ERROR,
+    INCOMPLETE_PARTIAL,
+    INCOMPLETE_COVERAGE,
+  ]);
+  const post = (actions ?? []).find((a) => POSTS[a.id] && !a.enabled && warned.has(a.reason));
   return post?.reason ?? null;
 }
 
@@ -157,6 +168,7 @@ function prReason(id, { run, repoDir, headMoved, batchBusy, live, lock, features
   }
   if (!run) return 'Not reviewed yet';
   const failed = FAILED.has(run.status);
+  const coverageGaps = (run.coverage_gaps ?? 0) > 0;
   const posted = run.post != null;
   const pending = run.post?.event === 'pending';
   if (id === 'recover') return failed ? null : 'Last run completed';
@@ -169,11 +181,13 @@ function prReason(id, { run, repoDir, headMoved, batchBusy, live, lock, features
       if (pending) return 'Draft already on GitHub — publish it';
       if (posted) return 'Already posted';
       if (headMoved) return headMovedReason(false);
-      if (failed) return 'Run incomplete — recover first';
+      if (failed) return run.status === 'error' ? INCOMPLETE_ERROR : INCOMPLETE_PARTIAL;
+      if (coverageGaps && APPROVE_POSTS.has(id)) return INCOMPLETE_COVERAGE;
       return null;
     }
     if (!pending) return 'No draft on GitHub';
     if (headMoved) return headMovedReason(true);
+    if (coverageGaps && APPROVE_POSTS.has(id)) return INCOMPLETE_COVERAGE;
     return null;
   }
   if (id === 'dismiss') {

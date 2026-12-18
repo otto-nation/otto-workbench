@@ -16,7 +16,7 @@ const PUBLIC_RUN_KEYS = Object.freeze([
   'stamp', 'head_sha', 'status', 'reviewed_at', 'started_at', 'structured',
   'verdict', 'findings', 'cost_usd', 'input_tokens', 'output_tokens',
   'cache_read_tokens', 'cache_write_tokens', 'duration_ms', 'failure_detail',
-  'post', 'review_type', 'mode', 'unpushed_fix_commit', 'reviewed_through',
+  'coverage_gaps', 'post', 'review_type', 'mode', 'unpushed_fix_commit', 'reviewed_through',
   'host', 'repo', 'pr_number', 'head_ref', 'base_ref',
   // scope.js mergeStates tags: the machine's name (null: the board's own host) and whether the run was read
   // on a machine other than the card's primary. A name only, never `cwd` or a path.

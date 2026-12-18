@@ -13,8 +13,9 @@ if str(LIB_DIR) not in sys.path:
 from core.proc import CmdResult
 import gh.pr_pages
 from gh.pr_pages import (
-    GQL_MAX_THREAD_PAGES, GQL_THREAD_COMMENTS_LIMIT, GQL_THREAD_REFETCH_LIMIT,
-    fetch_review_threads, warn_if_truncated,
+    GQL_FILES_LIMIT, GQL_MAX_FILE_PAGES, GQL_MAX_THREAD_PAGES,
+    GQL_THREAD_COMMENTS_LIMIT, GQL_THREAD_REFETCH_LIMIT,
+    complete_pr_files, fetch_pr_files, fetch_review_threads, warn_if_truncated,
 )
 from pr_pages_support import _GQL_FAILED, _make_thread, _review_threads_node
 
@@ -156,3 +157,103 @@ class TestFetchReviewThreads:
         found = fetch_review_threads("owner/repo", 7)
         assert found.threads == []
         assert found.complete is False
+
+
+# ── PR file pagination ───────────────────────────────────────────────────────
+
+def _files_response(nodes, has_next=False, cursor=None):
+    return json.dumps({
+        "data": {
+            "repository": {
+                "pullRequest": {
+                    "files": {
+                        "pageInfo": {"hasNextPage": has_next, "endCursor": cursor},
+                        "nodes": nodes,
+                    },
+                },
+            },
+        },
+    })
+
+
+class TestFetchPRFiles:
+    @patch("gh.client.graphql")
+    def test_follows_pages_until_exhausted(self, mock_gql):
+        mock_gql.side_effect = [
+            CmdResult(0, _files_response(
+                [{"path": "a.go", "additions": 3, "deletions": 1}],
+                has_next=True, cursor="c1",
+            )),
+            CmdResult(0, _files_response(
+                [{"path": "z.go", "additions": 5, "deletions": 0}],
+            )),
+        ]
+        found = fetch_pr_files("owner/repo", 6215)
+        assert found.complete is True
+        assert found.files == [
+            {"path": "a.go", "additions": 3, "deletions": 1},
+            {"path": "z.go", "additions": 5, "deletions": 0},
+        ]
+        cursors = [c.kwargs["variables"].get("endCursor") for c in mock_gql.call_args_list]
+        assert cursors == [None, "c1"]
+
+    @patch("gh.client.graphql")
+    def test_repeated_cursor_stops_and_marks_incomplete(self, mock_gql, capsys):
+        mock_gql.return_value = CmdResult(
+            0, _files_response([{"path": "a.go", "additions": 1, "deletions": 0}], has_next=True, cursor="stuck"),
+        )
+        found = fetch_pr_files("owner/repo", 7)
+        assert mock_gql.call_count == 2
+        assert found.complete is False
+        assert "repeated cursor" in capsys.readouterr().err
+
+    @patch("gh.client.graphql")
+    def test_missing_cursor_with_next_page_marks_incomplete(self, mock_gql, capsys):
+        mock_gql.return_value = CmdResult(
+            0, _files_response([{"path": "a.go", "additions": 1, "deletions": 0}], has_next=True, cursor=None),
+        )
+        found = fetch_pr_files("owner/repo", 7)
+        assert found.complete is False
+        assert "no cursor" in capsys.readouterr().err
+
+    @patch("gh.client.graphql")
+    def test_failed_page_marks_incomplete(self, mock_gql, capsys):
+        mock_gql.side_effect = [
+            CmdResult(0, _files_response([{"path": "a.go", "additions": 1, "deletions": 0}], has_next=True, cursor="c1")),
+            _GQL_FAILED,
+        ]
+        found = fetch_pr_files("owner/repo", 7)
+        assert [f["path"] for f in found.files] == ["a.go"]
+        assert found.complete is False
+        assert "incomplete" in capsys.readouterr().err
+
+
+class TestCompletePRFiles:
+    @patch("gh.client.graphql")
+    def test_uses_view_files_without_graphql_when_complete(self, mock_gql):
+        data = {
+            "changedFiles": 2,
+            "files": [
+                {"path": "a.go", "additions": 1, "deletions": 0},
+                {"path": "b.go", "additions": 2, "deletions": 1},
+            ],
+        }
+        found = complete_pr_files("owner/repo", 7, data)
+        assert found.complete is True
+        assert [f["path"] for f in found.files] == ["a.go", "b.go"]
+        mock_gql.assert_not_called()
+
+    @patch("gh.client.graphql")
+    def test_paginates_when_changed_files_exceeds_view_page(self, mock_gql):
+        page1 = [{"path": f"f{i}.go", "additions": 1, "deletions": 0} for i in range(GQL_FILES_LIMIT)]
+        page2 = [{"path": "svc-branch/visit_post_items.go", "additions": 10, "deletions": 2}]
+        mock_gql.side_effect = [
+            CmdResult(0, _files_response(page1, has_next=True, cursor="MTAw")),
+            CmdResult(0, _files_response(page2)),
+        ]
+        data = {"changedFiles": GQL_FILES_LIMIT + 1, "files": page1}
+        found = complete_pr_files("owner/repo", 6215, data)
+        assert found.complete is True
+        assert len(found.files) == GQL_FILES_LIMIT + 1
+        assert found.files[-1]["path"] == "svc-branch/visit_post_items.go"
+        assert GQL_MAX_FILE_PAGES >= 30

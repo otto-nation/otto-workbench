@@ -19,6 +19,7 @@ import core.report
 import core.serde
 import core.trail
 import gh.client
+import gh.pr_pages
 import pr.context
 import review.collect
 import review.focus
@@ -105,7 +106,7 @@ def _load_context(
     """PR title/body/files from GitHub, or the local branch when there is no PR."""
     if ctx.pr_number is not None and ctx.repo:
         data = gh.client.pr_view(
-            ctx.pr_number, "title", "body", "files", repo=ctx.repo,
+            ctx.pr_number, "title", "body", "changedFiles", "files", repo=ctx.repo,
             cwd=str(wt) if wt is not None else None,
         )
         if not data:
@@ -113,9 +114,13 @@ def _load_context(
                 f"failed to fetch PR #{ctx.pr_number} from {ctx.repo}",
             )
             return None
-        files = tuple(
-            f["path"] for f in (data.get("files") or []) if f.get("path")
-        )
+        found = gh.pr_pages.complete_pr_files(ctx.repo, ctx.pr_number, data)
+        if not found.complete:
+            core.log.error(
+                f"failed to fetch all changed files for PR #{ctx.pr_number} from {ctx.repo}",
+            )
+            return None
+        files = tuple(f["path"] for f in found.files)
         return review.focus_expand.FocusContext(
             title=data.get("title") or "",
             body=data.get("body") or "",

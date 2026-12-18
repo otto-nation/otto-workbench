@@ -212,3 +212,19 @@ _js() {
   [ "$status" -eq 0 ]
   [ "$output" = '{"own":"/mac/a","ownBlank":"/mac/a","ownAbsent":"/mac/a","lab":"/lab/a","liveOwn":"/mac/live","liveLab":"/lab/live","onlyLab":"/lab/only","onlyLabAsOwn":null,"unknown":null,"none":null,"machineOf":[null,"homelab",null,null,null]}' ]
 }
+
+@test "coverage gaps and incomplete runs report health and No verdict label" {
+  _js '(() => {
+    const pick = (r) => ({verdict: r.verdict, verdictLabel: r.verdictLabel, health: r.health, healthStatus: r.healthStatus});
+    return {
+      gapsNoVerdict: pick(historyRows([run({verdict:"",coverage_gaps:4})], now)[0]),
+      gapsBlocking: pick(historyRows([run({verdict:"changes_requested",coverage_gaps:2})], now)[0]),
+      partialNoVerdict: pick(historyRows([run({verdict:"",status:"partial"})], now)[0]),
+      errorNoVerdict: pick(historyRows([run({verdict:"",status:"error"})], now)[0]),
+      cleanNoVerdict: pick(historyRows([run({verdict:""})], now)[0]),
+      unstructured: pick(historyRows([run({structured:false,verdict:"",coverage_gaps:4})], now)[0]),
+    };
+  })()'
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"gapsNoVerdict":{"verdict":"","verdictLabel":"No verdict","health":"Incomplete coverage","healthStatus":"warn"},"gapsBlocking":{"verdict":"changes_requested","verdictLabel":"changes_requested","health":"Incomplete coverage","healthStatus":"warn"},"partialNoVerdict":{"verdict":"","verdictLabel":"No verdict","health":"Partial","healthStatus":"warn"},"errorNoVerdict":{"verdict":"","verdictLabel":"No verdict","health":"Error","healthStatus":"fail"},"cleanNoVerdict":{"verdict":"","verdictLabel":"review","health":"ok","healthStatus":null},"unstructured":{"verdict":"","verdictLabel":"review","health":"ok","healthStatus":null}}' ]
+}

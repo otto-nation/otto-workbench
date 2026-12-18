@@ -10,6 +10,7 @@ from conftest import make_ctx
 import board.model
 import cli.pr_explain
 import gh.client
+import gh.pr_pages
 import review.explain
 from cli.needs import LOCAL, NO_LOCK, Need
 from cli.registry import COMMANDS
@@ -123,3 +124,60 @@ def test_failure_preserves_existing_out_file(monkeypatch, tmp_path):
     )
     assert code == ExitCode.FAILURE
     assert json.loads(out.read_text(encoding="utf-8"))["tldr"] == "old"
+
+
+def test_paginates_files_when_pr_view_is_truncated(monkeypatch, tmp_path):
+    seen = {}
+    _stub_env(monkeypatch)
+    monkeypatch.setattr(
+        gh.client, "pr_view",
+        lambda *a, **k: {
+            "title": "Big PR",
+            "body": "Body",
+            "headRefOid": "deadbeef1234",
+            "changedFiles": 2,
+            "files": [{"path": "a.go"}],
+        },
+    )
+    monkeypatch.setattr(
+        gh.pr_pages, "fetch_pr_files",
+        lambda repo, pr: gh.pr_pages.FileSet(
+            [{"path": "a.go", "additions": 1, "deletions": 0},
+             {"path": "svc-branch/visit_post_items.go", "additions": 2, "deletions": 0}],
+            complete=True,
+        ),
+    )
+    monkeypatch.setattr(
+        review.explain, "explain_pr",
+        lambda ctx, **k: seen.update(files=ctx.files) or ExplainResult(
+            tldr="t", before=("b",), after=("a",), model="m",
+        ),
+    )
+    code = cli.pr_explain.cmd_explain(
+        ["--json"], make_ctx(pr_number=6215, repo="o/r", worktree_root=tmp_path),
+    )
+    assert code == 0
+    assert seen["files"] == ("a.go", "svc-branch/visit_post_items.go")
+
+
+def test_fails_when_file_pagination_is_incomplete(monkeypatch, tmp_path, capsys):
+    _stub_env(monkeypatch)
+    monkeypatch.setattr(
+        gh.client, "pr_view",
+        lambda *a, **k: {
+            "title": "Big PR",
+            "body": "Body",
+            "headRefOid": "deadbeef1234",
+            "changedFiles": 136,
+            "files": [{"path": "a.go"}],
+        },
+    )
+    monkeypatch.setattr(
+        gh.pr_pages, "fetch_pr_files",
+        lambda repo, pr: gh.pr_pages.FileSet([{"path": "a.go", "additions": 1, "deletions": 0}], complete=False),
+    )
+    code = cli.pr_explain.cmd_explain(
+        ["--json"], make_ctx(pr_number=6215, repo="o/r", worktree_root=tmp_path),
+    )
+    assert code == ExitCode.FAILURE
+    assert "failed to fetch all changed files" in capsys.readouterr().err

@@ -21,6 +21,7 @@ from collections.abc import Sequence
 
 from core.phases import Mode
 from review.artifacts import ReviewArtifact
+from review.focus import with_run_focus
 from review.grouping import classify_tier
 from review.ingest import IngestError, IngestErrorKind
 from review.prompt_sections import _is_incremental
@@ -100,3 +101,12 @@ def coverage_gaps(job: ReviewJob, record: ReviewRecord) -> tuple[CoverageGap, ..
         subject = f"{area.id} ({area.title})" if area.title else area.id
         gaps.append(CoverageGap(kind=CoverageGapKind.FOCUS_UNASSESSED, subject=subject))
     return tuple(gaps)
+
+
+def has_coverage_gaps(job: ReviewJob, record: ReviewRecord) -> bool:
+    """Whether publishing *record* as-is would leave coverage gaps.
+
+    Applies `with_run_focus` before `coverage_gaps` — the exact sequence
+    `_publish` runs — so synthesis-skip gates and the verdict gate agree.
+    """
+    return bool(coverage_gaps(job, with_run_focus(record, job.focus)))

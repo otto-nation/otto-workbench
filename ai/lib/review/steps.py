@@ -38,6 +38,7 @@ from review.artifacts import (
 )
 import review.behaviours
 import review.claims
+import review.coverage
 from review.budget import CLAIM_TURN_ALLOWANCE
 from review.focus import covered
 from review.ingest import (
@@ -337,7 +338,9 @@ def _run_synthesis_or_fallback(
 
     if (not merged.record.visible and not failed_groups and not scan_flagged
             and not review.claims.open_derived_findings(job.prior)
-            and not review.claims.writer_must_rejudge(job)):
+            and not review.claims.writer_must_rejudge(job)
+            and not _unaccounted(job, merged.record)
+            and not review.coverage.has_coverage_gaps(job, merged.record)):
         core.log.info("No findings from any group — writing clean review")
         review.phase_runs.record(job, Phase.SYNTHESIS, ran=False, reason="no findings")
         _write_clean_review(
@@ -451,17 +454,18 @@ def _nothing_new(job: ReviewJob, merged: Merged, failed_groups: list[GroupFailur
     """Whether synthesis would only restate what the merge already settles.
 
     An incremental round, every group reported, the groups that ran produced no
-    finding, and no prior finding is left for synthesis to account for. A count
-    nobody took (`fresh` None) is not a zero. An open (OPEN or UNREACHED)
-    derived finding blocks only when it may have moved; otherwise the settled
-    path carries it. DECLINED, SKIPPED and FALSIFIED force the writer when
-    their file is in this round's change set.
+    finding, no coverage gaps remain for a writer to close (requested focus or
+    untriaged required files), and no prior finding is left for synthesis to
+    account for. A count nobody took (`fresh` None) is not a zero. An open (OPEN
+    or UNREACHED) derived finding blocks only when it may have moved; otherwise
+    the settled path carries it. DECLINED, SKIPPED and FALSIFIED force the
+    writer when their file is in this round's change set.
     A round that adds nothing does not withdraw what the last one asked for.
     settled False does not skip the disprove gate on this ground.
     """
     if not _is_incremental(job) or failed_groups or merged.fresh != 0:
         return False
-    if review.claims.writer_must_rejudge(job):
+    if review.claims.writer_must_rejudge(job) or review.coverage.has_coverage_gaps(job, merged.record):
         return False
     return not _unaccounted(job, merged.record)
 

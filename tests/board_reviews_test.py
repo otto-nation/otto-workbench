@@ -289,3 +289,12 @@ def test_runs_for_pr_ignores_other_prs_and_self_later_reviewed_at_wins():
         _row(reviewed_at="2026-01-03", head_sha="c", history=[{"head_sha": "h"}]),
     ]
     assert [run.head_sha for run in runs_for_pr(listing, "o/n", "github.com", 7)] == ["c", "h"]
+
+
+def test_runs_for_pr_carries_coverage_gaps_count():
+    listing = [_row(
+        head_sha="b", coverage_gaps=4,
+        history=[{"head_sha": "a", "reviewed_at": "2026-01-01", "coverage_gaps": 1}],
+    )]
+    runs = runs_for_pr(listing, "o/n", "github.com", 7)
+    assert [run.coverage_gaps for run in runs] == [4, 1]

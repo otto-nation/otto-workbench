@@ -241,3 +241,29 @@ _js() {
   [ "$status" -eq 0 ]
   [ "$output" = '[true,false]' ]
 }
+
+@test "coverage gaps withhold approve, keep other posts and rerun, and warn on the action bar" {
+  _js '(()=>{
+    const actions = m.actionsFor(ctx({run:done({coverage_gaps:4})}));
+    const pending = m.actionsFor(ctx({run:done({coverage_gaps:2,post:{event:"pending"}})}));
+    const posted = m.actionsFor(ctx({run:done({coverage_gaps:2,post:{event:"comment"}})}));
+    const moved = m.actionsFor(ctx({run:done({coverage_gaps:2}),headMoved:true}));
+    return {
+      enabled: actions.filter(a=>a.enabled).map(a=>a.id),
+      approveReason: actions.find(a=>a.id==="post-approve").reason,
+      warn: m.actionBarWarn(actions),
+      pendingEnabled: pending.filter(a=>a.enabled).map(a=>a.id),
+      pendingWarn: m.actionBarWarn(pending),
+      postedWarn: m.actionBarWarn(posted),
+      movedWarn: m.actionBarWarn(moved),
+    };
+  })()'
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"enabled":["rerun","force-review","post-draft","post-comment","post-request-changes","dismiss"],"approveReason":"Incomplete coverage — Approve withheld; re-run or force review","warn":"Incomplete coverage — Approve withheld; re-run or force review","pendingEnabled":["rerun","force-review","publish-comment","publish-request-changes"],"pendingWarn":"Incomplete coverage — Approve withheld; re-run or force review","postedWarn":null,"movedWarn":"Head moved since the review — re-run"}' ]
+}
+
+@test "partial and error runs warn on the action bar with recovery instructions" {
+  _js '[m.actionBarWarn(m.actionsFor(ctx({run:done({status:"partial"})}))), m.actionBarWarn(m.actionsFor(ctx({run:done({status:"error"})})))]'
+  [ "$status" -eq 0 ]
+  [ "$output" = '["Review incomplete — recover or re-run before posting","Review failed — recover or re-run before posting"]' ]
+}

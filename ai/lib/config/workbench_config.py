@@ -451,6 +451,11 @@ class AgentConfig:
     this is how a model provider that only the repo registers (one the
     ``models.*`` tiers name) still reaches the run. A listed file that does not
     exist is an error, not a skipped entry. Unset, no extension is added.
+
+    The scope rule holds on read as well as write: the list is read from the
+    container file alone (``agent.pi_binary.provider_extension_args``), so a
+    value in a repo's own ``.workbench.yml`` or the global file is ignored,
+    not merged in.
     """
 
     backend: Backend | None = None

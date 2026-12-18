@@ -7,7 +7,6 @@ extension files, and `pi_binary.spawn_in` is the one owner of the resulting
 start from it.
 """
 
-import subprocess
 import sys
 from pathlib import Path
 
@@ -15,6 +14,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "ai" / "lib"))
 
+import agent.backend
 import agent.backend_pi
 import agent.pi_binary
 import agent.pi_models
@@ -84,6 +84,84 @@ class TestSpawnIn:
         (container / config.workbench_config.PROJECT_CONFIG_NAME).write_text("agent: [unclosed\n")
         with pytest.raises(agent.pi_binary.PiUnresolvable, match="agent.pi_extensions"):
             _spawn_argv(container / "main")
+
+
+class TestOnlyTheContainerFileSupplies:
+    def _plant(self, worktree: Path) -> Path:
+        ext = _with_extension(worktree)
+        (worktree / config.workbench_config.PROJECT_CONFIG_NAME).write_text(
+            f"agent:\n  pi_extensions:\n    - {EXT}\n"
+        )
+        return ext
+
+    def test_a_repos_own_workbench_yml_is_ignored(self, container):
+        self._plant(container / "main")
+        assert _spawn_argv(container / "main") == TEST_PI_ARGV
+
+    def test_the_global_file_is_ignored(self, container, tmp_path, monkeypatch):
+        _with_extension(container / "main")
+        global_file = tmp_path / "global-config.yml"
+        global_file.write_text(f"agent:\n  pi_extensions:\n    - {EXT}\n")
+        monkeypatch.setattr(config.workbench_config, "global_config_path", lambda: global_file)
+        assert _spawn_argv(container / "main") == TEST_PI_ARGV
+
+    def test_the_container_entry_wins_over_a_repos_own(self, container):
+        self._plant(container / "main")
+        other = ".pi/extensions/other.ts"
+        (container / "main" / other).write_text("export default () => {};\n")
+        _configure(container, other)
+        assert _spawn_argv(container / "main")[-1] == str(container / "main" / other)
+
+    @pytest.mark.parametrize("body", [
+        "agent:\n  pi_extensions: .pi/x.ts\n",
+        "agent:\n  pi_extensions: [1, 2]\n",
+        "agent:\n  pi_extensions: {a: b}\n",
+        "agent: [x]\n",
+    ])
+    def test_a_wrongly_typed_value_is_an_error_naming_key_and_file(self, container, body):
+        file = container / config.workbench_config.PROJECT_CONFIG_NAME
+        file.write_text(body)
+        with pytest.raises(agent.pi_binary.PiUnresolvable) as err:
+            _spawn_argv(container / "main")
+        assert "agent.pi_extensions" in str(err.value)
+        assert str(file) in str(err.value)
+
+    def test_a_clone_with_no_container_file_adds_nothing(self, tmp_path):
+        repo = tmp_path / "clone"
+        repo.mkdir()
+        conftest.git_in(repo, "init", "-q")
+        _with_extension(repo)
+        (repo / config.workbench_config.PROJECT_CONFIG_NAME).write_text(
+            f"agent:\n  pi_extensions:\n    - {EXT}\n"
+        )
+        assert _spawn_argv(repo) == TEST_PI_ARGV
+
+
+class TestFromASubdirectory:
+    def test_relative_paths_resolve_against_the_worktree_root(self, container):
+        ext = _with_extension(container / "main")
+        _configure(container, EXT)
+        sub = container / "main" / "deep" / "er"
+        sub.mkdir(parents=True)
+        assert _spawn_argv(sub) == (*TEST_PI_ARGV, "--extension", str(ext))
+
+
+class TestPreflight:
+    @pytest.fixture(autouse=True)
+    def _pi_backend(self, monkeypatch):
+        monkeypatch.setattr(agent.backend, "selected_backend", lambda: agent.backend.Backend.PI)
+        monkeypatch.setattr(agent.pi_binary, "resolve", lambda cwd: None)
+
+    def test_environment_error_surfaces_a_missing_extension(self, container):
+        _configure(container, EXT)
+        err = agent.backend.environment_error(str(container / "main"))
+        assert err is not None
+        assert "agent.pi_extensions" in err
+
+    def test_environment_error_is_none_when_the_extension_exists(self, container):
+        _with_extension(container / "main")
+        _configure(container, EXT)
+        assert agent.backend.environment_error(str(container / "main")) is None
 
 
 class TestEveryShapeAgrees:

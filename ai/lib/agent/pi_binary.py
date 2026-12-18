@@ -40,9 +40,9 @@ does not.
 An agent is started with project trust refused, so a repo's own ``.pi/extensions``
 never load. A model provider that only a repo registers, the one a ``models.*``
 tier names, reaches the run through ``agent.pi_extensions``: extension files
-relative to the work-tree root, set in the repo's container ``config.yml`` (the
-file beside its worktrees; the repo's own ``.workbench.yml`` and the global file
-are refused). `spawn_in` passes each as ``--extension``, so the spawn, the model
+relative to the work-tree root, set in the repo's container ``.workbench.yml``
+(the file beside its worktrees). It is read from that file alone: the repo's own
+``.workbench.yml`` and the global ``config.yml`` are ignored. `spawn_in` passes each as ``--extension``, so the spawn, the model
 check and the ``--list-models`` catalogue all load the same files, each worktree
 its own copy. A listed file that does not exist fails the run naming the key and
 the path; with the key unset nothing is added.
@@ -69,6 +69,7 @@ import core.log
 import core.proc
 import core.timeouts
 import core.trail
+import git.client
 import git.rewrites
 
 MANAGED_ROOT_ENV = "PI_MANAGED_INSTALL_ROOT"
@@ -76,6 +77,9 @@ MANAGED_ROOT_ENV = "PI_MANAGED_INSTALL_ROOT"
 # tool key is `npm:<package>`, so the scope-free suffix matches either.
 PACKAGE_SUFFIX = "/pi-coding-agent"
 TRAIL_ACTION = "pi_binary"
+AGENT_SECTION = "agent"
+PI_EXTENSIONS_FIELD = "pi_extensions"
+EXTENSIONS_KEY = f"{AGENT_SECTION}.{PI_EXTENSIONS_FIELD}"
 
 # npm-style: up to three numeric parts, an optional prerelease and build tag.
 # Missing parts pad to zero, so a fuzzy mise pin such as `0.87` reads as the
@@ -557,28 +561,56 @@ def resolve(cwd: str | Path) -> PiBinary:
         return _resolved(real)
 
 
+def _container_extensions(cwd: str | Path) -> tuple[str, ...]:
+    """``agent.pi_extensions`` as the container config file lists it.
+
+    Read from that file alone, never through the merged ``load_config``: the
+    key names code pi loads under ``--no-approve``, so a value from the repo's
+    own tracked ``.workbench.yml`` or from the global file must not reach the
+    argv. Writing already refuses those scopes; this is the same rule on read.
+    No container file, or no key in it, is ``()``. A value of the wrong type is
+    an error naming the key and the file, never an empty list.
+    """
+    # Lazy: config.workbench_config imports core modules this one is imported by.
+    from config.workbench_config import ConfigError, container_config_path, read_yaml
+
+    path = container_config_path(cwd)
+    if path is None:
+        return ()
+    try:
+        section = read_yaml(path).get(AGENT_SECTION)
+    except ConfigError as exc:
+        raise PiUnresolvable(f"cannot read {EXTENSIONS_KEY} for {cwd}: {exc}") from exc
+    if section is None:
+        return ()
+    listed = section.get(PI_EXTENSIONS_FIELD) if isinstance(section, dict) else section
+    if listed is None:
+        return ()
+    if isinstance(section, dict) and isinstance(listed, list) and all(isinstance(x, str) for x in listed):
+        return tuple(listed)
+    raise PiUnresolvable(f"{path}: {EXTENSIONS_KEY} must be a list of file paths")
+
+
 def provider_extension_args(cwd: str | Path) -> tuple[str, ...]:
     """``--extension <path>`` for each file ``agent.pi_extensions`` lists for *cwd*'s repo.
 
-    Paths are relative to *cwd*, the work tree a spawn runs in, so each
-    worktree loads its own copy. Empty when the key is unset. Raises
-    `PiUnresolvable` naming the key and the path when a listed file is missing,
-    and when the config cannot be read: a repo whose extensions are configured
-    must not run without them and fail later as a model nothing serves.
+    Only the repo's container config file supplies the list (see
+    `_container_extensions`). Paths are relative to the git work-tree root of
+    *cwd* (*cwd* itself outside a repo), the work tree a spawn runs in, so each
+    worktree loads its own copy and a spawn from a subdirectory finds the same
+    files. Empty when the key is unset. Raises `PiUnresolvable` naming the key
+    and the path when a listed file is missing, and when the config cannot be
+    read or holds the wrong type: a repo whose extensions are configured must
+    not run without them and fail later as a model nothing serves.
     """
-    # Lazy: config.workbench_config imports core modules this one is imported by.
-    from config.workbench_config import ConfigError, load_config
-
-    try:
-        listed = load_config(cwd).agent.pi_extensions
-    except ConfigError as exc:
-        raise PiUnresolvable(f"cannot read agent.pi_extensions for {cwd}: {exc}") from exc
+    listed = _container_extensions(cwd)
+    root = Path(git.client.out("rev-parse", "--show-toplevel", cwd=cwd) or cwd)
     args: list[str] = []
     for rel in listed:
-        path = Path(cwd) / rel
+        path = root / rel
         if not path.is_file():
             raise PiUnresolvable(
-                f"agent.pi_extensions names {rel!r}, but {path} is not a file"
+                f"{EXTENSIONS_KEY} names {rel!r}, but {path} is not a file"
             )
         args += ["--extension", str(path)]
     return tuple(args)

@@ -137,6 +137,12 @@
               "explain"
             ]
           }
+        },
+        "pi_extensions": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },

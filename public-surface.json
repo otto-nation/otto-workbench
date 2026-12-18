@@ -70,6 +70,7 @@
     "config:agent.phases=scout",
     "config:agent.phases=single",
     "config:agent.phases=synthesis",
+    "config:agent.pi_extensions",
     "config:agent.thinking",
     "config:agent.thinking=high",
     "config:agent.thinking=low",

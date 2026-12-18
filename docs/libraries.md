@@ -184,6 +184,7 @@ Every key any of them accepts:
 | `agent.thinking` | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` | — |
 | `agent.phases.<phase>.model` | string | — |
 | `agent.phases.<phase>.thinking` | `off`, `minimal`, `low`, `medium`, `high`, `xhigh`, `max` | — |
+| `agent.pi_extensions` | list of string | `[]` |
 | `models.deep` | string | — |
 | `models.standard` | string | — |
 | `models.light` | string | — |
@@ -243,6 +244,8 @@ Every key any of them accepts:
 | `queue.stuck_holder_minutes` | integer | `30` |
 
 `<phase>` is one of: `single`, `holistic`, `scout`, `group`, `synthesis`, `disprove`, `fix`, `fix_verify`, `fix_plan`, `fix_implement`, `fix_escalate`, `comments_fix`, `comments_verify`, `comments_triage`, `comments_plan`, `comments_implement`, `comments_escalate`, `ci_fix`, `ci_verify`, `ci_plan`, `ci_implement`, `rebase`, `prepush_fix`, `prepush_plan`, `prepush_implement`, `describe`, `create`, `focus`, `explain`
+
+`agent.pi_extensions` may only be written at container scope: it names code the agent loads, so a repo's own .workbench.yml, read by everyone who clones it, must not supply it, and a machine-wide value would name a path most repos do not have.
 
 `batch.watch`, `batch.watch_checkouts` and `batch.watch_interval` may only be written at global scope: watch runs once per machine on its timer, from no repo in particular, so a repo's value would never be the one it read.
 

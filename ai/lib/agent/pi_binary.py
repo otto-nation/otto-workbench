@@ -36,6 +36,16 @@ every model call failed with a 403. So pi is spawned as ``[node, <pi script>]``
 with a `real_node` that is not a shim, and ``PATH`` is left as it was: the
 commands pi runs still reach the repo's mise toolchain, only pi's own process
 does not.
+
+An agent is started with project trust refused, so a repo's own ``.pi/extensions``
+never load. A model provider that only a repo registers, the one a ``models.*``
+tier names, reaches the run through ``agent.pi_extensions``: extension files
+relative to the work-tree root, set in the repo's container ``config.yml`` (the
+file beside its worktrees; the repo's own ``.workbench.yml`` and the global file
+are refused). `spawn_in` passes each as ``--extension``, so the spawn, the model
+check and the ``--list-models`` catalogue all load the same files, each worktree
+its own copy. A listed file that does not exist fails the run naming the key and
+the path; with the key unset nothing is added.
 """
 
 # doc-group: backend
@@ -156,11 +166,10 @@ class PiSpawn:
 # also takes the superpowers bootstrap with it — that package injects through a
 # `context` hook, but only for skills it discovered.
 #
-# `--no-extensions` is deliberately absent. It would strip the package that
-# registers the google-vertex-claude provider along with every gh_*/web_* tool
-# in PI_AGENT_TOOLS, leaving a run with no provider and a truncated toolset.
-# The per-invocation review guard is passed with `--extension`, which keeps
-# working either way.
+# `--no-extensions` is deliberately absent: it would strip the user-scope
+# extensions that register the gh_*/web_* tools in PI_AGENT_TOOLS, leaving a run
+# with a truncated toolset. The per-invocation review guard is passed with
+# `--extension`, which keeps working either way.
 #
 # `--no-approve` refuses project trust, so nothing under the target repo's `.pi/`
 # loads: not its extensions, settings or packages. A dispatched agent's bounds
@@ -169,9 +178,12 @@ class PiSpawn:
 # worktree blocks the review directory every phase is sent to write in, so a
 # verify gate there could not answer its checklist and wrote it into the
 # worktree instead. Project packages are cloned per worktree on startup too,
-# which concurrent agents in one worktree race on. The provider and the gh_*/web_*
-# tools come from the user scope, which this leaves loading. `pi update` in
-# ai/pi/steps.sh and the catalogue listing refuse project trust for the same reason.
+# which concurrent agents in one worktree race on. The gh_*/web_* tools come
+# from the user scope, which this leaves loading. A model provider only a repo
+# registers is not in the user scope: the config key `agent.pi_extensions` names
+# its extension files, and `spawn_in` passes each with `--extension`. `pi update`
+# in ai/pi/steps.sh and the catalogue listing refuse project trust for the same
+# reason.
 BARE_FLAGS = ("--no-context-files", "--no-skills", "--no-approve")
 
 
@@ -543,6 +555,44 @@ def resolve(cwd: str | Path) -> PiBinary:
         raise PiUnresolvable(f"cannot choose a pi for {cwd}: it is not a directory")
     with _lock:
         return _resolved(real)
+
+
+def provider_extension_args(cwd: str | Path) -> tuple[str, ...]:
+    """``--extension <path>`` for each file ``agent.pi_extensions`` lists for *cwd*'s repo.
+
+    Paths are relative to *cwd*, the work tree a spawn runs in, so each
+    worktree loads its own copy. Empty when the key is unset. Raises
+    `PiUnresolvable` naming the key and the path when a listed file is missing,
+    and when the config cannot be read: a repo whose extensions are configured
+    must not run without them and fail later as a model nothing serves.
+    """
+    # Lazy: config.workbench_config imports core modules this one is imported by.
+    from config.workbench_config import ConfigError, load_config
+
+    try:
+        listed = load_config(cwd).agent.pi_extensions
+    except ConfigError as exc:
+        raise PiUnresolvable(f"cannot read agent.pi_extensions for {cwd}: {exc}") from exc
+    args: list[str] = []
+    for rel in listed:
+        path = Path(cwd) / rel
+        if not path.is_file():
+            raise PiUnresolvable(
+                f"agent.pi_extensions names {rel!r}, but {path} is not a file"
+            )
+        args += ["--extension", str(path)]
+    return tuple(args)
+
+
+def spawn_in(cwd: str | Path, env: Mapping[str, str]) -> PiSpawn:
+    """How to start the pi for *cwd* from *env*: its argv prefix and environment.
+
+    The one owner of the argv in front of every pi flag the workbench passes, so
+    the spawn, the model check and the catalogue listing, all built on it, load
+    the same extensions. Raises `PiUnresolvable`.
+    """
+    spawn = resolve(cwd).spawn(env)
+    return PiSpawn((*spawn.argv, *provider_extension_args(cwd)), spawn.env)
 
 
 def any_installed() -> bool:

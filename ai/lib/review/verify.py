@@ -59,10 +59,11 @@ import git.client
 import review.behaviours
 from review.behaviour_types import BehaviourEntry
 from review.claim_types import CITE_VERDICTS, ClaimEntry, ClaimVerdict
+from review.evidence_lines import corrected_range, evidence_spans
 from review.format import resolve_path
 from review.merge import renumber_record
 from review.artifacts import DisproveArtifact, DisproveOutcome
-from review.record import Disposition, ReviewRecord
+from review.record import Disposition, RecordFinding, ReviewRecord
 from review.types import SEVERITY_MUST, SEVERITY_SHOULD, severity_by_key
 from core.text import plural
 
@@ -235,6 +236,26 @@ def _drop_reason(detail: dict) -> str:
     return reason
 
 
+def _relocation(f: RecordFinding, detail: dict, wt_path: str) -> RecordFinding | None:
+    """The finding moved onto the lines its evidence sits on, or None when it already is.
+
+    A finding with no line or no evidence cites nothing to check. A file or a
+    quote that cannot be placed line for line leaves the citation as written.
+    """
+    if f.line is None or not f.evidence:
+        return None
+    target = Path(wt_path) / detail.get("resolved_path", f.path)
+    try:
+        content = target.read_text()
+    except (OSError, UnicodeDecodeError):
+        return None
+    spans = evidence_spans(f.evidence, content, _strip_comments)
+    corrected = corrected_range(f.line, f.end_line, spans)
+    if corrected is None:
+        return None
+    return replace(f, line=corrected[0], end_line=corrected[1])
+
+
 @dataclass(frozen=True)
 class PostProcessed:
     record: ReviewRecord
@@ -254,6 +275,7 @@ def _verify_record(
     """
     dropped: list[str] = []
     details: list[dict] = []
+    relocated: dict[str, RecordFinding] = {}
     if tracked is None:
         tracked = functools.cache(lambda: _tracked_files(wt_path))
     for f in record.visible:
@@ -269,8 +291,18 @@ def _verify_record(
         if not detail["match_result"]:
             dropped.append(f.id)
             core.log.info(f"Dropping {f.id} ({f.path}): {_drop_reason(detail)}")
+            continue
+        moved = _relocation(f, detail, wt_path)
+        if moved is not None:
+            relocated[f.id] = moved
+            detail["relocated_to"] = [moved.line, moved.end_line]
+            core.log.info(
+                f"Moving {f.id} ({f.path}) from {f.line}-{f.end_line or f.line} "
+                f"to {moved.line}-{moved.end_line or moved.line}: its evidence is there")
     gone = set(dropped)
-    kept = tuple(f for f in record.findings if not (f.visible and f.id in gone))
+    kept = tuple(
+        relocated.get(f.id, f) if f.visible else f
+        for f in record.findings if not (f.visible and f.id in gone))
     return PostProcessed(replace(record, findings=kept), {
         "findings_checked": len(details), "findings_passed": len(details) - len(dropped),
         "findings_dropped": len(dropped), "dropped": dropped, "details": details,

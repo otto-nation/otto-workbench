@@ -25,6 +25,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass, replace
 from enum import StrEnum
+from typing import TYPE_CHECKING
 
 import core.log
 import review.behaviours
@@ -38,6 +39,9 @@ from review.record import Disposition, LedgerLine, Question, RecordFinding, Revi
 from review.record import VerifiedNote, numbered_questions
 from review.store import StoredReview
 from review.types import SEVERITIES, SEVERITY_MUST, SEVERITY_SHOULD, PriorDisposition
+
+if TYPE_CHECKING:
+    from review.reply_threads import ReplyThreads
 
 # A finding ID: a severity key, then a number from 1. The key class is the one
 # every reader of a finding ID uses, built from `SEVERITIES`.
@@ -322,16 +326,25 @@ def as_group_artifact(record: ReviewRecord) -> GroupArtifact:
         verified=record.verified)
 
 
-def declinable_sids(prior: StoredReview | None) -> frozenset[str]:
-    """The sids a carried decline may name: every identity the prior round's findings hold.
+def declinable_sids(
+    prior: StoredReview | None, reply_threads: ReplyThreads | None = None,
+) -> frozenset[str]:
+    """The sids a carried decline may name: every identity the round was shown to carry.
 
     A finding's stable ID is the sid the prior section shows it with (or the
-    sid it was itself carried under). With no prior round there is nothing to
-    carry, so nothing can be declined.
+    sid it was itself carried under). The PR's open review threads show the
+    agent the same markers, so a thread's stable ID is as carryable as one in
+    the local record: the record can be missing the finding while the thread
+    is still open on GitHub (a prior run that did not finish), and a decline of
+    a finding the agent was shown is then discarded. With neither, there is
+    nothing to carry, so nothing can be declined.
     """
-    if prior is None:
-        return frozenset()
-    return frozenset(s for f in prior.record.findings for s in (f.stable_id, f.sid) if s)
+    sids: set[str] = set()
+    if prior is not None:
+        sids.update(s for f in prior.record.findings for s in (f.stable_id, f.sid) if s)
+    if reply_threads is not None:
+        sids.update(t["stable_id"] for t in reply_threads.threads if t.get("stable_id"))
+    return frozenset(sids)
 
 
 # ── Phase 1: scout and holistic ─────────────────────────────────────────────

@@ -266,6 +266,16 @@ def test_the_declinable_sids_are_every_prior_finding_s_identities():
     assert declinable_sids(None) == frozenset()
 
 
+def test_an_open_review_thread_s_finding_is_declinable_without_a_prior_record():
+    from review.reply_threads import ReplyThreads
+    threads = ReplyThreads(
+        [{"stable_id": "472dbbdf"}, {"stable_id": ""}, {}], {})
+    assert declinable_sids(None, threads) == {"472dbbdf"}
+    f = AgentFinding(id="S1", body="b", sid="472dbbdf", declined="no such field")
+    r = f.to_record(checkbox=False, declinable=declinable_sids(None, threads))
+    assert (r.disposition, r.reason) == (Disposition.DECLINED, "no such field")
+
+
 def test_a_pathless_finding_converts_with_an_empty_path():
     assert AgentFinding(id="N1", body="b").to_record(checkbox=False, declinable=NONE).path == ""
 

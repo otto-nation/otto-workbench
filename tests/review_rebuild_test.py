@@ -3,6 +3,8 @@
 import json
 import sys
 
+import pytest
+
 from conftest import REPO_ROOT
 
 LIB_DIR = str(REPO_ROOT / "ai" / "lib")
@@ -11,6 +13,7 @@ if LIB_DIR not in sys.path:
 import review.rebuild  # noqa: E402
 from agent.registry import PHASES  # noqa: E402
 from core.phases import Phase  # noqa: E402
+from review.reply_threads import ReplyThreads  # noqa: E402
 from review.paths import FILENAME_PRIOR_RECORD, ReviewMeta, read_review_meta, write_review_meta  # noqa: E402
 from review.record import Disposition, load_record, save_record  # noqa: E402
 from review.rebuild import rebuild  # noqa: E402
@@ -19,6 +22,12 @@ from review_focus_support import area  # noqa: E402
 from review_behaviours_support import BEHAVIOUR_DOC, behaviour  # noqa: E402
 from review_claims_support import claim  # noqa: E402
 from review_record_support import finding, record, store_record  # noqa: E402
+
+
+@pytest.fixture(autouse=True)
+def _no_threads(monkeypatch):
+    """No test here reaches GitHub for the PR's threads."""
+    monkeypatch.setattr(review.rebuild, "fetch_reply_threads", lambda *a, **k: ReplyThreads([], {}))
 
 
 def _group(review_dir, n):
@@ -179,6 +188,24 @@ def test_a_rebuild_honours_only_the_declines_prior_json_allows(tmp_path):
     assert rebuild(tmp_path, "1", script="test") == 0
     by_body = {f.body: f.disposition for f in load_record(tmp_path).findings}
     assert by_body == {"x": Disposition.DECLINED, "y": Disposition.OPEN}
+
+
+def test_a_rebuild_honours_a_decline_naming_an_open_thread_with_no_prior_record(tmp_path, monkeypatch):
+    threads = ReplyThreads([{"stable_id": "472dbbdf", "state": "unreplied"}], {})
+    seen = {}
+
+    def fetch(repo, pr):
+        seen["args"] = (repo, pr)
+        return threads
+
+    monkeypatch.setattr(review.rebuild, "fetch_reply_threads", fetch)
+    carried = {"id": "S1", "path": "a.py", "line": 1, "body": "x",
+               "sid": "472dbbdf", "declined": "no such field"}
+    (tmp_path / "group-1.json").write_text(json.dumps({"findings": [carried]}))
+    (tmp_path / "meta.json").write_text(json.dumps({"repo": "o/r"}))
+    assert rebuild(tmp_path, "9", script="test") == 0
+    assert seen["args"] == ("o/r", "9")
+    assert [f.disposition for f in load_record(tmp_path).findings] == [Disposition.DECLINED]
 
 
 def test_a_rebuild_keeps_assessed_empty_claims(tmp_path):

@@ -566,7 +566,9 @@ def run_orchestrate(trail, args, repo, session_log) -> int:
             job.viewer_role = ViewerRole.REVIEWER
 
     core.log.info("Collecting file data...")
-    if job.prior is not None and args.pr:
+    # Open threads are fetched with or without a prior record: their sids are
+    # what a decline may name, and the record can be missing the finding.
+    if args.pr:
         with ThreadPoolExecutor(max_workers=2) as pool:
             pf_future = pool.submit(collect_preflight_data, job)
             rt_future = pool.submit(fetch_reply_threads, repo, args.pr, "", pr_data)

@@ -242,7 +242,7 @@ def run_single_agent(
     review.phase_runs.record(job, Phase.SINGLE, ran=True)
     # A carried decline is believed only for a finding the prior round held (D19).
     record = outcome.artifact.to_record(
-        checkbox=job.mode is Mode.SELF, declinable=declinable_sids(job.prior),
+        checkbox=job.mode is Mode.SELF, declinable=declinable_sids(job.prior, job.reply_threads),
     )
     record = replace(
         record,
@@ -497,7 +497,7 @@ def run_multi_phase(
     # ── Phase 3: Merge ───────────────────────────────────────────────────────
     merged = _merge_round(job, group_outputs[:], failed_groups,
                           tuple(g.name for g in groups),
-                          declinable=declinable_sids(job.prior))
+                          declinable=declinable_sids(job.prior, job.reply_threads))
 
     if carried:
         merged = merged.carry(carried.record)

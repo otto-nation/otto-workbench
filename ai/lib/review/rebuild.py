@@ -28,6 +28,7 @@ from review.focus import uncovered_areas
 from review.ingest import IngestRejected, load_artifact
 from review.merge import merge_records
 from review.paths import read_review_meta
+from review.reply_threads import ReplyThreads, fetch_reply_threads
 from review.record import ReviewRecord
 from review.store import read_prior, read_review, write_review
 from review.verdict import build_mechanical_record
@@ -113,7 +114,12 @@ def rebuild(review_dir: Path, pr: str, *, script: str, debug: bool = False) -> i
                    data={"count": len(group_files), "files": group_files})
 
         # --repair exists to salvage: a group file that no longer loads is skipped.
-        records = _group_records(group_files, declinable_sids(read_prior(review_dir)))
+        # The PR's open threads carry the sids the agents were shown, so they
+        # are declinable here as in the run being repaired. An unreachable
+        # GitHub (or a rebuild with no PR number) leaves the prior record's
+        # sids alone, which is the offline behaviour.
+        threads = fetch_reply_threads(repo, pr) if pr.isdigit() else ReplyThreads([], {})
+        records = _group_records(group_files, declinable_sids(read_prior(review_dir), threads))
         # Overwriting the review when none of them loaded would destroy the last
         # good record.
         if not records:

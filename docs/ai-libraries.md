@@ -2234,6 +2234,17 @@ the exact answer, for carrying a finding forward across reviews of the same
 branch — two findings that are the same finding hash the same there, and a
 near-duplicate does not.
 
+### review/evidence_lines.py
+
+Where a finding's quoted evidence sits in its file.
+
+Evidence verification proves the quote is in the file; it says nothing about
+the `line`/`end_line` the finding cites. A finding anchored a few lines off
+posts its comment on the wrong code, or falls outside every diff hunk and is
+demoted to the review body. The evidence is the thing the agent copied from the
+file, so it is the authority: when the cited range does not contain it, the
+range moves to where it is.
+
 ### review/fix.py
 
 Fix pass for review.

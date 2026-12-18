@@ -56,19 +56,39 @@ def _spawn_argv(cwd: Path) -> tuple[str, ...]:
 
 
 class TestSpawnIn:
-    def test_a_configured_file_is_passed_resolved_against_the_worktree(self, container):
+    def test_a_configured_file_is_passed_resolved_against_the_default_worktree(self, container):
         ext = _with_extension(container / "main")
         _configure(container, EXT)
         assert _spawn_argv(container / "main") == (*TEST_PI_ARGV, "--extension", str(ext))
 
-    def test_each_worktree_loads_its_own_copy(self, container):
+    def test_a_feature_worktree_without_the_file_resolves_against_the_default_worktree(self, container):
+        main_ext = _with_extension(container / "main")
+        other = add_worktree(container, "other")
+        _configure(container, EXT)
+        assert not (other / EXT).exists()
+        assert _spawn_argv(other) == (*TEST_PI_ARGV, "--extension", str(main_ext))
+
+    def test_a_feature_worktree_ignores_its_own_copy_of_the_extension(self, container):
         main_ext = _with_extension(container / "main")
         other = add_worktree(container, "other")
         other_ext = _with_extension(other)
         _configure(container, EXT)
-        assert _spawn_argv(container / "main")[-1] == str(main_ext)
-        assert _spawn_argv(other)[-1] == str(other_ext)
+        assert _spawn_argv(other)[-1] == str(main_ext)
         assert str(main_ext) != str(other_ext)
+
+    def test_an_absolute_path_is_accepted_directly(self, container, tmp_path):
+        ext = tmp_path / "external.ts"
+        ext.write_text("export default () => {};\n")
+        _configure(container, str(ext))
+        assert _spawn_argv(container / "main") == (*TEST_PI_ARGV, "--extension", str(ext))
+
+    def test_a_missing_default_branch_worktree_is_an_error(self, container, monkeypatch):
+        _configure(container, EXT)
+        monkeypatch.setattr(agent.pi_binary.git.topology, "worktrees_by_branch", lambda _cwd: agent.pi_binary.git.topology.WorktreeIndex(branches={}, detached_names={}))
+        with pytest.raises(agent.pi_binary.PiUnresolvable) as err:
+            _spawn_argv(container / "main")
+        assert "agent.pi_extensions" in str(err.value)
+        assert "default-branch worktree" in str(err.value)
 
     def test_a_configured_file_that_is_missing_is_an_error_naming_key_and_path(self, container):
         _configure(container, EXT)

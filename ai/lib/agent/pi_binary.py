@@ -40,11 +40,13 @@ does not.
 An agent is started with project trust refused, so a repo's own ``.pi/extensions``
 never load. A model provider that only a repo registers, the one a ``models.*``
 tier names, reaches the run through ``agent.pi_extensions``: extension files
-relative to the work-tree root, set in the repo's container ``.workbench.yml``
-(the file beside its worktrees). It is read from that file alone: the repo's own
-``.workbench.yml`` and the global ``config.yml`` are ignored. `spawn_in` passes each as ``--extension``, so the spawn, the model
-check and the ``--list-models`` catalogue all load the same files, each worktree
-its own copy. A listed file that does not exist fails the run naming the key and
+relative to the repo's default-branch worktree (or absolute paths), set in the
+repo's container ``.workbench.yml`` (the file beside its worktrees). It is read
+from that file alone: the repo's own ``.workbench.yml`` and the global
+``config.yml`` are ignored. `spawn_in` passes each as ``--extension``, so the
+spawn, the model check and the ``--list-models`` catalogue all load the same
+trusted default-branch copy even when reviewing an older or untrusted PR
+worktree. A listed file that does not exist fails the run naming the key and
 the path; with the key unset nothing is added.
 """
 
@@ -69,8 +71,8 @@ import core.log
 import core.proc
 import core.timeouts
 import core.trail
-import git.client
 import git.rewrites
+import git.topology
 
 MANAGED_ROOT_ENV = "PI_MANAGED_INSTALL_ROOT"
 # The npm package pi ships as, under its current and its former scope. A mise
@@ -591,23 +593,50 @@ def _container_extensions(cwd: str | Path) -> tuple[str, ...]:
     raise PiUnresolvable(f"{path}: {EXTENSIONS_KEY} must be a list of file paths")
 
 
+def _extension_root(cwd: str | Path) -> Path:
+    """The repo's default-branch worktree, where relative ``agent.pi_extensions`` resolve.
+
+    A PR worktree can predate the extension or carry untrusted edits to it,
+    which is the boundary ``--no-approve`` exists to hold. Resolving against
+    the default-branch worktree keeps every worktree in the container on the
+    trusted copy. Raises `PiUnresolvable` when no default-branch worktree is
+    checked out.
+    """
+    # Strictly the worktree git reports on the default branch: a directory
+    # merely named after it may hold a PR checkout, which is untrusted.
+    root = git.topology.worktrees_by_branch(str(cwd)).branches.get(
+        git.topology.default_branch(cwd)
+    )
+    if root is None:
+        raise PiUnresolvable(
+            f"{EXTENSIONS_KEY} needs a default-branch worktree for {cwd}, "
+            "but none is checked out"
+        )
+    return root
+
+
 def provider_extension_args(cwd: str | Path) -> tuple[str, ...]:
     """``--extension <path>`` for each file ``agent.pi_extensions`` lists for *cwd*'s repo.
 
     Only the repo's container config file supplies the list (see
-    `_container_extensions`). Paths are relative to the git work-tree root of
-    *cwd* (*cwd* itself outside a repo), the work tree a spawn runs in, so each
-    worktree loads its own copy and a spawn from a subdirectory finds the same
-    files. Empty when the key is unset. Raises `PiUnresolvable` naming the key
-    and the path when a listed file is missing, and when the config cannot be
-    read or holds the wrong type: a repo whose extensions are configured must
-    not run without them and fail later as a model nothing serves.
+    `_container_extensions`). Relative paths resolve against the container's
+    default-branch worktree so older PR worktrees still find the extension and
+    untrusted branch edits cannot override it; absolute paths are used as-is.
+    Empty when the key is unset. Raises `PiUnresolvable` naming the key and the
+    path when a listed file is missing, when no default-branch worktree exists
+    for a relative entry, or when the config cannot be read or holds the wrong
+    type: a repo whose extensions are configured must not run without them and
+    fail later as a model nothing serves.
     """
     listed = _container_extensions(cwd)
-    root = Path(git.client.out("rev-parse", "--show-toplevel", cwd=cwd) or cwd)
+    if not listed:
+        return ()
+    need_root = any(not Path(rel).is_absolute() for rel in listed)
+    root = _extension_root(cwd) if need_root else None
     args: list[str] = []
     for rel in listed:
-        path = root / rel
+        candidate = Path(rel)
+        path = candidate if candidate.is_absolute() else root / candidate
         if not path.is_file():
             raise PiUnresolvable(
                 f"{EXTENSIONS_KEY} names {rel!r}, but {path} is not a file"

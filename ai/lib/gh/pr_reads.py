@@ -29,6 +29,7 @@ from dataclasses import dataclass
 
 import gh.client
 import gh.pr_data
+import gh.pr_pages
 import git.client
 import core.log
 import git.numstat
@@ -59,10 +60,6 @@ def fetch_pr_metadata(
     additions = data["additions"]
     deletions = data["deletions"]
     changed_files = data["changedFiles"]
-    files = [
-        {"path": f["path"], "additions": f["additions"], "deletions": f["deletions"]}
-        for f in data["files"]
-    ]
 
     # --recover completes a run against the commit it started from, so the
     # changeset must come from the pinned checkout rather than the moved PR head.
@@ -75,6 +72,15 @@ def fetch_pr_metadata(
         deletions = counts.deletions
         changed_files = len(files)
         head_sha = pin_sha
+    else:
+        found = gh.pr_pages.complete_pr_files(repo, pr_number, data)
+        if not found.complete:
+            core.log.error(
+                f"failed to fetch all {changed_files} files for PR #{pr_number} "
+                f"from {repo} (got {len(found.files)})"
+            )
+            sys.exit(1)
+        files = found.files
 
     return PRMetadata(
         title=data["title"],

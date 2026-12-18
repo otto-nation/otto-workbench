@@ -16,7 +16,7 @@ const POST_BY_EVENT = {
 const UNPOSTED = { label: 'unposted', status: 'none' };
 const POSTED = { label: 'posted', status: 'none' };
 
-const HEALTH_STATUS = { Partial: 'warn', Error: 'fail' };
+const HEALTH_STATUS = { Partial: 'warn', Error: 'fail', 'Incomplete coverage': 'warn' };
 
 // GitHub review states `my_review_state` can hold (ai/lib/board/reviews.py my_review_state).
 const REVIEW_STATE_WORDS = {
@@ -130,6 +130,7 @@ function postOf(run) {
 function healthOf(run) {
   if (run.status === 'partial') return 'Partial';
   if (run.status === 'error') return 'Error';
+  if (run.structured !== false && (run.coverage_gaps ?? 0) > 0) return 'Incomplete coverage';
   return 'ok';
 }
 
@@ -166,13 +167,15 @@ export function historyRows(runs, nowMs, here = OWN_HOST) {
     const structured = run.structured !== false;
     const sha = structured && run.head_sha ? String(run.head_sha).slice(0, 7) : '';
     const health = healthOf(run);
+    const verdict = structured ? (run.verdict ?? '') : '';
     return {
       stamp: run.stamp ?? '',
       key: runKey(run),
       // The machine's name on a run read somewhere other than the card's primary machine; '' otherwise.
       machine: run.elsewhere ? String(run.machine ?? here) : '',
       when: relativeTime(run.reviewed_at, nowMs) || run.stamp || '',
-      verdict: structured ? (run.verdict ?? '') : '',
+      verdict,
+      verdictLabel: verdict || (structured && health !== 'ok' ? 'No verdict' : 'review'),
       findingsText: findingsText(run),
       costText: costText(run),
       modelsText: structured ? (run.models ?? '') : '',

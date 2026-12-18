@@ -169,6 +169,9 @@ class ReviewRun:
     # The agents the run used, as its `Models:` line states them; "" when the
     # run recorded none. Optional, so the schema does not bump.
     models: str = ""
+    # Count of coverage misses recorded on `ReviewMeta.coverage_gaps`. Optional,
+    # so the schema does not bump.
+    coverage_gaps: int = 0
 
 
 @dataclass(frozen=True)
@@ -234,6 +237,9 @@ class ReviewRow:
     # The agents the latest run used (`ReviewMeta.models`); "" when none was
     # recorded. Optional, so the schema does not bump.
     models: str = ""
+    # Count of coverage misses recorded on `ReviewMeta.coverage_gaps`. Optional,
+    # so the schema does not bump.
+    coverage_gaps: int = 0
 
 
 def _findings(doc: ReviewDocument | None) -> dict[str, int]:
@@ -278,6 +284,7 @@ def _run_for(review_dir: Path, stamp: str, cache: UsageCache) -> ReviewRun:
         duration_ms=usage.duration_ms,
         post=_post_from(archived_file(review_dir, stamp, ARCHIVE_POST_EXT)),
         models=meta.models,
+        coverage_gaps=len(meta.coverage_gaps),
     )
 
 
@@ -327,6 +334,7 @@ def row_for(entry: ReviewEntry) -> ReviewRow:
         post=_post_from(entry.path / FILENAME_POST_SESSION),
         history=history,
         models=meta.models,
+        coverage_gaps=len(meta.coverage_gaps),
     )
 
 

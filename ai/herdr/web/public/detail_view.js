@@ -44,7 +44,7 @@ function reviewBody(body) {
 function historyCards(rows, { onToggleRun }) {
   return rows.map((r) =>
     h('button', { class: 'card run', type: 'button', onclick: () => onToggleRun(r.key) },
-      h('div', { class: 'top' }, h('span', {}, r.verdict || 'review'), r.machine ? tag(r.machine) : null, h('span', { class: 'meta-text' }, r.when), h('span', { class: 'code' }, r.shortSha)),
+      h('div', { class: 'top' }, h('span', {}, r.verdictLabel), r.machine ? tag(r.machine) : null, h('span', { class: 'meta-text' }, r.when), h('span', { class: 'code' }, r.shortSha)),
       h('div', {}, r.findingsText),
       h('div', { class: 'top' }, status(r.post.status, r.post.label), r.healthStatus ? status(r.healthStatus, r.health) : null,
         r.costText ? h('span', { class: 'meta-text' }, r.costText) : null),

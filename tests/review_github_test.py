@@ -11,6 +11,9 @@ LIB_DIR = REPO_ROOT / "ai" / "lib"
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
+import pytest
+
+import gh.pr_pages
 import gh.pr_reads
 import gh.client
 import git.client
@@ -23,7 +26,7 @@ PR_PAYLOAD = {
     "headRefOid": "newsha0",
     "additions": 90,
     "deletions": 9,
-    "changedFiles": 3,
+    "changedFiles": 1,
     "files": [
         {"path": "new.py", "additions": 90, "deletions": 9},
     ],
@@ -81,7 +84,7 @@ class TestFetchPRMetadataPinned:
 
         assert pr.head_sha == "newsha0"
         assert [f["path"] for f in pr.files] == ["new.py"]
-        assert pr.changed_files == 3
+        assert pr.changed_files == 1
         assert len(calls) == 1
 
     def test_no_pin_sha_uses_gh_payload(self, monkeypatch):
@@ -91,5 +94,35 @@ class TestFetchPRMetadataPinned:
         pr = gh.pr_reads.fetch_pr_metadata("owner/repo", "1")
 
         assert pr.head_sha == "newsha0"
-        assert pr.changed_files == 3
+        assert pr.changed_files == 1
         assert len(calls) == 1
+
+    def test_paginates_files_when_pr_view_is_truncated(self, monkeypatch):
+        truncated = dict(PR_PAYLOAD, changedFiles=2)
+        monkeypatch.setattr(gh.client, "pr_view", lambda *a, **k: dict(truncated))
+        full = [
+            {"path": "new.py", "additions": 90, "deletions": 9},
+            {"path": "svc-branch/visit_post_items.go", "additions": 10, "deletions": 0},
+        ]
+        monkeypatch.setattr(
+            gh.pr_pages, "fetch_pr_files",
+            lambda repo, pr: gh.pr_pages.FileSet(full, complete=True),
+        )
+
+        pr = gh.pr_reads.fetch_pr_metadata("owner/repo", "6215")
+
+        assert pr.changed_files == 2
+        assert [f["path"] for f in pr.files] == ["new.py", "svc-branch/visit_post_items.go"]
+
+    def test_exits_when_file_pagination_is_incomplete(self, monkeypatch, capsys):
+        truncated = dict(PR_PAYLOAD, changedFiles=136)
+        monkeypatch.setattr(gh.client, "pr_view", lambda *a, **k: dict(truncated))
+        monkeypatch.setattr(
+            gh.pr_pages, "fetch_pr_files",
+            lambda repo, pr: gh.pr_pages.FileSet(truncated["files"], complete=False),
+        )
+
+        with pytest.raises(SystemExit) as exc:
+            gh.pr_reads.fetch_pr_metadata("owner/repo", "6215")
+        assert exc.value.code == 1
+        assert "failed to fetch all 136 files" in capsys.readouterr().err

@@ -11,6 +11,7 @@ from conftest import make_ctx
 import cli.pr_focus
 import core.serde
 import gh.client
+import gh.pr_pages
 import review.collect
 import review.focus_expand
 from cli.needs import LOCAL, NO_LOCK, Need
@@ -379,3 +380,51 @@ def test_expand_error_keeps_error_line_last_and_omits_model_output(monkeypatch, 
     assert non_blank[-1].endswith(
         "focus expansion returned unusable output (over 4096 bytes: 5120 bytes)",
     )
+
+
+def test_pr_mode_paginates_files_when_truncated(monkeypatch, capsys):
+    seen = _stub_expand(monkeypatch)
+    monkeypatch.setattr(
+        gh.client, "pr_view",
+        lambda *a, **k: {
+            "title": "Big PR",
+            "body": "Body",
+            "changedFiles": 2,
+            "files": [{"path": "a.go"}],
+        },
+    )
+    monkeypatch.setattr(
+        gh.pr_pages, "fetch_pr_files",
+        lambda repo, pr: gh.pr_pages.FileSet(
+            [{"path": "a.go", "additions": 1, "deletions": 0},
+             {"path": "svc-branch/visit_post_items.go", "additions": 2, "deletions": 0}],
+            complete=True,
+        ),
+    )
+    code = cli.pr_focus.cmd_focus(
+        ["--json", "--focus", "auth"], make_ctx(pr_number=6215, repo="o/r"),
+    )
+    assert code == 0
+    assert seen["ctx"].files == ("a.go", "svc-branch/visit_post_items.go")
+
+
+def test_pr_mode_fails_when_file_pagination_is_incomplete(monkeypatch, capsys):
+    _stub_expand(monkeypatch)
+    monkeypatch.setattr(
+        gh.client, "pr_view",
+        lambda *a, **k: {
+            "title": "Big PR",
+            "body": "Body",
+            "changedFiles": 136,
+            "files": [{"path": "a.go"}],
+        },
+    )
+    monkeypatch.setattr(
+        gh.pr_pages, "fetch_pr_files",
+        lambda repo, pr: gh.pr_pages.FileSet([{"path": "a.go", "additions": 1, "deletions": 0}], complete=False),
+    )
+    code = cli.pr_focus.cmd_focus(
+        ["--json", "--focus", "auth"], make_ctx(pr_number=6215, repo="o/r"),
+    )
+    assert code == 1
+    assert "failed to fetch all changed files" in capsys.readouterr().err

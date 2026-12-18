@@ -542,3 +542,18 @@ def test_document_if_changed_mismatch_returns_reviews_and_stamp(reviews_dir):
     assert "reviews" in doc
     assert doc["stamp"] == review.listing.stamp()
     assert "unchanged" not in doc
+
+
+def test_coverage_gaps_count_is_reported_on_live_row(reviews_dir):
+    _review(
+        reviews_dir, repo="acme/widget", pr_number=42, rec=record(),
+        mode="pr", status="completed",
+        coverage_gaps=[
+            {"kind": "untriaged", "subject": "a.go"},
+            {"kind": "focus_unassessed", "subject": "F1"},
+        ],
+    )
+    found = review.listing.rows()
+    assert len(found) == 1
+    assert found[0].coverage_gaps == 2
+    assert found[0].verdict == ""

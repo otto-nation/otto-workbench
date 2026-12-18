@@ -21,6 +21,7 @@ import core.report
 import core.serde
 import core.trail
 import gh.client
+import gh.pr_pages
 import pr.context
 import review.explain
 from core.exit_codes import ExitCode
@@ -98,15 +99,19 @@ def _load_context(
 ) -> review.explain.ExplainContext | None:
     """Fetch PR metadata and filtered diff from GitHub."""
     data = gh.client.pr_view(
-        ctx.pr_number, "title", "body", "headRefOid", "files",
+        ctx.pr_number, "title", "body", "headRefOid", "changedFiles", "files",
         repo=ctx.repo, cwd=str(wt),
     )
     if not data or not data.get("headRefOid"):
         core.log.error(f"failed to fetch PR #{ctx.pr_number} from {ctx.repo}")
         return None
-    files = tuple(
-        f["path"] for f in (data.get("files") or []) if f.get("path")
-    )
+    found = gh.pr_pages.complete_pr_files(ctx.repo, ctx.pr_number, data)
+    if not found.complete:
+        core.log.error(
+            f"failed to fetch all changed files for PR #{ctx.pr_number} from {ctx.repo}",
+        )
+        return None
+    files = tuple(f["path"] for f in found.files)
     diff_res = gh.client.api(
         f"repos/{ctx.repo}/pulls/{ctx.pr_number}",
         headers={"Accept": "application/vnd.github.v3.diff"},

@@ -130,6 +130,7 @@ def _run_ref(run) -> ReviewRunRef:
         output_tokens=_field(run, "output_tokens") or 0,
         post=_post_ref(post),
         models=_field(run, "models") or "",
+        coverage_gaps=_field(run, "coverage_gaps") or 0,
     )
 
 

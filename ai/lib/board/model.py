@@ -163,6 +163,7 @@ class ReviewRunRef:
     output_tokens: int = 0
     post: RunPostRef | None = None
     models: str = ""
+    coverage_gaps: int = 0
 
 
 @dataclass(frozen=True)

@@ -93,14 +93,14 @@ const docRow = (name) => ({ presentation: fx.cases.find((c) => c.name === name).
   [ "$output" = '[{"kind":"status","status":"none","text":"CI unknown"}]' ]
 }
 
-@test "view: toSnapshot keeps post.event and post.submitted on a run" {
+@test "view: toSnapshot keeps post.event, post.submitted, and coverage_gaps on a run" {
   _web "const s = await import(W + '/lib/snapshot.js');
         const post = { event: 'pending', submitted: false };
-        const snap = s.toSnapshot({ prs: [{ number: 1, repoSlug: 'o/n', cwd: '/w', reviewRuns: [{ postedEvent: 'pending', run: { stamp: 's', post } }] }] }, { name: 'n', version: '1' });
+        const snap = s.toSnapshot({ prs: [{ number: 1, repoSlug: 'o/n', cwd: '/w', reviewRuns: [{ postedEvent: 'pending', run: { stamp: 's', post, coverage_gaps: 3 } }] }] }, { name: 'n', version: '1' });
         const run = snap.prs[0].reviewRuns[0].run;
-        out({ event: run.post.event, submitted: run.post.submitted, hasCwd: 'cwd' in snap.prs[0] });"
+        out({ event: run.post.event, submitted: run.post.submitted, coverage_gaps: run.coverage_gaps, hasCwd: 'cwd' in snap.prs[0] });"
   [ "$status" -eq 0 ]
-  [ "$output" = '{"event":"pending","submitted":false,"hasCwd":false}' ]
+  [ "$output" = '{"event":"pending","submitted":false,"coverage_gaps":3,"hasCwd":false}' ]
 }
 
 @test "view: toSnapshot drops worktree, cwd, and path-bearing queue keys" {

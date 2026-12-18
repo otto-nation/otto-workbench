@@ -217,3 +217,20 @@ const handlers = { onRun: (a) => seen.push(["run", a.id]), onConfirm: (a) => see
   [ "$status" -eq 0 ]
   [ "$output" = '[null,null]' ]
 }
+
+@test "action and client: coverage gaps refuse approve and warn how to proceed; partial warns recover or re-run" {
+  _web "$ACT cur = mk({ reviewRuns: [{ run: { ...done, coverage_gaps: 4 } }] }); const app = build(fakeExec(HC_OK));
+        const blocked = await send(app, { repo: 'acme/box', number: 3, id: 'post-approve', confirmed: true });
+        const comment = await send(app, { repo: 'acme/box', number: 3, id: 'post-comment', confirmed: true });
+        out([blocked.s, blocked.b, comment.s]);"
+  [ "$status" -eq 0 ]
+  [ "$output" = '[409,{"error":"refused","reason":"Incomplete coverage — Approve withheld; re-run or force review"},202]' ]
+  _web "$DOM const gaps = pr({ reviewRuns: [{ run: { ...done, coverage_gaps: 4 } }] });
+        const partial = pr({ reviewRuns: [{ run: { ...done, status: 'partial' } }] });
+        const gb = actionSlots(gaps, freshAct(), handlers).actionBar;
+        const pb = actionSlots(partial, freshAct(), handlers).actionBar;
+        out([pageActions(gaps, freshAct()).on.map((x) => x.id), text(gb.kids[gb.kids.length - 1]),
+             pageActions(partial, freshAct()).on.map((x) => x.id), text(pb.kids[pb.kids.length - 1])]);"
+  [ "$status" -eq 0 ]
+  [ "$output" = '[["rerun","force-review","post-draft","post-comment","post-request-changes","dismiss"],"Incomplete coverage — Approve withheld; re-run or force review",["rerun","force-review","recover","dismiss"],"Review incomplete — recover or re-run before posting"]' ]
+}

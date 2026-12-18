@@ -31,6 +31,7 @@ from review.verdict import (  # noqa: E402
 from review.verify import PostProcessed  # noqa: E402
 from review_claims_support import claim  # noqa: E402
 from review_convergence_support import finding, merged, review_job  # noqa: E402
+from review_focus_support import user_area  # noqa: E402
 
 CARRIED = finding("S1", "carried from a skipped group", path="a.py", line=3, sid="sids1")
 WRITER = finding("M1", "a real bug", path="b.py", line=1)
@@ -240,7 +241,7 @@ def test_an_untouched_open_claim_finding_is_never_a_clean_review(
                         lambda *a, **k: wrote.append("settled"))
     monkeypatch.setattr(review.steps, "_phase_synthesis",
                         lambda *a, **k: pytest.fail("writer ran for an untouched claim finding"))
-    groups = merged(fresh=0)
+    groups = merged(ReviewRecord(triage=(TriageEntry("b.py", "ok"),)), fresh=0)
     review.steps._run_synthesis_or_fallback(
         job, _state(), "", 2, groups, [], 0,
         0.0, 20.0, settled=review.steps._nothing_new(job, groups, []))
@@ -555,3 +556,64 @@ def test_phase_one_focus_reaches_the_groups(tmp_path, monkeypatch):
     review.pipeline.run_multi_phase(job, max_parallel=1)
     group_prompts = [p for p in prompts if "GROUP" in p]
     assert group_prompts and any("Auth-retry-token" in p for p in group_prompts)
+
+
+def test_clean_review_does_not_skip_synthesis_when_requested_focus_exists(
+    tmp_path, monkeypatch,
+):
+    job = _job(tmp_path, mode=Mode.PR)
+    job.focus = (user_area("F1", "Check fail-closed ledger refusal"),)
+    monkeypatch.setattr(review.steps, "_write_pipeline_state", lambda *a: None)
+    monkeypatch.setattr(review.steps, "_inject_failures_and_status", lambda *a: None)
+    monkeypatch.setattr(review.steps, "_write_clean_review",
+                        lambda *a, **k: pytest.fail("clean review left requested focus unassessed"))
+    ran = []
+    monkeypatch.setattr(review.steps, "_phase_synthesis",
+                        lambda *a, **k: ran.append(True) or PhaseResult())
+    groups = merged(ReviewRecord(triage=(TriageEntry("b.py", "ok"),)), fresh=0)
+    assert not review.steps._nothing_new(job, groups, [])
+    review.steps._run_synthesis_or_fallback(
+        job, _state(), "", 2, groups, [], 0, 0.0, 20.0, settled=False,
+    )
+    assert ran
+
+
+def test_clean_review_does_not_skip_synthesis_when_prior_finding_is_unaccounted(
+    tmp_path, monkeypatch,
+):
+    prior = StoredReview(
+        ReviewRecord(findings=(finding("S1", "still open", path="other.py", line=10),)),
+        ReviewMeta(head_sha="p" * 40),
+    )
+    job = _job(tmp_path, prior=prior, mode=Mode.PR)
+    monkeypatch.setattr(review.steps, "_write_pipeline_state", lambda *a: None)
+    monkeypatch.setattr(review.steps, "_inject_failures_and_status", lambda *a: None)
+    monkeypatch.setattr(review.steps, "_write_clean_review",
+                        lambda *a, **k: pytest.fail("clean review dropped unaccounted prior finding"))
+    ran = []
+    monkeypatch.setattr(review.steps, "_phase_synthesis",
+                        lambda *a, **k: ran.append(True) or PhaseResult())
+    groups = merged(ReviewRecord(triage=(TriageEntry("b.py", "ok"),)), fresh=0)
+    review.steps._run_synthesis_or_fallback(
+        job, _state(), "", 2, groups, [], 0, 0.0, 20.0, settled=False,
+    )
+    assert ran
+
+
+def test_clean_review_does_not_skip_synthesis_when_required_triage_is_missing(
+    tmp_path, monkeypatch,
+):
+    job = _job(tmp_path, mode=Mode.PR)
+    monkeypatch.setattr(review.steps, "_write_pipeline_state", lambda *a: None)
+    monkeypatch.setattr(review.steps, "_inject_failures_and_status", lambda *a: None)
+    monkeypatch.setattr(review.steps, "_write_clean_review",
+                        lambda *a, **k: pytest.fail("clean review published untriaged delta file"))
+    ran = []
+    monkeypatch.setattr(review.steps, "_phase_synthesis",
+                        lambda *a, **k: ran.append(True) or PhaseResult())
+    groups = merged(ReviewRecord(triage=()), fresh=0)
+    assert not review.steps._nothing_new(job, groups, [])
+    review.steps._run_synthesis_or_fallback(
+        job, _state(), "", 2, groups, [], 0, 0.0, 20.0, settled=False,
+    )
+    assert ran

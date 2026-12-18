@@ -174,7 +174,7 @@ function runCard(r, { onSelect }) {
   return card(`run-${r.key}`).gap(SP.xs)
     .on_click(() => onSelect(r.key))
     .child(h_flex().gap(SP.sm).items_center()
-      .child(text("body", r.verdict || "review"))
+      .child(text("body", r.verdictLabel))
       .when(Boolean(r.machine), (e) => e.child(tag(r.machine)))
       .child(caption(r.when))
       .child(type(div(), "code").child(r.shortSha)))

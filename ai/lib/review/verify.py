@@ -202,6 +202,7 @@ def _match_evidence(
     path: str, evidence: str | None, wt_path: str,
     tracked: Callable[[], Collection[str]] = _no_tracked_files,
     changed: Collection[str] = (),
+    read: Callable[[Path], str] = Path.read_text,
 ) -> dict:
     resolved = _locate(path, wt_path, tracked, changed)
     detail: dict = {
@@ -221,7 +222,7 @@ def _match_evidence(
     # match nothing anyway, and False already means "could not read it to
     # verify".
     try:
-        file_content = resolved.read_text()
+        file_content = read(resolved)
     except (OSError, UnicodeDecodeError):
         detail["match_result"] = False
         return detail
@@ -236,7 +237,9 @@ def _drop_reason(detail: dict) -> str:
     return reason
 
 
-def _relocation(f: RecordFinding, detail: dict, wt_path: str) -> RecordFinding | None:
+def _relocation(
+    f: RecordFinding, detail: dict, wt_path: str, read: Callable[[Path], str],
+) -> RecordFinding | None:
     """The finding moved onto the lines its evidence sits on, or None when it already is.
 
     A finding with no line or no evidence cites nothing to check. A file or a
@@ -246,14 +249,14 @@ def _relocation(f: RecordFinding, detail: dict, wt_path: str) -> RecordFinding |
         return None
     target = Path(wt_path) / detail.get("resolved_path", f.path)
     try:
-        content = target.read_text()
+        content = read(target)
     except (OSError, UnicodeDecodeError):
         return None
     spans = evidence_spans(f.evidence, content, _strip_comments)
     corrected = corrected_range(f.line, f.end_line, spans)
     if corrected is None:
         return None
-    return replace(f, line=corrected[0], end_line=corrected[1])
+    return replace(f, line=corrected.line, end_line=corrected.end_line)
 
 
 @dataclass(frozen=True)
@@ -276,6 +279,8 @@ def _verify_record(
     dropped: list[str] = []
     details: list[dict] = []
     relocated: dict[str, RecordFinding] = {}
+    # One read per file: a finding's evidence check and its relocation share it.
+    read = functools.cache(Path.read_text)
     if tracked is None:
         tracked = functools.cache(lambda: _tracked_files(wt_path))
     for f in record.visible:
@@ -285,14 +290,14 @@ def _verify_record(
             or f.disposition is Disposition.FIXED
         ):
             continue
-        detail = _match_evidence(f.path, f.evidence or None, wt_path, tracked, changed)
+        detail = _match_evidence(f.path, f.evidence or None, wt_path, tracked, changed, read)
         detail.update(id=f.id, severity=f.severity)
         details.append(detail)
         if not detail["match_result"]:
             dropped.append(f.id)
             core.log.info(f"Dropping {f.id} ({f.path}): {_drop_reason(detail)}")
             continue
-        moved = _relocation(f, detail, wt_path)
+        moved = _relocation(f, detail, wt_path, read)
         if moved is not None:
             relocated[f.id] = moved
             detail["relocated_to"] = [moved.line, moved.end_line]

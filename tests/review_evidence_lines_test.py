@@ -8,7 +8,7 @@ LIB_DIR = REPO_ROOT / "ai" / "lib"
 if str(LIB_DIR) not in sys.path:
     sys.path.insert(0, str(LIB_DIR))
 
-from review.evidence_lines import corrected_range
+from review.evidence_lines import CitedLines, LineSpan, corrected_range, evidence_spans
 from review.verify import post_process_record
 
 from review_record_support import finding, record
@@ -39,16 +39,16 @@ def _located(tmp_path, **kw):
 
 class TestCorrectedRange:
     def test_range_containing_the_evidence_is_kept(self):
-        assert corrected_range(8, 12, [(9, 10)]) is None
+        assert corrected_range(8, 12, [LineSpan(9, 10)]) is None
 
     def test_no_span_leaves_the_citation_alone(self):
         assert corrected_range(1, 2, []) is None
 
     def test_range_missing_the_evidence_moves_to_it(self):
-        assert corrected_range(1, 3, [(9, 10)]) == (9, 10)
+        assert corrected_range(1, 3, [LineSpan(9, 10)]) == CitedLines(9, 10)
 
     def test_a_repeated_quote_resolves_to_the_nearest_occurrence(self):
-        assert corrected_range(40, None, [(9, 9), (38, 38)]) == (38, None)
+        assert corrected_range(40, None, [LineSpan(9, 9), LineSpan(38, 38)]) == CitedLines(38)
 
 
 class TestRelocationThroughPostProcess:
@@ -72,3 +72,14 @@ class TestRelocationThroughPostProcess:
         f, _ = _located(
             tmp_path, line=1, evidence="// note\nif n > 0 {\n\temit()")
         assert f.line == 9
+
+
+class TestOrderedFragments:
+    def test_a_boilerplate_fragment_elsewhere_is_not_a_span_of_its_own(self):
+        content = "}\nreturn nil\nemit()\nx = 1\nreturn nil\n"
+        spans = evidence_spans("emit()\n...\nreturn nil", content, lambda t: t)
+        assert spans == [LineSpan(3, 5)]
+
+    def test_fragments_out_of_order_yield_no_span(self):
+        content = "b()\na()\n"
+        assert evidence_spans("a()\n...\nb()", content, lambda t: t) == []

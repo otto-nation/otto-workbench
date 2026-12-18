@@ -445,12 +445,14 @@ class AgentConfig:
     different flags, different auth, and no error to say so. The callers that
     need one ask for it and fail when it is absent.
 
-    ``pi_extensions`` lists extension files, relative to the repo's work-tree
-    root, that every Pi spawn in that repo loads with ``--extension``. A Pi
-    agent runs with project trust refused, so a repo's own ``.pi/`` never loads;
-    this is how a model provider that only the repo registers (one the
-    ``models.*`` tiers name) still reaches the run. A listed file that does not
-    exist is an error, not a skipped entry. Unset, no extension is added.
+    ``pi_extensions`` lists extension files, relative to the repo's
+    default-branch worktree (or absolute paths), that every Pi spawn in that
+    repo loads with ``--extension``. A Pi agent runs with project trust refused,
+    so a repo's own ``.pi/`` never loads; this is how a model provider that only
+    the repo registers (one the ``models.*`` tiers name) still reaches the run,
+    including when reviewing an older or untrusted PR worktree. A listed file
+    that does not exist is an error, not a skipped entry. Unset, no extension is
+    added.
 
     The scope rule holds on read as well as write: the list is read from the
     container file alone (``agent.pi_binary.provider_extension_args``), so a

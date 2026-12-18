@@ -83,6 +83,25 @@ class TestRequireListedModel:
         monkeypatch.setattr(agent.pi_models, "catalogue_text", unreadable_catalogue)
         assert agent.pi_models.require_listed_model(UNLISTED, PROVIDER, pi=PI) is None
 
+    def test_an_unregistered_provider_in_a_readable_catalogue_fails_fast(self, monkeypatch):
+        monkeypatch.setattr(agent.pi_models, "catalogue_text", lambda _pi: LISTING)
+        with pytest.raises(agent.pi_models.ModelNotServed) as caught:
+            agent.pi_models.require_listed_model(LISTED, "unloaded-provider", pi=PI)
+        msg = str(caught.value)
+        assert "unloaded-provider" in msg
+        assert "--no-approve" in msg
+        assert "agent.pi_extensions" in msg
+        assert ".workbench.yml" in msg
+
+    def test_unlisted_targets_reports_an_unregistered_provider(self, monkeypatch, tmp_path):
+        from agent.models import ModelRef
+        monkeypatch.setattr(agent.pi_models, "catalogue_text", lambda _pi: LISTING)
+        ref = ModelRef(LISTED, provider="unloaded-provider")
+        failures = agent.pi_models.unlisted_targets({ref: ["scout"]}, object(), str(tmp_path))
+        assert ref in failures
+        assert "unloaded-provider" in failures[ref]
+        assert "agent.pi_extensions" in failures[ref]
+
 
 class TestNotServedMessage:
     def test_names_the_model_and_the_override(self, monkeypatch):
@@ -111,6 +130,39 @@ class TestNotServedMessage:
         assert agent.pi_models.not_served_message(
             UNLISTED, "Error: extension file not found: review.ts\n", PROVIDER, pi=PI,
         ) is None
+
+    def test_unknown_provider_stderr_points_to_pi_extensions(self, monkeypatch):
+        monkeypatch.setattr(agent.pi_models, "catalogue_text", unreadable_catalogue)
+        stderr = (
+            'Warning: No models match pattern "google-vertex-claude/claude-sonnet-5-5"\n'
+            'Error: Unknown provider "google-vertex-claude". '
+            "Use --list-models to see available providers/models.\n"
+        )
+        msg = agent.pi_models.not_served_message(UNLISTED, stderr, PROVIDER, pi=PI)
+        assert msg is not None
+        assert PROVIDER in msg
+        assert "agent.pi_extensions" in msg
+        assert "--no-approve" in msg
+        assert "does not serve model" not in msg
+
+    def test_unknown_provider_stderr_extracts_name_when_provider_unset(self, monkeypatch):
+        monkeypatch.setenv("WORKBENCH_PI_SETTINGS", "/nonexistent/settings.json")
+        monkeypatch.setattr(agent.pi_models, "catalogue_text", unreadable_catalogue)
+        stderr = 'Error: Unknown provider "google-vertex-claude". Use --list-models.\n'
+        msg = agent.pi_models.not_served_message(UNLISTED, stderr, None, pi=PI)
+        assert msg is not None
+        assert "google-vertex-claude" in msg
+        assert "agent.pi_extensions" in msg
+
+    def test_pattern_mismatch_with_readable_catalogue_missing_provider_points_to_pi_extensions(
+        self, monkeypatch,
+    ):
+        monkeypatch.setattr(agent.pi_models, "catalogue_text", lambda _pi: LISTING)
+        stderr = 'Warning: No models match pattern "unloaded-provider/claude-sonnet-5-5"\n'
+        msg = agent.pi_models.not_served_message(UNLISTED, stderr, "unloaded-provider", pi=PI)
+        assert msg is not None
+        assert "unloaded-provider" in msg
+        assert "agent.pi_extensions" in msg
 
 
 class TestDefaultProvider:

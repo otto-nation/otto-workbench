@@ -34,6 +34,7 @@ import difflib
 import functools
 import json
 import os
+import re
 import time
 from collections.abc import Iterable
 from pathlib import Path
@@ -159,6 +160,23 @@ def closest_listed(model: str, listed: Iterable[str], n: int = 5) -> tuple[str, 
     return tuple(sorted(ids)[:n])
 
 
+_UNKNOWN_PROVIDER_RE = re.compile(r'unknown provider\s+"([^"]+)"', re.IGNORECASE)
+
+
+def unknown_provider_message(provider: str, model: str) -> str:
+    """The error when pi has no models loaded for *provider* under ``--no-approve``."""
+    named = model or "the requested model"
+    return (
+        f"pi has no {provider!r} provider loaded under --no-approve "
+        f"(requested model {named!r}). "
+        "If this repo registers the provider in `.pi/extensions`, list its "
+        "extension file under `agent.pi_extensions` in the repo's container "
+        "`.workbench.yml`, or set --model, the phase's models.<tier>, "
+        "WORKBENCH_AI_MODEL or WORKBENCH_AI_<PHASE>_MODEL to a provider "
+        "listed by `pi --list-models --no-approve`."
+    )
+
+
 def unserved_message(
     model: str, listed: frozenset[str], provider: str | None = None,
 ) -> str:
@@ -182,7 +200,7 @@ def unserved_message(
 def not_served_message(
     model: str, stderr: str, provider: str | None = None, *, pi: tuple[str, ...],
 ) -> str | None:
-    """An override hint when Pi's stderr says the model is unknown, else None.
+    """An override hint when Pi's stderr says the model or provider is unknown, else None.
 
     ``pi`` is the argv that started the binary that wrote *stderr*, so the closest ids
     it suggests come from the same catalogue that refused the model.
@@ -190,9 +208,23 @@ def not_served_message(
     if not stderr:
         return None
     lowered = stderr.lower()
-    if 'model "' not in lowered and "no models match pattern" not in lowered:
+    unknown_match = _UNKNOWN_PROVIDER_RE.search(stderr)
+    unknown_provider = unknown_match is not None or "unknown provider" in lowered
+    if not unknown_provider and 'model "' not in lowered and "no models match pattern" not in lowered:
         return None
-    return unserved_message(model, listed_models(provider, pi=pi), provider)
+    provider_name = effective_provider(provider)
+    if unknown_provider:
+        missing = provider_name or (unknown_match.group(1) if unknown_match else None)
+        if missing:
+            return unknown_provider_message(missing, model)
+    try:
+        text = catalogue_text(pi)
+    except CatalogueUnreadable:
+        return unserved_message(model, frozenset(), provider)
+    listed = parse_listed_ids(text, provider_name)
+    if provider_name and not listed:
+        return unknown_provider_message(provider_name, model)
+    return unserved_message(model, listed, provider)
 
 
 def default_provider() -> str | None:
@@ -378,20 +410,27 @@ def unlisted_targets(models: PhaseModels, trail, cwd: str) -> dict[ModelRef, str
 def require_listed_model(
     model: str | None, provider: str | None = None, *, pi: tuple[str, ...],
 ) -> None:
-    """Raise ``ModelNotServed`` when *model* is absent from a readable catalogue.
+    """Raise ``ModelNotServed`` when *model* or its provider is absent from a readable catalogue.
 
-    An empty catalogue is skipped rather than treated as "nothing is served":
-    pi absent, hung, or unreadable must not block a spawn pi itself might
-    still accept. Pi's stderr is the remaining signal on that path.
+    An unreadable catalogue is skipped rather than treated as "nothing is
+    served": pi absent, hung, or unreadable must not block a spawn pi itself
+    might still accept. A readable catalogue with zero rows for *provider* IS
+    refused, naming ``agent.pi_extensions``, rather than failing open into
+    per-phase ``Unknown provider`` crashes.
     """
     if not model:
         return
-    listed = listed_models(provider, pi=pi)
-    if not listed:
+    try:
+        text = catalogue_text(pi)
+    except CatalogueUnreadable:
         # The catalogue could not be read, not that this provider serves
         # nothing. Refusing here would turn an optional lookup into a hard
         # dependency on `pi` and would hide ids Pi would have accepted.
         return
+    provider_name = effective_provider(provider)
+    listed = parse_listed_ids(text, provider_name)
     if model in listed:
         return
+    if provider_name and not listed:
+        raise ModelNotServed(model, unknown_provider_message(provider_name, model))
     raise ModelNotServed(model, unserved_message(model, listed, provider))

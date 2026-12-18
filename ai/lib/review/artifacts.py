@@ -25,7 +25,6 @@ import re
 from collections import Counter
 from dataclasses import dataclass, replace
 from enum import StrEnum
-from typing import TYPE_CHECKING
 
 import core.log
 import review.behaviours
@@ -35,13 +34,11 @@ from review.grammar import SEVERITY_KEY, FindingIdentity, strip_line_suffix
 from review.budget import DERIVED_AREA_RESERVE_BYTES, MAX_QUESTIONS, MAX_VERIFIED
 from review.claim_types import ClaimReport, ClaimSource, ClaimVerdict
 from review.ingest import IngestError, IngestErrorKind
+from review.reply_threads import ReplyThreads
 from review.record import Disposition, LedgerLine, Question, RecordFinding, ReviewRecord, TriageEntry
 from review.record import VerifiedNote, numbered_questions
 from review.store import StoredReview
 from review.types import SEVERITIES, SEVERITY_MUST, SEVERITY_SHOULD, PriorDisposition, ReplyState
-
-if TYPE_CHECKING:
-    from review.reply_threads import ReplyThreads
 
 # A finding ID: a severity key, then a number from 1. The key class is the one
 # every reader of a finding ID uses, built from `SEVERITIES`.

@@ -214,7 +214,7 @@ def not_served_message(
         return None
     provider_name = effective_provider(provider)
     if unknown_provider:
-        missing = provider_name or (unknown_match.group(1) if unknown_match else None)
+        missing = (unknown_match.group(1) if unknown_match else None) or provider_name
         if missing:
             return unknown_provider_message(missing, model)
     try:
@@ -333,18 +333,6 @@ def catalogue_for(cwd: str | Path) -> str:
     except agent.pi_binary.PiUnresolvable as exc:
         raise CatalogueUnreadable(f"no pi could be chosen: {exc}") from exc
     return catalogue_text(spawn.argv)
-
-
-def listed_models(provider: str | None, *, pi: tuple[str, ...]) -> frozenset[str]:
-    """Ids *pi* lists under *provider* right now. Empty when the catalogue cannot be read."""
-    try:
-        text = catalogue_text(pi)
-    except CatalogueUnreadable:
-        # Fail open: an unreadable catalogue is not a provider that serves
-        # nothing. Refusing here would make an optional lookup a hard dependency
-        # on `pi`; the spawn's own stderr is the remaining signal.
-        return frozenset()
-    return parse_listed_ids(text, effective_provider(provider))
 
 
 class ModelNotConfigured(core.errors.OperatorError):

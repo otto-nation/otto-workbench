@@ -71,7 +71,6 @@ import core.log
 import core.proc
 import core.timeouts
 import core.trail
-import git.client
 import git.rewrites
 import git.topology
 
@@ -603,7 +602,11 @@ def _extension_root(cwd: str | Path) -> Path:
     trusted copy. Raises `PiUnresolvable` when no default-branch worktree is
     checked out.
     """
-    root = git.topology.find_bare_repo_worktree(str(cwd), None)
+    # Strictly the worktree git reports on the default branch: a directory
+    # merely named after it may hold a PR checkout, which is untrusted.
+    root = git.topology.worktrees_by_branch(str(cwd)).branches.get(
+        git.topology.default_branch(cwd)
+    )
     if root is None:
         raise PiUnresolvable(
             f"{EXTENSIONS_KEY} needs a default-branch worktree for {cwd}, "

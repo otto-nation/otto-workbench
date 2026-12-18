@@ -84,7 +84,7 @@ class TestSpawnIn:
 
     def test_a_missing_default_branch_worktree_is_an_error(self, container, monkeypatch):
         _configure(container, EXT)
-        monkeypatch.setattr(agent.pi_binary.git.topology, "find_bare_repo_worktree", lambda _cwd, _branch: None)
+        monkeypatch.setattr(agent.pi_binary.git.topology, "worktrees_by_branch", lambda _cwd: agent.pi_binary.git.topology.WorktreeIndex(branches={}, detached_names={}))
         with pytest.raises(agent.pi_binary.PiUnresolvable) as err:
             _spawn_argv(container / "main")
         assert "agent.pi_extensions" in str(err.value)

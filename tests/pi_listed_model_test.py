@@ -180,7 +180,7 @@ class TestDefaultProvider:
         monkeypatch.setenv("WORKBENCH_PI_SETTINGS", "/nonexistent/settings.json")
         listing = "provider model\nanthropic claude-opus-5-5\nopenai gpt-6\n"
         monkeypatch.setattr(agent.pi_models, "catalogue_text", lambda pi: listing)
-        assert agent.pi_models.listed_models(None, pi=PI) == {"claude-opus-5-5", "gpt-6"}
+        assert agent.pi_models.parse_listed_ids(listing, None) == {"claude-opus-5-5", "gpt-6"}
         msg = agent.pi_models.unserved_message("gpt-7", frozenset({"gpt-6"}))
         assert msg.startswith("no pi provider serves model 'gpt-7'")
 
@@ -648,3 +648,14 @@ class TestModelWithProvider:
         line = agent.backend_pi._refusal_line(agent.pi_models.ModelNotConfigured("xai"))
         assert "pi refused" not in line
         assert "models.<tier>" in line
+
+
+def test_unknown_provider_stderr_names_the_provider_pi_reported(monkeypatch, tmp_path):
+    settings = tmp_path / "settings.json"
+    settings.write_text(json.dumps({"defaultProvider": "other-provider"}))
+    monkeypatch.setenv("WORKBENCH_PI_SETTINGS", str(settings))
+    msg = agent.pi_models.not_served_message(
+        "m", 'Error: Unknown provider "google-vertex-claude"', None, pi=PI,
+    )
+    assert "google-vertex-claude" in msg
+    assert "other-provider" not in msg

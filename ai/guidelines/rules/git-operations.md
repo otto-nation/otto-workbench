@@ -12,7 +12,7 @@ Rebase, Cherry-Pick, Merge Conflicts. The rules below are the ones that hold alw
 - During an interactive rebase, cherry-pick or merge conflict use only Bash, never the Edit tool (`git-workflow/SKILL.md` § Rebase, Cherry-Pick, Merge Conflicts)
 - Never resolve a conflict in a hand-written file with a whole-file `git checkout --ours`/`--theirs` (same section)
 - Answer review threads only through `pr comments`, never a bulk-reply tool, raw `gh api` or manual resolve (`git-workflow/SKILL.md` § Replying to Review Comments)
-- Never hand-push to a PR marked ready for review without a comment first; the pre-push hook only notifies (`git-workflow/SKILL.md` § A Branch With an Open PR Is Shared)
+- Never hand-push to a PR marked ready for review without a comment first, unless the push belongs to a `pr` run: `pr push`, `pr update` and the like, or a hand fix to a review thread recorded through `pr comments` (`--settle`, then `--finish --post`). That run's summary and replies are the announcement — never ask whether to post one and never add a free-form PR comment (`git-workflow/SKILL.md` § A Branch With an Open PR Is Shared)
 - Branch analysis uses three-dot `git diff`, never two-dot (`git-workflow/SKILL.md` § Branch Analysis)
 - Never bypass `wt switch` hooks with `--no-hooks` (`git-workflow/SKILL.md` § Branch Freshness)
 

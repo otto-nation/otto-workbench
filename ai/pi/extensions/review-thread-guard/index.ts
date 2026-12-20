@@ -30,9 +30,13 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("tool_call", async (event) => {
-    const refused = isToolCallEventType("bash", event)
-      ? isThreadAnswerCommand(event.input.command)
-      : isReplyTool(event.toolName);
+    // job_start runs a shell command like bash does, so a raw reply cannot go through it either.
+    const command = isToolCallEventType("bash", event)
+      ? event.input.command
+      : event.toolName === "job_start"
+        ? String((event.input as { command?: unknown }).command ?? "")
+        : null;
+    const refused = command !== null ? isThreadAnswerCommand(command) : isReplyTool(event.toolName);
     if (!refused) return;
     // terminate is left off, as in the other guards: the agent carries on with
     // `pr comments` instead of losing the turn.

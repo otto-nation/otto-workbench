@@ -18,7 +18,9 @@ The second form exits 0 when ``github.owners`` names at least one owner and 1
 otherwise, with the reason on stderr. ``ai sync`` prints it as a notice.
 
 The third form prints exactly one line on stdout — ``write`` when COMMAND
-writes to GitHub, ``read`` when it does not — and exits 0 for both. It never
+writes to GitHub, ``thread-answer`` when it is a write that answers a review
+thread around ``pr comments`` (a raw ``gh api`` reply or a hand resolve), ``read``
+when it does not write — and exits 0 for all three. It never
 reads config or cwd: both harnesses' subagent-publishing guards use it as the
 one classifier so they do not keep a bash/TS copy of the write shapes. The
 guards take a command as not publishing only on exit 0 with ``read``; any
@@ -89,7 +91,7 @@ def build_parser() -> _Parser:
     mode.add_argument("--configured", action="store_true",
                       help="exit 0 when github.owners names an owner, 1 otherwise")
     mode.add_argument("--classify", action="store_true",
-                      help="print 'write' or 'read' for COMMAND; exit 0 either way")
+                      help="print 'write', 'thread-answer' or 'read' for COMMAND; exit 0 in every case")
     mode.add_argument("--message-file", metavar="FILE",
                       help="check a commit message file (commit-msg hook)")
     mode.add_argument("--text", metavar="FILE",
@@ -120,10 +122,14 @@ def _command_line(parser: argparse.ArgumentParser, command: list[str]) -> str:
 
 WRITE = "write"
 READ = "read"
+THREAD_ANSWER = "thread-answer"
 
 
 def _classify(command: str) -> int:
     try:
+        if gh.write_shapes.command_answers_thread(command):
+            print(THREAD_ANSWER)
+            return 0
         is_write = gh.write_shapes.command_is_write(command)
     except ValueError:
         is_write = True

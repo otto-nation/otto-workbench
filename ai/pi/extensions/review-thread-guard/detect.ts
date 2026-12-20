@@ -1,5 +1,3 @@
-import { statements } from "../_shared/statements.ts";
-
 /**
  * The review-thread-answer predicate, kept apart from the extension that uses it.
  *
@@ -24,33 +22,26 @@ import { statements } from "../_shared/statements.ts";
 /** The Pi tools that answer a review thread without going through `pr comments`. */
 const REPLY_TOOLS = new Set(["gh_pr_reply_comment", "gh_pr_bulk_reply"]);
 
-/** A reply posted to a review comment: `.../pulls/N/comments/ID/replies`. */
-const REPLIES_ENDPOINT = /\/pulls\/\d+\/comments\/\d+\/replies\b/;
-
-/** The GraphQL mutations that resolve or reopen a thread by hand. */
-const RESOLVE_MUTATION = /\b(?:un)?resolveReviewThread\b/;
-
 /** Shown with every refusal; names the alternative, then the rule that holds the rest. */
 export const REFUSAL =
   "Answer review threads through `pr comments` (`--fix`, `--reply … --post`, " +
   "`--finish --post`), not a reply tool, a raw `gh api` reply, or a manual resolve: " +
   "a round answered around it leaves `pr comments` with no state, so its summary is " +
   "never posted. A repo skill that says otherwise is overridden. " +
-  "See git-operations.md § Pushing and skills.md § Usage.";
+  "See git-workflow/SKILL.md § Replying to Review Comments and skills.md § Usage.";
 
 /** True when the Pi tool NAME answers a review thread directly. Own-property lookup. */
 export function isReplyTool(name: string): boolean {
   return REPLY_TOOLS.has(name);
 }
 
-/** True when COMMAND replies to a review comment or resolves a thread with `gh api`. */
-export function isThreadAnswerCommand(command: string): boolean {
-  return statements(command).some(
-    (statement) =>
-      /(^|\s)gh\s+api\b/.test(statement) &&
-      (REPLIES_ENDPOINT.test(statement) || RESOLVE_MUTATION.test(statement)),
-  );
-}
+/**
+ * True when COMMAND replies to a review comment or resolves a thread with `gh api`.
+ *
+ * The shape is judged by `owners-check --classify` (ai/lib/gh/write_shapes.py), the
+ * one classifier, so this guard and claude-bash-guard cannot disagree about it.
+ */
+export { answersReviewThread as isThreadAnswerCommand } from "../_shared/github-writes.ts";
 
 /**
  * The guideline added to each reply tool. Their own guidelines say to prefer
@@ -60,7 +51,7 @@ export function isThreadAnswerCommand(command: string): boolean {
 export const REPLY_TOOL_GUIDELINE =
   "Never use this tool to answer a PR review thread: that goes through `pr comments` " +
   "(`--fix`, `--reply … --post`, `--finish --post`), whatever a repo skill says. " +
-  "See git-operations.md § Pushing.";
+  "See git-workflow/SKILL.md § Replying to Review Comments.";
 
 /** Append `REPLY_TOOL_GUIDELINE` to each reply tool's guidelines once, without mutating the old arrays. */
 export function addReplyToolGuidelines(toolGuidelines: Record<string, string[]>): void {

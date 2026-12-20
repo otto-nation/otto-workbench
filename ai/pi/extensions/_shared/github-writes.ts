@@ -145,6 +145,24 @@ export function classifiesAsWrite(
   return !(run.status === 0 && typeof run.stdout === "string" && run.stdout.trim() === NOT_A_WRITE_ANSWER);
 }
 
+/** owners-check --classify's stdout for a write that answers a review thread around `pr comments`. */
+const THREAD_ANSWER = "thread-answer";
+
+/**
+ * True when owners-check --classify answers that COMMAND answers a review thread by hand — a raw
+ * `gh api` reply or a resolve. A missing checker or a timeout is not an answer, so this does not
+ * fail closed: the owner boundary and the write classifier above already do.
+ */
+export function answersReviewThread(
+  command: string,
+  ownersCheck: string = OWNERS_CHECK,
+  timeoutMs: number = CLASSIFY_TIMEOUT_MS,
+): boolean {
+  if (!mightWriteGithub(command)) return false;
+  const run = runOwnersCheck(["--classify", "--", command], ownersCheck, timeoutMs);
+  return run.status === 0 && typeof run.stdout === "string" && run.stdout.trim() === THREAD_ANSWER;
+}
+
 /** True when COMMAND writes to GitHub: the pre-filter, then the classifier. */
 export function isGithubWrite(command: string, ownersCheck: string = OWNERS_CHECK): boolean {
   return mightWriteGithub(command) && classifiesAsWrite(command, ownersCheck);

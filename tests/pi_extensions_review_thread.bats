@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # Tests for review-thread-guard: refuse answering a review thread around `pr comments`.
-# select-on: ai/pi/extensions/*
+# select-on: ai/pi/extensions/* ai/claude/bin/* ai/lib/gh/*
 setup() {
   load 'test_helper'
   common_setup
@@ -26,6 +26,9 @@ _answers() {
     'gh api repos/o/r/pulls/12/comments/345/replies -f body=Fixed' \
     'gh api -X POST /repos/o/r/pulls/12/comments/345/replies -f body=x' \
     'cd x && gh api repos/o/r/pulls/1/comments/2/replies -f body=y' \
+    'gh api "repos/o/r/pulls/12/comments/345/replies" -f body=Fixed' \
+    '/usr/bin/gh api repos/o/r/pulls/12/comments/345/replies -f body=Fixed' \
+    "gh api graphql -f query='mutation { addPullRequestReviewThreadReply(input:{}) { comment { id } } }'" \
     "gh api graphql -f query='mutation { resolveReviewThread(input:{threadId:\"T\"}) { thread { id } } }'" \
     "gh api graphql -f query='mutation { unresolveReviewThread(input:{threadId:\"T\"}) { thread { id } } }'"; do
     _answers "$cmd"
@@ -45,6 +48,9 @@ _answers() {
     'pr comments --reply 345 --body-file /tmp/workbench/r.md --post' \
     'pr comments --finish --post' \
     "echo 'gh api repos/o/r/pulls/1/comments/2/replies'" \
+    "echo 'use gh api repos/o/r/pulls/1/comments/2/replies'" \
+    'gh api repos/o/r/pulls/12/comments --paginate && echo /pulls/12/comments/345/replies' \
+    'gh api repos/o/r/pulls/12/comments --paginate && grep resolveReviewThread foo.ts' \
     'gh pr view 12'; do
     _answers "$cmd"
     [ "$status" -eq 0 ]
@@ -80,4 +86,8 @@ _answers() {
 @test "review-thread-guard: the extension blocks in every session mode" {
   grep -q 'isReplyTool(event.toolName)' "$REPO_ROOT/ai/pi/extensions/review-thread-guard/index.ts"
   ! grep -q 'ctx.mode' "$REPO_ROOT/ai/pi/extensions/review-thread-guard/index.ts"
+}
+
+@test "review-thread-guard: the extension also checks job_start commands" {
+  grep -q '"job_start"' "$REPO_ROOT/ai/pi/extensions/review-thread-guard/index.ts"
 }

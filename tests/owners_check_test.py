@@ -89,6 +89,30 @@ def test_classify_answers_read_and_exits_zero_on_a_read(capsys):
     assert capsys.readouterr().out == "read\n"
 
 
+@pytest.mark.parametrize("command", [
+    "gh api repos/o/r/pulls/12/comments/345/replies -f body=Fixed",
+    "gh api -X POST 'repos/o/r/pulls/12/comments/345/replies' -f body=x",
+    "/usr/bin/gh api repos/o/r/pulls/12/comments/345/replies -f body=x",
+    "gh -R o/r api repos/o/r/pulls/12/comments/345/replies -f body=x",
+    "gh api graphql -f query='mutation { resolveReviewThread(input:{threadId:\"T\"}) { thread { id } } }'",
+    "gh api graphql -f query='mutation { addPullRequestReviewThreadReply(input:{}) { comment { id } } }'",
+])
+def test_classify_names_a_raw_thread_answer(capsys, command):
+    assert cli.owners_check.main(["--classify", "--", command]) == 0
+    assert capsys.readouterr().out == "thread-answer\n"
+
+
+@pytest.mark.parametrize("command", [
+    "gh api repos/o/r/pulls/12/comments --paginate",
+    "echo gh api repos/o/r/pulls/12/comments/345/replies",
+    "gh api repos/o/r/pulls/12/comments --paginate && echo /pulls/12/comments/345/replies",
+    "pr comments --finish --post",
+])
+def test_classify_does_not_name_other_commands_a_thread_answer(capsys, command):
+    assert cli.owners_check.main(["--classify", "--", command]) == 0
+    assert capsys.readouterr().out != "thread-answer\n"
+
+
 def test_classify_answers_write_on_an_unparseable_command(capsys):
     assert cli.owners_check.main(["--classify", "--", "gh pr comment 'unterminated"]) == 0
     assert capsys.readouterr().out == "write\n"

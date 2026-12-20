@@ -467,4 +467,12 @@ print(json.dumps({"tool_input": {"command": sys.argv[1]}, "agent_id": agent}))
   [[ "$output" != *"Answer review threads"* ]]
   run _run_guard '{"tool_input":{"command":"gh api repos/o/r/pulls/12/comments --paginate"}}'
   [[ "$output" != *"Answer review threads"* ]]
+  run _run_guard '{"tool_input":{"command":"echo use gh api repos/o/r/pulls/1/comments/2/replies"}}'
+  [[ "$output" != *"Answer review threads"* ]]
+}
+
+@test "review-thread hook: a quoted endpoint is still a reply" {
+  run _run_guard '{"tool_input":{"command":"gh api \"repos/o/r/pulls/12/comments/345/replies\" -f body=Fixed"}}'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"Answer review threads"* ]]
 }

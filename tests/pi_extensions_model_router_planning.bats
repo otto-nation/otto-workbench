@@ -16,7 +16,6 @@ teardown() {
 }
 
 INCIDENT_TIERS_JSON='{"deep":{"provider":"google-vertex","id":"gemini-4-neon","level":"high"},"standard":{"provider":"google-vertex-claude","id":"claude-sonnet-5-5","level":"medium"},"light":{"provider":"google-vertex-claude","id":"claude-haiku-5-5","level":"low"}}'
-ALL_CLAUDE_TIERS_JSON='{"deep":{"provider":"google-vertex-claude","id":"claude-opus-5-5","level":"high"},"standard":{"provider":"google-vertex-claude","id":"claude-sonnet-5-5","level":"medium"},"light":{"provider":"google-vertex-claude","id":"claude-haiku-5-5","level":"low"}}'
 CLAUDE_REPLY='{"role":"assistant","provider":"google-vertex-claude","model":"claude-sonnet-5-5","stopReason":"stop","content":[{"type":"text","text":"ok"}]}'
 
 _bash_skills() {
@@ -264,7 +263,6 @@ _route_turn0() {
       sessionManager: { getEntries: () => branch, getBranch: () => branch },
       modelRegistry: {
         find(provider, id) {
-          if (spec.missingLight && id === tiers.light.id) return undefined;
           return { provider, id, contextWindow: 1000000 };
         },
         async complete(model, context, options) {
@@ -274,22 +272,6 @@ _route_turn0() {
             cacheRetention: options?.cacheRetention,
             userText: context.messages[0]?.content?.[0]?.text ?? "",
           });
-          if (spec.completeBehavior === "throw") {
-            if (spec.abortDuringCall) controller.abort();
-            throw new Error("provider down");
-          }
-          if (spec.completeBehavior === "error") {
-            return { stopReason: "error", errorMessage: "rate limited", content: [] };
-          }
-          if (spec.completeBehavior === "timeout") {
-            return await new Promise((resolve) => {
-              const keepAlive = setTimeout(() => resolve({ stopReason: "stop", content: [{ type: "text", text: "planning" }] }), 2000);
-              options.signal.addEventListener("abort", () => {
-                clearTimeout(keepAlive);
-                resolve({ stopReason: "aborted", content: [] });
-              }, { once: true });
-            });
-          }
           return {
             stopReason: "stop",
             content: [{ type: "text", text: spec.reply ?? "standard" }],
@@ -431,7 +413,7 @@ _route_turn0() {
     // Dispatch the /otto-handoff deep command that agent_settled queued
     await s1.commands["otto-handoff"].handler("deep", ctx1);
 
-    // Fresh session s2: turn 0 must route directly to gemini-4-neon with state planning and zero classifier calls
+    // Fresh session s2: turn 0 must route directly to gemini-4-neon with state planning and zero model calls
     const ctx2 = makeCtx(s2, [], "/sessions/s2.jsonl", async () => ({ cancelled: true }));
     const r0 = await s2.def.route({ reason: "user", thinkingLevel: "medium", messages: [{ role: "user", content: "SUMMARY" }] }, ctx2);
     const s2Turn0CompleteCalls = s2.completeCalls.length;

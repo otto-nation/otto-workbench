@@ -200,17 +200,21 @@ def _force_stages(adapter):
     adapter.escalate_phase = Phase.COMMENTS_ESCALATE
 
 
-def _write_plan(artifacts, plan):
+def _write_plan(artifacts, plan, answer=""):
     for path in sorted(artifacts.glob("plan-tracking-*.md")):
         if plan != "fix":
             _tick(path, "needs a person", "design call")
             continue
         _tick(path, "fix")
-        path.write_text(path.read_text().replace(
+        text = path.read_text().replace(
             "- [x] fix",
             "- [x] fix\n\nFiles: f.go\nChange: edit f\nTest: test_x\n",
             1,
-        ))
+        )
+        if answer:
+            text = text.replace(
+                f"Answer: {fix.tracking.ANSWER.placeholder}", f"Answer: {answer}", 1)
+        path.write_text(text)
 
 
 def _write_escalate(artifacts, escalate, reason, analysis):
@@ -231,15 +235,10 @@ def _staged_run_fix(artifacts, *, plan="fix", implement="fixed", escalate=None,
     def run_fix(phase, prompt, **kwargs):
         captured.append((phase, prompt, kwargs))
         if phase is Phase.COMMENTS_PLAN:
-            _write_plan(artifacts, plan)
+            _write_plan(artifacts, plan, answer)
         elif phase is Phase.COMMENTS_IMPLEMENT:
             tracking = artifacts / "fix-tracking.md"
             _tick(tracking, implement, implement_reason)
-            if answer:
-                tracking.write_text(tracking.read_text().replace(
-                    f"Answer: {fix.tracking.ANSWER.placeholder}",
-                    f"Answer: {answer}", 1,
-                ))
         elif phase is Phase.COMMENTS_ESCALATE:
             _write_escalate(artifacts, escalate, escalate_reason, analysis)
         elif phase is Phase.COMMENTS_VERIFY:
@@ -309,14 +308,16 @@ def test_run_pass_plan_implement_fixed(tmp_path):
     assert "edit f" in implement_prompts[0]
 
 
-def test_a_question_is_asked_for_its_answer_through_plan_and_implement(tmp_path):
-    """The flag survives the plan stage, so the implementing agent is asked."""
+def test_a_question_is_answered_by_the_planner_and_the_answer_reaches_the_outcome(
+        tmp_path):
+    """Only the plan stage sees the comment, so it is the one asked; the
+    comment-blind implementer is not, and the answer rides the plan."""
     stub = _staged_run_fix(
         tmp_path / "pr-comments", answer="Cap W at the oldest start.")
     run = _run_pass(tmp_path, stub, asks_question=True)
     prompts = {phase: prompt for phase, prompt, _kw in stub.captured}
-    assert "Answer:" in prompts[Phase.COMMENTS_IMPLEMENT]
-    assert "Answer:" not in prompts[Phase.COMMENTS_PLAN]
+    assert "Answer:" in prompts[Phase.COMMENTS_PLAN]
+    assert "Answer:" not in prompts[Phase.COMMENTS_IMPLEMENT]
     assert [t.answer for t in run.result.fixed] == ["Cap W at the oldest start."]
 
 
@@ -324,6 +325,7 @@ def test_a_plain_comment_is_not_asked_for_an_answer(tmp_path):
     stub = _staged_run_fix(tmp_path / "pr-comments")
     _run_pass(tmp_path, stub)
     prompts = {phase: prompt for phase, prompt, _kw in stub.captured}
+    assert "Answer:" not in prompts[Phase.COMMENTS_PLAN]
     assert "Answer:" not in prompts[Phase.COMMENTS_IMPLEMENT]
 
 
@@ -356,3 +358,23 @@ def test_run_pass_plan_needs_human_escalate_confirms(tmp_path):
     assert notes
     assert "the plan named a missing helper" in notes[0].read_text()
     assert run.result.escalated == 1
+
+
+def test_a_question_resolved_via_escalation_keeps_its_answer(tmp_path):
+    artifacts = tmp_path / "pr-comments"
+    inner = _staged_run_fix(
+        artifacts, plan="needs a person",
+        escalate="fixed", escalate_reason="test_x",
+    )
+
+    def run_fix(phase, prompt, **kwargs):
+        result = inner(phase, prompt, **kwargs)
+        if phase is Phase.COMMENTS_ESCALATE:
+            for path in artifacts.glob("escalate-tracking-*.md"):
+                path.write_text(path.read_text().replace(
+                    f"Answer: {fix.tracking.ANSWER.placeholder}",
+                    "Answer: Cap W at the oldest start.", 1))
+        return result
+
+    run = _run_pass(tmp_path, run_fix, asks_question=True)
+    assert [t.answer for t in run.result.fixed] == ["Cap W at the oldest start."]

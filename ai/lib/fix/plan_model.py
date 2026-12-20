@@ -76,6 +76,10 @@ class ItemPlan:
     item_digest: str = ""
     head_sha: str = ""
     model: str = ""
+    # What the planner, the only stage shown the reviewer's comment, says to a
+    # reviewer who asked a question. Carried onto the outcome once the
+    # comment-blind implementer applies the plan.
+    answer: str = ""
 
     @property
     def valid(self) -> bool:

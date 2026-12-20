@@ -23,8 +23,9 @@ distinction rather than only the one whose format happened to encode it.
 tracking file the agent never wrote to is not evidence that anything was fixed.
 
 **A question carries an answer.** An item flagged `FixItem.question` (triage's
-`asks_question`) gets an `Answer:` line under its `fixed` box, in every
-vocabulary that has one but the plan stage's. :func:`parse` reads it back onto
+`asks_question`) gets an `Answer:` line under the box that fixes it, in the vocabularies whose box
+declares `answers` — the single-agent `fixed` box, the escalation's, and the plan
+stage's `fix` box, because the planner is the only stage shown the comment. :func:`parse` reads it back onto
 `ItemOutcome.answer` and the reply and the summary row publish it, so a reviewer
 who asked "which one?" is told which, not only that a commit landed.
 
@@ -267,9 +268,9 @@ def field_lines(box: _Box) -> list[str]:
 # the boxes, because the item is the only thing that knows it asked one.
 _QUESTION_NOTE = (
     "**This comment asks a question.** Fixing the code does not answer it: the "
-    "reviewer will read your answer, not the diff. After ticking the box that "
-    "applies the change, replace the placeholder on the `Answer:` line under "
-    "it with one or two sentences stating the position you took and why, in "
+    "reviewer will read your answer, not the diff. Under the box that "
+    "fixes it, replace the placeholder on the `Answer:` line with one or two "
+    "sentences stating the position you took and why, in "
     "the terms the question was asked in. Do not restate the edit."
 )
 
@@ -277,12 +278,12 @@ _QUESTION_NOTE = (
 def _carries_answer(box: _Box) -> bool:
     """Whether the `Answer:` line belongs under this box.
 
-    The box that records an applied change and asks for the agent's words: the
-    answer is the position that change took. The plan vocabulary's `fix` box
-    asks for nothing after the tick, so it is not one — a planner states the
-    change on `Change:`, and the agent that applies it states the answer.
+    A box declares it with `answers`. In the staged comments path that is the
+    plan stage's `fix` box, not the implement stage's: only the planner is shown
+    the reviewer's comment, so only it can say what the question was answered
+    with. The implementer is deliberately comment-blind.
     """
-    return box.answers and box.outcome is FixOutcome.FIXED and box.asks
+    return box.answers and box.outcome is FixOutcome.FIXED
 
 
 def render(

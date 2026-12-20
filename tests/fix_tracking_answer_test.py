@@ -48,19 +48,26 @@ class TestRender:
         assert "Answer:" not in text
         assert "asks a question" not in text
 
-    def test_the_plan_stage_is_not_asked_for_an_answer(self):
-        """A planner states `Change:`; the agent applying it states the answer."""
+    def test_the_plan_stage_is_asked_under_its_fix_box(self):
+        """Only the planner is shown the reviewer's comment, so it answers."""
         text = fix.tracking.render(
             "Plan", [FixItem(id="Q1", question=True)],
             fix.stage_tracking.PLAN_BOXES)
-        assert "Answer:" not in text
-        assert "asks a question" not in text
+        assert "asks a question" in text
+        assert f"  Test: <test id — asserts, or No test: why>\n  {_PLACEHOLDER}\n" in text
 
-    def test_the_implement_stage_is_asked(self):
+    def test_the_comment_blind_implement_stage_is_not_asked(self):
         text = fix.tracking.render(
             "Implement", [FixItem(id="Q1", question=True)],
             fix.stage_tracking.IMPLEMENT_BOXES)
-        assert f"- [ ] fixed — <why>\n  {_PLACEHOLDER}\n" in text
+        assert "Answer:" not in text
+        assert "asks a question" not in text
+
+    def test_the_escalate_stage_is_asked(self):
+        text = fix.tracking.render(
+            "Escalate", [FixItem(id="Q1", question=True)],
+            fix.stage_tracking.ESCALATE_BOXES)
+        assert f"  {_PLACEHOLDER}\n" in text
 
 
 class TestParse:
@@ -83,6 +90,12 @@ class TestParse:
     def test_a_reviewer_quoted_answer_line_above_the_boxes_is_not_the_answer(
             self, tmp_path):
         text = _rendered(body="Answer: from the reviewer's comment\n").replace(
+            "- [ ] fixed — <why>", "- [x] fixed — No test: prose")
+        assert _parsed(tmp_path, text).answer == ""
+
+    def test_checkbox_and_answer_in_fenced_code_context_are_ignored(self, tmp_path):
+        body = "```markdown\n- [ ] sample\nAnswer: quoted from the code\n```\n"
+        text = _rendered(body=body).replace(
             "- [ ] fixed — <why>", "- [x] fixed — No test: prose")
         assert _parsed(tmp_path, text).answer == ""
 

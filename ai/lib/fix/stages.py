@@ -222,7 +222,6 @@ def _act(adapter, start, work, by_staged, usable, original):
             implement.append(FixItem(
                 id=item.id, file=item.file, line=item.line,
                 label=item.label, body=render_plan_body(plan),
-                question=item.question,
             ))
             continue
         decided.append(_from_plan(item, plan, str(path), mode))
@@ -239,7 +238,7 @@ def _act(adapter, start, work, by_staged, usable, original):
             start.trail, stage=_implement_stage(adapter),
         )
         for outcome in settled.outcomes:
-            outcome.plan_path = plan_paths.get(outcome.id, outcome.plan_path)
+            _carry_plan(outcome, plan_paths, usable)
         results.append(_batch(settled.outcomes, settled.exit_code, settled.stop))
         local += n
     # Items the adapter left out of `staged_items` are not planned: they take
@@ -255,6 +254,19 @@ def _act(adapter, start, work, by_staged, usable, original):
     if not results:
         return _legacy(adapter, start, original)
     return fix.engine._AgentRun(start, tuple(results), local)
+
+
+def _carry_plan(
+    outcome: ItemOutcome, plan_paths: dict[str, str], usable: dict[str, ItemPlan],
+) -> None:
+    """What the plan holds that the comment-blind implementer could not record.
+
+    Its path, and the planner's answer to a question: the implementer was not
+    shown the reviewer's comment, so a fix it ticked is answered from the plan.
+    """
+    outcome.plan_path = plan_paths.get(outcome.id, outcome.plan_path)
+    if outcome.outcome is FixOutcome.FIXED:
+        outcome.answer = usable[outcome.id].answer
 
 
 def _plan_invalid(item: FixItem) -> ItemOutcome:

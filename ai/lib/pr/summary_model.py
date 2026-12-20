@@ -656,6 +656,11 @@ class ActionCell(_ActionVocabulary):
         cell = f"{cls.FIXED_IN}[`{sha}`]({pr.permalinks.commit_permalink(repo, sha, host)})"
         if verified is False:
             cell += " (unverified)"
+        return cls.with_answer(cell, answer)
+
+    @staticmethod
+    def with_answer(cell: str, answer: str) -> str:
+        """`cell` followed by a question's answer, or unchanged when there is none."""
         return f"{cell} — {ANSWER_PREFIX} {answer}" if answer else cell
 
     @classmethod

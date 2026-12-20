@@ -871,9 +871,13 @@ fi
 # refused `echo gh pr create` and any grep whose pattern contained the phrase,
 # neither of which opens a PR.
 re_pr_create='(^|[;&|][[:space:]]*)gh[[:space:]]+pr[[:space:]]+create([[:space:]]|$)'
-if [[ "$stripped" =~ $re_pr_create ]]; then
-  block 'Use pr create instead of gh pr create — it auto-loads the repo PR template. See git-workflow/SKILL.md § PR Creation.'
-fi
+[[ "$stripped" =~ $re_pr_create ]] && block 'Use pr create instead of gh pr create — it auto-loads the repo PR template. See git-workflow/SKILL.md § PR Creation.'
+
+# Review threads are answered through `pr comments`; a raw reply to a review
+# comment or a hand resolve leaves it with no state, so the round's summary is
+# never posted. owners-check --classify names the shape (ai/lib/gh/write_shapes.py),
+# the one classifier Pi's ai/pi/extensions/review-thread-guard/ asks too.
+_command_might_write_github && _command_classifies_as_write && [[ "${OWNERS_CHECK_OUTPUT//[[:space:]]/}" == thread-answer ]] && block 'Answer review threads through pr comments (--fix, --reply ... --post, --finish --post), not a raw gh api reply or a manual resolve: a round answered around it leaves pr comments with no state. See git-workflow/SKILL.md § Replying to Review Comments.'
 
 # Filing an issue while this branch's self-review still has open findings is a
 # deferral of one of them, and deferring needs agreement. It does not read like

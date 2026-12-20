@@ -552,3 +552,28 @@ def statement_is_write(statement: Sequence[str]) -> bool:
 def command_is_write(command: str) -> bool:
     """Whether any statement of *command* writes to GitHub (ValueError if unparseable)."""
     return any(statement_is_write(statement) for statement in statements(command))
+
+
+# The GraphQL mutations that answer or resolve a review thread by hand.
+_THREAD_MUTATIONS = ("resolveReviewThread", "unresolveReviewThread", "addPullRequestReviewThreadReply")
+_THREAD_REPLY_ENDPOINT = re.compile(r"/pulls/\d+/comments/\d+/replies(?![A-Za-z0-9_])")
+
+
+def statement_answers_thread(statement: Sequence[str]) -> bool:
+    """Whether one statement is a raw ``gh api`` reply to a review comment or a hand resolve.
+
+    A review thread is answered through ``pr comments``; these calls bypass the state it keeps.
+    """
+    peeled = peeled_statement(statement)
+    if peeled.opaque or peeled.lookup or not peeled.words:
+        return False
+    inv = Invocation(env=peeled.env, words=peeled.words)
+    if inv.program != "gh" or inv.args[skip_repo_flags(inv.args):][:1] != ("api",):
+        return False
+    return any(_THREAD_REPLY_ENDPOINT.search(word) or any(name in word for name in _THREAD_MUTATIONS)
+               for word in inv.args)
+
+
+def command_answers_thread(command: str) -> bool:
+    """Whether any statement of *command* answers a review thread around ``pr comments`` (ValueError if unparseable)."""
+    return any(statement_answers_thread(statement) for statement in statements(command))

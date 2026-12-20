@@ -10553,7 +10553,9 @@ The second form exits 0 when ``github.owners`` names at least one owner and 1
 otherwise, with the reason on stderr. ``ai sync`` prints it as a notice.
 
 The third form prints exactly one line on stdout — ``write`` when COMMAND
-writes to GitHub, ``read`` when it does not — and exits 0 for both. It never
+writes to GitHub, ``thread-answer`` when it is a write that answers a review
+thread around ``pr comments`` (a raw ``gh api`` reply or a hand resolve), ``read``
+when it does not write — and exits 0 for all three. It never
 reads config or cwd: both harnesses' subagent-publishing guards use it as the
 one classifier so they do not keep a bash/TS copy of the write shapes. The
 guards take a command as not publishing only on exit 0 with ``read``; any

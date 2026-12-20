@@ -28,6 +28,7 @@ def _apply(outcome: ItemOutcome, answer: ItemOutcome | None, asked: bool) -> boo
         return False
     outcome.outcome = answer.outcome
     outcome.reason = answer.reason or outcome.reason
+    outcome.answer = answer.answer
     outcome.escalation = answer.escalation
     outcome.escalation_note = answer.escalation_note
     if outcome.outcome is FixOutcome.FIXED:

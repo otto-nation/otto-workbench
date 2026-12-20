@@ -195,6 +195,7 @@ class TestFromOutcomesCarriesTheVerdict:
             escalation=Escalation.FALSIFIED,
             escalation_note="entry note",
             plan_path="/tmp/entry.json",
+            answer="entry answer",
         )
         recorded = ItemOutcome(
             id="t1",
@@ -215,6 +216,7 @@ class TestFromOutcomesCarriesTheVerdict:
             escalation_note="recorded note",
             plan_path="/tmp/recorded.json",
             settled_by=SettledBy.PASS,
+            answer="recorded answer",
         )
         entry = TrackingResult.from_outcomes([recorded], [source]).bucket(
             FixOutcome.FIXED)[0]

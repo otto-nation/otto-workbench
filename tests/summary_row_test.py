@@ -145,6 +145,17 @@ class TestAQuestionsRowCarriesItsAnswer:
         ).endswith("(unverified) — Answer: Yes.")
 
 
+    def test_non_cited_fixed_cells_carry_the_answer(self):
+        entry = CommentItem(id="t1", summary="q", file="a.md", line=1,
+                            commit_sha="aaa1111", answer="Yes.")
+        held = pr.attribution.CommitPushResult("aaa1111", "push_held", "")
+        none = pr.attribution.CommitPushResult("", "no_changes", "")
+        for cp in (held, none):
+            cell = pr.summary_row.fixed_status_for(entry, cp, "owner/repo")
+            assert cell.endswith(" — Answer: Yes.")
+            assert pr.summary_model.action_outcome(cell) is FixOutcome.FIXED
+
+
 class TestPipesStayInTheirCell:
     """Summary prose is unconstrained; one pipe would shift every later cell."""
 

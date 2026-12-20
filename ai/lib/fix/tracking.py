@@ -139,6 +139,9 @@ class _Box(NamedTuple):
     asks: bool = True
     # The labelled lines the render writes under this box, in order.
     fields: tuple[_Field, ...] = ()
+    # True for the box whose reason is the answer to a question the comment
+    # asks. Declared, not inferred: the verify `verified` box is also FIXED.
+    answers: bool = False
 
 
 # The boxes offered for each item, in the order they are rendered and the order
@@ -157,7 +160,8 @@ _BOXES: tuple[_Box, ...] = (
          "file first, then replace `<why>` with the test that now fails "
          "without it — the test's name, or the case you added to an existing "
          "one. If the change needs no test — prose, a comment, a rename with "
-         "no behaviour behind it — say that instead, in those words"),
+         "no behaviour behind it — say that instead, in those words",
+         answers=True),
     _Box("declined", FixOutcome.DECLINED,
          "you read the {noun} and it should not be acted on. Replace `<why>` "
          "with the reason, in one sentence — required: a decline with no "
@@ -278,7 +282,7 @@ def _carries_answer(box: _Box) -> bool:
     asks for nothing after the tick, so it is not one — a planner states the
     change on `Change:`, and the agent that applies it states the answer.
     """
-    return box.outcome is FixOutcome.FIXED and box.asks
+    return box.answers and box.outcome is FixOutcome.FIXED and box.asks
 
 
 def render(
@@ -614,7 +618,7 @@ def _record_verdict(
         into.outcome = box.outcome
         into.reason = ticked[box.label]
         if box.outcome is FixOutcome.FIXED:
-            into.answer = _answer(body)
+            into.answer = _answer(body, pattern, box.label)
         if box.asks and box.outcome is FixOutcome.FIXED and not into.reason:
             core.log.warn(f"{into.id}: ticked fixed with no test evidence")
         return
@@ -630,15 +634,24 @@ _ANSWER_LINE_RE = re.compile(
 )
 
 
-def _answer(body: str) -> str:
+def _answer(body: str, pattern: re.Pattern[str], label: str) -> str:
     """The text on the section's `Answer:` line, as one line, or "" when none.
 
     Runs to the next box or labelled line, the way a wrapped reason does, and
     the placeholder the render leaves reads as no answer for the same reason
     `_WHY` reads as no reason.
     """
-    first_box = _REASON_END_RE.search(body)
-    scaffold = body[first_box.start():] if first_box else ""
+    box = next(
+        (m for m in pattern.finditer(body)
+         if m.group("label") == label and m.group("mark") in "xX"),
+        None,
+    )
+    scaffold = ""
+    if box:
+        scaffold = body[box.end():]
+        following_box = _REASON_END_RE.search(scaffold)
+        if following_box:
+            scaffold = scaffold[:following_box.start()]
     found = _ANSWER_LINE_RE.search(scaffold)
     if not found:
         return ""

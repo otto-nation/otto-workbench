@@ -120,10 +120,11 @@ def fixed_status_for(
         # Do not reach past the resolver for entry.commit_sha: when that field
         # is set and attributed.sha is empty, attribute_commit withheld the SHA
         # because it is unpushed. Citing it here would 404.
-        return ActionCell.UNATTRIBUTED
+        return ActionCell.with_answer(ActionCell.UNATTRIBUTED, entry.answer)
     if attributed.claim is pr.attribution.CommitClaim.PASS:
-        return fixed_status_text(cp, repo, host)
-    return ActionCell.UNATTRIBUTED
+        return ActionCell.with_answer(
+            fixed_status_text(cp, repo, host), entry.answer)
+    return ActionCell.with_answer(ActionCell.UNATTRIBUTED, entry.answer)
 
 
 def addressed_status_for(

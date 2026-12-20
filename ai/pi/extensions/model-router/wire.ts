@@ -473,7 +473,7 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
       const verdict = parseTurn0Classification(text);
       if (!verdict) {
         ctx.ui?.notify?.(
-          "workbench/auto: turn-0 routing classifier returned an unrecognized verdict; starting on standard.",
+          `workbench/auto: turn-0 routing classifier returned an unrecognized verdict (reply: ${JSON.stringify(text.slice(0, 80))}); starting on standard.`,
           "warning",
         );
       }

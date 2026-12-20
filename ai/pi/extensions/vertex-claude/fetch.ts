@@ -20,9 +20,14 @@ function badRequest(message: string): Response {
 	);
 }
 
-export function createVertexFetch(options: { projectId: string; fetch?: typeof globalThis.fetch }): typeof globalThis.fetch {
+export function createVertexFetch(options: { projectId: string; fetch?: typeof globalThis.fetch; env?: Record<string, string | undefined> }): typeof globalThis.fetch {
 	return async (input, init) => {
-		const { pathname } = new URL(String(input));
+		let pathname: string;
+		try {
+			pathname = new URL(input instanceof Request ? input.url : String(input)).pathname;
+		} catch {
+			return badRequest("request URL is not absolute");
+		}
 		if (pathname !== MESSAGES_PATH) return badRequest(`unexpected request path ${pathname}`);
 		if (typeof init?.body !== "string") return badRequest("request body is not a JSON string");
 		let parsed: unknown;
@@ -41,7 +46,7 @@ export function createVertexFetch(options: { projectId: string; fetch?: typeof g
 
 		let url: string;
 		try {
-			url = streamUrl(options.projectId, model);
+			url = streamUrl(options.projectId, model, options.env);
 		} catch (error) {
 			return badRequest(error instanceof Error ? error.message : String(error));
 		}

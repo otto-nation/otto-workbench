@@ -6,7 +6,7 @@ bats_require_minimum_version 1.5.0
 setup() {
   load 'test_helper'
   common_setup
-  export NODE_COMPILE_CACHE="$BATS_TEST_TMPDIR/node-compile-cache"
+  export NODE_COMPILE_CACHE="$BATS_FILE_TMPDIR/node-compile-cache"
   EXT="$REPO_ROOT/ai/pi/extensions/vertex-claude"
 }
 
@@ -139,4 +139,36 @@ _node() {
   [ "$status" -ne 0 ]
   [[ "$output" == *'"external_account"'* ]]
   [[ "$output" == *"gcloud auth application-default login"* ]]
+}
+
+@test "token source signs an RS256 assertion for a service_account file" {
+  run _node "
+    const { generateKeyPairSync, createVerify } = await import('node:crypto');
+    const { writeFileSync } = await import('node:fs');
+    const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+    const cred = '$BATS_TEST_TMPDIR/sa.json';
+    writeFileSync(cred, JSON.stringify({ type: 'service_account', client_email: 'sa@p.iam', private_key: privateKey.export({ type: 'pkcs8', format: 'pem' }), token_uri: 'https://tok.invalid/t' }));
+    const { createTokenSource } = await import('$EXT/auth.ts');
+    let uri, body;
+    const fake = async (u, init) => { uri = u; body = init.body; return new Response(JSON.stringify({ access_token: 'tok' })); };
+    await createTokenSource(fake)(cred);
+    const [h, c, sig] = body.get('assertion').split('.');
+    const claims = JSON.parse(Buffer.from(c, 'base64url'));
+    const ok = createVerify('RSA-SHA256').update(h + '.' + c).verify(publicKey, Buffer.from(sig, 'base64url'));
+    console.log(uri, body.get('grant_type'), claims.iss, claims.aud, claims.scope, ok);
+  "
+  [ "$status" -eq 0 ]
+  [ "$output" = "https://tok.invalid/t urn:ietf:params:oauth:grant-type:jwt-bearer sa@p.iam https://tok.invalid/t https://www.googleapis.com/auth/cloud-platform true" ]
+}
+
+@test "fetch adapter honours a region passed through env" {
+  run _node "
+    const { createVertexFetch } = await import('$EXT/fetch.ts');
+    let url;
+    const f = createVertexFetch({ projectId: 'p', env: { CLOUD_ML_REGION: 'eu' }, fetch: async (u) => { url = u; return new Response('{}'); } });
+    await f('https://x.invalid/v1/messages', { body: JSON.stringify({ model: 'claude-opus-5-5' }) });
+    console.log(url.split('/')[2]);
+  "
+  [ "$status" -eq 0 ]
+  [ "$output" = "aiplatform.eu.rep.googleapis.com" ]
 }

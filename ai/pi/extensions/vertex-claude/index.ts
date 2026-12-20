@@ -11,6 +11,7 @@
  * Auth is ambient, with no login: a Google credentials file and a project.
  */
 
+import { homedir } from "node:os";
 import {
 	type Api,
 	type AuthContext,
@@ -42,7 +43,7 @@ interface Target {
 }
 
 function expandHome(path: string): string {
-	return path.startsWith("~") ? (process.env.HOME ?? "") + path.slice(1) : path;
+	return path === "~" || path.startsWith("~/") ? homedir() + path.slice(1) : path;
 }
 
 /** The credentials file and project, or undefined when either is missing. Files and env only. */
@@ -53,7 +54,8 @@ async function resolveTarget(ctx: AuthContext): Promise<Target | undefined> {
 	for (const name of PROJECT_ENVS) {
 		projectId ||= (await ctx.env(name)) || undefined;
 	}
-	projectId ||= readAdc(credentialsPath)?.project_id;
+	const adc = readAdc(credentialsPath);
+	projectId ||= adc?.project_id || adc?.quota_project_id;
 	return projectId ? { credentialsPath, projectId } : undefined;
 }
 
@@ -73,33 +75,45 @@ function failure(model: Model<Api>, message: string, aborted: boolean) {
 	};
 }
 
-type StreamSimple = ProviderStreams["streamSimple"];
+type StreamFn = ProviderStreams["stream"] | ProviderStreams["streamSimple"];
 
-function createStreamSimple(streamAnthropic: StreamSimple): StreamSimple {
-	const token = createTokenSource();
-	return (model, context, options) => {
+/**
+ * Wraps one of pi-ai's Anthropic transport entry points. `stream` and
+ * `streamSimple` take different option sets, so each is wrapped rather than one
+ * standing in for the other.
+ */
+function withVertex<F extends StreamFn>(streamAnthropic: F, token: ReturnType<typeof createTokenSource>): F {
+	const wrapped = (model: Model<Api>, context: Parameters<F>[1], options?: Parameters<F>[2]) => {
 		const stream = createAssistantMessageEventStream();
 		void (async () => {
 			try {
 				// Pi resolves the target through this provider's auth and hands it back as options.env.
-				const credentialsPath = options?.env?.[CREDENTIALS_ENV];
+				const credentialsPath = expandHome(options?.env?.[CREDENTIALS_ENV] ?? "");
 				const projectId = options?.env?.[PROJECT_ENVS[0]];
 				if (!credentialsPath || !projectId) throw new Error(NOT_CONFIGURED);
 				// Auth runs here, not inside fetch: the Anthropic SDK wraps a fetch throw
 				// as a retryable "Connection error.", and a credentials problem must reach
 				// the user as itself.
 				const accessToken = await token(credentialsPath, options?.signal);
-				const quotaProject = options?.env?.[QUOTA_PROJECT_ENV] || readAdc(credentialsPath)?.quota_project_id || projectId;
-				const inner = streamAnthropic(
+				// A quota project is sent only when one applies: user credentials need one
+				// (the resource project is the fallback), while a service account without
+				// serviceusage.services.use on it would be refused.
+				const adc = readAdc(credentialsPath);
+				const quotaProject = options?.env?.[QUOTA_PROJECT_ENV] || adc?.quota_project_id || (adc?.type === "authorized_user" ? projectId : undefined);
+				const inner = (streamAnthropic as StreamFn)(
 					{ ...model, baseUrl: PLACEHOLDER_BASE_URL },
 					context,
 					{
 						...options,
 						apiKey: PLACEHOLDER_API_KEY,
-						headers: { ...stripAuthHeaders(options?.headers), Authorization: `Bearer ${accessToken}`, "x-goog-user-project": quotaProject },
-						fetch: createVertexFetch({ projectId, fetch: options?.fetch }),
+						headers: {
+							...stripAuthHeaders(options?.headers),
+							Authorization: `Bearer ${accessToken}`,
+							...(quotaProject ? { "x-goog-user-project": quotaProject } : {}),
+						},
+						fetch: createVertexFetch({ projectId, fetch: options?.fetch, env: { ...process.env, ...options?.env } }),
 						maxRetries: options?.maxRetries ?? DEFAULT_MAX_RETRIES,
-					},
+					} as never,
 				);
 				for await (const event of inner) stream.push(event);
 				stream.end();
@@ -112,6 +126,7 @@ function createStreamSimple(streamAnthropic: StreamSimple): StreamSimple {
 		})();
 		return stream;
 	};
+	return wrapped as unknown as F;
 }
 
 /** Caller headers minus any that would sit beside ours under another spelling. */
@@ -131,7 +146,9 @@ export default async function (pi: ExtensionAPI) {
 		const compat = await import("@earendil-works/pi-ai/compat");
 		const { getBuiltinModels } = await import("@earendil-works/pi-ai/providers/all");
 		const transport = compat.anthropicMessagesApi();
-		const streamSimple = createStreamSimple((model, context, options) => transport.streamSimple(model, context, options));
+		const token = createTokenSource();
+		const stream = withVertex(((m, c, o) => transport.stream(m, c, o)) as typeof transport.stream, token);
+		const streamSimple = withVertex(((m, c, o) => transport.streamSimple(m, c, o)) as typeof transport.streamSimple, token);
 
 		const models = claudeModels(getBuiltinModels("anthropic")).map(
 			(entry) => ({ ...entry, provider: PROVIDER_ID, api: API, baseUrl: PLACEHOLDER_BASE_URL }) as unknown as Model<Api>,
@@ -158,7 +175,7 @@ export default async function (pi: ExtensionAPI) {
 					},
 				},
 				models,
-				api: { stream: (m, c, o) => streamSimple(m, c, o as never), streamSimple },
+				api: { stream, streamSimple },
 			}),
 		);
 	} catch (error) {

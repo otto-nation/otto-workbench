@@ -311,10 +311,8 @@ class ModelsConfig:
     and investigation turns to deep, implementation to standard, compaction
     summaries to light, and a user turn that asks to dig deeper to deep for
     that turn only. Each Pi conversation pins to the vendor of its first
-    completed reply and never routes across vendors mid-thread; when ``deep``
-    and ``standard`` span vendors, a free-form opening prompt is classified
-    once on ``light`` before turn 1 so planning sessions pin to ``deep``'s
-    vendor, and ``/otto-handoff`` opens a fresh session on another vendor. A Pi ``subagent`` dispatch that names ``opus`` / ``grok`` /
+    completed reply and never routes across vendors mid-thread;
+    ``/otto-handoff`` opens a fresh session on another vendor. A Pi ``subagent`` dispatch that names ``opus`` / ``grok`` /
     ``gemini`` (or a Superpowers tier word) is rewritten onto the matching key
     unless the user named that alias on this turn. Auto needs all three tiers
     set, each naming its provider.

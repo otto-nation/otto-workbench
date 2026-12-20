@@ -169,12 +169,12 @@ the exemption removes the guard against a fix pass committing over them.
 
 `workbench/auto` routes each parent request to `models.deep` / `models.standard`
 / `models.light`. Each conversation pins to the vendor of its first completed
-reply (`vendor.ts`): when `models.deep` and `models.standard` span vendors, a
-free-form opening user prompt is classified once on `models.light` (`classify.ts`)
-before turn 1 runs so planning and investigation sessions form their pin on
-`deep`'s vendor from the first reply; classifier failures warn and start on
-`standard`. In-session planning signals cover `/skill:<name>`, `read`, read-only
-`bash` viewers (`detect.ts`), and `write` calls to plans, specs, or session
+reply (`vendor.ts`), which cannot be deferred: the transcript then holds that
+vendor's provider-specific content. Turn 0 is routed by the deterministic signals
+alone (`/skill:<name>`, deep phrases), with no model call, so a free-form opener
+starts on `standard`; when it turns out to be planning work the router offers
+`/otto-handoff deep`. In-session planning signals cover `/skill:<name>`, `read`,
+read-only `bash` viewers (`detect.ts`), and `write` calls to plans, specs, or session
 postmortems (`route.ts`). A phase that wants another vendor's tier stays on the
 first same-vendor fallback (`deep → standard → light`, `light → standard → deep`,
 `standard → deep → light`) or `previous`, never crossing mid-thread. A

@@ -273,17 +273,6 @@ export function lastMutatingBashAt(
   });
 }
 
-/**
- * The latest non-synthetic user prompt text, or `undefined` when none is
- * present or when it opens with an expanded `<skill name="...">` command
- * (whose skill name `loadsNamedSkill` already routes).
- */
-export function freeformUserPrompt(messages: readonly RouteMessage[]): string | undefined {
-  const text = latestUserText(messages)?.trim();
-  if (text === undefined || /^<skill name="[^"]+"/.test(text)) return undefined;
-  return text || undefined;
-}
-
 /** Raw text of the latest non-synthetic user message, or `undefined`. */
 function latestUserText(messages: readonly RouteMessage[]): string | undefined {
   for (let i = messages.length - 1; i >= 0; i--) {

@@ -85,3 +85,15 @@ def test_follow_up_without_finish_is_refused(capsys):
     code = cli.review_threads.main(["--follow-up", "ENG-1"])
     assert code == 1
     assert "--finish" in capsys.readouterr().err
+
+
+def test_a_blank_issue_id_is_refused_before_anything_is_published(tmp_path, publishing_on):
+    ctx, _ = _setup(tmp_path)
+    with patch.object(review.closeout, "push_held_commit") as push, \
+            patch.object(review.closeout, "post_pending_fix_replies") as replies, \
+            patch.object(review.deferred_issue, "finalize_deferred") as finalize:
+        ok = review.closeout.finish_deferred_work(ctx, PRReport(), follow_up=["=title"])
+    assert ok is False
+    push.assert_not_called()
+    replies.assert_not_called()
+    finalize.assert_not_called()

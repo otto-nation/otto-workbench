@@ -1225,7 +1225,7 @@ Fetch and manage PR review threads. Phase flags pick the work; --post publishes 
 | Code | Meaning | Next |
 |---|---|---|
 | `0` | dashboard printed; the chosen phase completed (draft or published); --settle recorded locally |  |
-| `1` | no PR; --settle/--reply flag conflicts; missing --reply body; no worktree; unpublished held commit; --finish on an incomplete fetch; finish_deferred_work refused (bad --track, summary refused); fix commit failed; owner boundary |  |
+| `1` | no PR; --settle/--reply flag conflicts; --follow-up without --finish or with an invalid spec; missing --reply body; no worktree; unpublished held commit; --finish on an incomplete fetch; finish_deferred_work refused (bad --track, summary refused); fix commit failed; owner boundary |  |
 | `2` | bad flags |  |
 | `75` | another pr run holds this branch or checkout, or no otto-queue slot came in time; retry once it finishes |  |
 | `130` | waiting for an otto-queue slot was cancelled |  |

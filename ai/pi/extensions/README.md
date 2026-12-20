@@ -216,6 +216,24 @@ from `config models` only after a request has failed, once per process
 `wire.ts` holds the handlers with SDK types only so the model-router bats suites
 load it under plain `node`; `index.ts` supplies Pi's runtime imports.
 
+## vertex-claude
+
+Registers the `google-vertex-claude` provider in every session, so the Claude
+models the workbench's tiers name work in any repository. Pi has Gemini on
+Vertex built in but no Claude on Vertex; this extension takes Anthropic's
+transport from pi-ai and re-addresses each request to Vertex's
+`:streamRawPredict` URL.
+
+Auth is ambient, with no login: a credentials file (`GOOGLE_APPLICATION_CREDENTIALS`,
+else gcloud's application default credentials) and a project (`GOOGLE_CLOUD_PROJECT`,
+`GCLOUD_PROJECT`, `ANTHROPIC_VERTEX_PROJECT_ID`, else the file's `project_id`). The
+location is `VERTEX_REGION_<MODEL>`, then `CLOUD_ML_REGION`, then `global`, as in
+Claude Code. Only `authorized_user` and `service_account` credentials are handled.
+
+The model list is derived from pi's built-in `anthropic` catalogue (`models.ts`).
+`auth.ts` fetches tokens, `location.ts` builds URLs, `fetch.ts` rewrites requests.
+Tests: `tests/pi_extensions_vertex_claude.bats`.
+
 ## session-brief
 
 Keeps a title and a short TL;DR on every interactive (`tui`) pi session, with the

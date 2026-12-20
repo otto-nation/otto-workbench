@@ -261,11 +261,12 @@ def _fix_stage(stages, triage_result, report, toplevel, ctx, trail, *, verify, r
             verify=verify, resume=resume)
 
 
-def _finish_stage(stages, ctx, report, trail, *, track, no_push_verify) -> bool:
+def _finish_stage(stages, ctx, report, trail, *, track, follow_up, no_push_verify) -> bool:
     """Finish announced as a stage; a refusal ends it `failed`, not `done`."""
     with stages.stage("Finish") as st:
         finished = review.closeout.finish_deferred_work(
-            ctx, report, trail=trail, track=track, no_push_verify=no_push_verify)
+            ctx, report, trail=trail, track=track, follow_up=follow_up,
+            no_push_verify=no_push_verify)
         if not finished:
             st.fail()
     return finished
@@ -471,6 +472,7 @@ def run_threads(trail, args, ctx) -> int:
     if args.finish:
         track = TRACK_ALL if args.track_all else frozenset(args.track)
         if not _finish_stage(stages, ctx, report, trail, track=track,
+                             follow_up=args.follow_up,
                              no_push_verify=args.no_push_verify):
             return 1
 

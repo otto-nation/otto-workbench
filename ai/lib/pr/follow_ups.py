@@ -21,6 +21,7 @@ files the most.
 
 # doc-group: pr-state
 
+import re
 from dataclasses import dataclass, field, replace as dataclass_replace
 from typing import TYPE_CHECKING, ClassVar
 from enum import StrEnum
@@ -232,16 +233,20 @@ class FollowUpDomain(Domain):
         return Readiness(unchecked=(f"follow-ups not in the PR body ({refs})",))
 
 
-def render_block(entries: list[FollowUp]) -> str:
+def render_block(entries: list[FollowUp], *, heading: bool = True) -> str:
     """The marked region, or "" when there is nothing to say.
 
     Rendered from the ledger every time rather than edited in place, so the
-    block is a projection of state and not a second copy of it.
+    block is a projection of state and not a second copy of it. `heading` is
+    off when the block is placed under a `## Follow-ups` heading the body
+    already has, where a second heading of its own would repeat it.
     """
     listed = [e for e in entries if e.ref.id]
     if not listed:
         return ""
-    lines = [FOLLOW_UPS_OPEN, "### Follow-ups", ""]
+    lines = [FOLLOW_UPS_OPEN]
+    if heading:
+        lines += ["### Follow-ups", ""]
     lines += [f"- {e.ref.render()} — {e.title}" for e in listed]
     lines.append(FOLLOW_UPS_CLOSE)
     return "\n".join(lines)
@@ -268,16 +273,44 @@ def strip_block(body: str) -> str:
     return out
 
 
+# The template's own section, which is where a reviewer looks. Matched as a
+# whole heading line, so `## Follow-ups and risks` is not it.
+_SECTION_HEADING = re.compile(r"^##[ \t]+Follow-ups[ \t]*$", re.IGNORECASE | re.MULTILINE)
+_NEXT_HEADING = re.compile(r"^##[ \t]", re.MULTILINE)
+
+
+def _mentions(text: str, ref_id: str) -> bool:
+    """Whether `text` already names `ref_id`, as a whole token.
+
+    Bounded on both sides so `ENG-83` is not found in `ENG-8317`.
+    """
+    return re.search(rf"(?<![A-Za-z0-9_-]){re.escape(ref_id)}(?![A-Za-z0-9_])", text) is not None
+
+
 def project(body: str, entries: list[FollowUp]) -> str:
     """`body` with exactly one marked region, rendered from `entries`.
 
-    Appended at the end rather than inserted, for the reason
-    `_pr_append_issue_link` gives about closing refs: the template's section
-    headers are a contract the body is checked against, and a block placed among
-    them reads as part of whichever section it landed in.
+    When the body already has a `## Follow-ups` section — the PR template's own —
+    the region goes at the top of that section, minus any entry the section
+    already names, so a reviewer finds one list and not two. A body without the
+    section gets the region appended at the end rather than inserted, for the
+    reason `_pr_append_issue_link` gives about closing refs: the template's
+    section headers are a contract the body is checked against, and a block
+    placed among them reads as part of whichever section it landed in.
     """
     stripped = strip_block(body).rstrip()
-    block = render_block(entries)
+    heading = _SECTION_HEADING.search(stripped)
+    if heading is None:
+        block = render_block(entries)
+        if not block:
+            return stripped
+        return f"{stripped}\n\n{block}" if stripped else block
+
+    after = stripped[heading.end():]
+    following = _NEXT_HEADING.search(after)
+    section = after[: following.start()] if following else after
+    unlisted = [e for e in entries if e.ref.id and not _mentions(section, e.ref.id)]
+    block = render_block(unlisted, heading=False)
     if not block:
         return stripped
-    return f"{stripped}\n\n{block}" if stripped else block
+    return f"{stripped[: heading.end()]}\n{block}{after}"

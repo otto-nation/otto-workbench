@@ -286,6 +286,62 @@ def _record_in_ledger(
     ))
 
 
+def parse_follow_up_spec(spec: str) -> tuple[str, str]:
+    """`ID` or `ID=TITLE` as `--follow-up` takes it. An empty id is refused by the caller."""
+    ref_id, _, title = spec.partition("=")
+    return ref_id.strip(), title.strip()
+
+
+def record_existing_follow_ups(
+    state: pr.state.PRState,
+    ctx: pr.context.ResolvedContext,
+    specs,
+    trail: Trail | None = None,
+) -> bool:
+    """Record issues that already exist as this branch's follow-ups.
+
+    The ledger's only other writer files an issue of its own, so a follow-up
+    that lives in a rollup someone else opened, or that was filed by hand, never
+    reached the PR description. This is the same entry for it. False once a spec
+    names no issue, having written nothing, so the caller turns it into the exit
+    status.
+
+    Mutates `state` and leaves the save to the caller, as `finalize_deferred`
+    does.
+    """
+    parsed = [parse_follow_up_spec(spec) for spec in specs]
+    blank = [spec for spec, (ref_id, _) in zip(specs, parsed) if not ref_id]
+    if blank:
+        core.log.error(f"--follow-up needs an issue id, got: {', '.join(repr(b) for b in blank)}")
+        return False
+    if not parsed:
+        return True
+    wt = str(ctx.worktree_root) if ctx.worktree_root else None
+    provider = review.issue.load_issue_provider(wt).name
+    try:
+        provider_enum = IssueProvider(provider)
+    except ValueError:
+        core.log.error(f"--follow-up: unknown issue tracker {provider!r}; set issues.provider")
+        return False
+    entries = [
+        pr.follow_ups.FollowUp(
+            ref=pr.follow_ups.IssueRef(provider=provider_enum, id=ref_id),
+            title=title or "follow-up from PR review",
+            source=pr.follow_ups.FollowUpSource.PR_COMMENTS,
+            filed_at=pr.state.now_iso(),
+            head_sha=state.identity.head_sha,
+            invocation=trail.invocation if trail else "",
+            trail_root=trail.root if trail else "",
+            reason="named with --follow-up at --finish",
+        )
+        for ref_id, title in parsed
+    ]
+    pr.state.apply(state, pr.follow_ups.FollowUpDomain(
+        entries=entries, updated_at=pr.state.now_iso(),
+    ))
+    return True
+
+
 def report_unfiled_deferrals(state: pr.state.PRState, track) -> None:
     """Name the deferrals nobody asked to file, so the omission is visible.
 

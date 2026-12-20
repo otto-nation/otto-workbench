@@ -1170,6 +1170,7 @@ Exit codes: `0` ok · `1` failure · `2` usage · `4` refused · `75` tempfail �
 | `--finish` | Phase: close out deferred work — replies, tracking issue, summary. Drafts them unless --post is given. |
 | `--track` `<thread-id>` | File this deferred thread on the tracking issue (repeatable). Deferral is a per-thread decision, so --finish files nothing unless told which threads. |
 | `--track-all` | File every deferred thread. Only for a set the user has actually reviewed. |
+| `--follow-up` `<id[=title]>` | Record an issue that already exists as a follow-up of this branch (repeatable). --finish puts it in the PR description's Follow-ups section whenever it publishes. Use for work tracked in a rollup or filed by hand; --track files a new issue instead. |
 | `--post` | Gate, not a phase: publish whatever the chosen phase produced — replies, summaries, resolutions (default: print drafts to stderr and post nothing). |
 | `--reply` `<thread-comment-or-review-id>` | Reply to one thread, editing our standing reply if it is still the last comment. Accepts a thread node ID, a comment ID, or a #discussion_r... URL. Also answers a review body — a review ID, rb-REVIEW_ID or rb-REVIEW_ID-N — in the summary comment, since GitHub cannot reply to one. A write like any other: needs --post to leave the machine. |
 | `--body-file` `<path>` | File holding the --reply body ('-' for stdin). |

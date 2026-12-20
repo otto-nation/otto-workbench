@@ -68,7 +68,9 @@ _POST_HOW = (
     "pr.comments.resolve_thread -> gh.client.graphql (resolutions). "
     "A --track/--track-all tracking issue at --finish is "
     "review.issue.create_issue (GitHub through gh.client; Linear through "
-    "the linear CLI). Gated by core.publishing.enabled()."
+    "the linear CLI). The ledger's follow-ups at --finish are written by "
+    "pr.describe.project_follow_ups (gh pr edit --body-file -). Gated by "
+    "core.publishing.enabled()."
 )
 _POST_REFUSED = (
     "a failed write is reported per thread (resolve_verified_threads "
@@ -109,7 +111,7 @@ CONTRACT = core.command_contract.CommandContract(
         core.command_contract.FlagGroup(
             "Resume (with --fix)", ("--resume", "--no-resume")),
         core.command_contract.FlagGroup(
-            "Deferral", ("--track", "--track-all")),
+            "Deferral", ("--track", "--track-all", "--follow-up")),
         core.command_contract.FlagGroup(
             "Settle details",
             ("--as", "--reason", "--commit", "--body-file")),
@@ -121,7 +123,8 @@ CONTRACT = core.command_contract.CommandContract(
             "--post",
             "thread replies, thread resolutions, the round summary "
             "comment, and (with --track/--track-all at --finish) the "
-            "tracking issue",
+            "tracking issue, and at --finish the PR description's "
+            "Follow-ups from the branch's ledger",
             "GitHub", _POST_HOW, _POST_REFUSED),
         core.command_contract.RemoteEffect(
             "--finish --post",
@@ -233,6 +236,12 @@ def build_parser() -> ToolParser:
     parser.add_argument("--track-all", action="store_true",
                         help="File every deferred thread. Only for a set the user "
                              "has actually reviewed")
+    parser.add_argument("--follow-up", action="append", default=[], metavar="ID[=TITLE]",
+                        help="Record an issue that already exists as a follow-up "
+                             "of this branch (repeatable). --finish puts it in the "
+                             "PR description's Follow-ups section whenever it "
+                             "publishes. Use for work tracked in a rollup or filed "
+                             "by hand; --track files a new issue instead")
     parser.add_argument("--post", action="store_true",
                         help="Gate, not a phase: publish whatever the chosen phase "
                              "produced — replies, summaries, resolutions "
@@ -318,6 +327,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if (args.resume or args.no_resume) and not args.fix:
         core.log.error("--resume and --no-resume require --fix")
+        return 1
+
+    # A recorded follow-up reaches the PR description at --finish, so without it
+    # the flag would be accepted and do nothing.
+    if args.follow_up and not args.finish:
+        core.log.error("--follow-up is recorded and projected at --finish; add --finish")
         return 1
 
     # Before --fix widens itself into --triage, so the conflict named is the one

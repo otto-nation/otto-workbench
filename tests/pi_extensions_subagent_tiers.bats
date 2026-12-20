@@ -248,3 +248,69 @@ _seed_router_tiers() {
   [ "$status" -eq 0 ]
   [ "$output" = "google-vertex/gemini-4-neon" ]
 }
+
+@test "a tier read that could not run is retried, not cached as no tiers" {
+  local shim="$BATS_TEST_TMPDIR/shim"
+  mkdir -p "$shim"
+  # Fails the first call (a timeout or failed start under load), then answers.
+  cat > "$shim/python3" <<SH
+#!/usr/bin/env bash
+count_file="$BATS_TEST_TMPDIR/python3-calls"
+n=\$(cat "\$count_file" 2>/dev/null || echo 0)
+echo \$((n + 1)) > "\$count_file"
+[[ "\$n" -eq 0 ]] && exit 1
+printf '%s' '{"tiers":$TIERS_JSON}'
+SH
+  chmod +x "$shim/python3"
+  PATH="$shim:$PATH" run node --input-type=module -e '
+    const { loadPartialTiers } = await import(process.argv[1]);
+    const first = loadPartialTiers();
+    const second = loadPartialTiers();
+    const third = loadPartialTiers();
+    console.log(JSON.stringify([Object.keys(first), Object.keys(second), Object.keys(third)]));
+  ' -- "$TIERS"
+  [ "$status" -eq 0 ]
+  [ "$output" = '[[],["deep","standard","light"],["deep","standard","light"]]' ]
+  [ "$(cat "$BATS_TEST_TMPDIR/python3-calls")" = "2" ]
+}
+
+@test "a successful empty tier read is cached, not re-spawned" {
+  local shim="$BATS_TEST_TMPDIR/shim"
+  mkdir -p "$shim"
+  cat > "$shim/python3" <<SH
+#!/usr/bin/env bash
+count_file="$BATS_TEST_TMPDIR/python3-calls"
+n=\$(cat "\$count_file" 2>/dev/null || echo 0)
+echo \$((n + 1)) > "\$count_file"
+printf '%s' '{"tiers":{}}'
+SH
+  chmod +x "$shim/python3"
+  PATH="$shim:$PATH" run node --input-type=module -e '
+    const { loadPartialTiers } = await import(process.argv[1]);
+    loadPartialTiers(); loadPartialTiers(); loadPartialTiers();
+  ' -- "$TIERS"
+  [ "$status" -eq 0 ]
+  [ "$(cat "$BATS_TEST_TMPDIR/python3-calls")" = "1" ]
+}
+
+@test "a failover read that could not run is retried, not cached as empty" {
+  local shim="$BATS_TEST_TMPDIR/shim"
+  mkdir -p "$shim"
+  cat > "$shim/python3" <<SH
+#!/usr/bin/env bash
+count_file="$BATS_TEST_TMPDIR/python3-calls"
+n=\$(cat "\$count_file" 2>/dev/null || echo 0)
+echo \$((n + 1)) > "\$count_file"
+[[ "\$n" -eq 0 ]] && exit 1
+printf '%s' '{"backups":{"deep":[{"provider":"xai","id":"grok-4.6","level":"high"}]},"failover_markers":{"non_trigger":"a","quota":"b","provider_error":"c"}}'
+SH
+  chmod +x "$shim/python3"
+  PATH="$shim:$PATH" run node --input-type=module -e '
+    const { loadFailover } = await import(process.argv[1]);
+    const r = [loadFailover(), loadFailover(), loadFailover()];
+    console.log(JSON.stringify(r.map((c) => [Object.keys(c.backups), c.markers === undefined ? null : c.markers.quota])));
+  ' -- "$TIERS"
+  [ "$status" -eq 0 ]
+  [ "$output" = '[[[],null],[["deep"],"b"],[["deep"],"b"]]' ]
+  [ "$(cat "$BATS_TEST_TMPDIR/python3-calls")" = "2" ]
+}

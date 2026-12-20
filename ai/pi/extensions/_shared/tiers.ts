@@ -201,15 +201,20 @@ let cachedPartial: PartialTiers | undefined;
  * names no tiers, so subagent tier routing stays a no-op on unconfigured
  * machines.
  *
- * ceiling: read once per process, matching loadTiers(). Upgrade to re-reading
- * on config.yml's mtime together with loadTiers() if mid-session tier changes
- * become something operators do.
+ * A read that could not run (timeout under load, a failed Python start) is not
+ * cached: caching it would make `/otto-handoff deep` report "models.deep is not
+ * configured" for the rest of the process. Only a read that ran is kept.
+ *
+ * ceiling: a successful read is kept for the process, matching loadTiers().
+ * Upgrade to re-reading on config.yml's mtime together with loadTiers() if
+ * mid-session tier changes become something operators do.
  */
 export function loadPartialTiers(): PartialTiers {
-  if (cachedPartial === undefined) {
-    cachedPartial = parsePartialTiers(readTiersText());
-  }
-  return cachedPartial;
+  if (cachedPartial !== undefined) return cachedPartial;
+  const text = readTiersText();
+  const parsed = parsePartialTiers(text);
+  if (text !== null) cachedPartial = parsed;
+  return parsed;
 }
 
 let cachedFailover: FailoverConfig | undefined;
@@ -224,6 +229,10 @@ let cachedFailover: FailoverConfig | undefined;
  * text. Upgrade to one cached read if the extra start is ever measured.
  */
 export function loadFailover(): FailoverConfig {
-  if (cachedFailover === undefined) cachedFailover = parseFailover(readTiersText());
-  return cachedFailover;
+  if (cachedFailover !== undefined) return cachedFailover;
+  const text = readTiersText();
+  const parsed = parseFailover(text);
+  // A read that could not run is retried on the next failure, not kept.
+  if (text !== null) cachedFailover = parsed;
+  return parsed;
 }

@@ -421,7 +421,7 @@ _route_turn0() {
   run _route_turn0 "{\"reply\":\"maybe\",\"req\":{\"reason\":\"user\",\"messages\":$base_msg}}" "$INCIDENT_TIERS_JSON"
   [ "$status" -eq 0 ]
   [[ "$output" == *'"model":"google-vertex-claude/claude-sonnet-5-5"'* ]]
-  [[ "$output" == *'unrecognized verdict'* ]]
+  [[ "$output" == *'unrecognized verdict (reply: \"maybe\")'* ]]
 
   run _route_turn0 "{\"completeBehavior\":\"throw\",\"abortDuringCall\":true,\"req\":{\"reason\":\"user\",\"messages\":$base_msg}}" "$INCIDENT_TIERS_JSON"
   [ "$status" -eq 0 ]

@@ -1,7 +1,5 @@
 import type { ExtensionAPI, ExtensionContext, ModelRoute } from "@earendil-works/pi-coding-agent";
 import {
-  CLASSIFY_MAX_TOKENS,
-  CLASSIFY_TIMEOUT_MS,
   ROUTER_ID,
   ROUTER_PROVIDER,
   type Phase,
@@ -11,12 +9,10 @@ import {
   type Tier,
   type TierRef,
   type Tiers,
-  type Turn0Verdict,
   UnresolvedModelError,
   bashReadSkills,
   buildHandoffSystemPrompt,
   buildHandoffUserPrompt,
-  buildTurn0ClassifyContext,
   clearHandoffTarget,
   consumeHandoffTarget,
   decide,
@@ -28,12 +24,10 @@ import {
   loadTiers,
   mutatingBashTest,
   parseHandoffArgs,
-  parseTurn0Classification,
   planFileTest,
   resolveHandoffTarget,
   rewriteSubagentInput,
   sessionVendor,
-  shouldClassifyTurn0,
   spendFromEntries,
   stashHandoffTarget,
   stripVendorGuidelines,
@@ -76,7 +70,6 @@ export interface ModelRouterDeps {
   serializeConversation: (messages: readonly unknown[]) => string;
   newLoader: (tui: unknown, theme: unknown, message: string) => HandoffLoader;
   uuid: () => string;
-  classifyTimeoutMs: number;
 }
 
 const DEFAULT_DEPS: ModelRouterDeps = {
@@ -90,7 +83,6 @@ const DEFAULT_DEPS: ModelRouterDeps = {
   serializeConversation: () => "",
   newLoader: () => ({ signal: new AbortController().signal }),
   uuid: () => "handoff",
-  classifyTimeoutMs: CLASSIFY_TIMEOUT_MS,
 };
 
 const TIER_NAMES: readonly Tier[] = ["deep", "standard", "light"];
@@ -422,73 +414,6 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
     );
   };
 
-  /**
-   * Defense-in-depth fallback: turn-0 classification must never block session
-   * start when `models.light` is unavailable or times out, so non-abort
-   * failures warn and degrade to `standard`. User aborts still propagate.
-   */
-  const classifyTurn0 = async (
-    ctx: ExtensionContext,
-    lightRef: TierRef,
-    prompt: string,
-    requestSignal?: AbortSignal,
-  ): Promise<Turn0Verdict | undefined> => {
-    const lightModel = ctx.modelRegistry.find(lightRef.provider, lightRef.id);
-    if (!lightModel) {
-      ctx.ui?.notify?.(
-        `workbench/auto: models.light (${lightRef.provider}/${lightRef.id}) is not listed; starting on standard.`,
-        "warning",
-      );
-      return undefined;
-    }
-    const timeoutSignal = AbortSignal.timeout(deps.classifyTimeoutMs);
-    const signal = requestSignal ? AbortSignal.any([requestSignal, timeoutSignal]) : timeoutSignal;
-    try {
-      const reply = await ctx.modelRegistry.complete(
-        lightModel,
-        buildTurn0ClassifyContext(prompt, Date.now()),
-        { maxTokens: CLASSIFY_MAX_TOKENS, cacheRetention: "none", sessionId: deps.uuid(), signal },
-      );
-      if (requestSignal?.aborted) {
-        throw new Error("Turn-0 routing cancelled");
-      }
-      if (reply.stopReason === "aborted") {
-        ctx.ui?.notify?.(
-          "workbench/auto: turn-0 routing classifier timed out; starting on standard.",
-          "warning",
-        );
-        return undefined;
-      }
-      if (reply.stopReason === "error") {
-        ctx.ui?.notify?.(
-          `workbench/auto: turn-0 routing classifier failed (${reply.errorMessage || "error"}); starting on standard.`,
-          "warning",
-        );
-        return undefined;
-      }
-      const text = reply.content
-        .filter((block): block is { type: "text"; text: string } => block.type === "text")
-        .map((block) => block.text)
-        .join("\n");
-      const verdict = parseTurn0Classification(text);
-      if (!verdict) {
-        ctx.ui?.notify?.(
-          `workbench/auto: turn-0 routing classifier returned an unrecognized verdict (reply: ${JSON.stringify(text.slice(0, 80))}); starting on standard.`,
-          "warning",
-        );
-      }
-      return verdict;
-    } catch (error) {
-      if (requestSignal?.aborted) throw error;
-      const reason = error instanceof Error ? error.message : String(error);
-      ctx.ui?.notify?.(
-        `workbench/auto: turn-0 routing classifier failed (${reason}); starting on standard.`,
-        "warning",
-      );
-      return undefined;
-    }
-  };
-
   pi.registerVirtualModel<RouterState>({
     provider: ROUTER_PROVIDER,
     id: ROUTER_ID,
@@ -544,26 +469,9 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
       }
 
       const tiers = deps.loadTiers();
-      let decisionTier: Tier = decision.tier;
-      let decisionState: RouterState | undefined =
+      const decisionTier: Tier = decision.tier;
+      const decisionState: RouterState | undefined =
         decision.state ?? (phaseSeed ? { phase: phaseSeed } : undefined);
-
-      const promptToClassify = shouldClassifyTurn0({
-        reason: request.reason,
-        pinned,
-        hasState: effectiveInputState !== undefined,
-        decidedTier: decisionTier,
-        deepVendor: vendorOf(tiers.deep),
-        standardVendor: vendorOf(tiers.standard),
-        messages: request.messages as readonly RouteMessage[],
-      });
-      if (promptToClassify !== undefined && typeof ctx.modelRegistry.complete === "function") {
-        const verdict = await classifyTurn0(ctx, tiers.light, promptToClassify, request.signal);
-        if (verdict === "planning") {
-          decisionTier = "deep";
-          decisionState = { phase: "planning" };
-        }
-      }
 
       const desiredRef = tiers[decisionTier];
       const desiredVendor = vendorOf(desiredRef);

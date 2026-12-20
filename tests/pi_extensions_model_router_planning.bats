@@ -1,5 +1,5 @@
 #!/usr/bin/env bats
-# Tests for model-router planning detection: bash skill reads, plan-write entry, and turn-0 classification.
+# Tests for model-router planning detection: bash skill reads, plan-write entry, and turn-0 routing.
 # select-on: ai/pi/extensions/model-router/* ai/pi/extensions/_shared/tiers.ts ai/pi/extensions/_shared/statements.ts ai/pi/extensions/_shared/tokenize.ts ai/pi/extensions/_shared/workspace.ts
 
 bats_require_minimum_version 1.5.0
@@ -250,7 +250,6 @@ _route_turn0() {
         loadPartialTiers: () => tiers,
         planFileTest: () => () => false,
         mutatingBashTest: () => () => false,
-        classifyTimeoutMs: spec.timeoutMs ?? 3000,
       },
     );
     const controller = new AbortController();
@@ -316,116 +315,34 @@ _route_turn0() {
   ' -- "$ROUTER/wire.ts" "$1" "$2"
 }
 
-@test "classify.ts parses strict planning/standard verdicts and clips oversized prompts" {
-  run node --input-type=module -e "
-    const { parseTurn0Classification, buildTurn0ClassifyContext, CLASSIFY_PROMPT_CAP } = await import('$ROUTER/classify.ts');
-    const longPrompt = 'a'.repeat(CLASSIFY_PROMPT_CAP + 500);
-    const ctx = buildTurn0ClassifyContext(longPrompt, 1);
-    console.log(JSON.stringify({
-      parsed: [
-        parseTurn0Classification('planning'),
-        parseTurn0Classification('  \`PLANNING.\`  '),
-        parseTurn0Classification('standard'),
-        parseTurn0Classification('planning maybe') ?? null,
-        parseTurn0Classification('') ?? null,
-        parseTurn0Classification('deep') ?? null,
-      ],
-      clippedLen: ctx.messages[0].content[0].text.length,
-      cap: CLASSIFY_PROMPT_CAP,
-    }));
-  "
-  [ "$status" -eq 0 ]
-  [ "$output" = '{"parsed":["planning","planning","standard",null,null,null],"clippedLen":4000,"cap":4000}' ]
-}
-
-@test "turn-0 regression (01a27a51-148c): free-form planning prompt routes directly to deep before pinning" {
+# A free-form opener is routed by the deterministic signals alone. The stub
+# `complete` answers "planning", so a router that still asked a classifier would
+# move this prompt to deep and make a call.
+@test "turn-0 free-form prompt makes no model call, emits no notice and starts on standard" {
   local spec='{"reply":"planning","req":{"reason":"user","messages":[{"role":"user","content":"we need to support and set backup models for light/standard/deep"}]}}'
-  run _route_turn0 "$spec" "$INCIDENT_TIERS_JSON"
-  [ "$status" -eq 0 ]
-  node --input-type=module -e '
-    const out = JSON.parse(process.argv[1]);
-    if (out.model !== "google-vertex/gemini-4-neon") process.exit(11);
-    if (out.thinkingLevel !== "high") process.exit(12);
-    if (out.state?.phase !== "planning") process.exit(13);
-    if (out.completeCalls.length !== 1) process.exit(14);
-    if (out.completeCalls[0].model !== "google-vertex-claude/claude-haiku-5-5") process.exit(15);
-    if (out.completeCalls[0].maxTokens !== 16) process.exit(16);
-    if (out.completeCalls[0].cacheRetention !== "none") process.exit(17);
-  ' "$output"
-}
-
-@test "turn-0 classifier keeps standard-classified prompts on standard with no phase change" {
-  local spec='{"reply":"standard","req":{"reason":"user","messages":[{"role":"user","content":"fix the typo in README.md"}]}}'
   run _route_turn0 "$spec" "$INCIDENT_TIERS_JSON"
   [ "$status" -eq 0 ]
   node --input-type=module -e '
     const out = JSON.parse(process.argv[1]);
     if (out.model !== "google-vertex-claude/claude-sonnet-5-5") process.exit(11);
     if (out.state !== null) process.exit(12);
-    if (out.completeCalls.length !== 1) process.exit(13);
+    if (out.completeCalls.length !== 0) process.exit(13);
     if (out.notices.length !== 0) process.exit(14);
   ' "$output"
 }
 
-# passes-at-base: gating tests assert no classifier call on non-qualifying turns
-@test "turn-0 classifier is skipped for same-vendor tiers, /skill: expansions, deep phrases, and pinned or non-user turns" {
-  # Same-vendor deep/standard
-  run _route_turn0 '{"reply":"planning","req":{"reason":"user","messages":[{"role":"user","content":"design auth"}]}}' "$ALL_CLAUDE_TIERS_JSON"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *'"completeCalls":[]'* ]]
-  [[ "$output" == *'"model":"google-vertex-claude/claude-sonnet-5-5"'* ]]
-
-  # Non-deep /skill: expansion
-  local ci_skill='{"role":"user","content":"<skill name=\"ci-failures\" location=\"/s/ci-failures/SKILL.md\">\nbody\n</skill>"}'
-  run _route_turn0 "{\"reply\":\"planning\",\"req\":{\"reason\":\"user\",\"messages\":[$ci_skill]}}" "$INCIDENT_TIERS_JSON"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *'"completeCalls":[]'* ]]
-  [[ "$output" == *'"model":"google-vertex-claude/claude-sonnet-5-5"'* ]]
-
-  # Deep phrase already decided deep
-  run _route_turn0 '{"reply":"standard","req":{"reason":"user","messages":[{"role":"user","content":"dig deeper into auth"}]}}' "$INCIDENT_TIERS_JSON"
+# passes-at-base: deterministic signals still decide turn 0
+@test "turn-0 deep phrases still route to deep and /skill: expansions to their tier without a model call" {
+  run _route_turn0 '{"req":{"reason":"user","messages":[{"role":"user","content":"dig deeper into auth"}]}}' "$INCIDENT_TIERS_JSON"
   [ "$status" -eq 0 ]
   [[ "$output" == *'"completeCalls":[]'* ]]
   [[ "$output" == *'"model":"google-vertex/gemini-4-neon"'* ]]
 
-  # Already-pinned branch (turn 2+)
-  run _route_turn0 "{\"reply\":\"planning\",\"req\":{\"reason\":\"user\",\"messages\":[$CLAUDE_REPLY,{\"role\":\"user\",\"content\":\"design a new feature\"}]}}" "$INCIDENT_TIERS_JSON"
+  local ci_skill='{"role":"user","content":"<skill name=\"ci-failures\" location=\"/s/ci-failures/SKILL.md\">\nbody\n</skill>"}'
+  run _route_turn0 "{\"req\":{\"reason\":\"user\",\"messages\":[$ci_skill]}}" "$INCIDENT_TIERS_JSON"
   [ "$status" -eq 0 ]
   [[ "$output" == *'"completeCalls":[]'* ]]
-
-  # Non-user reason (continuation)
-  run _route_turn0 '{"reply":"planning","req":{"reason":"continuation","messages":[{"role":"user","content":"design auth"}]}}' "$INCIDENT_TIERS_JSON"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *'"completeCalls":[]'* ]]
-}
-
-@test "turn-0 classifier failures warn and degrade to standard, while user abort propagates" {
-  local base_msg='[{"role":"user","content":"design auth"}]'
-
-  run _route_turn0 "{\"completeBehavior\":\"error\",\"req\":{\"reason\":\"user\",\"messages\":$base_msg}}" "$INCIDENT_TIERS_JSON"
-  [ "$status" -eq 0 ]
   [[ "$output" == *'"model":"google-vertex-claude/claude-sonnet-5-5"'* ]]
-  [[ "$output" == *'"level":"warning"'* ]]
-  [[ "$output" == *'rate limited'* ]]
-
-  run _route_turn0 "{\"completeBehavior\":\"timeout\",\"timeoutMs\":20,\"req\":{\"reason\":\"user\",\"messages\":$base_msg}}" "$INCIDENT_TIERS_JSON"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *'"model":"google-vertex-claude/claude-sonnet-5-5"'* ]]
-  [[ "$output" == *'timed out'* ]]
-
-  run _route_turn0 "{\"missingLight\":true,\"req\":{\"reason\":\"user\",\"messages\":$base_msg}}" "$INCIDENT_TIERS_JSON"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *'"model":"google-vertex-claude/claude-sonnet-5-5"'* ]]
-  [[ "$output" == *'is not listed'* ]]
-
-  run _route_turn0 "{\"reply\":\"maybe\",\"req\":{\"reason\":\"user\",\"messages\":$base_msg}}" "$INCIDENT_TIERS_JSON"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *'"model":"google-vertex-claude/claude-sonnet-5-5"'* ]]
-  [[ "$output" == *'unrecognized verdict (reply: \"maybe\")'* ]]
-
-  run _route_turn0 "{\"completeBehavior\":\"throw\",\"abortDuringCall\":true,\"req\":{\"reason\":\"user\",\"messages\":$base_msg}}" "$INCIDENT_TIERS_JSON"
-  [ "$status" -eq 0 ]
-  [[ "$output" == *'"error":"provider down"'* ]]
 }
 
 @test "offer-triggered /otto-handoff deep keeps workbench/auto with seeded planning phase and offers standard on later build edit" {

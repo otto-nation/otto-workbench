@@ -231,7 +231,7 @@ _agree() {
   # phrases also appears in a comment explaining the rule, so a file-wide grep
   # keeps passing after the message itself is reworded.
   local messages phrase phrases
-  messages=$(grep -hE '^[[:space:]]*block ' \
+  messages=$(grep -hE '(^|&&)[[:space:]]*block ' \
     "$REPO_ROOT/ai/claude/bin/claude-bash-guard")
   [ -n "$messages" ]
 

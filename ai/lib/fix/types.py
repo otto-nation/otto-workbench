@@ -42,6 +42,11 @@ class FixItem:
     # The trailing half of the section heading — who asked, or what failed.
     label: str = ""
     body: str = ""
+    # Whether the reviewer's comment asks something that deserves an answer in
+    # words. The tracking file then carries an `Answer:` line under the fixed
+    # box, because an edit that resolves a question does not tell the reviewer
+    # which of the options they posed was taken.
+    question: bool = False
 
     def __post_init__(self) -> None:
         self.line = int(self.line or 0)

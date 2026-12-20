@@ -288,6 +288,12 @@ class CommentItem:
     escalation: Escalation | None = None
     escalation_note: str = ""
     plan_path: str = ""
+    # Set by triage when the comment asks the author something that needs an
+    # answer in words, even if an edit also resolves it. The fix agent is then
+    # asked for `answer`, which is what the reviewer reads in place of a bare
+    # "Fixed in <sha>".
+    asks_question: bool = False
+    answer: str = ""
     downgrade: Downgrade = Downgrade.NONE
 
     def __post_init__(self) -> None:
@@ -363,6 +369,7 @@ class CommentItem:
             escalation=self.escalation,
             escalation_note=self.escalation_note,
             plan_path=self.plan_path,
+            answer=self.answer,
         )
 
     @classmethod
@@ -406,6 +413,7 @@ class CommentItem:
             escalation=outcome.escalation,
             escalation_note=outcome.escalation_note,
             plan_path=outcome.plan_path,
+            answer=outcome.answer,
             **{reason_field: outcome.reason},
         )
 
@@ -602,7 +610,7 @@ _UNSTATED_REASON = {
 # outcome = bucket key, settled_by) is the entry's.
 _RECORDED_FIELDS = (
     "verified", "verify_detail", "handoff", "escalation",
-    "escalation_note", "plan_path",
+    "escalation_note", "plan_path", "answer",
 )
 
 

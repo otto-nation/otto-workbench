@@ -572,3 +572,15 @@ class TestAfterVerifyRunsBeforeTheCommit:
         adapter = StubAdapter(tmp_path)
         _run(adapter)
         assert adapter.recorded is not None
+
+
+def test_falsified_fix_clears_answer(tmp_path, landed, head):
+    adapter = StubAdapter(tmp_path, count=1)
+    outcome = ItemOutcome(id="i0", outcome=FixOutcome.FIXED, answer="Cap W.")
+    fix.gate.verify_claims(
+        [outcome],
+        _verdicts(("i0", fix.gate.Verdict(ok=False, detail="broken"))),
+        adapter, {}, None,
+    )
+    assert outcome.outcome is FixOutcome.NEEDS_HUMAN
+    assert outcome.answer == ""

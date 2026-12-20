@@ -31,7 +31,7 @@ from enum import Enum, StrEnum
 
 import core.markdown
 import pr.permalinks
-from pr.fix import FixOutcome, ItemOutcome
+from pr.fix import ANSWER_PREFIX, FixOutcome, ItemOutcome
 from pr.thread_models import (
     THREAD_ANCHOR, CommentItem, CommentSourceKind, ReportThread, finding_location,
 )
@@ -633,6 +633,7 @@ class ActionCell(_ActionVocabulary):
     @classmethod
     def fixed_in(
         cls, sha: str, repo: str, host: str = "", *, verified: bool | None = None,
+        answer: str = "",
     ) -> str:
         """The status cell that names the commit carrying a row.
 
@@ -647,9 +648,20 @@ class ActionCell(_ActionVocabulary):
         Only an explicit False hedges. None is a pass that never ran the gate —
         including every satisfied row, where the reviewer themself confirmed the
         behaviour and no gate could say more than they did.
+
+        `answer` is what a question's row tells its reviewer, after the commit
+        and the hedge. A suffix for the same reason the hedge is: the opening is
+        what `matching` reads, and it must not move.
         """
         cell = f"{cls.FIXED_IN}[`{sha}`]({pr.permalinks.commit_permalink(repo, sha, host)})"
-        return f"{cell} (unverified)" if verified is False else cell
+        if verified is False:
+            cell += " (unverified)"
+        return cls.with_answer(cell, answer)
+
+    @staticmethod
+    def with_answer(cell: str, answer: str) -> str:
+        """`cell` followed by a question's answer, or unchanged when there is none."""
+        return f"{cell} — {ANSWER_PREFIX} {answer}" if answer else cell
 
     @classmethod
     def addressed_in(

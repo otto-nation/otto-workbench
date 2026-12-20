@@ -111,7 +111,8 @@ def fixed_status_for(
         # claim for a different reason — they cannot name a commit at all — and
         # stacking a second caveat on those would say less, not more.
         return ActionCell.fixed_in(
-            attributed.sha, repo, host, verified=entry.verified)
+            attributed.sha, repo, host, verified=entry.verified,
+            answer=entry.answer)
     # A row settled outside the pass landed in a commit this run could not
     # resolve. That is true of the row whatever the running pass did, so it is
     # answered before the pass-level text gets a say.
@@ -119,10 +120,11 @@ def fixed_status_for(
         # Do not reach past the resolver for entry.commit_sha: when that field
         # is set and attributed.sha is empty, attribute_commit withheld the SHA
         # because it is unpushed. Citing it here would 404.
-        return ActionCell.UNATTRIBUTED
+        return ActionCell.with_answer(ActionCell.UNATTRIBUTED, entry.answer)
     if attributed.claim is pr.attribution.CommitClaim.PASS:
-        return fixed_status_text(cp, repo, host)
-    return ActionCell.UNATTRIBUTED
+        return ActionCell.with_answer(
+            fixed_status_text(cp, repo, host), entry.answer)
+    return ActionCell.with_answer(ActionCell.UNATTRIBUTED, entry.answer)
 
 
 def addressed_status_for(

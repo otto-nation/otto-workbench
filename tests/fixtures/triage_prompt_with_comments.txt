@@ -37,6 +37,11 @@ For each thread, provide:
    1-based line the matching commit actually touched — a matching commit subject
    alone is not enough, and empty evidence_file still downgrades. If you cannot name
    one, the verdict is needs_discussion. Leave both empty otherwise.
+7. asks_question: true when the comment asks the author something that needs an
+   answer in words — "should X or Y?", "why is this ...?", "is this intended?",
+   a review's numbered Questions — whatever its classification, and even when an
+   edit would also resolve it. The reviewer will read the answer, so a fix that
+   only says "fixed" leaves the question open. false for a plain request.
 
 Thread data:
 [
@@ -65,7 +70,11 @@ diff --git a/x.py b/x.py
 
 Additionally, analyze these top-level PR comments. Each comment may contain multiple
 actionable points — decompose them into individual items and classify each one separately.
-Non-actionable preamble (greetings, praise, general observations) should be skipped.
+Non-actionable preamble (greetings, praise, general observations) should be skipped. That
+includes a review's own status report — a headline tally, "the delta fixes the earlier
+findings", a list of prior findings the reviewer re-checked and found fixed, a
+verdict or file-count footer. Those describe the review, not a point for the author to act
+on, and listing one as an item would later be published as work the pass did.
 
 Top-level comments:
 [
@@ -86,6 +95,7 @@ Return JSON matching this exact schema:
       "classification": "actionable_suggestion|question|approval|conflicting",
       "verification": "valid|already_addressed|invalid|needs_discussion (only for actionable_suggestion, empty string otherwise)",
       "complexity": "low|medium|high (only for actionable_suggestion with verification=valid, empty string otherwise)",
+      "asks_question": false,
       "reasoning": "brief explanation",
       "file": "file from input",
       "line": "line from input",
@@ -104,6 +114,7 @@ Return JSON matching this exact schema:
       "classification": "actionable_suggestion|question|approval|conflicting",
       "verification": "valid|already_addressed|invalid|needs_discussion (only for actionable_suggestion, empty string otherwise)",
       "complexity": "low|medium|high (only for actionable_suggestion with verification=valid, empty string otherwise)",
+      "asks_question": false,
       "reasoning": "brief explanation",
       "summary": "one-line summary of this specific item",
       "file": "file path if referenced in the item (empty string if not)",

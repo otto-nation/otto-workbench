@@ -29,7 +29,7 @@ PLAN_BOXES: tuple[_Box, ...] = (
     _Box("fix", FixOutcome.FIXED,
          "you know what to change. Replace the placeholders on the `Files:`, "
          "`Change:` and `Test:` lines under it",
-         asks=False, fields=(FILES, CHANGE, TEST)),
+         asks=False, answers=True, fields=(FILES, CHANGE, TEST)),
     _Box("already addressed", FixOutcome.ALREADY_ADDRESSED,
          "the code already does this. Replace `<why>` with file:line"),
     _Box("dismiss", FixOutcome.DISMISSED,
@@ -49,7 +49,8 @@ IMPLEMENT_BOXES: tuple[_Box, ...] = (
 
 ESCALATE_BOXES: tuple[_Box, ...] = (
     _Box("fixed", FixOutcome.FIXED,
-         "you fixed it. Replace `<why>` with the test that fails without it"),
+         "you fixed it. Replace `<why>` with the test that fails without it",
+         answers=True),
     _Box("needs a person", FixOutcome.NEEDS_HUMAN,
          "it still needs the operator. Replace `<why>` with one sentence "
          "the reviewer-facing row prints, and the placeholder on the "
@@ -203,6 +204,7 @@ def parse_plan(
             files=files,
             change=change,
             test=test,
+            answer=fields.get("Answer", ""),
             evidence_file=evidence_file,
             evidence_line=evidence_line,
             outside_pr=outside,

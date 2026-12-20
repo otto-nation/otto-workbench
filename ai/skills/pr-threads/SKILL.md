@@ -423,6 +423,13 @@ and is telling you to publish them, so the approval this step gates on has
 already happened, as has that pass's Step 3. There is nothing left to show;
 go straight to the publish command below.
 
+A reply or row that carries `Answer: …` answers a reviewer's question: read it
+against the commit it cites and confirm it states the position that commit
+actually takes, because the reviewer will act on the answer and not on the diff.
+A question whose row shows only `Fixed in <sha>` was not flagged `asks_question`
+by triage — answer it with `--reply` rather than leaving the reviewer to read
+the diff.
+
 Every factual claim in a reply must hold against the current code. Check the
 ones that assert absence ("nothing calls X", "this is unused") before showing
 them; an incorrect claim posted to a reviewer has to be retracted publicly.

@@ -483,6 +483,7 @@ def verify_claims(
         outcome.reason = verdict.detail or _FALSIFIED_REASON.get(
             outcome.outcome, "the fix did not hold up when run")
         outcome.outcome = FixOutcome.NEEDS_HUMAN
+        outcome.answer = ""
         outcome.verified = False
         falsified += 1
 

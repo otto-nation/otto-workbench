@@ -97,7 +97,7 @@ def _options(enum_cls) -> str:
 
 
 def _vocab_schema_lines() -> str:
-    """The three vocabulary lines of the JSON schema, written once.
+    """The vocabulary lines of the JSON schema, written once.
 
     Spliced into both the `threads` and `comment_items` blocks, which carried
     a copy each — two literals that had to agree or the model was handed
@@ -111,7 +111,8 @@ def _vocab_schema_lines() -> str:
         f'      "verification": "{joined(Verification)}'
         f' (only for {Classification.ACTIONABLE_SUGGESTION}, empty string otherwise)",\n'
         f'      "complexity": "{joined(Complexity)}'
-        f' (only for {Classification.ACTIONABLE_SUGGESTION} with verification={Verification.VALID}, empty string otherwise)",'
+        f' (only for {Classification.ACTIONABLE_SUGGESTION} with verification={Verification.VALID}, empty string otherwise)",\n'
+        f'      "asks_question": false,'
     )
 
 
@@ -186,7 +187,11 @@ def build_triage_prompt(
 
 Additionally, analyze these top-level PR comments. Each comment may contain multiple
 actionable points — decompose them into individual items and classify each one separately.
-Non-actionable preamble (greetings, praise, general observations) should be skipped.
+Non-actionable preamble (greetings, praise, general observations) should be skipped. That
+includes a review's own status report — a headline tally, "the delta fixes the earlier
+findings", a list of prior findings the reviewer re-checked and found fixed, a
+verdict or file-count footer. Those describe the review, not a point for the author to act
+on, and listing one as an item would later be published as work the pass did.
 
 Top-level comments:
 {comments_json}
@@ -253,6 +258,11 @@ For each thread, provide:
    1-based line the matching commit actually touched — a matching commit subject
    alone is not enough, and empty evidence_file still downgrades. If you cannot name
    one, the verdict is needs_discussion. Leave both empty otherwise.
+7. asks_question: true when the comment asks the author something that needs an
+   answer in words — "should X or Y?", "why is this ...?", "is this intended?",
+   a review's numbered Questions — whatever its classification, and even when an
+   edit would also resolve it. The reviewer will read the answer, so a fix that
+   only says "fixed" leaves the question open. false for a plain request.
 
 Thread data:
 {thread_json}

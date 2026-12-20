@@ -3820,6 +3820,13 @@ distinction rather than only the one whose format happened to encode it.
 `DEFERRED`, matching `ItemOutcome`'s own default and for the same reason: a
 tracking file the agent never wrote to is not evidence that anything was fixed.
 
+**A question carries an answer.** An item flagged `FixItem.question` (triage's
+`asks_question`) gets an `Answer:` line under the box that fixes it, in the vocabularies whose box
+declares `answers` — the single-agent `fixed` box, the escalation's, and the plan
+stage's `fix` box, because the planner is the only stage shown the comment. :func:`parse` reads it back onto
+`ItemOutcome.answer` and the reply and the summary row publish it, so a reviewer
+who asked "which one?" is told which, not only that a commit landed.
+
 The format is deliberately plain markdown. The agent edits it with the same
 tool it edits source with, and an operator reading the file afterwards sees
 what the agent saw.

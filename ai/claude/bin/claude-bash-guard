@@ -875,6 +875,18 @@ if [[ "$stripped" =~ $re_pr_create ]]; then
   block 'Use pr create instead of gh pr create — it auto-loads the repo PR template. See git-workflow/SKILL.md § PR Creation.'
 fi
 
+# Review threads are answered through `pr comments`; a raw reply to a review
+# comment or a hand `resolveReviewThread` leaves it with no state, so the round's
+# summary is never posted. Same rule as ai/pi/extensions/review-thread-guard/.
+re_thread_reply='gh[[:space:]]+api[[:space:]].*/pulls/[0-9]+/comments/[0-9]+/replies([^a-zA-Z0-9_]|$)'
+# The mutation name sits inside the quoted query, which $stripped blanks, so it is
+# read from the raw command while `gh api` itself must be an unquoted statement.
+re_gh_api='(^|[;&|][[:space:]]*)gh[[:space:]]+api[[:space:]]'
+re_thread_resolve='(un)?resolveReviewThread'
+if [[ "$stripped" =~ $re_thread_reply || ( "$stripped" =~ $re_gh_api && "$cmd" =~ $re_thread_resolve ) ]]; then
+  block 'Answer review threads through `pr comments` (--fix, --reply ... --post, --finish --post), not a raw gh api reply or a manual resolve: a round answered around it leaves pr comments with no state. See git-workflow/SKILL.md § Replying to Review Comments.'
+fi
+
 # Filing an issue while this branch's self-review still has open findings is a
 # deferral of one of them, and deferring needs agreement. It does not read like
 # one from the inside — filing feels like diligence — so the block is the thing

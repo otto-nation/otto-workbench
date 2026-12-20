@@ -88,6 +88,12 @@ sessions. `job_start` commands are
 checked through `tool-calls.ts` too: `upstreamRefusal` on `input.command`, using
 `input.cwd` when supplied.
 
+review-thread-guard refuses the ways of answering a PR review thread that bypass `pr comments`: the
+`gh_pr_reply_comment` and `gh_pr_bulk_reply` tools, a raw `gh api` reply to a review comment, and a
+hand `resolveReviewThread`. It also adds a guideline to the two reply tools, whose own guidelines say
+to prefer them. `gh_pr_post_comment` is not refused. Applies in every session mode; Claude Code gets
+the bash half from `claude-bash-guard`.
+
 pr-background-guard refuses a foreground `pr` or standalone `review` in an
 interactive session (only `-h`, `--help`, and `--tool-schema` stay in bash),
 coerces a `job_start` of those programs to `timeout_minutes: 0` (Pi's default

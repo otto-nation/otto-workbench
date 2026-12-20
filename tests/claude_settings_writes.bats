@@ -452,3 +452,19 @@ print(json.dumps({"tool_input": {"command": sys.argv[1]}, "agent_id": agent}))
   _run_guard_agent 'gh pr view 1' 'a7175461c26907157'
   [ "$status" -eq 0 ]
 }
+
+@test "review-thread hook: blocks a raw reply to a review comment and a manual resolve" {
+  run _run_guard '{"tool_input":{"command":"gh api repos/o/r/pulls/12/comments/345/replies -f body=Fixed"}}'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"pr comments"* ]]
+  run _run_guard '{"tool_input":{"command":"gh api graphql -f query='"'"'mutation { resolveReviewThread(input:{threadId:\"T\"}) { thread { id } } }'"'"'"}}'
+  [ "$status" -eq 2 ]
+  [[ "$output" == *"pr comments"* ]]
+}
+
+@test "review-thread hook: leaves pr comments and reading threads alone" {
+  run _run_guard '{"tool_input":{"command":"pr comments --finish --post"}}'
+  [[ "$output" != *"Answer review threads"* ]]
+  run _run_guard '{"tool_input":{"command":"gh api repos/o/r/pulls/12/comments --paginate"}}'
+  [[ "$output" != *"Answer review threads"* ]]
+}

@@ -222,6 +222,7 @@ def _act(adapter, start, work, by_staged, usable, original):
             implement.append(FixItem(
                 id=item.id, file=item.file, line=item.line,
                 label=item.label, body=render_plan_body(plan),
+                question=item.question,
             ))
             continue
         decided.append(_from_plan(item, plan, str(path), mode))

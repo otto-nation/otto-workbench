@@ -58,7 +58,7 @@ def fix_items(
             body += f"**Conversation:**\n{conversation}\n\n"
         items.append(fix.types.FixItem(
             id=thread.id, file=thread.file, line=thread.line,
-            label=f"@{thread.reviewer}",
+            label=f"@{thread.reviewer}", question=thread.asks_question,
             body=body + _shared_context(thread.file, thread.line),
         ))
 
@@ -69,7 +69,7 @@ def fix_items(
             body += f"**From comment by @{item.reviewer}:**\n{quoted}\n\n"
         items.append(fix.types.FixItem(
             id=item.id, file=item.file, line=item.line,
-            label=f"@{item.reviewer}",
+            label=f"@{item.reviewer}", question=item.asks_question,
             body=body + _shared_context(item.file, item.line),
         ))
 

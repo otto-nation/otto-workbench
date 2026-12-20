@@ -73,6 +73,11 @@ UNVERIFIED_CHECKS = frozenset({"red", "timed_out", "error", "partial", "preexist
 # it under its old name, which is what its own callers and tests still use.
 UNVERIFIED_NOTE = "Not verified automatically"
 
+# What opens the answer a reviewer's question gets, on the thread reply and in
+# the summary row alike. One spelling, owned beside the field it introduces, so
+# the two surfaces cannot word the same answer differently.
+ANSWER_PREFIX = "Answer:"
+
 # The same hedge mid-sentence, for a surface that parenthesises it rather than
 # opening a sentence with it. Spelled out rather than `.lower()`-ed at the call
 # site: a future wording carrying a proper noun or an acronym — "Not verified by
@@ -303,6 +308,11 @@ class ItemOutcome:
     escalation: Escalation | None = None
     escalation_note: str = ""
     plan_path: str = ""
+    # What the fix pass tells a reviewer who asked a question, in the agent's
+    # words: the position taken, not the edit that carries it. Empty for an
+    # item that asked nothing. Persisted with the outcome because `--finish`
+    # renders the reply and the summary row out of state, not out of the pass.
+    answer: str = ""
 
 
 def decision_stamp() -> str:

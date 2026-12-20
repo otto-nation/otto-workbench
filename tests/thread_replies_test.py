@@ -253,6 +253,25 @@ class TestTheFollowupPatternKnowsEveryLead:
             pr.attribution.CommitPushResult(_SHA, CommitStatus.PUSHED, ""))
         self._assert_all_ours(captured)
 
+    def test_a_question_reply_states_the_answer_before_the_commit(self, captured, threads):
+        asked = CommentItem(
+            id="t1", summary="s", reviewer="kgn", commit_sha=_SHA,
+            answer="Cap W at the oldest in-flight start.",
+        )
+        pr.thread_replies.post_fix_replies(
+            [asked], threads, _REPO, _PR,
+            pr.attribution.CommitPushResult(_SHA, CommitStatus.PUSHED, ""))
+        self._assert_all_ours(captured)
+        body = captured[0]
+        assert "Answer: Cap W at the oldest in-flight start." in body
+        assert body.index("Answer:") < body.index("Fixed in")
+
+    def test_a_reply_to_a_plain_fix_has_no_answer(self, captured, entry, threads):
+        pr.thread_replies.post_fix_replies(
+            [entry], threads, _REPO, _PR,
+            pr.attribution.CommitPushResult(_SHA, CommitStatus.PUSHED, ""))
+        assert "Answer:" not in captured[0]
+
     def test_a_fixed_reply_with_no_file_is_recognised(self, captured, threads):
         bare = CommentItem(id="t1", summary="s", reviewer="kgn", commit_sha=_SHA)
         pr.thread_replies.post_fix_replies(

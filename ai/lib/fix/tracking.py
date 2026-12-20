@@ -22,6 +22,12 @@ distinction rather than only the one whose format happened to encode it.
 `DEFERRED`, matching `ItemOutcome`'s own default and for the same reason: a
 tracking file the agent never wrote to is not evidence that anything was fixed.
 
+**A question carries an answer.** An item flagged `FixItem.question` (triage's
+`asks_question`) gets an `Answer:` line under its `fixed` box, in every
+vocabulary that has one but the plan stage's. :func:`parse` reads it back onto
+`ItemOutcome.answer` and the reply and the summary row publish it, so a reviewer
+who asked "which one?" is told which, not only that a commit landed.
+
 The format is deliberately plain markdown. The agent edits it with the same
 tool it edits source with, and an operator reading the file afterwards sees
 what the agent saw.
@@ -93,7 +99,15 @@ TEST = _Field("Test", "<test id — asserts, or No test: why>")
 ANALYSIS = _Field(
     "Analysis", "<options, a recommendation, the file:line evidence>",
 )
-FIELDS = (FILES, CHANGE, TEST, ANALYSIS)
+# The reviewer-facing answer to a question, written under the `fixed` box of an
+# item whose comment asked one. Not part of any box's `fields` — only an item
+# flagged `FixItem.question` carries the line — but a label like the rest, so
+# `FIELD_RE` and the placeholder set recognise it wherever the file is read.
+ANSWER = _Field(
+    "Answer",
+    "<one or two sentences: the position you took and why, for the reviewer>",
+)
+FIELDS = (FILES, CHANGE, TEST, ANALYSIS, ANSWER)
 
 # A line carrying a field label, in the plain form the render writes and the
 # decorated forms an agent reaches for instead: indented, bulleted, bold
@@ -245,6 +259,28 @@ def field_lines(box: _Box) -> list[str]:
     return [f"  {field.label}: {field.placeholder}" for field in box.fields]
 
 
+# What an item flagged `question` is told. It sits in the section body, above
+# the boxes, because the item is the only thing that knows it asked one.
+_QUESTION_NOTE = (
+    "**This comment asks a question.** Fixing the code does not answer it: the "
+    "reviewer will read your answer, not the diff. After ticking the box that "
+    "applies the change, replace the placeholder on the `Answer:` line under "
+    "it with one or two sentences stating the position you took and why, in "
+    "the terms the question was asked in. Do not restate the edit."
+)
+
+
+def _carries_answer(box: _Box) -> bool:
+    """Whether the `Answer:` line belongs under this box.
+
+    The box that records an applied change and asks for the agent's words: the
+    answer is the position that change took. The plan vocabulary's `fix` box
+    asks for nothing after the tick, so it is not one — a planner states the
+    change on `Change:`, and the agent that applies it states the answer.
+    """
+    return box.outcome is FixOutcome.FIXED and box.asks
+
+
 def render(
     title: str, items: list[FixItem], boxes: tuple[_Box, ...] = _BOXES,
 ) -> str:
@@ -258,19 +294,31 @@ def render(
     rather than the module constant because the verify gate asks a different
     question of the same items — see `VERIFY_BOXES`.
     """
-    sections = [f"# {title}\n"]
-    for item in items:
-        _validate_item_id(item.id)
-        heading = f"## <!-- fix:{item.id} --> {item.location()}"
-        if item.label:
-            heading += f"{_HEADING_SEP}{item.label}"
-        body = item.body.strip()
-        section = heading + "\n\n" + (f"{body}\n\n" if body else "")
-        for box in boxes:
-            section += f"- [ ] {box.label}{_suffix(box, _reasoned_for(boxes))}\n"
-            section += "".join(f"{line}\n" for line in field_lines(box))
-        sections.append(section)
-    return "\n".join(sections)
+    return "\n".join([f"# {title}\n", *(_section(item, boxes) for item in items)])
+
+
+def _section(item: FixItem, boxes: tuple[_Box, ...]) -> str:
+    """One item's section: heading, body, then a box per outcome on offer.
+
+    A question gets its note and an `Answer:` line only when some box in this
+    vocabulary can carry one — the plan stage's cannot, so a flagged item is
+    rendered there exactly as an unflagged one is.
+    """
+    _validate_item_id(item.id)
+    heading = f"## <!-- fix:{item.id} --> {item.location()}"
+    if item.label:
+        heading += f"{_HEADING_SEP}{item.label}"
+    body = item.body.strip()
+    asks_answer = item.question and any(_carries_answer(b) for b in boxes)
+    if asks_answer:
+        body += ("\n\n" if body else "") + _QUESTION_NOTE
+    section = heading + "\n\n" + (f"{body}\n\n" if body else "")
+    for box in boxes:
+        section += f"- [ ] {box.label}{_suffix(box, _reasoned_for(boxes))}\n"
+        section += "".join(f"{line}\n" for line in field_lines(box))
+        if asks_answer and _carries_answer(box):
+            section += f"  {ANSWER.label}: {ANSWER.placeholder}\n"
+    return section
 
 
 def verify_instructions(noun: str) -> str:
@@ -565,9 +613,41 @@ def _record_verdict(
             continue
         into.outcome = box.outcome
         into.reason = ticked[box.label]
+        if box.outcome is FixOutcome.FIXED:
+            into.answer = _answer(body)
         if box.asks and box.outcome is FixOutcome.FIXED and not into.reason:
             core.log.warn(f"{into.id}: ticked fixed with no test evidence")
         return
+
+
+# The `Answer:` line as the render writes it, and as an agent reaches for it
+# (bulleted, bold). Searched only below the first box: the section above the
+# boxes is the item's own context, which can quote a reviewer's `Answer:`.
+_ANSWER_LINE_RE = re.compile(
+    r"^[ \t]*(?:[-*][ \t]+)?(?:\*\*)?%s(?::\*\*|\*\*:|:)[ \t]*(?P<value>.*)$"
+    % re.escape(ANSWER.label),
+    re.MULTILINE,
+)
+
+
+def _answer(body: str) -> str:
+    """The text on the section's `Answer:` line, as one line, or "" when none.
+
+    Runs to the next box or labelled line, the way a wrapped reason does, and
+    the placeholder the render leaves reads as no answer for the same reason
+    `_WHY` reads as no reason.
+    """
+    first_box = _REASON_END_RE.search(body)
+    scaffold = body[first_box.start():] if first_box else ""
+    found = _ANSWER_LINE_RE.search(scaffold)
+    if not found:
+        return ""
+    tail = scaffold[found.end():]
+    stop = _REASON_END_RE.search(tail)
+    following = _FIELD_LINE_RE.search(tail[:stop.start() if stop else len(tail)])
+    end = following.start() if following else (stop.start() if stop else len(tail))
+    text = " ".join(f"{found.group('value')} {tail[:end]}".split())
+    return "" if text == ANSWER.placeholder else text
 
 
 def _ticked_reasons(
@@ -598,6 +678,10 @@ def _ticked_reasons(
         field = _FIELD_LINE_RE.search(tail[:end]) if fields else None
         if field:
             end = field.start()
+        # The answer is its own value, not the tail of the reason above it.
+        answer = _ANSWER_LINE_RE.search(tail[:end])
+        if answer:
+            end = answer.start()
         rest = (box.group("rest") or "") + tail[:end]
         reasons[box.group("label")] = _reason(rest)
     return reasons

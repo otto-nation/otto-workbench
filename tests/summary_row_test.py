@@ -18,7 +18,7 @@ import pr.summary_model
 import pr.summary_scope
 import pr.summary_row
 from pr.summary_model import ActionCell
-from pr.fix import RECONCILED_REASON, SettledBy
+from pr.fix import RECONCILED_REASON, FixOutcome, SettledBy
 from pr.thread_models import CommentItem
 
 
@@ -120,6 +120,29 @@ class TestSettledRowsAreNotCreditedToThePass:
         assert pr.summary_row.fixed_status_for(entry, cp, "owner/repo") == (
             ActionCell.UNATTRIBUTED
         )
+
+
+class TestAQuestionsRowCarriesItsAnswer:
+    """The Action cell tells the reviewer what was decided, not only that it was."""
+
+    def _cell(self, answer):
+        entry = CommentItem(id="t1", summary="which W?", file="a.md", line=1,
+                            commit_sha="aaa1111", answer=answer)
+        cp = pr.attribution.CommitPushResult("aaa1111", "pushed", "")
+        return pr.summary_row.fixed_status_for(entry, cp, "owner/repo")
+
+    def test_the_answer_follows_the_commit_and_the_cell_still_reads_as_fixed(self):
+        cell = self._cell("Cap W at the oldest start.")
+        assert cell.endswith(" — Answer: Cap W at the oldest start.")
+        assert pr.summary_model.action_outcome(cell) is FixOutcome.FIXED
+
+    def test_a_row_with_no_answer_is_unchanged(self):
+        assert self._cell("") == ActionCell.fixed_in("aaa1111", "owner/repo")
+
+    def test_the_hedge_stays_ahead_of_the_answer(self):
+        assert ActionCell.fixed_in(
+            "aaa1111", "owner/repo", verified=False, answer="Yes."
+        ).endswith("(unverified) — Answer: Yes.")
 
 
 class TestPipesStayInTheirCell:

@@ -61,7 +61,7 @@ import pr.comments
 import pr.context
 import pr.permalinks
 import pr.published_record
-from pr.fix import UNVERIFIED_NOTE, FixOutcome
+from pr.fix import ANSWER_PREFIX, UNVERIFIED_NOTE, FixOutcome
 from pr.thread_models import THREAD_ANCHOR, CommentItem, CommentSourceKind, ReportThread
 
 
@@ -475,10 +475,11 @@ def post_fix_replies(
     """
     def body_fn(entry: CommentItem) -> str:
         sha = pr.attribution.attribute_commit(entry, cp, history, threads_by_id.get(entry.id)).sha
-        parts = [
-            f"{APPLIED_REPLY_PREFIX}: {entry.summary}",
-            f"Fixed in [`{sha}`]({pr.permalinks.commit_permalink(repo, sha, host)}).",
-        ]
+        parts = [f"{APPLIED_REPLY_PREFIX}: {entry.summary}"]
+        if entry.answer:
+            parts.append(f"{ANSWER_PREFIX} {entry.answer}")
+        parts.append(
+            f"Fixed in [`{sha}`]({pr.permalinks.commit_permalink(repo, sha, host)}).")
         # The file, not the line: the fix has just moved the lines around it,
         # and pointing a reviewer at the wrong line is worse than pointing them
         # at the file the change landed in.
@@ -534,6 +535,8 @@ def post_already_addressed_replies(
             cite = ""
         if framing.in_response:
             parts = [f"{APPLIED_REPLY_PREFIX}: {entry.summary}"]
+            if entry.answer:
+                parts.append(f"{ANSWER_PREFIX} {entry.answer}")
         elif cite:
             commit_url = pr.permalinks.commit_permalink(repo, cite, host)
             parts = [

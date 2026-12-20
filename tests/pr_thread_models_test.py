@@ -60,6 +60,16 @@ class TestFromOutcomesResolvesTheEntry:
         assert result.bucket(FixOutcome.FIXED) == []
         assert [e.id for e in result.bucket(FixOutcome.FIXED, item=True)] == ["c1"]
 
+    def test_the_recorded_answer_reaches_the_entry_and_survives_a_replay(self):
+        """`--finish` renders from state, so the answer has to round-trip it."""
+        result = TrackingResult.from_outcomes(
+            [_recorded("t1", FixOutcome.FIXED, answer="Cap W at the start.")],
+            [_entry("t1", asks_question=True)])
+        entry = result.bucket(FixOutcome.FIXED)[0]
+        assert entry.answer == "Cap W at the start."
+        replayed = CommentItem.from_outcome(entry.to_outcome())
+        assert replayed.answer == "Cap W at the start."
+
     def test_the_entry_carries_its_own_fields_through(self):
         """The outcome has an id and a verdict; everything else is the entry's."""
         result = TrackingResult.from_outcomes(

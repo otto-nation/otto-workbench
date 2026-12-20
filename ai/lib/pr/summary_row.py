@@ -111,7 +111,8 @@ def fixed_status_for(
         # claim for a different reason — they cannot name a commit at all — and
         # stacking a second caveat on those would say less, not more.
         return ActionCell.fixed_in(
-            attributed.sha, repo, host, verified=entry.verified)
+            attributed.sha, repo, host, verified=entry.verified,
+            answer=entry.answer)
     # A row settled outside the pass landed in a commit this run could not
     # resolve. That is true of the row whatever the running pass did, so it is
     # answered before the pass-level text gets a say.

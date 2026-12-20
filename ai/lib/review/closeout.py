@@ -181,6 +181,11 @@ def finish_deferred_work(
         # not discard it.
         pr.state.save_state(ctx.target_dir, state)
         return False
+    # Before any push or GitHub write: a bad spec or missing provider must not
+    # leave a half-published round behind.
+    if review.deferred_issue.resolve_follow_up_specs(ctx, follow_up) is None:
+        pr.state.save_state(ctx.target_dir, state)
+        return False
     pr.history_rewrite.follow_history_rewrite(state, wt_path)
     push_held_commit(state, wt_path, trail, no_push_verify=no_push_verify)
     if core.publishing.enabled() and state.fix.fix.items:

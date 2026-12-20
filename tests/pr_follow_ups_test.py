@@ -265,3 +265,17 @@ def test_a_longer_id_does_not_count_as_naming_a_shorter_one():
 def test_a_heading_that_only_starts_with_follow_ups_is_not_the_section():
     out = pr.follow_ups.project("## Follow-ups and risks\ntext\n", [_linear("ENG-1")])
     assert "### Follow-ups" in out
+
+
+@pytest.mark.parametrize("body", [
+    "## Follow-ups\n\n## Next\nz\n",
+    "## Follow-ups\n\n- old\n\n## Next\nz\n",
+])
+def test_projection_is_idempotent_around_blank_lines(body):
+    once = pr.follow_ups.project(body, [_linear("ENG-8317")])
+    assert pr.follow_ups.project(once, [_linear("ENG-8317")]) == once
+
+
+def test_a_bare_number_in_prose_is_not_a_github_mention():
+    out = pr.follow_ups.project("## Follow-ups\n- Phase 1 cleanup\n", [_entry("1")])
+    assert "- #1" in out

@@ -146,22 +146,28 @@ class FollowUpDomain(Domain):
         see, and the blocker reappears with nothing to do about it.
         """
         assert isinstance(prior, FollowUpDomain)
-        merged = {entry.ref.id: entry for entry in prior.entries if entry.ref.id}
+        def key(entry):
+            return (entry.ref.provider, entry.ref.render())
+
+        def named(entry):
+            return bool(entry.ref.id.lstrip("#"))
+
+        merged = {key(entry): entry for entry in prior.entries if named(entry)}
         # An entry with no id cannot be de-duplicated. Kept side by side rather
         # than collapsed onto one "" key, as FixRecord does.
         # ceiling: an id-less entry is kept once per round it appears in. It can
         # only arise from a filing that reported no issue id, which is a
         # failure worth seeing twice — cap this if a pass turns out to produce
         # them routinely.
-        anonymous = [entry for entry in prior.entries if not entry.ref.id]
+        anonymous = [entry for entry in prior.entries if not named(entry)]
         for entry in self.entries:
-            if not entry.ref.id:
+            if not named(entry):
                 anonymous.append(entry)
                 continue
-            was = merged.get(entry.ref.id)
+            was = merged.get(key(entry))
             if was is not None and was.in_pr_body:
                 entry = dataclass_replace(entry, in_pr_body=True)
-            merged[entry.ref.id] = entry
+            merged[key(entry)] = entry
         return dataclass_replace(
             super().merge_into(prior),
             entries=list(merged.values()) + anonymous,
@@ -269,7 +275,14 @@ def strip_block(body: str) -> str:
     while FOLLOW_UPS_OPEN in out:
         head, _, rest = out.partition(FOLLOW_UPS_OPEN)
         _, closed, tail = rest.partition(FOLLOW_UPS_CLOSE)
-        out = head.rstrip() + ("\n" + tail.lstrip() if closed and tail.strip() else "")
+        head = head.rstrip()
+        if not (closed and tail.strip()):
+            out = head
+        elif not head:
+            out = tail.lstrip("\r\n")
+        else:
+            tail = re.sub(r"^[ \t]*(?=\r?\n)", "", tail)
+            out = head + (tail if tail.startswith(("\n", "\r")) else "\n" + tail)
     return out
 
 
@@ -279,12 +292,13 @@ _SECTION_HEADING = re.compile(r"^##[ \t]+Follow-ups[ \t]*$", re.IGNORECASE | re.
 _NEXT_HEADING = re.compile(r"^##[ \t]", re.MULTILINE)
 
 
-def _mentions(text: str, ref_id: str) -> bool:
-    """Whether `text` already names `ref_id`, as a whole token.
+def _mentions(text: str, ref: str) -> bool:
+    """Whether `text` already names the rendered `ref`, as a whole token.
 
-    Bounded on both sides so `ENG-83` is not found in `ENG-8317`.
+    Bounded on both sides so `ENG-83` is not found in `ENG-8317` or `ENG-83-sub`.
     """
-    return re.search(rf"(?<![A-Za-z0-9_-]){re.escape(ref_id)}(?![A-Za-z0-9_])", text) is not None
+    left = r"(?<!#)" if ref.startswith("#") else r"(?<![A-Za-z0-9_-])"
+    return re.search(rf"{left}{re.escape(ref)}(?![A-Za-z0-9_-])", text) is not None
 
 
 def project(body: str, entries: list[FollowUp]) -> str:
@@ -309,7 +323,7 @@ def project(body: str, entries: list[FollowUp]) -> str:
     after = stripped[heading.end():]
     following = _NEXT_HEADING.search(after)
     section = after[: following.start()] if following else after
-    unlisted = [e for e in entries if e.ref.id and not _mentions(section, e.ref.id)]
+    unlisted = [e for e in entries if e.ref.id and not _mentions(section, e.ref.render())]
     block = render_block(unlisted, heading=False)
     if not block:
         return stripped

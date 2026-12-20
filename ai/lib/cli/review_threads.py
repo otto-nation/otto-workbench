@@ -144,7 +144,8 @@ CONTRACT = core.command_contract.CommandContract(
             "published); --settle recorded locally"),
         core.command_contract.ExitOutcome(
             ExitCode.FAILURE,
-            "no PR; --settle/--reply flag conflicts; missing --reply "
+            "no PR; --settle/--reply flag conflicts; --follow-up without "
+            "--finish or with an invalid spec; missing --reply "
             "body; no worktree; unpublished held commit; --finish on "
             "an incomplete fetch; finish_deferred_work refused (bad "
             "--track, summary refused); fix commit failed; owner "

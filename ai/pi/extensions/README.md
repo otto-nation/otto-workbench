@@ -301,6 +301,26 @@ its own `subagent` extension takes precedence automatically with no conflict.
 `runner.ts` imports Node built-ins only and `wire.ts` imports SDK types only,
 so `tests/pi_extensions_subagent.bats` drives both under plain `node`.
 
+## jobs
+
+Registers `job_start`, `job_list`, `job_output`, `job_extend`, and `job_kill`
+in every interactive Pi session. Each job runs `/bin/bash -c <command>` in its
+own POSIX process group with combined stdout/stderr streamed to a temp log file,
+defaulting to a 30-minute deadline (`timeout_minutes: 0` disables it) that
+sends `SIGTERM` before escalating to `SIGKILL` after 5 s, and posts a
+`followUp` completion message with the honest exit code and output tail.
+
+One-shot sessions (`json` / `print`) hide the `job_*` tools on `session_start`
+and refuse `job_start` if called. Repeat `job_output` on a still-running job
+and unchanged repeat `job_list` while any job is running are refused as polls
+(matching `postmortem_events.py`'s `is a poll.` pattern). Registers no slash
+commands and touches UI status / temp dirs only after its own `job_start` runs,
+so a repo's project-local `.pi/extensions/jobs` takes precedence cleanly with
+no collision.
+
+`manager.ts` imports Node built-ins only and `wire.ts` imports SDK types only,
+so `tests/pi_extensions_jobs.bats` drives both under plain `node`.
+
 ## Overriding one
 
 `~/.config/workbench/overrides/ai/pi/extensions/<name>/` replaces the extension

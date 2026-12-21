@@ -17,6 +17,7 @@ import cli.heavy_gate  # noqa: E402
 import cli.otto_queue  # noqa: E402
 import otto_queue.hold  # noqa: E402
 import otto_queue.ledger  # noqa: E402
+import otto_queue.heavy_repos  # noqa: E402
 import otto_queue.paths  # noqa: E402
 import otto_queue.ticket  # noqa: E402
 from core.heavy_gate import HeavyWork  # noqa: E402
@@ -28,7 +29,6 @@ from otto_queue.model import (  # noqa: E402
     PRIORITY_NORMAL,
     EntryClass,
     EntryKind,
-    EntryState,
     NewEntry,
 )
 from otto_queue_support import Room, set_columns  # noqa: E402
@@ -206,3 +206,26 @@ def test_heavy_gate_uses_high_priority_for_commit_and_normal_for_push(monkeypatc
     with cli.heavy_gate.open_hold(HeavyWork.PUSH, cwd=tmp_path, label="git push (feat)"):
         pass
     assert seen == [("git commit (wt)", 10), ("git push (feat)", 0)]
+
+
+def test_commit_through_wrappers_is_auto_high():
+    from cli.otto_queue import _priority_for
+    for argv in (("git", "commit", "-m", "x"),
+                 ("env", "A=1", "git", "commit", "-m", "x"),
+                 ("timeout", "5", "git", "commit", "-m", "x"),
+                 ("bash", "-c", "git commit -m x")):
+        assert _priority_for(None, argv) == PRIORITY_HIGH, argv
+    assert _priority_for(None, ("git", "status")) == PRIORITY_NORMAL
+
+
+def test_keyed_tempfail_inheritance_matches_idem_key_only(ledger, leases):
+    now = time.time()
+    kw = dict(argv=("pr", "review"), cwd="/wt/a", label="pr review --self")
+    first = _resolve(ledger, leases, idem_key="sha1", **kw)
+    set_columns(ledger.root, first.entry.id, created_at=now - 1000.0)
+    ledger.finish(first.entry.id, os.EX_TEMPFAIL)
+    set_columns(ledger.root, first.entry.id, finished_at=now - 10.0)
+    other = _resolve(ledger, leases, idem_key="sha2", **kw)
+    assert other.entry.queued_at is None
+    same = _resolve(ledger, leases, idem_key="sha1", **kw)
+    assert same.entry.queued_at == pytest.approx(now - 1000.0)

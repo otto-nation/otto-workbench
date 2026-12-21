@@ -591,7 +591,7 @@ def _waiting_ahead(ledger: otto_queue.ledger.Ledger, entry_class: EntryClass,
     """Oldest waiter that can take a slot now, and its row when already loaded.
 
     A queued job the worker cannot admit is not ahead of a ticket. Tickets
-    ignore host pressure; counting that job as FIFO head made `stuck` fail
+    ignore host pressure; counting that job as the head made `stuck` fail
     every interactive heavy ticket while PSI blocked the worker. Called on
     the reap path, the same cadence that would otherwise ask `unclaimed_job`.
     The row is returned so `_behind` does not load it again.
@@ -610,9 +610,9 @@ def _waiting_ahead(ledger: otto_queue.ledger.Ledger, entry_class: EntryClass,
 def _try_once(ledger: otto_queue.ledger.Ledger, entry_id: int, entry_class: EntryClass,
               policy: otto_queue.slots.Policy, first: int | None, *,
               reap: bool) -> otto_queue.slots.Admission:
-    """Ask for a slot, unless an older entry of the class is still waiting.
+    """Ask for a slot, unless a higher-ranked entry of the class is still waiting.
 
-    An older entry is a ticket, or a job a live worker can admit. Non-first
+    A higher-ranked entry is a ticket, or a job a live worker can admit. Non-first
     waiters use *first* from `wait_poll` and skip the host check unless *reap*,
     so they do not add ledger reads on every poll. The skip of a host-blocked
     job runs on reap, the same cadence as `stuck`.
@@ -629,7 +629,7 @@ def _try_once(ledger: otto_queue.ledger.Ledger, entry_id: int, entry_class: Entr
 
 def _behind(ledger: otto_queue.ledger.Ledger, first_id: int,
             entry_class: EntryClass, ahead: Entry | None = None) -> otto_queue.slots.Admission:
-    """Refuse this waiter: FIFO, or stuck if the older job will never start."""
+    """Refuse this waiter: an entry ranks ahead of it, or stuck if the job ahead will never start."""
     running = ledger.count_running(entry_class)
     if ahead is None:
         ahead = ledger.get(first_id)

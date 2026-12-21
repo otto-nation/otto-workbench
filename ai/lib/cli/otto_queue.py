@@ -265,7 +265,7 @@ def _command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> tuple
 def _priority_for(raw: str | None, argv: tuple[str, ...]) -> int:
     if raw is not None:
         return PRIORITY_VALUES[Priority(raw)]
-    if otto_queue.guard.git_hook_kind(argv) == "commit":
+    if otto_queue.guard.commits_through_wrappers(argv):
         return PRIORITY_HIGH
     return PRIORITY_NORMAL
 

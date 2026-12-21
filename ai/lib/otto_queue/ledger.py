@@ -40,7 +40,8 @@ long: the joiner reaps it and resolves again. An orphaned ticket becomes
 `queued` for the worker, until it has run `MAX_JOB_ATTEMPTS` times, when it is
 `failed`. A job that exits 75 is put back by `requeue` with `not_before` set;
 `next_job` does not offer it before then. `label` is an optional display
-string stored beside `not_before`; it is never used to match entries.
+string stored beside `not_before`; `resolve` never matches on it. Only the retry-rank
+inheritance of an unkeyed ticket compares it, beside cwd and argv.
 `subject`, `action` and `terminal` are optional structured facts about the work
 (`owner/repo#N`, the `pr` subcommand, the herdr pane); they are never used to match.
 `resolve(reuse=False)` joins a live entry but never answers from a `done` one.
@@ -409,13 +410,17 @@ def _inherited_queued_at(conn: sqlite3.Connection, new: NewEntry,
     """Carry forward rank from an immediately preceding `tempfail` ticket retry."""
     if new.kind is not EntryKind.TICKET or (not new.argv and not new.label):
         return None
+    if new.idem_key is not None:
+        # A keyed ticket is the same work only under the same key.
+        match, params = "idem_key = ?", (new.idem_key,)
+    else:
+        match = "idem_key IS NULL AND argv = ? AND COALESCE(label, '') = ?"
+        params = (argv_json, new.label or "")
     row = conn.execute(
         "SELECT state, created_at, queued_at, finished_at FROM entries "
-        "WHERE kind = ? AND entry_class = ? AND cwd = ? AND argv = ? "
-        f"AND COALESCE(label, '') = ? AND state IN {_TERMINAL_IN} "
-        "ORDER BY id DESC LIMIT 1",
-        (EntryKind.TICKET.value, new.entry_class.value, new.cwd,
-         argv_json, new.label or "", *_TERMINAL),
+        f"WHERE kind = ? AND entry_class = ? AND cwd = ? AND {match} "
+        f"AND state IN {_TERMINAL_IN} ORDER BY id DESC LIMIT 1",
+        (EntryKind.TICKET.value, new.entry_class.value, new.cwd, *params, *_TERMINAL),
     ).fetchone()
     if row is None or row["state"] != EntryState.TEMPFAIL.value:
         return None
@@ -741,7 +746,7 @@ class Ledger:
 
     def first_waiting(self, entry_class: EntryClass, *, jobs: bool = False,
                       now: float | None = None) -> int | None:
-        """The oldest entry of *entry_class* waiting for a slot, or None.
+        """The next entry of *entry_class* to run (highest priority, then oldest) waiting for a slot, or None.
 
         Tickets always count. With *jobs*, so do queued jobs whose retry time has
         come: pass it only while a worker is alive to start them, or a job nobody
@@ -752,7 +757,7 @@ class Ledger:
 
     def wait_poll(self, entry_id: int, entry_class: EntryClass, *, jobs: bool = False,
                   now: float | None = None) -> tuple[Entry | None, int | None]:
-        """*entry_id*'s row and the oldest waiter of *entry_class*, one connection.
+        """*entry_id*'s row and the next waiter of *entry_class*, one connection.
 
         A waiting ticket's poll needs both; two `_run`s would open two connections.
         `get` and `first_waiting` keep their own contracts.

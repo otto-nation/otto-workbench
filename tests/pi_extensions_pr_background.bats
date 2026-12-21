@@ -351,6 +351,18 @@ EOF' null
   [ "$status" -eq 0 ]
   [ "$output" = "null 20" ]
 
+  _coerce 'otto-queue submit --follow -- make build' 20
+  [ "$status" -eq 0 ]
+  [ "$output" = "otto-queue 20 0" ]
+
+  _coerce 'otto-queue submit -- make build' 20
+  [ "$status" -eq 0 ]
+  [ "$output" = "null 20" ]
+
+  _coerce 'otto-queue status --class run' 20
+  [ "$status" -eq 0 ]
+  [ "$output" = "null 20" ]
+
   _coerce 'otto-queue run --help' 20
   [ "$status" -eq 0 ]
   [ "$output" = "null 20" ]

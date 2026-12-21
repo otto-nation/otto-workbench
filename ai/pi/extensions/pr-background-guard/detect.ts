@@ -106,11 +106,14 @@ function statementQueueWait(statement: string): string | null {
   if (i >= words.length) return null;
   if (basename(words[i].value) !== "otto-queue") return null;
   let sub: string | null = null;
+  let follow = false;
   for (const w of words.slice(i + 1)) {
     if (!w.quoted && w.value === "--") break;
+    if (!w.quoted && w.value === "--follow") follow = true;
     if (!w.quoted && isListed(HELP_FLAGS, w.value)) return null;
     if (sub === null && !w.value.startsWith("-")) sub = w.value;
   }
+  if (sub === "submit" && follow) return "otto-queue";
   return sub !== null && isListed(QUEUE_WAIT_SUBCOMMANDS, sub) ? "otto-queue" : null;
 }
 

@@ -11421,7 +11421,7 @@ JSON inventory of the current user's PRs in one GitHub org.
 
 Open PRs are classified into distinct buckets using the shared `pr` / `gh`
 classifiers: `pr.owed_feedback.comments_need` for owed feedback
-(`comments_needing_address`), `_CONFLICT_MERGEABLE` for merge conflicts
+(`comments_needing_address`, or `approved_with_comments` once approved), `_CONFLICT_MERGEABLE` for merge conflicts
 (`conflicts`), and `gh.run_reads.FAILURE_CONCLUSIONS` + `pr.ci_need.FAILED`
 for CI failures (`ci_failures`, `conflicts_and_ci_failures`).
 `mergeable == "UNKNOWN"` is neither a conflict nor a blocker.

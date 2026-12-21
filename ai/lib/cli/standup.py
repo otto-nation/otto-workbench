@@ -2,7 +2,7 @@
 
 Open PRs are classified into distinct buckets using the shared `pr` / `gh`
 classifiers: `pr.owed_feedback.comments_need` for owed feedback
-(`comments_needing_address`), `_CONFLICT_MERGEABLE` for merge conflicts
+(`comments_needing_address`, or `approved_with_comments` once approved), `_CONFLICT_MERGEABLE` for merge conflicts
 (`conflicts`), and `gh.run_reads.FAILURE_CONCLUSIONS` + `pr.ci_need.FAILED`
 for CI failures (`ci_failures`, `conflicts_and_ci_failures`).
 `mergeable == "UNKNOWN"` is neither a conflict nor a blocker.
@@ -36,6 +36,7 @@ CONFLICTS = "conflicts"
 CI_FAILURES = "ci_failures"
 CONFLICTS_AND_CI_FAILURES = "conflicts_and_ci_failures"
 APPROVED = "approved_not_merged"
+APPROVED_WITH_COMMENTS = "approved_with_comments"
 DRAFT = "still_draft"
 DRAFT_WITH_COMMENTS = "still_draft_with_comments"
 BUCKETS = (
@@ -47,6 +48,7 @@ BUCKETS = (
     CI_FAILURES,
     CONFLICTS_AND_CI_FAILURES,
     APPROVED,
+    APPROVED_WITH_COMMENTS,
     DRAFT_WITH_COMMENTS,
     DRAFT,
 )
@@ -206,7 +208,7 @@ def _bucket_open(
 ) -> str:
     if is_draft:
         return DRAFT_WITH_COMMENTS if owed else DRAFT
-    if owed:
+    if owed and review != "APPROVED":
         return COMMENTS_NEEDING_ADDRESS
     if conflicts and fail:
         return CONFLICTS_AND_CI_FAILURES
@@ -215,7 +217,7 @@ def _bucket_open(
     if fail:
         return CI_FAILURES
     if review == "APPROVED":
-        return APPROVED
+        return APPROVED_WITH_COMMENTS if owed else APPROVED
     if has_human_review:
         return READY_FOR_RE_REVIEW
     return READY_FOR_REVIEW

@@ -170,7 +170,7 @@ def test_gather_draft_with_unresolved_thread_is_still_draft_with_comments(monkey
     assert ("pr", "view") not in calls
 
 
-def test_gather_approved_with_owed_is_comments_needing_address(monkeypatch):
+def test_gather_approved_with_owed_is_approved_with_comments(monkeypatch):
     def fake_json_out(*args, **_kw):
         listed = _open_green_json_out(*args, **_kw)
         if args[:2] == ("pr", "list") and listed:
@@ -183,7 +183,8 @@ def test_gather_approved_with_owed_is_comments_needing_address(monkeypatch):
         lambda *a, **k: _gql_search([_thread_node()]),
     )
     payload = gather("acme", "ada", 7, now=_NOW)
-    assert [r["number"] for r in payload["buckets"]["comments_needing_address"]] == [1]
+    assert [r["number"] for r in payload["buckets"]["approved_with_comments"]] == [1]
+    assert payload["buckets"]["comments_needing_address"] == []
     assert payload["buckets"]["approved_not_merged"] == []
 
 

@@ -53,6 +53,7 @@ import pr.comments
 import pr.comments_fix
 import pr.comments_state
 import pr.context
+import pr.describe
 import pr.fix_checkpoint
 import pr.history_rewrite
 import pr.settlement
@@ -114,9 +115,15 @@ def finish_deferred_work(
     trail: Trail | None = None,
     *,
     track=frozenset(),
+    follow_up=(),
     no_push_verify: bool = False,
 ) -> bool:
     """Close out what the fix pass held back: replies, tracking issue, summary.
+
+    `follow_up` names issues that already exist, recorded in the branch's
+    follow-up ledger; the ledger is then projected into the PR description
+    whenever this run publishes, so a follow-up never depends on someone running
+    `pr describe` afterwards.
 
     False once a `--track` id naming no deferred thread has been reported, a
     handed-back thread still has no answer on GitHub, or the fix commit is not
@@ -174,6 +181,11 @@ def finish_deferred_work(
         # not discard it.
         pr.state.save_state(ctx.target_dir, state)
         return False
+    # Before any push or GitHub write: a bad spec or missing provider must not
+    # leave a half-published round behind.
+    if review.deferred_issue.resolve_follow_up_specs(ctx, follow_up) is None:
+        pr.state.save_state(ctx.target_dir, state)
+        return False
     pr.history_rewrite.follow_history_rewrite(state, wt_path)
     push_held_commit(state, wt_path, trail, no_push_verify=no_push_verify)
     if core.publishing.enabled() and state.fix.fix.items:
@@ -218,6 +230,9 @@ def finish_deferred_work(
         # that did, and is saved on the way out.
         pr.state.save_state(ctx.target_dir, state)
         return False
+    if not review.deferred_issue.record_existing_follow_ups(state, ctx, follow_up, trail):
+        pr.state.save_state(ctx.target_dir, state)
+        return False
     review.deferred_issue.report_unfiled_deferrals(state, track)
     _log_draft_snapshot_items(state.fix.fix.items)
     render = pr.summary_publish.render_deferred_summary(
@@ -225,6 +240,10 @@ def finish_deferred_work(
         answered_now=review.deferred_issue.filed_this_run(state, track),
         answered_sources=answered_sources,
     )
+    # Whenever this run publishes, not only when --follow-up was passed: an
+    # entry filed by --track earlier is as unseen by a reviewer as one named now.
+    if core.publishing.enabled():
+        pr.describe.project_follow_ups(ctx, state, trail=trail)
     pr.state.save_state(ctx.target_dir, state)
     return not render.refused
 

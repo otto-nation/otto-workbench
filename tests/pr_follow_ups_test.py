@@ -227,3 +227,55 @@ def test_the_terminal_summary_stays_json_serialisable():
         entries=[_entry("ENG-9", provider=IssueProvider.LINEAR)], updated_at="t")
     closure = pr.state.PRClosure(pr.state.PRCloseState.MERGED, "2026-01-01")
     assert json.dumps(pr.state.terminal_summary(state, closure))
+
+
+def _linear(ref_id, title="rollup"):
+    return pr.follow_ups.FollowUp(
+        ref=pr.follow_ups.IssueRef(provider=IssueProvider.LINEAR, id=ref_id),
+        title=title, source=pr.follow_ups.FollowUpSource.MANUAL,
+    )
+
+
+def test_a_body_with_a_follow_ups_section_gets_the_region_inside_it():
+    body = "## TL;DR\nx\n\n## Follow-ups\n- Related to ENG-1: y\n\n## Next\nz\n"
+    out = pr.follow_ups.project(body, [_linear("ENG-8317")])
+    section = out.split("## Follow-ups")[1].split("## Next")[0]
+    assert "- ENG-8317 — rollup" in section
+    assert "- Related to ENG-1: y" in section
+    assert "### Follow-ups" not in out
+
+
+def test_a_section_follow_up_projection_is_idempotent():
+    body = "## TL;DR\nx\n\n## Follow-ups\n- Related to ENG-1: y\n\n## Next\nz\n"
+    once = pr.follow_ups.project(body, [_linear("ENG-8317")])
+    assert pr.follow_ups.project(once, [_linear("ENG-8317")]) == once
+
+
+def test_an_entry_the_section_already_names_is_not_listed_twice():
+    body = "## Follow-ups\n- Related to ENG-8317: already here\n"
+    assert pr.follow_ups.project(body, [_linear("ENG-8317")]) == body.rstrip()
+
+
+def test_a_longer_id_does_not_count_as_naming_a_shorter_one():
+    body = "## Follow-ups\n- Related to ENG-83179: other\n"
+    out = pr.follow_ups.project(body, [_linear("ENG-8317")])
+    assert "- ENG-8317 — rollup" in out
+
+
+def test_a_heading_that_only_starts_with_follow_ups_is_not_the_section():
+    out = pr.follow_ups.project("## Follow-ups and risks\ntext\n", [_linear("ENG-1")])
+    assert "### Follow-ups" in out
+
+
+@pytest.mark.parametrize("body", [
+    "## Follow-ups\n\n## Next\nz\n",
+    "## Follow-ups\n\n- old\n\n## Next\nz\n",
+])
+def test_projection_is_idempotent_around_blank_lines(body):
+    once = pr.follow_ups.project(body, [_linear("ENG-8317")])
+    assert pr.follow_ups.project(once, [_linear("ENG-8317")]) == once
+
+
+def test_a_bare_number_in_prose_is_not_a_github_mention():
+    out = pr.follow_ups.project("## Follow-ups\n- Phase 1 cleanup\n", [_entry("1")])
+    assert "- #1" in out

@@ -499,6 +499,15 @@ for all of it. Never infer `--track` from the fact that a thread was deferred:
 the reply it posts says a reviewer's finding was triaged and postponed, under
 the PR author's name.
 
+**Follow-ups reach the PR description.** A follow-up is an issue the work deferred:
+one `--track` files, or one that already exists (a rollup, a hand-filed issue)
+that a reply points at. Name each existing one with `--follow-up <ID>` (or
+`--follow-up <ID>=<title>`, repeatable) on `--finish`; the run records it in the
+branch's ledger and, with `--post`, writes it into the PR description's
+`## Follow-ups` section. Do this for every follow-up a thread settles, including
+a reviewer's "can be a follow-up" nit — that is a tracked deferral, never a
+`dismissed`. `--follow-up` needs `--finish`.
+
 If the user wants changes to a reply first, edit and post it manually (below),
 then run `--finish --post` for the rest.
 

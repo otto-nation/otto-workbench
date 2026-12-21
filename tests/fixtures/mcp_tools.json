@@ -296,7 +296,7 @@
       },
       {
         "code": 1,
-        "meaning": "no PR; --settle/--reply flag conflicts; missing --reply body; no worktree; unpublished held commit; --finish on an incomplete fetch; finish_deferred_work refused (bad --track, summary refused); fix commit failed; owner boundary",
+        "meaning": "no PR; --settle/--reply flag conflicts; --follow-up without --finish or with an invalid spec; missing --reply body; no worktree; unpublished held commit; --finish on an incomplete fetch; finish_deferred_work refused (bad --track, summary refused); fix commit failed; owner boundary",
         "name": "failure"
       },
       {
@@ -350,6 +350,11 @@
           "default": false,
           "description": "Phase: triage threads and apply mechanical fixes via Claude agent",
           "type": "boolean"
+        },
+        "follow_up": {
+          "default": [],
+          "description": "Record an issue that already exists as a follow-up of this branch (repeatable). --finish puts it in the PR description's Follow-ups section whenever it publishes. Use for work tracked in a rollup or filed by hand; --track files a new issue instead",
+          "type": "string"
         },
         "no_push_verify": {
           "default": false,
@@ -426,11 +431,11 @@
     ],
     "remote_effects": [
       {
-        "how": "REST via pr.comments._gh_post -> gh.client.api (thread replies, issue-comment summary, PR body PATCH); GraphQL via pr.comments.resolve_thread -> gh.client.graphql (resolutions). A --track/--track-all tracking issue at --finish is review.issue.create_issue (GitHub through gh.client; Linear through the linear CLI). Gated by core.publishing.enabled().",
+        "how": "REST via pr.comments._gh_post -> gh.client.api (thread replies, issue-comment summary, PR body PATCH); GraphQL via pr.comments.resolve_thread -> gh.client.graphql (resolutions). A --track/--track-all tracking issue at --finish is review.issue.create_issue (GitHub through gh.client; Linear through the linear CLI). The ledger's follow-ups at --finish are written by pr.describe.project_follow_ups (gh pr edit --body-file -). Gated by core.publishing.enabled().",
         "on_refusal": "a failed write is reported per thread (resolve_verified_threads and reply drains continue); nothing already posted is rolled back",
         "trigger": "--post",
         "where": "GitHub",
-        "writes": "thread replies, thread resolutions, the round summary comment, and (with --track/--track-all at --finish) the tracking issue"
+        "writes": "thread replies, thread resolutions, the round summary comment, and (with --track/--track-all at --finish) the tracking issue, and at --finish the PR description's Follow-ups from the branch's ledger"
       },
       {
         "how": "review.closeout.finish_deferred_work checks unanswered handbacks first, then runs push_held_commit -> git.push.push(gated=True), plain, never forced; args=('--no-verify',) when --no-push-verify, and gates on the remote holding the commit before any --post GitHub write.",

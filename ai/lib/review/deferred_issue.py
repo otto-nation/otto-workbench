@@ -41,6 +41,7 @@ TEAM --project`.
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 import config.workbench_config
@@ -284,6 +285,102 @@ def _record_in_ledger(
     pr.state.apply(state, pr.follow_ups.FollowUpDomain(
         entries=[entry], updated_at=pr.state.now_iso(),
     ))
+
+
+@dataclass(frozen=True)
+class FollowUpSpec:
+    """One parsed `--follow-up` value."""
+    ref_id: str
+    title: str
+
+
+def parse_follow_up_spec(spec: str) -> FollowUpSpec:
+    """`ID` or `ID=TITLE` as `--follow-up` takes it. An empty id is refused by the caller."""
+    ref_id, _, title = spec.partition("=")
+    return FollowUpSpec(ref_id.strip(), title.strip())
+
+
+def validate_follow_up_specs(specs, provider: IssueProvider | None = None) -> list[FollowUpSpec] | None:
+    """The parsed `--follow-up` specs, or None once one names no issue."""
+    parsed = []
+    for spec in specs:
+        item = parse_follow_up_spec(spec)
+        if provider is IssueProvider.GITHUB:
+            item = FollowUpSpec(item.ref_id.lstrip("#"), item.title)
+        parsed.append(item)
+    blank = [spec for spec, item in zip(specs, parsed) if not item.ref_id]
+    if blank:
+        core.log.error(f"--follow-up needs an issue id, got: {', '.join(repr(b) for b in blank)}")
+        return None
+    return parsed
+
+
+def resolve_follow_up_specs(ctx, specs):
+    """`(provider, parsed)` for `--follow-up` specs, or None after logging a refusal."""
+    if validate_follow_up_specs(specs) is None:
+        return None
+    if not specs:
+        return IssueProvider.GITHUB, []
+    wt = str(ctx.worktree_root) if ctx.worktree_root else None
+    provider = review.issue.load_issue_provider(wt).name
+    try:
+        provider_enum = IssueProvider(provider)
+    except ValueError:
+        core.log.error(f"--follow-up: unknown issue tracker {provider!r}; set issues.provider")
+        return None
+    parsed = validate_follow_up_specs(specs, provider_enum)
+    if parsed is None:
+        return None
+    return provider_enum, parsed
+
+
+def record_existing_follow_ups(
+    state: pr.state.PRState,
+    ctx: pr.context.ResolvedContext,
+    specs,
+    trail: Trail | None = None,
+) -> bool:
+    """Record issues that already exist as this branch's follow-ups.
+
+    The ledger's only other writer files an issue of its own, so a follow-up
+    that lives in a rollup someone else opened, or that was filed by hand, never
+    reached the PR description. This is the same entry for it. False once a spec
+    names no issue, having written nothing, so the caller turns it into the exit
+    status.
+
+    Mutates `state` and leaves the save to the caller, as `finalize_deferred`
+    does.
+    """
+    resolved = resolve_follow_up_specs(ctx, specs)
+    if resolved is None:
+        return False
+    provider_enum, parsed = resolved
+    if not parsed:
+        return True
+    existing = {
+        (e.ref.provider, e.ref.render()): e for e in state.follow_ups.entries
+    }
+    entries = []
+    for item in parsed:
+        ref_id, title = item.ref_id, item.title
+        ref = pr.follow_ups.IssueRef(provider=provider_enum, id=ref_id)
+        was = existing.get((provider_enum, ref.render()))
+        if was is not None:
+            ref = pr.follow_ups.IssueRef(provider=provider_enum, id=ref_id, url=was.ref.url)
+        entries.append(pr.follow_ups.FollowUp(
+            ref=ref,
+            title=title or (was.title if was else "follow-up from PR review"),
+            source=pr.follow_ups.FollowUpSource.PR_COMMENTS,
+            filed_at=pr.state.now_iso(),
+            head_sha=state.identity.head_sha,
+            invocation=trail.invocation if trail else "",
+            trail_root=trail.root if trail else "",
+            reason="named with --follow-up at --finish",
+        ))
+    pr.state.apply(state, pr.follow_ups.FollowUpDomain(
+        entries=entries, updated_at=pr.state.now_iso(),
+    ))
+    return True
 
 
 def report_unfiled_deferrals(state: pr.state.PRState, track) -> None:

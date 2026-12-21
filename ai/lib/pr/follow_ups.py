@@ -21,6 +21,7 @@ files the most.
 
 # doc-group: pr-state
 
+import re
 from dataclasses import dataclass, field, replace as dataclass_replace
 from typing import TYPE_CHECKING, ClassVar
 from enum import StrEnum
@@ -145,22 +146,28 @@ class FollowUpDomain(Domain):
         see, and the blocker reappears with nothing to do about it.
         """
         assert isinstance(prior, FollowUpDomain)
-        merged = {entry.ref.id: entry for entry in prior.entries if entry.ref.id}
+        def key(entry):
+            return (entry.ref.provider, entry.ref.render())
+
+        def named(entry):
+            return bool(entry.ref.id.lstrip("#"))
+
+        merged = {key(entry): entry for entry in prior.entries if named(entry)}
         # An entry with no id cannot be de-duplicated. Kept side by side rather
         # than collapsed onto one "" key, as FixRecord does.
         # ceiling: an id-less entry is kept once per round it appears in. It can
         # only arise from a filing that reported no issue id, which is a
         # failure worth seeing twice — cap this if a pass turns out to produce
         # them routinely.
-        anonymous = [entry for entry in prior.entries if not entry.ref.id]
+        anonymous = [entry for entry in prior.entries if not named(entry)]
         for entry in self.entries:
-            if not entry.ref.id:
+            if not named(entry):
                 anonymous.append(entry)
                 continue
-            was = merged.get(entry.ref.id)
+            was = merged.get(key(entry))
             if was is not None and was.in_pr_body:
                 entry = dataclass_replace(entry, in_pr_body=True)
-            merged[entry.ref.id] = entry
+            merged[key(entry)] = entry
         return dataclass_replace(
             super().merge_into(prior),
             entries=list(merged.values()) + anonymous,
@@ -232,16 +239,20 @@ class FollowUpDomain(Domain):
         return Readiness(unchecked=(f"follow-ups not in the PR body ({refs})",))
 
 
-def render_block(entries: list[FollowUp]) -> str:
+def render_block(entries: list[FollowUp], *, heading: bool = True) -> str:
     """The marked region, or "" when there is nothing to say.
 
     Rendered from the ledger every time rather than edited in place, so the
-    block is a projection of state and not a second copy of it.
+    block is a projection of state and not a second copy of it. `heading` is
+    off when the block is placed under a `## Follow-ups` heading the body
+    already has, where a second heading of its own would repeat it.
     """
     listed = [e for e in entries if e.ref.id]
     if not listed:
         return ""
-    lines = [FOLLOW_UPS_OPEN, "### Follow-ups", ""]
+    lines = [FOLLOW_UPS_OPEN]
+    if heading:
+        lines += ["### Follow-ups", ""]
     lines += [f"- {e.ref.render()} — {e.title}" for e in listed]
     lines.append(FOLLOW_UPS_CLOSE)
     return "\n".join(lines)
@@ -264,20 +275,56 @@ def strip_block(body: str) -> str:
     while FOLLOW_UPS_OPEN in out:
         head, _, rest = out.partition(FOLLOW_UPS_OPEN)
         _, closed, tail = rest.partition(FOLLOW_UPS_CLOSE)
-        out = head.rstrip() + ("\n" + tail.lstrip() if closed and tail.strip() else "")
+        head = head.rstrip()
+        if not (closed and tail.strip()):
+            out = head
+        elif not head:
+            out = tail.lstrip("\r\n")
+        else:
+            tail = re.sub(r"^[ \t]*(?=\r?\n)", "", tail)
+            out = head + (tail if tail.startswith(("\n", "\r")) else "\n" + tail)
     return out
+
+
+# The template's own section, which is where a reviewer looks. Matched as a
+# whole heading line, so `## Follow-ups and risks` is not it.
+_SECTION_HEADING = re.compile(r"^##[ \t]+Follow-ups[ \t]*$", re.IGNORECASE | re.MULTILINE)
+_NEXT_HEADING = re.compile(r"^##[ \t]", re.MULTILINE)
+
+
+def _mentions(text: str, ref: str) -> bool:
+    """Whether `text` already names the rendered `ref`, as a whole token.
+
+    Bounded on both sides so `ENG-83` is not found in `ENG-8317` or `ENG-83-sub`.
+    """
+    left = r"(?<!#)" if ref.startswith("#") else r"(?<![A-Za-z0-9_-])"
+    return re.search(rf"{left}{re.escape(ref)}(?![A-Za-z0-9_-])", text) is not None
 
 
 def project(body: str, entries: list[FollowUp]) -> str:
     """`body` with exactly one marked region, rendered from `entries`.
 
-    Appended at the end rather than inserted, for the reason
-    `_pr_append_issue_link` gives about closing refs: the template's section
-    headers are a contract the body is checked against, and a block placed among
-    them reads as part of whichever section it landed in.
+    When the body already has a `## Follow-ups` section — the PR template's own —
+    the region goes at the top of that section, minus any entry the section
+    already names, so a reviewer finds one list and not two. A body without the
+    section gets the region appended at the end rather than inserted, for the
+    reason `_pr_append_issue_link` gives about closing refs: the template's
+    section headers are a contract the body is checked against, and a block
+    placed among them reads as part of whichever section it landed in.
     """
     stripped = strip_block(body).rstrip()
-    block = render_block(entries)
+    heading = _SECTION_HEADING.search(stripped)
+    if heading is None:
+        block = render_block(entries)
+        if not block:
+            return stripped
+        return f"{stripped}\n\n{block}" if stripped else block
+
+    after = stripped[heading.end():]
+    following = _NEXT_HEADING.search(after)
+    section = after[: following.start()] if following else after
+    unlisted = [e for e in entries if e.ref.id and not _mentions(section, e.ref.render())]
+    block = render_block(unlisted, heading=False)
     if not block:
         return stripped
-    return f"{stripped}\n\n{block}" if stripped else block
+    return f"{stripped[: heading.end()]}\n{block}{after}"

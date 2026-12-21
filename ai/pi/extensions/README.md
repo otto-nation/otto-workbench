@@ -281,6 +281,26 @@ stand-in `pi` (`tests/pi_session_brief_fake.mjs`). It is a feature, not a guard;
 its Claude Code twin is deferred by a `ceiling:` in `index.ts` until Claude Code
 sessions run on the agent hosts.
 
+## subagent
+
+Registers the `subagent` tool in every Pi session, delegating isolated tasks to
+`pi --mode json -p` subprocesses in single (`task`), parallel (`tasks`, max 8,
+4 concurrent), or sequential chain (`chain` with `{previous}` substitution)
+mode. Each child runs in its own process group with a 300 s stall timeout
+(`PI_SUBAGENT_STALL_TIMEOUT_MS`), optional `maxTurns` / `maxCost` caps,
+persisted transcripts under `~/.pi/agent/sessions/subagent-*.jsonl`, and
+`--exclude-tools subagent` when `tools` is omitted so children cannot fork
+recursively.
+
+`details.mode` and `details.results` match `_shared/spend.ts` (per-model spend
+rollup) and `model-router/subagent-failover.ts` (pre-spawn and provider-error
+backup directives). Because Pi loads project-local `.pi/extensions/` before
+user extensions and first registration wins per tool name, a repo that ships
+its own `subagent` extension takes precedence automatically with no conflict.
+
+`runner.ts` imports Node built-ins only and `wire.ts` imports SDK types only,
+so `tests/pi_extensions_subagent.bats` drives both under plain `node`.
+
 ## Overriding one
 
 `~/.config/workbench/overrides/ai/pi/extensions/<name>/` replaces the extension

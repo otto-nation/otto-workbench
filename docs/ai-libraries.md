@@ -5317,8 +5317,9 @@ work stays in this process. It waits for a slot, yields a `HeldTicket` whose
 the caller's exit status. A parent that already covers the class
 (`nested_bypasses`) yields a no-op hold: no ledger row, identity wrap.
 
-`HOLD_WAIT_S` is fifteen minutes so a nested heavy hold waiting while an outer
-`pr` lock is held does not stall for a full ticket hour.
+`HOLD_WAIT_S` matches `DEFAULT_WAIT_S` (one hour) so a nested heavy hold
+waiting behind slow pre-push hooks does not drop its FIFO place at fifteen
+minutes while outer `pr` runs already wait unbounded.
 
 ### otto_queue/holders.py
 

@@ -88,6 +88,26 @@ class TestCheckFailureSeam:
             )
         fix.assert_not_called()
 
+    def test_a_queue_timeout_skips_the_ai_fix_pass(self):
+        """No hook ran when the queue timed out, so nothing in the tree needs AI repair."""
+        timed_out = git.land.LandResult(
+            git.land.CommitStatus.PUSH_FAILED,
+            sha="abc1234",
+            error="entry 18258 found no room in 3600s",
+            push=git.push.PushResult(
+                git.push.PushStatus.REFUSED, sha="abc1234", branch="feat/x",
+                refusal=git.push.Refusal.QUEUE_TIMEOUT,
+                output="entry 18258 found no room in 3600s",
+            ),
+        )
+        with self._owner_reports(timed_out), \
+             mock.patch.object(rebase.prepush, "fix_push_failures") as fix:
+            got = rebase.land.land_rebased(
+                "/fake", resolved_files=["server.go"], args=_LEASE.args,
+            )
+        assert got is timed_out
+        fix.assert_not_called()
+
 
 class TestGatedPush:
     def test_it_asks_the_owner_for_a_gated_force_push(self):

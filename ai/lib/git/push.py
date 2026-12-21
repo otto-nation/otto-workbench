@@ -177,6 +177,7 @@ class Refusal(StrEnum):
     AUTH = "auth"
     UNREACHABLE = "unreachable"
     DROPPED = "dropped"
+    QUEUE_TIMEOUT = "queue_timeout"
     OTHER = "other"
 
 
@@ -231,18 +232,24 @@ class PushResult:
         return self.status is PushStatus.PUSHED
 
     @property
+    def tempfail(self) -> bool:
+        """No otto-queue slot came in time; nothing reached git or the remote."""
+        return (self.status is PushStatus.REFUSED
+                and self.refusal is Refusal.QUEUE_TIMEOUT)
+
+    @property
     def repairable(self) -> bool:
         """git refused, and named something in the tree to fix.
 
-        A dropped connection is a refusal with nothing to repair: git only
-        reaches the transfer once `pre-push` has returned zero, so the gates
-        passed and handing this to a fix pass asks an agent to rewrite work
-        nobody rejected. The two callers that gate repair work on a refusal read
-        this rather than the status, which is what keeps that distinction in one
-        place instead of in each of them.
+        A dropped connection and a queue timeout are refusals with nothing to
+        repair: a drop happened after `pre-push` passed, and a queue timeout
+        stopped before git or its hooks ever ran, so handing either to a fix
+        or regen-retry pass acts on a complaint nobody made. The callers that
+        gate repair or regen work on a refusal read this rather than the
+        status, keeping that distinction in one place.
         """
         return (self.status is PushStatus.REFUSED
-                and self.refusal is not Refusal.DROPPED)
+                and self.refusal not in (Refusal.DROPPED, Refusal.QUEUE_TIMEOUT))
 
 
 _DIVERGED_MARKERS = (
@@ -356,6 +363,13 @@ def classify(output: str) -> Refusal:
     if _PUSH_REFUSED in lowered:
         return Refusal.HOOK
     return Refusal.OTHER
+
+
+def _refusal_for(r: core.proc.CmdResult, output: str) -> Refusal:
+    """Classify a failed push, preserving `EX_TEMPFAIL` as a queue timeout."""
+    if r.returncode == int(core.exit_codes.ExitCode.TEMPFAIL):
+        return Refusal.QUEUE_TIMEOUT
+    return classify(output)
 
 
 def _dropped(r: core.proc.CmdResult) -> bool:
@@ -660,11 +674,12 @@ def _retry_lost(
     r = _run_push(wt_path, ("--no-verify", *args), trail, branch=lost.branch)
     output = _push_output(r)
     if not r.ok and not _dropped(r):
+        refusal = _refusal_for(r, output)
         artifact = trail.failure(
             "push", "the retry without the gates was refused too", output=output,
             data={"sha": lost.sha, "branch": lost.branch}) if trail else None
         return dataclasses.replace(
-            lost, status=PushStatus.REFUSED, refusal=classify(output),
+            lost, status=PushStatus.REFUSED, refusal=refusal,
             output=output, retry=Retry.ATTEMPTED, log=artifact, relayed=_relayed(r),
         )
 
@@ -727,10 +742,16 @@ def push(
     r = _run_push(wt_path, argv, trail, branch=branch)
     output = _push_output(r)
     if not r.ok and not _dropped(r):
+        refusal = _refusal_for(r, output)
+        detail = (
+            "push timed out waiting for an otto-queue slot"
+            if refusal is Refusal.QUEUE_TIMEOUT
+            else "git refused the push"
+        )
         artifact = trail.failure(
-            "push", "git refused the push", output=output,
+            "push", detail, output=output,
             data={"sha": sha, "branch": branch}) if trail else None
-        return PushResult(PushStatus.REFUSED, sha, branch, refusal=classify(output),
+        return PushResult(PushStatus.REFUSED, sha, branch, refusal=refusal,
                           output=output, remote=remote, args=argv, log=artifact,
                           relayed=_relayed(r))
 
@@ -1065,6 +1086,8 @@ def _refused_headline(result: PushResult) -> str:
     if result.refusal is Refusal.STALE_LEASE:
         return ("push refused — origin moved off the commit the lease named "
                 "(stale lease); nothing reached the remote")
+    if result.refusal is Refusal.QUEUE_TIMEOUT:
+        return "push timed out waiting for an otto-queue slot — nothing reached the remote"
     return f"push refused ({result.refusal}) — nothing reached the remote"
 
 

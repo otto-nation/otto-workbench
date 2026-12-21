@@ -16,6 +16,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
+from core.exit_codes import ExitCode
 import core.log
 import core.publishing
 import core.trail
@@ -104,8 +105,8 @@ def _mid_update(cwd: str, trail: Trail | None) -> bool:
 
 
 def _land(cwd: str, args: tuple[str, ...], *, verify: bool,
-          trail: Trail | None, regen: str, base_ref: str = "") -> bool:
-    """Push HEAD with *args*; True when it landed.
+          trail: Trail | None, regen: str, base_ref: str = "") -> int:
+    """Push HEAD with *args*; 0 when it landed, 75 on queue timeout, else 1.
 
     Shared by `push_head` (rebase force-push, lease on *expect*) and
     `cmd_push_head` (`pr push`, lease from :func:`rebase.lease.for_push`).
@@ -113,16 +114,17 @@ def _land(cwd: str, args: tuple[str, ...], *, verify: bool,
     landed = rebase.land.land_rebased(
         cwd, args=args, verify=verify, trail=trail, regen=regen, base_ref=base_ref,
     )
-    if not landed.ok:
-        core.trail.terr(trail, "push", "push failed",
-                        data={"status": str(landed.status), "resume": landed.resume})
-    return landed.ok
+    if landed.ok:
+        return 0
+    core.trail.terr(trail, "push", "push failed",
+                    data={"status": str(landed.status), "resume": landed.resume})
+    return int(ExitCode.TEMPFAIL) if landed.tempfail else 1
 
 
 def push_head(cwd: str, branch: str, *, expect: str, verify: bool = True,
               trail: Trail | None = None,
-              regen: str = rebase.land.REGEN_MESSAGE, base_ref: str = "") -> bool:
-    """Push HEAD to origin's *branch* with a lease on *expect*; True when it landed.
+              regen: str = rebase.land.REGEN_MESSAGE, base_ref: str = "") -> int:
+    """Push HEAD to origin's *branch* with a lease on *expect*; 0 on success, 75 on queue timeout, else 1.
 
     The push `pr update`'s force-push (`cmd_push`) makes. `pr push`
     (`cmd_push_head`) plans its own lease first. A fast-forward satisfies the
@@ -238,9 +240,10 @@ def cmd_push(
         return 0
 
     core.log.info("Force-pushing...")
-    if not push_head(cwd, ctx.branch, expect=lease.expect, verify=verify, trail=trail,
-                     base_ref=target_ref):
-        return 1
+    rc = push_head(cwd, ctx.branch, expect=lease.expect, verify=verify, trail=trail,
+                   base_ref=target_ref)
+    if rc != 0:
+        return rc
 
     rebase.types.RebaseOutcome(
         commits_replayed=(state.rebase.commits_replayed
@@ -301,10 +304,11 @@ def cmd_push_head(
         )
     lease_on = git.client.abbrev(plan.remote_sha or expect)
     core.log.info(f"Pushing {ctx.branch} (lease on {lease_on})...")
-    if not _land(cwd, plan.args, verify=verify, trail=trail,
-                 regen=rebase.types.PUSH_REGEN_MESSAGE,
-                 base_ref=f"origin/{ctx.base}" if ctx.base else ""):
-        return 1
+    rc = _land(cwd, plan.args, verify=verify, trail=trail,
+               regen=rebase.types.PUSH_REGEN_MESSAGE,
+               base_ref=f"origin/{ctx.base}" if ctx.base else "")
+    if rc != 0:
+        return rc
     state = rebase.types.load_or_init(ctx)
     pr.state.apply(state, pr.domains.PushDomain.observed(
         Path(cwd), ctx.branch, updated_at=pr.state.now_iso()))

@@ -348,3 +348,17 @@ def test_a_held_push_was_never_relayed(monkeypatch):
     result = git.push.push("/tmp/wt", gated=True, owner_check=None, sha="1a2b3c4d", branch="feat/x")
     assert result.status is git.push.PushStatus.HELD
     assert not result.relayed
+
+
+def test_a_queue_timeout_prints_its_own_headline_not_push_refused_other(capsys):
+    result = git.push.PushResult(
+        git.push.PushStatus.REFUSED, sha="1a2b3c4d", branch="feat/x",
+        refusal=git.push.Refusal.QUEUE_TIMEOUT,
+        output="entry 18253 found no room in 3600s",
+    )
+    git.push.report(result, "/tmp/wt")
+
+    printed = capsys.readouterr().err
+    assert "push timed out waiting for an otto-queue slot — nothing reached the remote" in printed
+    assert "push refused (other)" not in printed
+    assert "entry 18253 found no room in 3600s" in printed

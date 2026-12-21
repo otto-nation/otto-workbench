@@ -140,3 +140,27 @@ def test_gate_unavailable_is_tempfail_not_a_dropped_push(monkeypatch):
     lowered = result.stderr.lower()
     assert not any(marker in lowered for marker in git.push._DROPPED_MARKERS)
     assert git.push._dropped(result) is False
+
+
+def test_push_maps_queue_tempfail_to_non_repairable_queue_timeout(monkeypatch, tmp_path):
+    @contextmanager
+    def factory(work, *, cwd, label, hooks=True):
+        raise GateUnavailable("entry 18253 found no room in 900s", retryable=True)
+        yield  # noqa: E402
+
+    core.heavy_gate.install(factory)
+    monkeypatch.setattr(git.push, "plan_line", lambda *a, **k: "Will push feat/x")
+    monkeypatch.setattr(
+        git.client, "run",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("git push must not run")),
+    )
+
+    result = git.push.push(
+        tmp_path, gated=False, owner_check=None, sha="1a2b3c4d", branch="feat/x",
+    )
+
+    assert result.status is git.push.PushStatus.REFUSED
+    assert result.refusal is git.push.Refusal.QUEUE_TIMEOUT
+    assert result.tempfail is True
+    assert result.repairable is False
+    assert "entry 18253 found no room in 900s" in result.output

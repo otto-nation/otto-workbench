@@ -253,3 +253,21 @@ def test_pr_push_trails_an_owner_boundary_refusal(tmp_path, monkeypatch):
     events = [e for e in _events() if e.get("script") == "pr push"]
     assert any("owner_boundary" in json.dumps(e) and "me/lib#12" in json.dumps(e)
                for e in events)
+
+
+def test_pr_push_exits_75_when_the_push_times_out_on_the_queue(tmp_path):
+    pair = remote_and_clone(tmp_path)
+    tip = remote_tip(pair.origin, "feat")
+    _commit(pair.work)
+    timed_out = git.land.LandResult(
+        git.land.CommitStatus.PUSH_FAILED,
+        sha="abc1234",
+        error="entry 18258 found no room in 3600s",
+        push=git.push.PushResult(
+            git.push.PushStatus.REFUSED, sha="abc1234", branch="feat",
+            refusal=git.push.Refusal.QUEUE_TIMEOUT,
+            output="entry 18258 found no room in 3600s",
+        ),
+    )
+    with mock.patch.object(rebase.land, "land_rebased", return_value=timed_out):
+        assert _push(pair.work, tip) == 75

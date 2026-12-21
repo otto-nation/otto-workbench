@@ -391,7 +391,30 @@ def test_status_does_not_mark_heavy_stuck_when_a_hog_blocks_admit(capsys, monkey
     finally:
         worker.release()
     assert "never claimed" not in text
+    assert "heavy blocked: untracked heavy process: golangci-lint (pid 99, user agent-maximum)" in text.splitlines()[0]
     assert "stuck" not in row
+
+
+def test_status_text_omits_heavy_blocked_when_host_admits_heavy(capsys, monkeypatch):
+    monkeypatch.setattr(cli.otto_queue, "machine_policy", _status_policy)
+    Ledger.open()
+    assert cli.otto_queue.main(["status"]) == 0
+    header = capsys.readouterr().out.splitlines()[0]
+    assert header.startswith("heavy 0/")
+    assert "heavy blocked:" not in header
+
+
+def test_status_text_names_host_pressure_when_heavy_is_blocked(capsys, monkeypatch):
+    from admission_support import CFG
+    import otto_queue.admission
+    pressured = otto_queue.admission.HostSample(8 * otto_queue.admission.GB, 45.5, 0.0)
+    policy = otto_queue.admission.QueuePolicy(
+        CFG, host=lambda: pressured, hogs=lambda _t: (), platform="linux", cores=4)
+    monkeypatch.setattr(cli.otto_queue, "machine_policy", lambda: policy)
+    Ledger.open()
+    assert cli.otto_queue.main(["status"]) == 0
+    header = capsys.readouterr().out.splitlines()[0]
+    assert "heavy blocked: CPU pressure 45.5% >= 30%" in header
 
 
 def test_status_still_marks_agent_stuck_when_a_hog_blocks_heavy(capsys, monkeypatch):

@@ -231,3 +231,17 @@ def test_run_ticket_wraps_heavy_child_argv_via_wrap_heavy_argv(monkeypatch, tmp_
     assert result.outcome is TicketOutcome.RAN
     assert seen == [(EntryClass.HEAVY, result.entry_id, 1)]
     assert child == [["wrapped", *touch_argv(tmp_path / "ran")]]
+
+
+def test_hold_ticket_default_wait_is_one_hour(monkeypatch):
+    seen_waits = []
+    real_wait = otto_queue.ticket.wait_for_slot
+
+    def spy_wait(ledger, entry_id, request, policy, poll_s, notify):
+        seen_waits.append(request.wait_s)
+        return real_wait(ledger, entry_id, request, policy, poll_s, notify)
+
+    monkeypatch.setattr(otto_queue.ticket, "wait_for_slot", spy_wait)
+    with _hold() as held:
+        held.record(0)
+    assert seen_waits == [3600.0]

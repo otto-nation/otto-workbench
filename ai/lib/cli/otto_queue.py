@@ -425,8 +425,11 @@ def _status(args: argparse.Namespace) -> int:
                 host_admits=_row_admits(entry, heavy_admits),
                 stuck_holder=stuck_holders.get(entry.id))))
         return ExitCode.OK
-    print(" · ".join(f"{c.value} {sum(e.entry_class is c for e in running)}/{policy.limit(c)} running"
-                     for c in EntryClass))
+    parts = [f"{c.value} {sum(e.entry_class is c for e in running)}/{policy.limit(c)} running"
+             for c in EntryClass]
+    if not heavy_admits and host and host.get("reason"):
+        parts.append(f"heavy blocked: {host['reason']}")
+    print(" · ".join(parts))
     for entry in entries:
         print(_line(entry, now, worker_alive=worker_alive,
                     running=running_by_class[entry.entry_class],

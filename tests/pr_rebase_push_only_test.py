@@ -93,7 +93,7 @@ def test_the_rebase_force_push_goes_through_the_one_push_path():
 
     def push_head(cwd, branch, **kw):
         seen.update(kw, cwd=cwd, branch=branch)
-        return True
+        return 0
 
     with mock.patch.object(rebase.inspect, "rebase_in_progress", return_value=False), \
          mock.patch.object(rebase.types, "load_or_init", return_value=_no_record()), \
@@ -276,3 +276,27 @@ def test_push_only_omits_files_a_later_commit_touched(tmp_path, capsys, monkeypa
     err = capsys.readouterr().err
     assert "kept.py" in err
     assert "fixed.py" not in err
+
+
+def test_push_only_exits_75_when_the_push_times_out_on_the_queue():
+    ctx = mock.MagicMock()
+    ctx.branch = "isaac/feat/x"
+    state = _no_record()
+    state.rebase.updated_at = "t"
+    state.rebase.lease_expect = "deadbee"
+    timed_out = git.land.LandResult(
+        git.land.CommitStatus.PUSH_FAILED,
+        sha="abc1234",
+        error="entry 18258 found no room in 3600s",
+        push=git.push.PushResult(
+            git.push.PushStatus.REFUSED, sha="abc1234", branch="isaac/feat/x",
+            refusal=git.push.Refusal.QUEUE_TIMEOUT,
+            output="entry 18258 found no room in 3600s",
+        ),
+    )
+
+    with mock.patch.object(rebase.inspect, "rebase_in_progress", return_value=False), \
+         mock.patch.object(rebase.types, "load_or_init", return_value=state), \
+         mock.patch.object(git.client, "commits_ahead", return_value=1), \
+         _lands(timed_out):
+        assert rebase.commands.cmd_push("/fake", ctx, target_ref=_TARGET) == 75

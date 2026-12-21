@@ -61,10 +61,14 @@ VERIFICATION_GUIDANCE = {
         "     change they describe would break something. Use this ONLY when you can state the\n"
         "     specific mistake in `reasoning`. \"The code already does this\" is NEVER invalid; it\n"
         "     is already_addressed. When torn between invalid and any other value, do not pick\n"
-        "     invalid."
+        "     invalid. Calling a suggestion optional, non-blocking or \"can be a follow-up\"\n"
+        "     does not by itself make it invalid; judge the premise on its own, and if it is\n"
+        "     factually wrong, invalid still applies."
     ),
     Verification.NEEDS_DISCUSSION: (
-        "a judgment call, tradeoff, or design decision the author must make"
+        "a judgment call, tradeoff, or design decision the author must make — including a\n"
+        "     suggestion the reviewer themselves marks optional, non-blocking or \"can be a\n"
+        "     follow-up\": folding it in or tracking it as a follow-up is the author's decision"
     ),
 }
 

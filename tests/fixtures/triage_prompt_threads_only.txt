@@ -18,8 +18,12 @@ For each thread, provide:
      change they describe would break something. Use this ONLY when you can state the
      specific mistake in `reasoning`. "The code already does this" is NEVER invalid; it
      is already_addressed. When torn between invalid and any other value, do not pick
-     invalid.
-   - needs_discussion: a judgment call, tradeoff, or design decision the author must make
+     invalid. Calling a suggestion optional, non-blocking or "can be a follow-up"
+     does not by itself make it invalid; judge the premise on its own, and if it is
+     factually wrong, invalid still applies.
+   - needs_discussion: a judgment call, tradeoff, or design decision the author must make — including a
+     suggestion the reviewer themselves marks optional, non-blocking or "can be a
+     follow-up": folding it in or tracking it as a follow-up is the author's decision
 3. complexity (only for actionable_suggestion with verification=valid): one of 'low', 'medium', 'high'
    - low: rename, remove, import fix, guard/nil check, use existing helper
    - medium: logic change within a single function or file

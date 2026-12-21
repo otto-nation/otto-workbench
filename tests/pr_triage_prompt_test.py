@@ -190,3 +190,20 @@ class TestPromptOmitsNestedCommentNodeIds:
         assert "databaseId" not in prompt
         assert "rename this flag" in prompt
         assert "alice" in prompt
+
+
+class TestOptionalSuggestionsAreNotInvalid:
+    """A reviewer's own "can be a follow-up" is a decision for the author, not a wrong premise."""
+
+    def _guidance(self, member):
+        return pr.triage_prompt.VERIFICATION_GUIDANCE[member]
+
+    def test_invalid_guidance_excludes_a_suggestion_marked_follow_up(self):
+        g = " ".join(self._guidance(Verification.INVALID).split())
+        assert 'does not by itself make it invalid' in g
+        assert 'factually wrong, invalid still applies' in g
+        assert 'follow-up" is never invalid' not in g
+        assert 'premise is fine' not in g
+
+    def test_needs_discussion_guidance_takes_a_suggestion_marked_follow_up(self):
+        assert "follow-up" in self._guidance(Verification.NEEDS_DISCUSSION)

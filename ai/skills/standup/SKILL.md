@@ -1,6 +1,6 @@
 ---
 name: standup
-description: "Inventory the current user's PRs in this GitHub org and format a standup update (landed, ready for review, ready for re-review, comments needing to be addressed, conflicts, CI failures, conflicts and CI failures, approved, drafts). TRIGGER when: user asks for a standup, standup update, or what landed vs what they are working on. SKIP: reviewing a single PR (use reviewer or pr-threads); sweeping many PRs with pr batch; filing or pushing."
+description: "Inventory the current user's PRs in this GitHub org and format a standup update (landed, ready for review, ready for re-review, comments needing to be addressed, conflicts, CI failures, conflicts and CI failures, approved, approved with comments, drafts). TRIGGER when: user asks for a standup, standup update, or what landed vs what they are working on. SKIP: reviewing a single PR (use reviewer or pr-threads); sweeping many PRs with pr batch; filing or pushing."
 source: otto-workbench/ai/skills/standup/SKILL.md
 invocation: "/standup"
 trigger: "Use when the user asks for a standup, standup update, or a landed vs working-on breakdown of their PRs."
@@ -42,10 +42,11 @@ Each open PR belongs in exactly one section, assigned by the gatherer's
 `bucket` field in this priority order:
 
 1. Draft (`still_draft_with_comments` when comments are owed, otherwise `still_draft`)
-2. Owed comments (`comments_needing_address`) — wins over conflicts, CI
-   failures, and approval; real blockers and approvers stay on the row
+2. Owed comments (`comments_needing_address`, or `approved_with_comments` when
+   the PR is approved) — wins over conflicts and CI failures; real blockers
+   and approvers stay on the row
 3. Conflicts and/or CI failures (`conflicts_and_ci_failures`, `conflicts`,
-   `ci_failures`) — wins over approval; `approved_by` stays on the row
+   `ci_failures`) — wins over approval without owed comments; `approved_by` stays on the row
 4. Approved (`approved_not_merged`)
 5. Prior human review activity (`ready_for_re_review`), otherwise no human
    reviews yet (`ready_for_review`)
@@ -101,6 +102,12 @@ owed comments).
 
 `approved_not_merged` — approved, with no owed comments, no conflicts, and no
 CI failures (may still carry `pending`, `behind`, or `blocked` in `blockers`).
+
+## Approved, with comments
+
+`approved_with_comments` — approved, with owed comments (unanswered review
+bodies, threads, or PR comments). Not waiting on the author to fix anything
+by default; read `owed` to see what is left.
 
 ## Still draft, has comments
 

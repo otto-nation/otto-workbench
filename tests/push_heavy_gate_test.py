@@ -120,7 +120,7 @@ def test_no_verify_push_passes_hooks_false(monkeypatch):
 def test_gate_unavailable_is_tempfail_not_a_dropped_push(monkeypatch):
     @contextmanager
     def factory(work, *, cwd, label, hooks=True):
-        raise GateUnavailable("queue unavailable")
+        raise GateUnavailable("queue unavailable", retryable=True)
         yield  # noqa: E402
 
     core.heavy_gate.install(factory)
@@ -163,4 +163,32 @@ def test_push_maps_queue_tempfail_to_non_repairable_queue_timeout(monkeypatch, t
     assert result.refusal is git.push.Refusal.QUEUE_TIMEOUT
     assert result.tempfail is True
     assert result.repairable is False
+    assert result.relayed is False
     assert "entry 18253 found no room in 900s" in result.output
+
+
+def test_non_retryable_gate_unavailable_is_not_tempfail_or_repairable(monkeypatch, tmp_path):
+    @contextmanager
+    def factory(work, *, cwd, label, hooks=True):
+        raise GateUnavailable("queue entry cancelled")
+        yield  # noqa: E402
+
+    core.heavy_gate.install(factory)
+    monkeypatch.setattr(git.push, "plan_line", lambda *a, **k: "Will push feat/x")
+    monkeypatch.setattr(
+        git.client, "run",
+        lambda *a, **k: (_ for _ in ()).throw(AssertionError("git push must not run")),
+    )
+
+    raw = git.push._run_push("/wt", ("origin", "HEAD:feat"), None, branch="feat")
+    assert raw.returncode == ExitCode.FAILURE
+
+    result = git.push.push(
+        tmp_path, gated=False, owner_check=None, sha="1a2b3c4d", branch="feat/x",
+    )
+
+    assert result.status is git.push.PushStatus.REFUSED
+    assert result.refusal is git.push.Refusal.QUEUE_UNAVAILABLE
+    assert result.tempfail is False
+    assert result.repairable is False
+    assert result.relayed is False

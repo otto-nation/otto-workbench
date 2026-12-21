@@ -624,22 +624,29 @@ class _Attempt:
         return self.ran and _relayed(self.result)
 
 
+def _gate_attempt(exc: core.heavy_gate.GateUnavailable) -> _Attempt:
+    """Turn a refused nested hold into an unrun push attempt."""
+    if exc.retryable:
+        return _Attempt(
+            core.proc.CmdResult(int(core.exit_codes.ExitCode.TEMPFAIL), "", str(exc)),
+            ran=False, refusal=Refusal.QUEUE_TIMEOUT,
+        )
+    return _Attempt(
+        core.proc.CmdResult(int(core.exit_codes.ExitCode.FAILURE), "", str(exc)),
+        ran=False, refusal=Refusal.QUEUE_UNAVAILABLE,
+    )
+
+
 def _heartbeat_push(
     wt_path: str | Path, argv: tuple[str, ...], trail: Trail | None,
     branch: str, skipped: bool,
 ) -> _Attempt:
-    """Run the push with a heartbeat, mapping a missing slot to TEMPFAIL."""
+    """Run the push with a heartbeat, mapping a missing slot to TEMPFAIL or FAILURE."""
     with _Heartbeat(branch, hooks_skipped=skipped) as beat:
         try:
             result = _held_push(wt_path, argv, branch, skipped)
         except core.heavy_gate.GateUnavailable as exc:
-            if exc.retryable:
-                return _Attempt(core.proc.CmdResult(
-                    int(core.exit_codes.ExitCode.TEMPFAIL), "", str(exc)),
-                    ran=False, refusal=Refusal.QUEUE_TIMEOUT)
-            return _Attempt(core.proc.CmdResult(
-                int(core.exit_codes.ExitCode.FAILURE), "", str(exc)),
-                ran=False, refusal=Refusal.QUEUE_UNAVAILABLE)
+            return _gate_attempt(exc)
     if trail and beat.beats:
         trail.info(
             "push",

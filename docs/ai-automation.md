@@ -1364,7 +1364,7 @@ Push HEAD to origin under a lease on the remote tip you planned from. Never reba
 | `0` | pushed, and origin holds HEAD |  |
 | `1` | refused, lost, unverified, or a rebase is in progress | `git -C {worktree} ls-remote origin refs/heads/{branch}` → `if HEAD belongs on top of what origin holds, run pr update first; otherwise re-run pr push --expect <that SHA>` |
 | `2` | --expect missing or empty |  |
-| `75` | another pr run holds this branch or checkout; retry once it finishes |  |
+| `75` | another pr run holds this branch or checkout, or no otto-queue slot came in time; retry once it finishes |  |
 
 **Examples**
 

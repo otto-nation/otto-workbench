@@ -1624,7 +1624,7 @@ JSON inventory of the current user's PRs in one GitHub org.
 Called by the `standup` skill (`ai/skills/standup`). Prints buckets for
 landed, ready for review, ready for re-review, comments needing to be
 addressed, conflicts, CI failures, conflicts and CI failures, approved,
-and drafts.
+approved with comments, and drafts.
 
 ```
 standup [--org ORG] [--days N] [--cwd DIR]

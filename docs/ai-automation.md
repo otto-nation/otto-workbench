@@ -296,7 +296,7 @@ Write a friction-only local session postmortem grounded in the JSONL transcript.
 
 ### `/standup`
 
-Inventory the current user's PRs in this GitHub org and format a standup update (landed, ready for review, ready for re-review, comments needing to be addressed, conflicts, CI failures, conflicts and CI failures, approved, drafts). TRIGGER when: user asks for a standup, standup update, or what landed vs what they are working on. SKIP: reviewing a single PR (use reviewer or pr-threads); sweeping many PRs with pr batch; filing or pushing.
+Inventory the current user's PRs in this GitHub org and format a standup update (landed, ready for review, ready for re-review, comments needing to be addressed, conflicts, CI failures, conflicts and CI failures, approved, approved with comments, drafts). TRIGGER when: user asks for a standup, standup update, or what landed vs what they are working on. SKIP: reviewing a single PR (use reviewer or pr-threads); sweeping many PRs with pr batch; filing or pushing.
 
 ```
 /standup

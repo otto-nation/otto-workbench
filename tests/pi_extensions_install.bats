@@ -510,7 +510,7 @@ _run_step_from_worktree() {
     for (const entry of fs.readdirSync(root, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
       if (!entry.isDirectory()) continue;
       const dir = path.join(root, entry.name);
-      for (const file of fs.readdirSync(dir).sort()) {
+      for (const file of fs.readdirSync(dir, { recursive: true }).sort()) {
         if (!file.endsWith(".ts") && !file.endsWith(".js")) continue;
         const rel = path.join(entry.name, file);
         if (rel === ssotRel) continue;

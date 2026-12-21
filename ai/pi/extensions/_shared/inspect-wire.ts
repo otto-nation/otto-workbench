@@ -35,7 +35,7 @@ export async function inspectExtensionsRoot(root: string): Promise<Record<string
     if (typeof mod.wire !== "function") continue;
 
     const recorded: WireRegistrations = { tools: [], commands: [], flags: [] };
-    const fakePi = {
+    const stubs: Record<string, unknown> = {
       on() {},
       registerTool(def: { name?: unknown }) {
         recorded.tools.push(typeof def?.name === "string" ? def.name : "<unnamed>");
@@ -62,6 +62,10 @@ export async function inspectExtensionsRoot(root: string): Promise<Record<string
       },
       setActiveTools() {},
     };
+    // Unstubbed ExtensionAPI methods become no-ops so new SDK surface never breaks validation.
+    const fakePi = new Proxy(stubs, {
+      get: (target, prop) => (prop in target ? target[prop as string] : () => {}),
+    });
 
     mod.wire(fakePi, { env: {}, block: () => ({}) });
     result[entry.name] = recorded;

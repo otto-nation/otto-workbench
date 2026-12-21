@@ -69,10 +69,10 @@ export function registerWorkbenchFlag<TOptions>(
 }
 
 /** Register a workbench-only tool under `otto_<slug>` and return its full name. */
-export function registerWorkbenchTool<TDef extends Record<string, unknown>>(
+export function registerWorkbenchTool(
   pi: { registerTool: (def: never) => void },
   slug: string,
-  definition: Omit<TDef, "name">,
+  definition: Record<string, unknown> & { name?: never },
 ): string {
   const name = workbenchTool(slug);
   pi.registerTool({ ...definition, name } as never);

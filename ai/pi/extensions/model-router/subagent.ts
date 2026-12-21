@@ -12,7 +12,8 @@ import { resolveNamedModel, UnresolvedModelError, type ModelRef } from "./latest
  * prompt guidelines that used to name grok / gemini / opus as if they were
  * the tiers.
  *
- * Imports `_shared/tiers` only, so a test loads it under plain `node`.
+ * Imports `_shared/tiers`, `./handoff.ts` (which pulls `./route.ts`) and
+ * `./latest.ts`, all plain TS, so a test loads it under plain `node`.
  */
 
 /** One task or chain step on the subagent tool. */

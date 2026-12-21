@@ -1,6 +1,7 @@
 """Standup bucket classification — no GitHub."""
 
 from cli.standup import (
+    APPROVED_WITH_COMMENTS,
     APPROVED,
     CI_FAILURES,
     COMMENTS_NEEDING_ADDRESS,
@@ -352,17 +353,36 @@ def test_owed_waiting_is_comments_needing_address():
     assert bucket_open(_pr(), owed=True) == COMMENTS_NEEDING_ADDRESS
 
 
-def test_owed_approved_green_is_comments_needing_address():
-    assert bucket_open(_pr(reviewDecision="APPROVED"), owed=True) == COMMENTS_NEEDING_ADDRESS
+def test_owed_approved_green_is_approved_with_comments():
+    assert bucket_open(_pr(reviewDecision="APPROVED"), owed=True) == APPROVED_WITH_COMMENTS
 
 
 def test_owed_wins_over_conflicts():
     assert bucket_open(_pr(mergeable="CONFLICTING"), owed=True) == COMMENTS_NEEDING_ADDRESS
 
 
-def test_owed_wins_over_approved_ci_red():
+def test_approved_ci_red_wins_over_owed():
     assert bucket_open(_pr(
         reviewDecision="APPROVED",
+        statusCheckRollup=[{"name": "Unit", "conclusion": "FAILURE"}],
+    ), owed=True) == CI_FAILURES
+
+
+def test_approved_conflicts_wins_over_owed():
+    assert bucket_open(
+        _pr(reviewDecision="APPROVED", mergeable="CONFLICTING"), owed=True) == CONFLICTS
+
+
+def test_approved_conflicts_and_ci_red_wins_over_owed():
+    assert bucket_open(_pr(
+        reviewDecision="APPROVED",
+        mergeable="CONFLICTING",
+        statusCheckRollup=[{"name": "Unit", "conclusion": "FAILURE"}],
+    ), owed=True) == CONFLICTS_AND_CI_FAILURES
+
+
+def test_unapproved_owed_ci_red_is_comments_needing_address():
+    assert bucket_open(_pr(
         statusCheckRollup=[{"name": "Unit", "conclusion": "FAILURE"}],
     ), owed=True) == COMMENTS_NEEDING_ADDRESS
 

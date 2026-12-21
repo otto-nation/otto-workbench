@@ -42,12 +42,13 @@ Each open PR belongs in exactly one section, assigned by the gatherer's
 `bucket` field in this priority order:
 
 1. Draft (`still_draft_with_comments` when comments are owed, otherwise `still_draft`)
-2. Owed comments (`comments_needing_address`, or `approved_with_comments` when
-   the PR is approved) — wins over conflicts and CI failures; real blockers
-   and approvers stay on the row
+2. Owed comments on an unapproved PR (`comments_needing_address`) — wins over
+   conflicts and CI failures; real blockers stay on the row
 3. Conflicts and/or CI failures (`conflicts_and_ci_failures`, `conflicts`,
-   `ci_failures`) — wins over approval without owed comments; `approved_by` stays on the row
-4. Approved (`approved_not_merged`)
+   `ci_failures`) — wins over approval with or without owed comments; `owed`
+   and `approved_by` stay on the row
+4. Approved (`approved_with_comments` when comments are owed, otherwise
+   `approved_not_merged`)
 5. Prior human review activity (`ready_for_re_review`), otherwise no human
    reviews yet (`ready_for_review`)
 
@@ -87,16 +88,16 @@ reply, or superseded by the same reviewer's later approval, is not owed.
 
 ## Conflicts
 
-`conflicts` — merge conflicts only (no CI failures, no owed comments).
+`conflicts` — merge conflicts only (no CI failures); wins over approval, even with owed comments.
 
 ## CI failures
 
-`ci_failures` — failing CI checks only (no conflicts, no owed comments).
+`ci_failures` — failing CI checks only (no conflicts); wins over approval, even with owed comments.
 
 ## Conflicts and CI failures
 
-`conflicts_and_ci_failures` — both merge conflicts and failing CI checks (no
-owed comments).
+`conflicts_and_ci_failures` — both merge conflicts and failing CI checks; wins
+over approval, even with owed comments.
 
 ## Approved, not merged
 
@@ -105,7 +106,7 @@ CI failures (may still carry `pending`, `behind`, or `blocked` in `blockers`).
 
 ## Approved, with comments
 
-`approved_with_comments` — approved, with owed comments (unanswered review
+`approved_with_comments` — approved, with owed comments and no conflicts or CI failures (unanswered review
 bodies, threads, or PR comments). Not waiting on the author to fix anything
 by default; read `owed` to see what is left.
 
@@ -137,15 +138,16 @@ No indented body. No file counts. Full GitHub URLs.
 
 Under the heading of each section below, after its rows, add one line
 `Prompt: ` followed by a copy-pasteable request naming that section's PR
-numbers (`#6419, #5943`). Write it from the table; only the PR list varies. A
-section with no row gets none, and neither do Landed, Ready for review, or
-Approved, not merged (nothing for the author to do).
+numbers (`#6419, #5943`; write `repo#number` when the section mixes PRs from
+different repos). Write it from the table; only the PR list varies. A
+section with no row gets none, and neither do Landed, Ready for review, Still
+draft (not ready), or Approved, not merged (nothing for the author to do).
 
 | Section | Prompt |
 |---------|--------|
 | Ready for re-review | `re-review PRs <numbers>: read what changed since the last review` |
 | Comments needing to be addressed | `address review comments on PRs <numbers> with pr comments` |
-| Approved, with comments | `check the approving review text on PRs <numbers> for demands; reply or settle with pr comments, then leave them for the merge queue` |
+| Approved, with comments | `check the owed review comments and unresolved threads on PRs <numbers> for demands; reply or settle with pr comments, then leave them for the merge queue` |
 | Conflicts | `update PRs <numbers> onto main and resolve conflicts` |
 | CI failures | `fix the failing CI checks on PRs <numbers>` |
 | Conflicts and CI failures | `update PRs <numbers> onto main, resolve conflicts, then fix failing CI` |

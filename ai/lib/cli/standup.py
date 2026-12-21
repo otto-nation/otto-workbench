@@ -208,8 +208,8 @@ def _bucket_open(
 ) -> str:
     if is_draft:
         return DRAFT_WITH_COMMENTS if owed else DRAFT
-    if owed:
-        return APPROVED_WITH_COMMENTS if review == "APPROVED" else COMMENTS_NEEDING_ADDRESS
+    if owed and review != "APPROVED":
+        return COMMENTS_NEEDING_ADDRESS
     if conflicts and fail:
         return CONFLICTS_AND_CI_FAILURES
     if conflicts:
@@ -217,7 +217,7 @@ def _bucket_open(
     if fail:
         return CI_FAILURES
     if review == "APPROVED":
-        return APPROVED
+        return APPROVED_WITH_COMMENTS if owed else APPROVED
     if has_human_review:
         return READY_FOR_RE_REVIEW
     return READY_FOR_REVIEW

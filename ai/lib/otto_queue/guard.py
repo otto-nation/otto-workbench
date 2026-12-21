@@ -392,7 +392,8 @@ def _take_git_global(argv: Sequence[str], i: int) -> _GitGlobal | None:
     return _GitGlobal(i + 2, disabled)
 
 
-def _git_hook_kind(argv: Sequence[str]) -> str | None:
+def git_hook_kind(argv: Sequence[str]) -> str | None:
+    """`'commit'` or `'push'` when *argv* is a hook-on git commit/push, else None."""
     if not argv or _basename(argv[0]) != "git":
         return None
     i = 1
@@ -487,7 +488,7 @@ def _scan_tokens(raw: str, tokens: list[str], workdir: str) -> list[_Hit]:
         break
     if heavy_name(tokens) is not None:
         return [_Hit(raw, None, workdir)]
-    kind = _git_hook_kind(tokens)
+    kind = git_hook_kind(tokens)
     if kind is not None:
         return [_Hit(raw, kind, _git_workdir(tokens, workdir))]
     return []

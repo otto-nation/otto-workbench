@@ -24,7 +24,8 @@ import core.log
 import otto_queue.ledger
 import otto_queue.slots
 import otto_queue.ticket
-from otto_queue.model import ENTRY_CLASS_ENV, ENTRY_ENV, EntryClass, nested_bypasses
+from otto_queue.model import (
+    ENTRY_CLASS_ENV, ENTRY_ENV, PRIORITY_NORMAL, EntryClass, nested_bypasses)
 from otto_queue.ticket import TicketOutcome, TicketRequest
 
 HOLD_WAIT_S = otto_queue.ticket.DEFAULT_WAIT_S
@@ -116,13 +117,14 @@ def _finish_hold(ledger: otto_queue.ledger.Ledger, entry_id: int,
 @contextmanager
 def hold_ticket(entry_class: EntryClass, *, label: str, cwd: str | Path,
                 policy: otto_queue.slots.Policy, root: Path | None = None,
-                wait_s: float = HOLD_WAIT_S) -> Iterator[HeldTicket]:
+                wait_s: float = HOLD_WAIT_S,
+                priority: int = PRIORITY_NORMAL) -> Iterator[HeldTicket]:
     """Admit *entry_class* in this process and yield a hold for the body's duration."""
     if nested_bypasses(entry_class, os.environ):
         yield HeldTicket(None, {})
         return
     request = TicketRequest(argv=(), cwd=os.fspath(cwd), entry_class=entry_class,
-                            wait_s=wait_s, label=label)
+                            wait_s=wait_s, label=label, priority=priority)
     try:
         ledger = otto_queue.ledger.Ledger.open(root)
         res = ledger.resolve(request.entry(), force=False, pid=os.getpid())

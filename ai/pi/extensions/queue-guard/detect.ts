@@ -22,8 +22,26 @@ const CHECK = fileURLToPath(
 // citation literally on its block call; tests/queue_guard.bats holds them equal.
 const CITATION = "See general.md § Waiting on Background Work.";
 
+/** Tool names whose shell `command` input must pass through the queue guard. */
+export const GUARDED_TOOLS = ["bash", "job_start"] as const;
+
 /**
- * The refusal for a bash COMMAND run from CWD, or null when it may proceed.
+ * Extract the shell command from a `tool_call` event when *toolName* is one
+ * of `GUARDED_TOOLS`, else null.
+ *
+ * Checking both `bash` and `job_start` closes the leak where a Pi session
+ * starts a heavy command via `job_start` outside `otto-queue` and spawns an
+ * untracked hog that blocks all heavy admission.
+ */
+export function guardedCommand(toolName: string, input: unknown): string | null {
+  if (!(GUARDED_TOOLS as readonly string[]).includes(toolName)) return null;
+  if (!input || typeof input !== "object") return null;
+  const cmd = (input as { command?: unknown }).command;
+  return typeof cmd === "string" ? cmd : null;
+}
+
+/**
+ * The refusal for a bash or job_start COMMAND run from CWD, or null when it may proceed.
  * Exit 0 from the checker is "refuse" and its stdout is the reason; anything
  * else, including a crash, lets the command run.
  */

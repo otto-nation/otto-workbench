@@ -112,8 +112,9 @@ import otto_queue.stuck
 import otto_queue.supervisor
 import otto_queue.wait_report
 from otto_queue.model import (  # noqa: F401  env names are re-exported for callers
-    ACTION_ENV, ADOPT_ENV, ENTRY_CLASS_ENV, ENTRY_ENV, LABEL_ENV, LEASE_FD_ENV, SUBJECT_ENV,
-    WAIT_ENV, Entry, EntryClass, EntryKind, EntryState, NewEntry, nested_bypasses)
+    ACTION_ENV, ADOPT_ENV, ENTRY_CLASS_ENV, ENTRY_ENV, LABEL_ENV, LEASE_FD_ENV,
+    PRIORITY_NORMAL, SUBJECT_ENV, WAIT_ENV, Entry, EntryClass, EntryKind,
+    EntryState, NewEntry, nested_bypasses)
 
 # How long a ticket waits for a slot before ending as `tempfail`. A review takes
 # about ten minutes, so an hour is several heavy entries deep. An unclaimed job
@@ -160,12 +161,14 @@ class TicketRequest:
     action: str | None = None
     # The command takes no lock: nothing joins or displays its run, so a light one may skip the ledger.
     lockless: bool = False
+    priority: int = PRIORITY_NORMAL
 
     def entry(self) -> NewEntry:
         return NewEntry(argv=self.argv, cwd=self.cwd, entry_class=self.entry_class,
                         idem_key=self.idem_key, label=self.label,
                         subject=self.subject, action=self.action,
-                        terminal=os.environ.get(TERMINAL_ENV) or None)
+                        terminal=os.environ.get(TERMINAL_ENV) or None,
+                        priority=self.priority)
 
 
 @dataclass(frozen=True)

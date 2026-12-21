@@ -28,6 +28,7 @@ import core.command_contract
 import core.log
 import core.serde
 import otto_queue.admission
+import otto_queue.guard
 import otto_queue.hogs
 import otto_queue.holders
 import otto_queue.job
@@ -40,7 +41,10 @@ import otto_queue.ticket
 import otto_queue.waiter
 import otto_queue.worker
 from core.exit_codes import ExitCode
-from otto_queue.model import Entry, EntryClass, EntryState
+from otto_queue.model import (
+    PRIORITY_HIGH, PRIORITY_NORMAL, PRIORITY_VALUES,
+    Entry, EntryClass, EntryState, Priority,
+)
 from otto_queue.ticket import CancelOutcome
 
 CONTRACT = core.command_contract.CommandContract(
@@ -48,7 +52,7 @@ CONTRACT = core.command_contract.CommandContract(
             "room instead of overloading the host.",
     groups=(
         core.command_contract.FlagGroup(
-            "run", ("--ticket", "--class", "--label", "--key", "--force", "--no-reuse", "--wait", "argv")),
+            "run", ("--ticket", "--class", "--priority", "--label", "--key", "--force", "--no-reuse", "--wait", "argv")),
         core.command_contract.FlagGroup(
             "submit", ("--run-here", "--queue-only", "--follow", "--env")),
         core.command_contract.FlagGroup("worker", ("--idle",)),
@@ -166,6 +170,12 @@ def _add_entry_flags(parser: argparse.ArgumentParser) -> None:
                         help="heavy: counted and memory-checked (default); "
                              "agent: counted only, bounds LLM loops; "
                              "light: counted only, short reads")
+    parser.add_argument(
+        "--priority", choices=[p.value for p in Priority], default=None,
+        help="Priority within the class: high (auto-selected for hook-on git "
+             "commit), normal (default), or low (background maintenance); "
+             "older entries age up so lower-priority work never starves",
+    )
     parser.add_argument("--label",
                         help="What `status` and the Herdr queue view show for this entry")
     parser.add_argument("--key", help="Join a live entry with this key, or return a done one's status")
@@ -252,19 +262,30 @@ def _command(args: argparse.Namespace, parser: argparse.ArgumentParser) -> tuple
     return tuple(argv)
 
 
+def _priority_for(raw: str | None, argv: tuple[str, ...]) -> int:
+    if raw is not None:
+        return PRIORITY_VALUES[Priority(raw)]
+    if otto_queue.guard.git_hook_kind(argv) == "commit":
+        return PRIORITY_HIGH
+    return PRIORITY_NORMAL
+
+
 def _run(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    argv = _command(args, parser)
     request = otto_queue.ticket.TicketRequest(
-        argv=_command(args, parser), cwd=os.getcwd(), entry_class=EntryClass(args.entry_class),
+        argv=argv, cwd=os.getcwd(), entry_class=EntryClass(args.entry_class),
         idem_key=args.key, force=args.force, reuse=args.reuse, wait_s=args.wait,
-        label=args.label)
+        label=args.label, priority=_priority_for(args.priority, argv))
     return otto_queue.ticket.run_ticket(request, machine_policy()).exit_status
 
 
 def _submit(args: argparse.Namespace, parser: argparse.ArgumentParser) -> int:
+    argv = _command(args, parser)
     request = otto_queue.submit.SubmitRequest(
-        argv=_command(args, parser), cwd=os.getcwd(), entry_class=EntryClass(args.entry_class),
+        argv=argv, cwd=os.getcwd(), entry_class=EntryClass(args.entry_class),
         idem_key=args.key, force=args.force, reuse=args.reuse, mode=otto_queue.submit.SubmitMode(args.mode),
-        label=args.label, env_allow=tuple(args.env_allow))
+        label=args.label, env_allow=tuple(args.env_allow),
+        priority=_priority_for(args.priority, argv))
     result = otto_queue.submit.submit(request, machine_policy())
     if result.entry_id is not None and result.outcome in (
             otto_queue.submit.SubmitOutcome.QUEUED, otto_queue.submit.SubmitOutcome.JOINED):

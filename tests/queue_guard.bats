@@ -143,3 +143,18 @@ _pi() {
   _pi "$LISTED" "git -C $UNLISTED commit -m x"
   [ -z "$output" ]
 }
+
+@test "Pi queue-guard inspects both bash and job_start tool calls" {
+  run node --input-type=module -e "
+    import { guardedCommand } from '$REPO_ROOT/ai/pi/extensions/queue-guard/detect.ts';
+    const out = [
+      guardedCommand('bash', { command: 'python3 -m tasks lint' }),
+      guardedCommand('job_start', { command: 'python3 -m tasks lint' }),
+      guardedCommand('read', { command: 'python3 -m tasks lint' }),
+      guardedCommand('job_start', {}),
+    ];
+    process.stdout.write(JSON.stringify(out));
+  "
+  [ "$status" -eq 0 ]
+  [ "$output" = '["python3 -m tasks lint","python3 -m tasks lint",null,null]' ]
+}

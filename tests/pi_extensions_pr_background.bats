@@ -333,3 +333,28 @@ EOF' null
     return 1
   }
 }
+
+@test "coercePrJobTimeout: otto-queue run and wait coerce to 0 without blocking foreground bash" {
+  _coerce 'cd /wt && otto-queue run --ticket --class heavy -- git commit -m "fix"' 20
+  [ "$status" -eq 0 ]
+  [ "$output" = "otto-queue 20 0" ]
+
+  _coerce 'otto-queue wait 18259' omit
+  [ "$status" -eq 0 ]
+  [ "$output" = "otto-queue unset 0" ]
+
+  _coerce 'otto-queue run --ticket -- git commit -m "fix"' 0
+  [ "$status" -eq 0 ]
+  [ "$output" = "null 0" ]
+
+  _coerce 'otto-queue status' 20
+  [ "$status" -eq 0 ]
+  [ "$output" = "null 20" ]
+
+  _coerce 'otto-queue run --help' 20
+  [ "$status" -eq 0 ]
+  [ "$output" = "null 20" ]
+
+  _assert_prog 'otto-queue run --ticket --class heavy -- git commit -m "fix"' null
+  _assert_prog 'otto-queue wait 18259' null
+}

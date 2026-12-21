@@ -45,7 +45,8 @@ def open_hold(work: HeavyWork, *, cwd: str | Path, label: str,
         yield NO_HOLD
         return
     from cli.queue_gate import NO_QUEUE_ENV
-    from otto_queue.model import ENTRY_ENV, EntryClass
+    from otto_queue.model import (
+        ENTRY_ENV, PRIORITY_HIGH, PRIORITY_NORMAL, EntryClass)
 
     bypass = _no_queue or os.environ.get(NO_QUEUE_ENV) == "1"
     if bypass and not os.environ.get(ENTRY_ENV):
@@ -61,10 +62,12 @@ def open_hold(work: HeavyWork, *, cwd: str | Path, label: str,
     import otto_queue.hold
 
     entry_class = EntryClass.AGENT if work is HeavyWork.GENERATE else EntryClass.HEAVY
+    priority = PRIORITY_HIGH if work is HeavyWork.COMMIT else PRIORITY_NORMAL
     try:
         with otto_queue.hold.hold_ticket(
             entry_class, label=label, cwd=cwd,
             policy=cli.otto_queue.machine_policy(),
+            priority=priority,
         ) as ticket:
             yield ticket
     except otto_queue.hold.HoldUnavailable as exc:

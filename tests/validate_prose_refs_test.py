@@ -286,3 +286,22 @@ def test_pi_extension_commands_are_discovered_dynamically_from_wire(tmp_path):
         '}\n'
     )
     assert vpr._pi_extension_commands(tmp_path) == {"otto-demo-check"}
+
+
+def test_pi_extension_commands_wraps_missing_node_and_invalid_json(tmp_path, monkeypatch):
+    ext_root = tmp_path / "ai" / "pi" / "extensions"
+    ext_root.mkdir(parents=True)
+
+    def no_node(*args, **kwargs):
+        raise FileNotFoundError("node")
+
+    monkeypatch.setattr(vpr.subprocess, "run", no_node)
+    with pytest.raises(RuntimeError, match=str(ext_root)):
+        vpr._pi_extension_commands(tmp_path)
+
+    def bad_json(*args, **kwargs):
+        return vpr.subprocess.CompletedProcess(args, 0, stdout="not json", stderr="")
+
+    monkeypatch.setattr(vpr.subprocess, "run", bad_json)
+    with pytest.raises(RuntimeError, match=str(ext_root)):
+        vpr._pi_extension_commands(tmp_path)

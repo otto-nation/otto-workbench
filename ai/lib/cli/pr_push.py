@@ -62,8 +62,8 @@ CONTRACT = core.command_contract.CommandContract(
             )),
         )),
         core.command_contract.ExitOutcome(ExitCode.USAGE, "--expect missing or empty"),
-        core.command_contract.ExitOutcome(ExitCode.TEMPFAIL, "another pr run holds this branch or checkout; "
-                                          "retry once it finishes"),
+        core.command_contract.ExitOutcome(ExitCode.TEMPFAIL, "another pr run holds this branch or checkout, or no "
+                                          "otto-queue slot came in time; retry once it finishes"),
     ),
     examples=(
         core.command_contract.Example("pr push --expect 0123456789abcdef0123456789abcdef01234567",

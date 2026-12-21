@@ -281,6 +281,49 @@ stand-in `pi` (`tests/pi_session_brief_fake.mjs`). It is a feature, not a guard;
 its Claude Code twin is deferred by a `ceiling:` in `index.ts` until Claude Code
 sessions run on the agent hosts.
 
+## subagent
+
+Registers the `subagent` tool in every Pi session, delegating isolated tasks to
+`pi --mode json -p` subprocesses in single (`task`), parallel (`tasks`, max 8,
+4 concurrent), or sequential chain (`chain` with `{previous}` substitution)
+mode. Each child runs in its own process group with a 300 s stall timeout
+(`PI_SUBAGENT_STALL_TIMEOUT_MS`), optional `maxTurns` / `maxCost` caps,
+persisted transcripts under `~/.pi/agent/sessions/subagent-*.jsonl` (retained
+deliberately, like Pi's main session transcripts, so truncated outputs and
+postmortems can inspect them; flat naming keeps them out of `pi-sessions` /
+`discover_sessions`), and
+`--exclude-tools subagent` when `tools` is omitted so children cannot fork
+recursively.
+
+`details.mode` and `details.results` match `_shared/spend.ts` (per-model spend
+rollup) and `model-router/subagent-failover.ts` (pre-spawn and provider-error
+backup directives). Because Pi loads project-local `.pi/extensions/` before
+user extensions and first registration wins per tool name, a repo that ships
+its own `subagent` extension takes precedence automatically with no conflict.
+
+`runner.ts` imports Node built-ins only and `wire.ts` imports SDK types only,
+so `tests/pi_extensions_subagent.bats` drives both under plain `node`.
+
+## jobs
+
+Registers `job_start`, `job_list`, `job_output`, `job_extend`, and `job_kill`
+in every interactive Pi session. Each job runs `/bin/bash -c <command>` in its
+own POSIX process group with combined stdout/stderr streamed to a temp log file,
+defaulting to a 30-minute deadline (`timeout_minutes: 0` disables it) that
+sends `SIGTERM` before escalating to `SIGKILL` after 5 s, and posts a
+`followUp` completion message with the honest exit code and output tail.
+
+One-shot sessions (`json` / `print`) hide the `job_*` tools on `session_start`
+and refuse `job_start` if called. Repeat `job_output` on a still-running job
+and unchanged repeat `job_list` while any job is running are refused as polls
+(matching `postmortem_events.py`'s `is a poll.` pattern). Registers no slash
+commands and touches UI status / temp dirs only after its own `job_start` runs,
+so a repo's project-local `.pi/extensions/jobs` takes precedence cleanly with
+no collision.
+
+`manager.ts` imports Node built-ins only and `wire.ts` imports SDK types only,
+so `tests/pi_extensions_jobs.bats` drives both under plain `node`.
+
 ## Overriding one
 
 `~/.config/workbench/overrides/ai/pi/extensions/<name>/` replaces the extension

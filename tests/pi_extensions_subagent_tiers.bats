@@ -211,7 +211,10 @@ _seed_router_tiers() {
     const event = {
       messageType: "user",
       prompt: "review the plan",
-      systemPromptOptions: { promptGuidelines: ["Prefer grok for most subagents. gemini is volume/rote; opus is judgement."] },
+      systemPromptOptions: {
+        selectedTools: ["read", "bash", "subagent"],
+        promptGuidelines: ["Prefer grok for most subagents. gemini is volume/rote; opus is judgement."],
+      },
     };
     await handlers.before_agent_start(event);
     const input = { model: "opus" };
@@ -223,6 +226,28 @@ _seed_router_tiers() {
   [[ "$output" == *'"model":"google-vertex/gemini-4-neon"'* ]]
   [[ "$output" == *'"strippedVendor":true'* ]]
   [[ "$output" == *'"namesDeep":true'* ]]
+}
+
+@test "before_agent_start omits subagent tier guidelines when subagent is not an active tool" {
+  _seed_router_tiers
+  run node --input-type=module -e '
+    const { wire: register } = await import(process.argv[1]);
+    const handlers = {};
+    register({ registerVirtualModel() {}, registerCommand() {}, on(event, fn) { handlers[event] = fn; } });
+    const event = {
+      messageType: "user",
+      prompt: "review the plan",
+      systemPromptOptions: {
+        selectedTools: ["read", "bash", "edit", "write"],
+        promptGuidelines: ["Keep it short."],
+      },
+    };
+    await handlers.before_agent_start(event);
+    const g = event.systemPromptOptions.promptGuidelines.join("\n");
+    console.log(JSON.stringify({ kept: g.includes("Keep it short."), namesSubagent: g.includes("models.deep") }));
+  ' -- "$ROUTER/wire.ts"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"kept":true,"namesSubagent":false}' ]
 }
 
 @test "a custom-message turn does not keep the previous user prompt for the escape hatch" {

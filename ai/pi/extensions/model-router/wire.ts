@@ -279,12 +279,21 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
     tried.clear();
     if (event.messageType === "user") subagentFailover.reset();
     lastUserPrompt = event.messageType === "user" ? (event.prompt ?? "") : "";
-    const extra = subagentTierGuidelines(deps.loadPartialTiers());
-    if (extra.length === 0) return;
     const opts = event.systemPromptOptions;
     if (opts.promptGuidelines) {
       opts.promptGuidelines = stripVendorGuidelines(opts.promptGuidelines);
     }
+    // Only advertise subagent tier rules when the session actually exposes a
+    // `subagent` tool, matching how wait-guidance gates `job_start` advice.
+    const activeTools = Array.isArray(opts.selectedTools)
+      ? opts.selectedTools
+      : typeof pi.getActiveTools === "function"
+        ? pi.getActiveTools()
+        : undefined;
+    const hasSubagent = activeTools ? activeTools.includes("subagent") : Boolean(opts.toolGuidelines?.subagent);
+    if (!hasSubagent) return;
+    const extra = subagentTierGuidelines(deps.loadPartialTiers());
+    if (extra.length === 0) return;
     const current = opts.toolGuidelines?.subagent;
     if (current) {
       opts.toolGuidelines = { ...opts.toolGuidelines, subagent: [...stripVendorGuidelines(current), ...extra] };

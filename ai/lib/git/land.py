@@ -226,6 +226,11 @@ class LandResult:
         return self.status is CommitStatus.PUSHED
 
     @property
+    def tempfail(self) -> bool:
+        """The push timed out waiting for an otto-queue slot."""
+        return self.push is not None and self.push.tempfail
+
+    @property
     def held(self) -> bool:
         """Nothing was attempted, because the publishing gate was shut.
 

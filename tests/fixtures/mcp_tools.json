@@ -828,7 +828,7 @@
       },
       {
         "code": 75,
-        "meaning": "another pr run holds this branch or checkout; retry once it finishes",
+        "meaning": "another pr run holds this branch or checkout, or no otto-queue slot came in time; retry once it finishes",
         "name": "tempfail"
       }
     ],

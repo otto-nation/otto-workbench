@@ -6,8 +6,9 @@ work stays in this process. It waits for a slot, yields a `HeldTicket` whose
 the caller's exit status. A parent that already covers the class
 (`nested_bypasses`) yields a no-op hold: no ledger row, identity wrap.
 
-`HOLD_WAIT_S` is fifteen minutes so a nested heavy hold waiting while an outer
-`pr` lock is held does not stall for a full ticket hour.
+`HOLD_WAIT_S` matches `DEFAULT_WAIT_S` (one hour) so a nested heavy hold
+waiting behind slow pre-push hooks does not drop its FIFO place at fifteen
+minutes while outer `pr` runs already wait unbounded.
 """
 
 # doc-group: queue
@@ -26,7 +27,7 @@ import otto_queue.ticket
 from otto_queue.model import ENTRY_CLASS_ENV, ENTRY_ENV, EntryClass, nested_bypasses
 from otto_queue.ticket import TicketOutcome, TicketRequest
 
-HOLD_WAIT_S = 900.0
+HOLD_WAIT_S = otto_queue.ticket.DEFAULT_WAIT_S
 
 
 class HoldUnavailable(RuntimeError):

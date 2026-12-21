@@ -76,3 +76,17 @@ def test_no_agent_slot_still_opens_the_pr_with_commit_derived_content(h, holds, 
     assert h.events[-2:] == ["hold-generate", "gh"]
     assert AI_TITLE not in h.gh_calls[0]
     assert h.remote_has_branch()
+
+
+def test_no_push_slot_exits_tempfail_without_calling_ai_or_gh(h, holds, capsys):
+    h.repo()
+    holds.add(HeavyWork.PUSH)
+
+    assert run_create(h.ctx(), CreateOptions()) == 75
+
+    err = capsys.readouterr().err
+    assert "timed out waiting for an otto-queue slot" in err
+    assert "hold-generate" not in h.events
+    assert "ai" not in h.events
+    assert "gh" not in h.events
+    assert not h.remote_has_branch()

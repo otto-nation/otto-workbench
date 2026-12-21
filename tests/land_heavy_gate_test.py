@@ -209,3 +209,32 @@ def test_a_retryable_hold_refusal_that_persists_is_uncommitted(monkeypatch):
     assert made.outcome.status is CommitStatus.COMMIT_FAILED
     assert "staged and uncommitted" in made.outcome.error
     assert len(attempts) == 3
+
+
+def test_a_push_queue_timeout_does_not_trigger_regen_retry(monkeypatch, tmp_path):
+    @contextmanager
+    def factory(work, *, cwd, label, hooks=True):
+        raise GateUnavailable("entry 18258 found no room in 3600s", retryable=True)
+        yield  # noqa: E402
+
+    _install(factory)
+    monkeypatch.setenv(git.push.PUSH_HEARTBEAT_ENV, "0")
+    monkeypatch.setattr(git.push, "plan_line", lambda *a, **k: "Will push feat/x")
+    monkeypatch.setattr(git.client, "head_sha", lambda **k: "1a2b3c4d")
+    monkeypatch.setattr(git.client, "current_branch", lambda *a, **k: "feat/x")
+    monkeypatch.setattr(git.land, "_modified", lambda *a, **k: {"dirty.json"})
+    regen_calls: list = []
+    monkeypatch.setattr(
+        git.land, "_retry_after_regen",
+        lambda *a, **k: regen_calls.append(a) or None,
+    )
+
+    landed = git.land.land_head(
+        tmp_path, gated=False, owner_check=None, regen="chore: regen",
+    )
+
+    assert landed.ok is False
+    assert landed.tempfail is True
+    assert landed.push is not None
+    assert landed.push.refusal is git.push.Refusal.QUEUE_TIMEOUT
+    assert regen_calls == []

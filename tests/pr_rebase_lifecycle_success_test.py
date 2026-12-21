@@ -551,3 +551,28 @@ def test_post_retry_stale_audit_merge_base_uses_fork_point():
         )
     assert captured["args"][:3] == ("merge-base", "fork", "main")
     assert audit.call_args.kwargs["replayed"] == "pre"
+
+
+def test_rebase_success_exits_75_when_force_push_times_out_on_queue(capsys):
+    ctx = mock.MagicMock()
+    timed_out = git.land.LandResult(
+        git.land.CommitStatus.PUSH_FAILED,
+        sha="abc1234",
+        error="entry 18258 found no room in 3600s",
+        push=git.push.PushResult(
+            git.push.PushStatus.REFUSED, sha="abc1234", branch="feat/x",
+            refusal=git.push.Refusal.QUEUE_TIMEOUT,
+            output="entry 18258 found no room in 3600s",
+        ),
+    )
+    with mock.patch.object(git.client, "commits_ahead", return_value=2), \
+         _lands(timed_out), \
+         mock.patch.object(rebase.types.RebaseOutcome, "save", lambda self, c: None), \
+         mock.patch.object(core.report, "emit_json"):
+        rc = rebase.lifecycle.rebase_success(
+            "/fake", ctx, rebase.types.RunMode.FIX, target_ref=_TARGET,
+            lease=_LEASE,
+        )
+
+    assert rc == 75
+    assert "timed out waiting for an otto-queue slot" in capsys.readouterr().err

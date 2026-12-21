@@ -57,10 +57,7 @@ def test_a_divergence_answers_pull_rebase():
     )
 
 
-@pytest.mark.parametrize("refusal", [git.push.Refusal.HOOK, git.push.Refusal.TRANSPORT,
-                                     git.push.Refusal.AUTH, git.push.Refusal.UNREACHABLE,
-                                     git.push.Refusal.DROPPED, git.push.Refusal.OTHER,
-                                     git.push.Refusal.STALE_LEASE])
+@pytest.mark.parametrize("refusal", [r for r in git.push.Refusal if r is not git.push.Refusal.DIVERGED])
 def test_no_other_refusal_answers_a_force_push(refusal):
     """A pre-push hook rejection is not divergence — force-pushing is wrong advice."""
     assert "--force" not in git.push.resume_command(
@@ -348,3 +345,43 @@ def test_a_held_push_was_never_relayed(monkeypatch):
     result = git.push.push("/tmp/wt", gated=True, owner_check=None, sha="1a2b3c4d", branch="feat/x")
     assert result.status is git.push.PushStatus.HELD
     assert not result.relayed
+
+
+def test_a_queue_timeout_prints_its_own_headline_not_push_refused_other(capsys):
+    result = git.push.PushResult(
+        git.push.PushStatus.REFUSED, sha="1a2b3c4d", branch="feat/x",
+        refusal=git.push.Refusal.QUEUE_TIMEOUT,
+        output="entry 18253 found no room in 3600s",
+    )
+    git.push.report(result, "/tmp/wt")
+
+    printed = capsys.readouterr().err
+    assert "push timed out waiting for an otto-queue slot — nothing reached the remote" in printed
+    assert "push refused (other)" not in printed
+    assert "entry 18253 found no room in 3600s" in printed
+
+
+def test_a_queue_timeout_from_push_does_not_claim_output_was_relayed(capsys):
+    result = git.push.PushResult(
+        git.push.PushStatus.REFUSED, sha="1a2b3c4d", branch="feat/x",
+        refusal=git.push.Refusal.QUEUE_TIMEOUT,
+        output="entry 18253 found no room in 900s", relayed=False,
+    )
+    git.push.report(result, "/tmp/wt")
+
+    printed = capsys.readouterr().err
+    assert "entry 18253 found no room in 900s" in printed
+    assert "already shown above" not in printed
+
+
+def test_a_queue_unavailable_refusal_does_not_say_timed_out(capsys):
+    result = git.push.PushResult(
+        git.push.PushStatus.REFUSED, sha="1a2b3c4d", branch="feat/x",
+        refusal=git.push.Refusal.QUEUE_UNAVAILABLE,
+        output="queue entry cancelled",
+    )
+    git.push.report(result, "/tmp/wt")
+
+    printed = capsys.readouterr().err
+    assert "timed out" not in printed
+    assert "queue entry cancelled" in printed

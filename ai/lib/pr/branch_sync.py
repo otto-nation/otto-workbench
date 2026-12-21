@@ -88,6 +88,11 @@ class SyncResult:
             SyncOutcome.PUSHED_NEW, SyncOutcome.PUSHED, SyncOutcome.UP_TO_DATE,
         }
 
+    @property
+    def tempfail(self) -> bool:
+        """The push timed out waiting for an otto-queue slot."""
+        return self.push is not None and self.push.tempfail
+
 
 def _emit(msg: str) -> None:
     """Print an Appendix A line as bash ``echo`` did — the line already

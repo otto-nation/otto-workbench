@@ -47,6 +47,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import config.workbench_config
+from core.exit_codes import ExitCode
 import core.heavy_gate
 import core.proc
 import core.timeouts
@@ -175,7 +176,7 @@ def _nesting_gate(wt: Path, base: str) -> bool:
 
 
 def _sync(wt: Path, branch: str, *, no_verify: bool, trail: Trail | None,
-          base: str = "") -> bool:
+          base: str = "") -> int:
     result = pr.branch_sync.sync_branch(
         wt, branch, no_verify=no_verify, log=_say, trail=trail,
         base_ref=f"{GIT_REMOTE}/{base}" if base else "",
@@ -186,7 +187,9 @@ def _sync(wt: Path, branch: str, *, no_verify: bool, trail: Trail | None,
         git.push.report(result.push, wt)
     elif result.outcome in _UNEMITTED:
         _say(result.message)
-    return result.ok
+    if result.ok:
+        return 0
+    return int(ExitCode.TEMPFAIL) if result.tempfail else 1
 
 
 def _ahead_refusal(wt: Path, branch: str, base: str) -> str:
@@ -245,12 +248,12 @@ def _preflight(
 
 def _publishable(
     wt: Path, base: str, branch: str, opts: CreateOptions, trail: Trail | None,
-) -> bool:
-    """Token, nesting gate, push — the steps a dry run skips."""
+) -> int:
+    """Token, nesting gate, push — the steps a dry run skips. 0 when ready."""
     if not pr.gh_token.ready_for_publishing(wt):
-        return False
+        return 1
     if not _nesting_gate(wt, base):
-        return False
+        return 1
     return _sync(wt, branch, no_verify=opts.no_verify, trail=trail, base=base)
 
 
@@ -431,8 +434,8 @@ def run_create(
     if not _self_review_gate(wt, opts, self_review, trail, repo=ctx.repo):
         return 1
 
-    if not opts.dry_run and not _publishable(wt, base, branch, opts, trail):
-        return 1
+    if not opts.dry_run and (rc := _publishable(wt, base, branch, opts, trail)) != 0:
+        return rc
 
     _say(f"→ Analyzing changes: {branch}")
     req = ContentRequest(

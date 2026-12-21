@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from core.exit_codes import ExitCode
 import core.log
 import core.publishing
 from core.trail import Trail, terr, tinfo
@@ -193,6 +194,9 @@ def rebase_success(
         if landed.ok:
             core.log.ok("Force-pushed.")
             return 0
+        if landed.tempfail:
+            core.log.error("Force-push timed out waiting for an otto-queue slot.")
+            return int(ExitCode.TEMPFAIL)
         core.log.error("Force-push failed.")
         return 1
 

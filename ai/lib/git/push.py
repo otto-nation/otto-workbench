@@ -177,6 +177,8 @@ class Refusal(StrEnum):
     AUTH = "auth"
     UNREACHABLE = "unreachable"
     DROPPED = "dropped"
+    QUEUE_TIMEOUT = "queue_timeout"
+    QUEUE_UNAVAILABLE = "queue_unavailable"
     OTHER = "other"
 
 
@@ -231,18 +233,25 @@ class PushResult:
         return self.status is PushStatus.PUSHED
 
     @property
+    def tempfail(self) -> bool:
+        """No otto-queue slot came in time; nothing reached git or the remote."""
+        return (self.status is PushStatus.REFUSED
+                and self.refusal is Refusal.QUEUE_TIMEOUT)
+
+    @property
     def repairable(self) -> bool:
         """git refused, and named something in the tree to fix.
 
-        A dropped connection is a refusal with nothing to repair: git only
-        reaches the transfer once `pre-push` has returned zero, so the gates
-        passed and handing this to a fix pass asks an agent to rewrite work
-        nobody rejected. The two callers that gate repair work on a refusal read
-        this rather than the status, which is what keeps that distinction in one
-        place instead of in each of them.
+        A dropped connection and a queue timeout are refusals with nothing to
+        repair: a drop happened after `pre-push` passed, and a queue timeout
+        stopped before git or its hooks ever ran, so handing either to a fix
+        or regen-retry pass acts on a complaint nobody made. The callers that
+        gate repair or regen work on a refusal read this rather than the
+        status, keeping that distinction in one place.
         """
         return (self.status is PushStatus.REFUSED
-                and self.refusal is not Refusal.DROPPED)
+                and self.refusal not in (
+                    Refusal.DROPPED, Refusal.QUEUE_TIMEOUT, Refusal.QUEUE_UNAVAILABLE))
 
 
 _DIVERGED_MARKERS = (
@@ -356,6 +365,13 @@ def classify(output: str) -> Refusal:
     if _PUSH_REFUSED in lowered:
         return Refusal.HOOK
     return Refusal.OTHER
+
+
+def _refusal_for(r: core.proc.CmdResult, output: str) -> Refusal:
+    """Classify a failed push, preserving `EX_TEMPFAIL` as a queue timeout."""
+    if r.returncode == int(core.exit_codes.ExitCode.TEMPFAIL):
+        return Refusal.QUEUE_TIMEOUT
+    return classify(output)
 
 
 def _dropped(r: core.proc.CmdResult) -> bool:
@@ -595,17 +611,42 @@ def _held_push(
         return result
 
 
+@dataclasses.dataclass(frozen=True)
+class _Attempt:
+    """One `git push` attempt: its result, and whether git actually ran."""
+
+    result: core.proc.CmdResult
+    ran: bool = True
+    refusal: Refusal | None = None
+
+    @property
+    def relayed(self) -> bool:
+        return self.ran and _relayed(self.result)
+
+
+def _gate_attempt(exc: core.heavy_gate.GateUnavailable) -> _Attempt:
+    """Turn a refused nested hold into an unrun push attempt."""
+    if exc.retryable:
+        return _Attempt(
+            core.proc.CmdResult(int(core.exit_codes.ExitCode.TEMPFAIL), "", str(exc)),
+            ran=False, refusal=Refusal.QUEUE_TIMEOUT,
+        )
+    return _Attempt(
+        core.proc.CmdResult(int(core.exit_codes.ExitCode.FAILURE), "", str(exc)),
+        ran=False, refusal=Refusal.QUEUE_UNAVAILABLE,
+    )
+
+
 def _heartbeat_push(
     wt_path: str | Path, argv: tuple[str, ...], trail: Trail | None,
     branch: str, skipped: bool,
-) -> core.proc.CmdResult:
-    """Run the push with a heartbeat, mapping a missing slot to TEMPFAIL."""
+) -> _Attempt:
+    """Run the push with a heartbeat, mapping a missing slot to TEMPFAIL or FAILURE."""
     with _Heartbeat(branch, hooks_skipped=skipped) as beat:
         try:
             result = _held_push(wt_path, argv, branch, skipped)
         except core.heavy_gate.GateUnavailable as exc:
-            return core.proc.CmdResult(
-                int(core.exit_codes.ExitCode.TEMPFAIL), "", str(exc))
+            return _gate_attempt(exc)
     if trail and beat.beats:
         trail.info(
             "push",
@@ -618,7 +659,21 @@ def _heartbeat_push(
             "hooks skipped (--no-verify)" if skipped else "hooks ran",
             data={"no_verify": skipped},
         )
-    return result
+    return _Attempt(result)
+
+
+def _attempt_push(
+    wt_path: str | Path,
+    args: Sequence[str],
+    trail: Trail | None,
+    *,
+    branch: str,
+) -> _Attempt:
+    """`git push` with hook output on stderr live, and a timed trail span."""
+    argv = tuple(args)
+    skipped = _hooks_skipped(argv)
+    with tspan(trail, "push"):
+        return _heartbeat_push(wt_path, argv, trail, branch, skipped)
 
 
 def _run_push(
@@ -629,10 +684,7 @@ def _run_push(
     branch: str,
 ) -> core.proc.CmdResult:
     """`git push` with hook output on stderr live, and a timed trail span."""
-    argv = tuple(args)
-    skipped = _hooks_skipped(argv)
-    with tspan(trail, "push"):
-        return _heartbeat_push(wt_path, argv, trail, branch, skipped)
+    return _attempt_push(wt_path, args, trail, branch=branch).result
 
 
 def _retry_lost(
@@ -657,15 +709,18 @@ def _retry_lost(
                    data={"sha": lost.sha, "branch": lost.branch})
     core.log.warn("push did not land — retrying once without the gates")
 
-    r = _run_push(wt_path, ("--no-verify", *args), trail, branch=lost.branch)
+    attempt = _attempt_push(
+        wt_path, ("--no-verify", *args), trail, branch=lost.branch)
+    r = attempt.result
     output = _push_output(r)
     if not r.ok and not _dropped(r):
+        refusal = attempt.refusal or _refusal_for(r, output)
         artifact = trail.failure(
             "push", "the retry without the gates was refused too", output=output,
             data={"sha": lost.sha, "branch": lost.branch}) if trail else None
         return dataclasses.replace(
-            lost, status=PushStatus.REFUSED, refusal=classify(output),
-            output=output, retry=Retry.ATTEMPTED, log=artifact, relayed=_relayed(r),
+            lost, status=PushStatus.REFUSED, refusal=refusal,
+            output=output, retry=Retry.ATTEMPTED, log=artifact, relayed=attempt.relayed,
         )
 
     # A retry the connection dropped is verified for the same reason the first
@@ -674,7 +729,7 @@ def _retry_lost(
     verified = _verify(wt_path, lost.sha, lost.branch, remote, output)
     return dataclasses.replace(
         verified, retry=Retry.ATTEMPTED, args=lost.args,
-        refusal=None if r.ok else Refusal.DROPPED, relayed=_relayed(r))
+        refusal=None if r.ok else Refusal.DROPPED, relayed=attempt.relayed)
 
 
 def push(
@@ -724,15 +779,23 @@ def push(
         wt_path, sha=sha, branch=branch, remote=remote, args=argv, base_ref=base_ref,
     ))
 
-    r = _run_push(wt_path, argv, trail, branch=branch)
+    attempt = _attempt_push(wt_path, argv, trail, branch=branch)
+    r = attempt.result
     output = _push_output(r)
     if not r.ok and not _dropped(r):
+        refusal = attempt.refusal or _refusal_for(r, output)
+        if refusal is Refusal.QUEUE_TIMEOUT:
+            detail = "push timed out waiting for an otto-queue slot"
+        elif refusal is Refusal.QUEUE_UNAVAILABLE:
+            detail = "push could not get an otto-queue slot"
+        else:
+            detail = "git refused the push"
         artifact = trail.failure(
-            "push", "git refused the push", output=output,
+            "push", detail, output=output,
             data={"sha": sha, "branch": branch}) if trail else None
-        return PushResult(PushStatus.REFUSED, sha, branch, refusal=classify(output),
+        return PushResult(PushStatus.REFUSED, sha, branch, refusal=refusal,
                           output=output, remote=remote, args=argv, log=artifact,
-                          relayed=_relayed(r))
+                          relayed=attempt.relayed)
 
     # A drop is not yet a failure: the packfile may have arrived whole and only
     # the acknowledgement been lost, which `_verify` settles in one round trip.
@@ -743,7 +806,7 @@ def push(
     verified = _verify(wt_path, sha, branch, remote, output)
     result = dataclasses.replace(
         verified, args=argv, refusal=None if r.ok else Refusal.DROPPED,
-        relayed=_relayed(r))
+        relayed=attempt.relayed)
     if result.status is not PushStatus.LOST:
         return result
     return _retry_lost(wt_path, result, remote, argv, trail)
@@ -1065,6 +1128,10 @@ def _refused_headline(result: PushResult) -> str:
     if result.refusal is Refusal.STALE_LEASE:
         return ("push refused — origin moved off the commit the lease named "
                 "(stale lease); nothing reached the remote")
+    if result.refusal is Refusal.QUEUE_TIMEOUT:
+        return "push timed out waiting for an otto-queue slot — nothing reached the remote"
+    if result.refusal is Refusal.QUEUE_UNAVAILABLE:
+        return "push not attempted — otto-queue slot unavailable — nothing reached the remote"
     return f"push refused ({result.refusal}) — nothing reached the remote"
 
 

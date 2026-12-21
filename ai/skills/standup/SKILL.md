@@ -132,3 +132,21 @@ If `approved_by` is non-empty, append ` — approved by ` and that field. If
 `commented_by` is non-empty, append ` — comments: ` and that field. Copy both
 verbatim. Do not prefix logins with `@`. Every open section uses this.
 No indented body. No file counts. Full GitHub URLs.
+
+## Prompts to clear each section
+
+Under the heading of each section below, after its rows, add one line
+`Prompt: ` followed by a copy-pasteable request naming that section's PR
+numbers (`#6419, #5943`). Write it from the table; only the PR list varies. A
+section with no row gets none, and neither do Landed, Ready for review, or
+Approved, not merged (nothing for the author to do).
+
+| Section | Prompt |
+|---------|--------|
+| Ready for re-review | `re-review PRs <numbers>: read what changed since the last review` |
+| Comments needing to be addressed | `address review comments on PRs <numbers> with pr comments` |
+| Approved, with comments | `check the approving review text on PRs <numbers> for demands; reply or settle with pr comments, then leave them for the merge queue` |
+| Conflicts | `update PRs <numbers> onto main and resolve conflicts` |
+| CI failures | `fix the failing CI checks on PRs <numbers>` |
+| Conflicts and CI failures | `update PRs <numbers> onto main, resolve conflicts, then fix failing CI` |
+| Still draft, has comments | `address review comments on draft PRs <numbers> with pr comments` |

@@ -288,7 +288,10 @@ Registers the `subagent` tool in every Pi session, delegating isolated tasks to
 4 concurrent), or sequential chain (`chain` with `{previous}` substitution)
 mode. Each child runs in its own process group with a 300 s stall timeout
 (`PI_SUBAGENT_STALL_TIMEOUT_MS`), optional `maxTurns` / `maxCost` caps,
-persisted transcripts under `~/.pi/agent/sessions/subagent-*.jsonl`, and
+persisted transcripts under `~/.pi/agent/sessions/subagent-*.jsonl` (retained
+deliberately, like Pi's main session transcripts, so truncated outputs and
+postmortems can inspect them; flat naming keeps them out of `pi-sessions` /
+`discover_sessions`), and
 `--exclude-tools subagent` when `tools` is omitted so children cannot fork
 recursively.
 

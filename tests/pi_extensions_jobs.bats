@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # Tests for the first-party `jobs` Pi extension (manager + wire + poll guards + coexistence).
-# select-on: ai/pi/extensions/jobs/*
+# select-on: ai/pi/extensions/jobs/* ai/pi/extensions/_shared/extension-names.ts ai/pi/extensions/_shared/fallback-tools.ts
 bats_require_minimum_version 1.5.0
 
 setup() {
@@ -224,29 +224,51 @@ teardown() {
   [ "$output" = '{"list1Ok":true,"list2Poll":true,"list3AfterDone":true}' ]
 }
 
-@test "one-shot sessions hide job tools at session_start and refuse job_start if called" {
+@test "one-shot sessions skip registering job tools and hide/refuse owned ones if mode switches" {
   run node --input-type=module -e '
     const { wire } = await import(process.argv[1]);
+
+    // Fresh one-shot session: registers nothing and never touches setActiveTools
+    // (so a project-local jobs extension in the same session is undisturbed).
+    const freshTools = {};
+    const freshHandlers = {};
+    let freshSetActiveCalls = 0;
+    wire({
+      on(ev, fn) { freshHandlers[ev] = fn; },
+      registerTool(def) { freshTools[def.name] = def; },
+      getAllTools() { return []; },
+      getActiveTools() { return ["read", "bash", "job_start"]; },
+      setActiveTools() { freshSetActiveCalls += 1; },
+      sendMessage() {},
+    });
+    await freshHandlers.session_start({}, { cwd: process.cwd(), mode: "json" });
+    await freshHandlers.session_start({}, { cwd: process.cwd(), mode: "print" });
+
+    // Owned tools transitioning into one-shot mode: hidden and refused.
     const tools = {};
     const handlers = {};
-    let active = ["read", "bash", "job_start", "job_list", "job_output", "job_extend", "job_kill"];
+    let active = ["read", "bash"];
     wire({
       on(ev, fn) { handlers[ev] = fn; },
-      registerTool(def) { tools[def.name] = def; },
+      registerTool(def) { tools[def.name] = def; active.push(def.name); },
+      getAllTools() { return Object.keys(tools).map((name) => ({ name })); },
       getActiveTools() { return active; },
       setActiveTools(next) { active = next; },
       sendMessage() {},
     });
-    const ctx = { cwd: process.cwd(), mode: "json" };
+    const ctx = { cwd: process.cwd(), mode: "tui" };
     await handlers.session_start({}, ctx);
+    await handlers.session_start({}, { cwd: process.cwd(), mode: "json" });
     const res = await tools.job_start.execute("1", { command: "echo hi" }, undefined, undefined, ctx);
     console.log(JSON.stringify({
+      freshRegistered: Object.keys(freshTools),
+      freshSetActiveCalls,
       active,
       refused: Boolean(res.isError && res.content[0].text.includes("one-shot")),
     }));
   ' -- "$JOBS/wire.ts"
   [ "$status" -eq 0 ]
-  [ "$output" = '{"active":["read","bash"],"refused":true}' ]
+  [ "$output" = '{"freshRegistered":[],"freshSetActiveCalls":0,"active":["read","bash"],"refused":true}' ]
 }
 
 @test "coexistence: registers no slash commands and leaves UI status untouched when idle" {

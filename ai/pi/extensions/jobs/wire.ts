@@ -3,12 +3,15 @@
  *
  * Imports Pi SDK types only so bats suites drive it under plain `node`.
  * Registers `job_start`, `job_list`, `job_output`, `job_extend`, and `job_kill`
- * without registering a `/jobs` command (avoiding command-name collision with
- * project-local `jobs` extensions) and touches UI status only after this
- * extension itself has started at least one job.
+ * inside `session_start` via `_shared/fallback-tools.ts` when no project-local
+ * extension already registered any of them, without registering a `/jobs`
+ * command (avoiding command-name collision) and touching UI status only after
+ * this extension itself has started at least one job.
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { JOB_TOOLS } from "../_shared/extension-names.ts";
+import { type NamedToolDefinition, registerFallbackTools } from "../_shared/fallback-tools.ts";
 import {
   COMPLETION_TAIL_BYTES,
   DEFAULT_OUTPUT_BYTES,
@@ -20,13 +23,7 @@ import {
   formatJobLine,
 } from "./manager.ts";
 
-export const JOB_TOOLS = {
-  start: "job_start",
-  list: "job_list",
-  output: "job_output",
-  extend: "job_extend",
-  kill: "job_kill",
-} as const;
+export { JOB_TOOLS };
 
 const ALL_JOB_TOOLS = new Set<string>(Object.values(JOB_TOOLS));
 const STATUS_KEY = "workbench-jobs";
@@ -81,6 +78,7 @@ export interface JobsWireDeps {
 export function wire(pi: ExtensionAPI, deps: JobsWireDeps = {}): void {
   let oneShot = false;
   let shutDown = false;
+  let owned = false;
   let touchedStatus = false;
   let autoWakes = 0;
   let lastListing: string | undefined;
@@ -137,15 +135,180 @@ export function wire(pi: ExtensionAPI, deps: JobsWireDeps = {}): void {
     },
   });
 
+  const jobToolDefs: NamedToolDefinition[] = [
+    {
+      name: JOB_TOOLS.start,
+      label: "Start Background Job",
+      executionMode: "sequential",
+      description:
+        "Run a long-running command in the background without blocking. Returns immediately with a job id; " +
+        "you are messaged automatically when it finishes with the exit code and output tail. " +
+        "Do not poll with sleep loops. Default time limit is 30 min; pass timeout_minutes: 0 to disable.",
+      promptSnippet: "Run long commands in the background and receive a message on completion",
+      promptGuidelines: [
+        "Use `job_start` for long commands (test suites, builds, `pr`, `review`). Completion arrives automatically — never poll with `sleep` or repeat `job_output`/`job_list`.",
+        "Set `label` to a short description shown while the job runs.",
+        "Default time limit is 30 min; pass `timeout_minutes: 0` for commands that must not be killed by a timeout.",
+      ],
+      parameters: {
+        type: "object",
+        properties: {
+          command: { type: "string", description: "Shell command to run (supports pipes and &&)." },
+          label: { type: "string", description: "Short human-readable summary of the job." },
+          cwd: { type: "string", description: "Working directory. Defaults to session cwd." },
+          timeout_minutes: {
+            type: "number",
+            description: "Kill the job if it runs longer than this (default 30). Pass 0 to disable.",
+          },
+        },
+        required: ["command"],
+      },
+      async execute(
+        _id: string,
+        params: { command: string; label?: string; cwd?: string; timeout_minutes?: number },
+        _signal: AbortSignal | undefined,
+        _onUpdate: unknown,
+        ctx: { cwd: string; hasUI?: boolean; ui?: { setStatus?: (key: string, value: string | undefined) => void } },
+      ) {
+        if (oneShot) return toolError(ONE_SHOT_REFUSAL);
+        liveCtx = ctx;
+        try {
+          const job = manager.start({
+            command: params.command,
+            cwd: params.cwd ?? ctx.cwd,
+            label: params.label,
+            timeoutMs:
+              params.timeout_minutes === undefined
+                ? DEFAULT_TIMEOUT_MS
+                : params.timeout_minutes * MS_PER_MINUTE,
+          });
+          touchedStatus = true;
+          lastListing = undefined;
+          updateStatus();
+          const limit =
+            job.timeoutMs > 0
+              ? `Time limit: ${toMinutes(job.timeoutMs)} min (SIGTERM then SIGKILL).`
+              : "No time limit.";
+          return toolOk(
+            `Started ${job.id}: ${job.label}\n${limit}\nA completion message will arrive automatically when it finishes.`,
+            { job },
+          );
+        } catch (error) {
+          return toolError(error instanceof Error ? error.message : String(error));
+        }
+      },
+    },
+    {
+      name: JOB_TOOLS.list,
+      label: "List Background Jobs",
+      description:
+        "List background jobs and their state. Calling again while a job is running and nothing has changed is refused as a poll.",
+      parameters: { type: "object", properties: {} },
+      async execute() {
+        const jobs = manager.list();
+        if (jobs.length === 0) return toolOk("No background jobs.");
+        const key = listingKey(jobs);
+        const anyRunning = jobs.some((j) => j.state === "running");
+        if (anyRunning && key === lastListing) return toolError(REPEAT_LIST_REFUSAL);
+        lastListing = anyRunning ? key : undefined;
+        const running = jobs.filter((j) => j.state === "running").length;
+        return toolOk(`${jobs.length} job(s), ${running} running:\n${jobs.map((j) => formatJobLine(j)).join("\n")}`, {
+          jobs,
+        });
+      },
+    },
+    {
+      name: JOB_TOOLS.output,
+      label: "Read Job Output",
+      description:
+        "Read the output tail of a background job. A finished job can be read any number of times; a running job can be read once (a repeat read is refused as a poll).",
+      parameters: {
+        type: "object",
+        properties: {
+          id: { type: "string", description: "Job id from job_start or job_list." },
+          max_bytes: {
+            type: "number",
+            description: `Maximum tail bytes to return (default ${DEFAULT_OUTPUT_BYTES}).`,
+          },
+        },
+        required: ["id"],
+      },
+      async execute(_id: string, params: { id: string; max_bytes?: number }) {
+        const job = manager.get(params.id);
+        if (!job) return toolError(`No such job: ${params.id}`);
+        if (job.state === "running") {
+          if (readWhileRunning.has(job.id)) return toolError(repeatOutputRefusal(job.id));
+          readWhileRunning.add(job.id);
+        }
+        const out = manager.output(params.id, params.max_bytes ?? DEFAULT_OUTPUT_BYTES);
+        return toolOk(`${formatJobLine(job)}\n\n${out || "(no output yet)"}`, { job });
+      },
+    },
+    {
+      name: JOB_TOOLS.extend,
+      label: "Extend Job Deadline",
+      description: "Add extra minutes to a running background job's time limit.",
+      parameters: {
+        type: "object",
+        properties: {
+          id: { type: "string", description: "Job id from job_start or job_list." },
+          minutes: { type: "number", description: "Extra minutes to add to the job's limit." },
+        },
+        required: ["id", "minutes"],
+      },
+      async execute(_id: string, params: { id: string; minutes: number }) {
+        const job = manager.get(params.id);
+        if (!job) return toolError(`No such job: ${params.id}`);
+        if (job.state !== "running") return toolError(`${params.id} is already ${job.state}.`);
+        let updated: JobRecord | undefined;
+        try {
+          updated = manager.extend(params.id, params.minutes * MS_PER_MINUTE);
+        } catch (error) {
+          return toolError(error instanceof Error ? error.message : String(error));
+        }
+        if (!updated) return toolError(`Could not extend ${params.id}.`);
+        if (updated.timeoutMs <= 0) return toolOk(`${params.id} has no time limit — nothing to extend.`, { job: updated });
+        return toolOk(`Extended ${params.id} by ${params.minutes} min. New limit: ${toMinutes(updated.timeoutMs)} min.`, {
+          job: updated,
+        });
+      },
+    },
+    {
+      name: JOB_TOOLS.kill,
+      label: "Kill Background Job",
+      description: "Stop a running background job and its process group (SIGTERM then SIGKILL).",
+      parameters: {
+        type: "object",
+        properties: {
+          id: { type: "string", description: "Job id from job_start or job_list." },
+        },
+        required: ["id"],
+      },
+      async execute(_id: string, params: { id: string }) {
+        const job = manager.get(params.id);
+        if (!job) return toolError(`No such job: ${params.id}`);
+        if (job.state !== "running") return toolOk(`${params.id} is already ${job.state}.`, { job });
+        manager.kill(params.id);
+        return toolOk(`Killing ${params.id}: ${job.label}`, { job });
+      },
+    },
+  ];
+
   pi.on("session_start", (_event, ctx) => {
     shutDown = false;
     liveCtx = ctx;
     oneShot = ctx.mode === "json" || ctx.mode === "print";
-    if (oneShot && typeof pi.getActiveTools === "function" && typeof pi.setActiveTools === "function") {
-      const active = pi.getActiveTools();
-      if (active.some((name) => ALL_JOB_TOOLS.has(name))) {
-        pi.setActiveTools(active.filter((name) => !ALL_JOB_TOOLS.has(name)));
+    if (oneShot) {
+      if (owned && typeof pi.getActiveTools === "function" && typeof pi.setActiveTools === "function") {
+        const active = pi.getActiveTools();
+        if (active.some((name) => ALL_JOB_TOOLS.has(name))) {
+          pi.setActiveTools(active.filter((name) => !ALL_JOB_TOOLS.has(name)));
+        }
       }
+      return;
+    }
+    if (!owned) {
+      owned = registerFallbackTools(pi, jobToolDefs).registered;
     }
   });
 
@@ -167,165 +330,4 @@ export function wire(pi: ExtensionAPI, deps: JobsWireDeps = {}): void {
     touchedStatus = false;
     liveCtx = undefined;
   });
-
-  pi.registerTool({
-    name: JOB_TOOLS.start,
-    label: "Start Background Job",
-    executionMode: "sequential",
-    description:
-      "Run a long-running command in the background without blocking. Returns immediately with a job id; " +
-      "you are messaged automatically when it finishes with the exit code and output tail. " +
-      "Do not poll with sleep loops. Default time limit is 30 min; pass timeout_minutes: 0 to disable.",
-    promptSnippet: "Run long commands in the background and receive a message on completion",
-    promptGuidelines: [
-      "Use `job_start` for long commands (test suites, builds, `pr`, `review`). Completion arrives automatically — never poll with `sleep` or repeat `job_output`/`job_list`.",
-      "Set `label` to a short description shown while the job runs.",
-      "Default time limit is 30 min; pass `timeout_minutes: 0` for commands that must not be killed by a timeout.",
-    ],
-    parameters: {
-      type: "object",
-      properties: {
-        command: { type: "string", description: "Shell command to run (supports pipes and &&)." },
-        label: { type: "string", description: "Short human-readable summary of the job." },
-        cwd: { type: "string", description: "Working directory. Defaults to session cwd." },
-        timeout_minutes: {
-          type: "number",
-          description: "Kill the job if it runs longer than this (default 30). Pass 0 to disable.",
-        },
-      },
-      required: ["command"],
-    } as never,
-    async execute(
-      _id: string,
-      params: { command: string; label?: string; cwd?: string; timeout_minutes?: number },
-      _signal: AbortSignal | undefined,
-      _onUpdate: unknown,
-      ctx: { cwd: string; hasUI?: boolean; ui?: { setStatus?: (key: string, value: string | undefined) => void } },
-    ) {
-      if (oneShot) return toolError(ONE_SHOT_REFUSAL);
-      liveCtx = ctx;
-      try {
-        const job = manager.start({
-          command: params.command,
-          cwd: params.cwd ?? ctx.cwd,
-          label: params.label,
-          timeoutMs:
-            params.timeout_minutes === undefined
-              ? DEFAULT_TIMEOUT_MS
-              : params.timeout_minutes * MS_PER_MINUTE,
-        });
-        touchedStatus = true;
-        lastListing = undefined;
-        updateStatus();
-        const limit =
-          job.timeoutMs > 0
-            ? `Time limit: ${toMinutes(job.timeoutMs)} min (SIGTERM then SIGKILL).`
-            : "No time limit.";
-        return toolOk(
-          `Started ${job.id}: ${job.label}\n${limit}\nA completion message will arrive automatically when it finishes.`,
-          { job },
-        );
-      } catch (error) {
-        return toolError(error instanceof Error ? error.message : String(error));
-      }
-    },
-  } as never);
-
-  pi.registerTool({
-    name: JOB_TOOLS.list,
-    label: "List Background Jobs",
-    description:
-      "List background jobs and their state. Calling again while a job is running and nothing has changed is refused as a poll.",
-    parameters: { type: "object", properties: {} } as never,
-    async execute() {
-      const jobs = manager.list();
-      if (jobs.length === 0) return toolOk("No background jobs.");
-      const key = listingKey(jobs);
-      const anyRunning = jobs.some((j) => j.state === "running");
-      if (anyRunning && key === lastListing) return toolError(REPEAT_LIST_REFUSAL);
-      lastListing = anyRunning ? key : undefined;
-      const running = jobs.filter((j) => j.state === "running").length;
-      return toolOk(`${jobs.length} job(s), ${running} running:\n${jobs.map((j) => formatJobLine(j)).join("\n")}`, {
-        jobs,
-      });
-    },
-  } as never);
-
-  pi.registerTool({
-    name: JOB_TOOLS.output,
-    label: "Read Job Output",
-    description:
-      "Read the output tail of a background job. A finished job can be read any number of times; a running job can be read once (a repeat read is refused as a poll).",
-    parameters: {
-      type: "object",
-      properties: {
-        id: { type: "string", description: "Job id from job_start or job_list." },
-        max_bytes: {
-          type: "number",
-          description: `Maximum tail bytes to return (default ${DEFAULT_OUTPUT_BYTES}).`,
-        },
-      },
-      required: ["id"],
-    } as never,
-    async execute(_id: string, params: { id: string; max_bytes?: number }) {
-      const job = manager.get(params.id);
-      if (!job) return toolError(`No such job: ${params.id}`);
-      if (job.state === "running") {
-        if (readWhileRunning.has(job.id)) return toolError(repeatOutputRefusal(job.id));
-        readWhileRunning.add(job.id);
-      }
-      const out = manager.output(params.id, params.max_bytes ?? DEFAULT_OUTPUT_BYTES);
-      return toolOk(`${formatJobLine(job)}\n\n${out || "(no output yet)"}`, { job });
-    },
-  } as never);
-
-  pi.registerTool({
-    name: JOB_TOOLS.extend,
-    label: "Extend Job Deadline",
-    description: "Add extra minutes to a running background job's time limit.",
-    parameters: {
-      type: "object",
-      properties: {
-        id: { type: "string", description: "Job id from job_start or job_list." },
-        minutes: { type: "number", description: "Extra minutes to add to the job's limit." },
-      },
-      required: ["id", "minutes"],
-    } as never,
-    async execute(_id: string, params: { id: string; minutes: number }) {
-      const job = manager.get(params.id);
-      if (!job) return toolError(`No such job: ${params.id}`);
-      if (job.state !== "running") return toolError(`${params.id} is already ${job.state}.`);
-      let updated: JobRecord | undefined;
-      try {
-        updated = manager.extend(params.id, params.minutes * MS_PER_MINUTE);
-      } catch (error) {
-        return toolError(error instanceof Error ? error.message : String(error));
-      }
-      if (!updated) return toolError(`Could not extend ${params.id}.`);
-      if (updated.timeoutMs <= 0) return toolOk(`${params.id} has no time limit — nothing to extend.`, { job: updated });
-      return toolOk(`Extended ${params.id} by ${params.minutes} min. New limit: ${toMinutes(updated.timeoutMs)} min.`, {
-        job: updated,
-      });
-    },
-  } as never);
-
-  pi.registerTool({
-    name: JOB_TOOLS.kill,
-    label: "Kill Background Job",
-    description: "Stop a running background job and its process group (SIGTERM then SIGKILL).",
-    parameters: {
-      type: "object",
-      properties: {
-        id: { type: "string", description: "Job id from job_start or job_list." },
-      },
-      required: ["id"],
-    } as never,
-    async execute(_id: string, params: { id: string }) {
-      const job = manager.get(params.id);
-      if (!job) return toolError(`No such job: ${params.id}`);
-      if (job.state !== "running") return toolOk(`${params.id} is already ${job.state}.`, { job });
-      manager.kill(params.id);
-      return toolOk(`Killing ${params.id}: ${job.label}`, { job });
-    },
-  } as never);
 }

@@ -4,6 +4,7 @@ import {
   type PartialTiers,
   type Tier,
 } from "../_shared/tiers.ts";
+import { HANDOFF_COMMAND } from "./handoff.ts";
 import { resolveNamedModel, UnresolvedModelError, type ModelRef } from "./latest.ts";
 
 /**
@@ -213,9 +214,10 @@ export function rewriteSubagentInput(
  */
 export function isVendorSubagentGuideline(text: string): boolean {
   if (
-    /workbench tier|models\.deep|Do not pass opus|pins subagents to the parent model|in-thread switch to another vendor|\/otto-handoff/i.test(
+    /workbench tier|models\.deep|Do not pass opus|pins subagents to the parent model|in-thread switch to another vendor/i.test(
       text,
-    )
+    ) ||
+    text.toLowerCase().includes(`/${HANDOFF_COMMAND}`)
   ) {
     return false;
   }
@@ -258,6 +260,6 @@ export function subagentTierGuidelines(tiers: PartialTiers): string[] {
       "\"use neon to investigate\", \"use grok for implementation\"), dispatch that work " +
       "through `subagent`. Never expect, or try, an in-thread switch to another vendor.",
     "When the user wants a multi-turn conversation on another vendor, point them to " +
-      "`/otto-handoff <tier|model> [goal]`.",
+      `\`/${HANDOFF_COMMAND} <tier|model> [goal]\`.`,
   ];
 }

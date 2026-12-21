@@ -29,6 +29,42 @@ Do not start background resources from the factory — defer to `session_start`
 and register an idempotent `session_shutdown` handler, or a `/reload` leaks one
 per reload.
 
+## Avoiding collisions with repo extensions
+
+Pi loads `<cwd>/.pi/extensions/` before `~/.pi/agent/extensions/` into the same
+session, runs `detectExtensionConflicts()` right after all extension factories
+return, and exits 1 on any duplicate tool or CLI flag (duplicate slash commands
+are renamed to `:1` / `:2`). Anything in *this* directory loads in every repo
+on the machine — including repositories we do not edit that may already ship
+their own extensions.
+
+Every global extension here follows one of two rules depending on what it
+registers (held by `tests/pi_extensions_install.bats`):
+
+1. **Workbench-specific surfaces** — slash commands, CLI flags, and tools that
+   belong only to the workbench — register through `_shared/extension-names.ts`
+   (`registerWorkbenchCommand`, `registerWorkbenchFlag`,
+   `registerWorkbenchTool`; never direct `pi.registerCommand` /
+   `pi.registerFlag` or raw string literals), which automatically applies
+   `otto-` for commands and flags (as `HANDOFF_SLUG` / `/otto-handoff` does)
+   and `otto_` for tools. They sit in a disjoint namespace and cannot collide
+   with any repo's extensions.
+2. **Shared-contract fallback tools** — machine-wide defaults for standard tool
+   names that a repo may ship its own richer copy of (`JOB_TOOLS`,
+   `SUBAGENT_TOOL` in `_shared/extension-names.ts`) and that global guards and
+   skills target — never call `pi.registerTool()` during factory load, and
+   every guard/consumer imports the tool name from `_shared/extension-names.ts`
+   rather than hardcoding it. Register them inside `session_start` through
+   `_shared/fallback-tools.ts` (`registerFallbackTools`). Because Pi dispatches
+   `session_start` in extension load order (project before user), checking
+   `pi.getAllTools()` there sees every tool the repo actually loaded — regardless
+   of directory name, package layout, `.pi/settings.json` overrides, or project
+   trust — and yields the whole tool group when any name is already taken.
+
+Before adding a global extension that registers a tool, command, or flag, decide
+which category it belongs to; never assume a repo copy will be deleted to make
+room for it.
+
 ## What does not go here
 
 An extension only some runs should load belongs in `../extensions-cli/`, which
@@ -51,6 +87,25 @@ entry point through its sibling `detect.ts`, which re-exports what `index.ts`
 needs, and only the extension directories have to reach
 `~/.pi/agent/extensions/`. `tests/pi_extensions_install.bats` fails on an entry
 point that imports a shared module directly.
+
+`extension-names.ts` is the single source of truth for global extension naming
+and prefixed registration: `WORKBENCH_COMMAND_PREFIX` /
+`WORKBENCH_FLAG_PREFIX` (`otto-`), `WORKBENCH_TOOL_PREFIX` (`otto_`), the
+`workbenchCommand` / `workbenchFlag` / `workbenchTool` builders and
+`registerWorkbenchCommand` / `registerWorkbenchFlag` / `registerWorkbenchTool`
+wrappers, and the shared-contract tool names `JOB_TOOLS` and `SUBAGENT_TOOL`.
+Neither registration sites nor guards hardcode these strings.
+
+`inspect-wire.ts` introspects load-time tool, command, and flag registrations
+across every extension's `wire.ts` under plain `node` — shared by
+`bin/local/validate-prose-refs` (dynamic slash-command discovery) and
+`tests/pi_extensions_install.bats` (collision-safety invariants).
+
+`fallback-tools.ts` owns runtime fallback tool registration for shared-contract
+extensions (`jobs`, `subagent`). Calling `registerFallbackTools(pi, tools)`
+from `session_start` checks `pi.getAllTools()` and registers the group only
+when none of its tool names is already registered, preventing both load-time
+`detectExtensionConflicts()` crashes and half-registered tool groups.
 
 `wait-guidance.ts` is the refusal alternative sleep-guard and background-guard
 share: `job_start` when `getActiveTools()` lists it *and* the session is not
@@ -297,9 +352,9 @@ recursively.
 
 `details.mode` and `details.results` match `_shared/spend.ts` (per-model spend
 rollup) and `model-router/subagent-failover.ts` (pre-spawn and provider-error
-backup directives). Because Pi loads project-local `.pi/extensions/` before
-user extensions and first registration wins per tool name, a repo that ships
-its own `subagent` extension takes precedence automatically with no conflict.
+backup directives). Registration runs inside `session_start` via
+`_shared/fallback-tools.ts` so a repo that ships its own `subagent` tool takes
+precedence cleanly with no load-time conflict error.
 
 `runner.ts` imports Node built-ins only and `wire.ts` imports SDK types only,
 so `tests/pi_extensions_subagent.bats` drives both under plain `node`.
@@ -307,19 +362,21 @@ so `tests/pi_extensions_subagent.bats` drives both under plain `node`.
 ## jobs
 
 Registers `job_start`, `job_list`, `job_output`, `job_extend`, and `job_kill`
-in every interactive Pi session. Each job runs `/bin/bash -c <command>` in its
-own POSIX process group with combined stdout/stderr streamed to a temp log file,
-defaulting to a 30-minute deadline (`timeout_minutes: 0` disables it) that
-sends `SIGTERM` before escalating to `SIGKILL` after 5 s, and posts a
-`followUp` completion message with the honest exit code and output tail.
+in every interactive Pi session inside `session_start` via
+`_shared/fallback-tools.ts` when no project-local extension already registered
+any of them. Each job runs `/bin/bash -c <command>` in its own POSIX process
+group with combined stdout/stderr streamed to a temp log file, defaulting to a
+30-minute deadline (`timeout_minutes: 0` disables it) that sends `SIGTERM`
+before escalating to `SIGKILL` after 5 s, and posts a `followUp` completion
+message with the honest exit code and output tail.
 
-One-shot sessions (`json` / `print`) hide the `job_*` tools on `session_start`
-and refuse `job_start` if called. Repeat `job_output` on a still-running job
-and unchanged repeat `job_list` while any job is running are refused as polls
-(matching `postmortem_events.py`'s `is a poll.` pattern). Registers no slash
-commands and touches UI status / temp dirs only after its own `job_start` runs,
-so a repo's project-local `.pi/extensions/jobs` takes precedence cleanly with
-no collision.
+One-shot sessions (`json` / `print`) skip registering the `job_*` tools on
+`session_start` (hiding any already-owned ones and refusing `job_start` if
+called). Repeat `job_output` on a still-running job and unchanged repeat
+`job_list` while any job is running are refused as polls (matching
+`postmortem_events.py`'s `is a poll.` pattern). Registers no slash commands and
+touches UI status / temp dirs only after its own `job_start` runs, so a repo's
+project-local `jobs` extension takes precedence cleanly with no collision.
 
 `manager.ts` imports Node built-ins only and `wire.ts` imports SDK types only,
 so `tests/pi_extensions_jobs.bats` drives both under plain `node`.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bats
 # Tests for the first-party `subagent` Pi extension (runner + wire + spend/failover contracts).
-# select-on: ai/pi/extensions/subagent/*
+# select-on: ai/pi/extensions/subagent/* ai/pi/extensions/_shared/extension-names.ts ai/pi/extensions/_shared/fallback-tools.ts
 bats_require_minimum_version 1.5.0
 
 setup() {
@@ -220,14 +220,15 @@ teardown() {
   run node --input-type=module -e '
     const { wire } = await import(process.argv[1]);
     const { spendFromEntries } = await import(process.argv[2]);
-    let tool;
+    let tool, onStart;
     wire(
-      { registerTool(def) { tool = def; } },
+      { on(ev, fn) { if (ev === "session_start") onStart = fn; }, registerTool(def) { tool = def; } },
       {
         makeSessionFile: () => "/tmp/subagent-test.jsonl",
         getInvocation: (args) => ({ command: process.argv[3], args }),
       },
     );
+    await onStart({}, { cwd: process.cwd() });
     const res = await tool.execute(
       "call-1",
       { task: "TWO_TURNS", label: "check", model: "google-vertex-claude/claude-sonnet-5-5" },
@@ -252,11 +253,12 @@ teardown() {
   run node --input-type=module -e '
     const { wire } = await import(process.argv[1]);
     const { SubagentFailover } = await import(process.argv[2]);
-    let tool;
+    let tool, onStart;
     wire(
-      { registerTool(def) { tool = def; } },
+      { on(ev, fn) { if (ev === "session_start") onStart = fn; }, registerTool(def) { tool = def; } },
       { getInvocation: (args) => ({ command: process.argv[3], args }) },
     );
+    await onStart({}, { cwd: process.cwd() });
     const tiers = {
       deep: { provider: "google-vertex", id: "gemini-4-neon", level: "high" },
       standard: { provider: "xai", id: "grok-4.6", level: "high" },
@@ -296,11 +298,12 @@ teardown() {
 @test "chain mode substitutes {previous} and stops on first failing step" {
   run node --input-type=module -e '
     const { wire } = await import(process.argv[1]);
-    let tool;
+    let tool, onStart;
     wire(
-      { registerTool(def) { tool = def; } },
+      { on(ev, fn) { if (ev === "session_start") onStart = fn; }, registerTool(def) { tool = def; } },
       { getInvocation: (args) => ({ command: process.argv[2], args }) },
     );
+    await onStart({}, { cwd: process.cwd() });
     const ok = await tool.execute(
       "c3",
       {
@@ -341,8 +344,9 @@ teardown() {
   run node --input-type=module -e '
     const { wire } = await import(process.argv[1]);
     const { SubagentFailover } = await import(process.argv[2]);
-    let tool;
-    wire({ registerTool(def) { tool = def; } });
+    let tool, onStart;
+    wire({ on(ev, fn) { if (ev === "session_start") onStart = fn; }, registerTool(def) { tool = def; } });
+    await onStart({}, { cwd: process.cwd() });
     const tiers = { deep: { provider: "google-vertex", id: "gemini-4-neon", level: "high" } };
     const backups = { deep: [{ provider: "google-vertex-claude", id: "claude-opus-5-5", level: null }] };
     const failover = new SubagentFailover();
@@ -378,8 +382,9 @@ teardown() {
 @test "validation rejects ambiguous modes, >8 parallel tasks, and invalid thinking level" {
   run node --input-type=module -e '
     const { wire } = await import(process.argv[1]);
-    let tool;
-    wire({ registerTool(def) { tool = def; } });
+    let tool, onStart;
+    wire({ on(ev, fn) { if (ev === "session_start") onStart = fn; }, registerTool(def) { tool = def; } });
+    await onStart({}, { cwd: process.cwd() });
     const ctx = { cwd: process.cwd() };
     const none = await tool.execute("v1", {}, undefined, undefined, ctx);
     const both = await tool.execute("v2", { task: "a", tasks: [{ task: "b" }] }, undefined, undefined, ctx);
@@ -534,8 +539,9 @@ teardown() {
 @test "validation rejects malformed tasks and chain entries without throwing" {
   run node --input-type=module -e '
     const { wire } = await import(process.argv[1]);
-    let tool;
-    wire({ registerTool(def) { tool = def; } });
+    let tool, onStart;
+    wire({ on(ev, fn) { if (ev === "session_start") onStart = fn; }, registerTool(def) { tool = def; } });
+    await onStart({}, { cwd: process.cwd() });
     const ctx = { cwd: process.cwd() };
     const bad = [null, {}, { task: "" }, { task: 123 }];
     const out = [];
@@ -574,8 +580,9 @@ teardown() {
   run node --input-type=module -e '
     const { wire } = await import(process.argv[1]);
     const { PER_TASK_OUTPUT_CAP } = await import(process.argv[3]);
-    let tool;
-    wire({ registerTool(def) { tool = def; } }, { getInvocation: (args) => ({ command: process.argv[2], args }) });
+    let tool, onStart;
+    wire({ on(ev, fn) { if (ev === "session_start") onStart = fn; }, registerTool(def) { tool = def; } }, { getInvocation: (args) => ({ command: process.argv[2], args }) });
+    await onStart({}, { cwd: process.cwd() });
     const res = await tool.execute(
       "c",
       { chain: [{ task: "BIG_OUT" }, { task: "ECHO:{previous}" }] },

@@ -272,3 +272,17 @@ def test_a_skill_heading_follows_the_heading_boundary_rule(tmp_path, tools, name
 
 def test_pi_extension_registered_slash_command_resolves(tmp_path, tools, names):
     assert _reasons(tmp_path, "run `/otto-handoff standard` to cross vendors\n", tools, names) == []
+
+
+def test_pi_extension_commands_are_discovered_dynamically_from_wire(tmp_path):
+    ext = tmp_path / "ai" / "pi" / "extensions" / "demo"
+    ext.mkdir(parents=True)
+    shared = REPO_ROOT / "ai" / "pi" / "extensions" / "_shared" / "extension-names.ts"
+    (ext / "wire.ts").write_text(
+        f'import {{ registerWorkbenchCommand }} from {str(shared)!r};\n'
+        'const SLUG = "demo-check";\n'
+        'export function wire(pi) {\n'
+        '  registerWorkbenchCommand(pi, SLUG, { description: "demo", handler() {} });\n'
+        '}\n'
+    )
+    assert vpr._pi_extension_commands(tmp_path) == {"otto-demo-check"}

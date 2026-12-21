@@ -1,7 +1,11 @@
 import type { ExtensionAPI, ExtensionContext, ModelRoute } from "@earendil-works/pi-coding-agent";
 import {
+  HANDOFF_COMMAND,
+  HANDOFF_SLUG,
   ROUTER_ID,
   ROUTER_PROVIDER,
+  SUBAGENT_TOOL,
+  registerWorkbenchCommand,
   type Phase,
   type RouteMessage,
   type RouterState,
@@ -195,7 +199,7 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
     const vendors = distinctTierVendors(deps.loadPartialTiers);
     if (vendors.length > 1) {
       ctx.ui?.notify?.(
-        `workbench/auto: tiers span ${vendors.join(", ")}; this session routes only within the vendor of its first reply — /otto-handoff <tier> crosses vendors.`,
+        `workbench/auto: tiers span ${vendors.join(", ")}; this session routes only within the vendor of its first reply — /${HANDOFF_COMMAND} <tier> crosses vendors.`,
         "info",
       );
     }
@@ -228,7 +232,7 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
       }
     }
     ctx.ui?.notify?.(
-      `Cannot switch vendors mid-conversation (${pinned} → ${target}) — run /otto-handoff ${event.model.provider}/${event.model.id} for a fresh session, or ask for a subagent.`,
+      `Cannot switch vendors mid-conversation (${pinned} → ${target}) — run /${HANDOFF_COMMAND} ${event.model.provider}/${event.model.id} for a fresh session, or ask for a subagent.`,
       "warning",
     );
   });
@@ -261,7 +265,7 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
           return;
         }
         pendingOfferHandoff = { tier: offer.tier, phase: offer.phase };
-        pi.sendUserMessage(`/otto-handoff ${offer.tier}`, { expandPromptTemplates: true });
+        pi.sendUserMessage(`/${HANDOFF_COMMAND} ${offer.tier}`, { expandPromptTemplates: true });
       })
       .catch(() => {
         // UI dismissed or unavailable; leave unanswered rather than failing settlement.
@@ -290,19 +294,21 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
       : typeof pi.getActiveTools === "function"
         ? pi.getActiveTools()
         : undefined;
-    const hasSubagent = activeTools ? activeTools.includes("subagent") : Boolean(opts.toolGuidelines?.subagent);
+    const hasSubagent = activeTools
+      ? activeTools.includes(SUBAGENT_TOOL)
+      : Boolean(opts.toolGuidelines?.[SUBAGENT_TOOL]);
     if (!hasSubagent) return;
     const extra = subagentTierGuidelines(deps.loadPartialTiers());
     if (extra.length === 0) return;
-    const current = opts.toolGuidelines?.subagent;
+    const current = opts.toolGuidelines?.[SUBAGENT_TOOL];
     if (current) {
-      opts.toolGuidelines = { ...opts.toolGuidelines, subagent: [...stripVendorGuidelines(current), ...extra] };
+      opts.toolGuidelines = { ...opts.toolGuidelines, [SUBAGENT_TOOL]: [...stripVendorGuidelines(current), ...extra] };
     } else {
       opts.promptGuidelines = [...(opts.promptGuidelines ?? []), ...extra];
     }
   });
   pi.on("tool_call", (event, ctx) => {
-    if (event.toolName !== "subagent") return;
+    if (event.toolName !== SUBAGENT_TOOL) return;
     const input = event.input as SubagentCallInput;
     const asked = callModels(input);
     const partial = deps.loadPartialTiers();
@@ -318,7 +324,7 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
   // backup to run again on. The tool is another extension's and cannot be
   // re-run from here, so the parent model follows the note.
   pi.on("tool_result", (event, ctx) => {
-    if (event.toolName !== "subagent" || !subagentFailover.has(event.toolCallId)) return;
+    if (event.toolName !== SUBAGENT_TOOL || !subagentFailover.has(event.toolCallId)) return;
     const { backups, markers } = deps.loadFailover();
     const text = event.content
       .flatMap((block) => (block.type === "text" ? [block.text] : []))
@@ -418,7 +424,7 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
     notifiedSubstitutions.add(key);
     ctx.ui?.notify?.(
       `workbench/auto: ${phase} wants models.${desiredTier} (${desiredRef.provider}/${desiredRef.id}, ${desiredVendor}); ` +
-        `staying on ${chosenLabel} (${pinned}) — /otto-handoff ${desiredTier} crosses vendors.`,
+        `staying on ${chosenLabel} (${pinned}) — /${HANDOFF_COMMAND} ${desiredTier} crosses vendors.`,
       "info",
     );
   };
@@ -542,7 +548,7 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
           } else {
             throw new Error(
               `workbench/auto: this conversation is on ${pinned}, and no models.* tier is — ` +
-                `run /otto-handoff ${decisionTier} to continue on another vendor.`,
+                `run /${HANDOFF_COMMAND} ${decisionTier} to continue on another vendor.`,
             );
           }
         } else {
@@ -611,7 +617,7 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
     | { status: "failed"; reason: string }
     | { status: "ok"; text: string };
 
-  pi.registerCommand("otto-handoff", {
+  registerWorkbenchCommand(pi, HANDOFF_SLUG, {
     description: "Continue in a fresh session on another model or tier",
     handler: async (args, ctx) => {
       if (ctx.mode !== "tui") {
@@ -625,7 +631,7 @@ export function wire(pi: ExtensionAPI, overrides?: Partial<ModelRouterDeps>): vo
       const parsed = parseHandoffArgs(args);
       if (!parsed) {
         pendingOfferHandoff = undefined;
-        ctx.ui.notify("Usage: /otto-handoff <tier|model> [goal]", "error");
+        ctx.ui.notify(`Usage: /${HANDOFF_COMMAND} <tier|model> [goal]`, "error");
         return;
       }
       const offerHandoff = pendingOfferHandoff;

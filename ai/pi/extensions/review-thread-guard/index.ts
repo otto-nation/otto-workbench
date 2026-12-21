@@ -18,6 +18,7 @@ import {
   type ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
 import {
+  JOB_TOOLS,
   REFUSAL,
   addReplyToolGuidelines,
   isReplyTool,
@@ -33,7 +34,7 @@ export default function (pi: ExtensionAPI) {
     // job_start runs a shell command like bash does, so a raw reply cannot go through it either.
     const command = isToolCallEventType("bash", event)
       ? event.input.command
-      : event.toolName === "job_start"
+      : event.toolName === JOB_TOOLS.start
         ? String((event.input as { command?: unknown }).command ?? "")
         : null;
     const refused = command !== null ? isThreadAnswerCommand(command) : isReplyTool(event.toolName);

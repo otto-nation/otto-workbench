@@ -25,6 +25,7 @@
 import { statements } from "../_shared/statements.ts";
 import { tokenize } from "../_shared/tokenize.ts";
 
+export { JOB_TOOLS } from "../_shared/extension-names.ts";
 export { shouldAdviseJobStart } from "../_shared/wait-guidance.ts";
 
 /** Programs matched on the last path segment of a statement's invoked command. */

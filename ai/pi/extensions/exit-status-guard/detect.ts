@@ -1,4 +1,5 @@
 import { statements } from "../_shared/statements.ts";
+export { JOB_TOOLS } from "../_shared/extension-names.ts";
 
 /**
  * The masked-exit-status predicate, kept apart from the extension that uses it.

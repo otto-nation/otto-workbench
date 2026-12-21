@@ -19,6 +19,8 @@
  * `pr comments` round stays in git-operations.md.
  */
 
+export { JOB_TOOLS } from "../_shared/extension-names.ts";
+
 /** The Pi tools that answer a review thread without going through `pr comments`. */
 const REPLY_TOOLS = new Set(["gh_pr_reply_comment", "gh_pr_bulk_reply"]);
 

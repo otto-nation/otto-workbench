@@ -13,8 +13,7 @@
  * plain `node` the way it loads each detect.ts.
  */
 
-/** Exact name `getActiveTools()` reports when the job facility is declared. */
-const JOB_START = "job_start";
+import { JOB_TOOLS } from "./extension-names.ts";
 
 const SEE = "See general.md § Waiting on Background Work.";
 
@@ -33,7 +32,7 @@ export const FOREGROUND_WAIT =
 
 /** Whether `job_start` is among the tools declared to the model. */
 export function jobStartIsActive(activeTools: readonly string[]): boolean {
-  return activeTools.includes(JOB_START);
+  return activeTools.includes(JOB_TOOLS.start);
 }
 
 /**

@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
  * Whether a bash command must be run through otto-queue instead, kept apart
  * from the extension.
  *
- * index.ts imports its event-type helper from the Pi SDK as a value, so only a
+ * index.ts imports `isToolCallEventType` from the Pi SDK as a value, so only a
  * Pi session can load it. This file pulls in node builtins and nothing else, so
  * a test can run it under plain `node`.
  *

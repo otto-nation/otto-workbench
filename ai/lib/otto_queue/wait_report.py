@@ -25,7 +25,7 @@ REPEAT_S = 30.0
 
 
 class WaitKind(StrEnum):
-    BEHIND = "behind an older entry"
+    BEHIND = "behind another entry"
     STUCK = "worker not claiming an older job"
     SLOTS = "all slots taken"
     MEMORY = "memory"

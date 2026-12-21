@@ -464,6 +464,11 @@ def _scan(command: str, workdir: str) -> list[_Hit]:
     return hits
 
 
+def commits_through_wrappers(argv: Sequence[str]) -> bool:
+    """Whether *argv* is a `git commit`, seen through env/timeout/mise exec/bash -c."""
+    return any(h.git_kind == "commit" for h in _scan_tokens("", list(argv), os.getcwd()))
+
+
 def _scan_tokens(raw: str, tokens: list[str], workdir: str) -> list[_Hit]:
     while True:
         tokens = _strip_assign(tokens)

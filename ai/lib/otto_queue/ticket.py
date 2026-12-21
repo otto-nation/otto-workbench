@@ -588,7 +588,7 @@ def _host_admits(policy: otto_queue.slots.Policy, ledger: otto_queue.ledger.Ledg
 
 def _waiting_ahead(ledger: otto_queue.ledger.Ledger, entry_class: EntryClass,
                    policy: otto_queue.slots.Policy) -> tuple[int | None, Entry | None]:
-    """Oldest waiter that can take a slot now, and its row when already loaded.
+    """Highest-ranked waiter that can take a slot now, and its row when already loaded.
 
     A queued job the worker cannot admit is not ahead of a ticket. Tickets
     ignore host pressure; counting that job as the head made `stuck` fail
@@ -618,7 +618,7 @@ def _try_once(ledger: otto_queue.ledger.Ledger, entry_id: int, entry_class: Entr
     job runs on reap, the same cadence as `stuck`.
     """
     if first is not None and first != entry_id and not reap:
-        return otto_queue.slots.Admission(None, f"behind entry {first}, which queued first")
+        return otto_queue.slots.Admission(None, f"behind entry {first}, which ranks ahead")
     ledger.reap_orphans()
     first, ahead = _waiting_ahead(ledger, entry_class, policy)
     if first is not None and first != entry_id:
@@ -638,7 +638,7 @@ def _behind(ledger: otto_queue.ledger.Ledger, first_id: int,
         worker_alive=otto_queue.lease.worker_alive(ledger.root), running=running)
     if reason:
         return otto_queue.slots.Admission(None, reason)
-    return otto_queue.slots.Admission(None, f"behind entry {first_id}, which queued first")
+    return otto_queue.slots.Admission(None, f"behind entry {first_id}, which ranks ahead")
 
 
 def wrap_heavy_argv(

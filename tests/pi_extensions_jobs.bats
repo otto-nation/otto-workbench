@@ -73,7 +73,7 @@ teardown() {
     }
     const timedOut = mgr.output(timed.id);
     const timedFinal = mgr.get(timed.id);
-    mgr.dispose();
+    await mgr.dispose();
 
     console.log(JSON.stringify({
       unlimitedNull: unlimited.deadlineAt === null && unlimited.timeoutMs === 0,
@@ -268,4 +268,121 @@ teardown() {
   ' -- "$JOBS/wire.ts"
   [ "$status" -eq 0 ]
   [ "$output" = '{"registeredCommands":0,"statusCalls":0}' ]
+}
+
+@test "dispose gives SIGTERM grace period before escalating to SIGKILL" {
+  run node --input-type=module -e '
+    const { JobManager } = await import(process.argv[1]);
+    const fs = await import("node:fs");
+    const mgr = new JobManager({ sigkillGraceMs: 600 });
+    const a = mgr.start({ command: "trap '\''sleep 0.15; echo CLEANED; exit 0'\'' TERM; echo READY; while :; do sleep 0.05; done", cwd: process.cwd(), timeoutMs: 0 });
+    const b = mgr.start({ command: "trap '\'''\'' TERM; echo READY; while :; do sleep 0.05; done", cwd: process.cwd(), timeoutMs: 0 });
+    const dl = Date.now() + 5000;
+    while ((!mgr.output(a.id).includes("READY") || !mgr.output(b.id).includes("READY")) && Date.now() < dl) {
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    const t0 = Date.now();
+    await mgr.dispose();
+    const elapsed = Date.now() - t0;
+    console.log(JSON.stringify({
+      logRemoved: !fs.existsSync(a.logFile),
+      waited: elapsed >= 550 && elapsed < 3000,
+      again: (await mgr.dispose()) === undefined,
+    }));
+  ' -- "$JOBS/manager.ts"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"logRemoved":true,"waited":true,"again":true}' ]
+}
+
+@test "job_kill gives child SIGTERM grace window to run a delayed cleanup trap" {
+  run node --input-type=module -e '
+    const { JobManager } = await import(process.argv[1]);
+    const done = [];
+    const mgr = new JobManager({ onComplete: (j) => done.push(j), sigkillGraceMs: 600 });
+    const j = mgr.start({ command: "trap '\''sleep 0.15; echo CLEANUP_DONE; exit 0'\'' TERM; echo READY; while :; do sleep 0.05; done", cwd: process.cwd(), timeoutMs: 0 });
+    const dl = Date.now() + 5000;
+    while (!mgr.output(j.id).includes("READY") && Date.now() < dl) await new Promise((r) => setTimeout(r, 20));
+    mgr.kill(j.id);
+    while (done.length < 1 && Date.now() < dl) await new Promise((r) => setTimeout(r, 20));
+    const out = mgr.output(j.id);
+    const st = mgr.get(j.id).state;
+    await mgr.dispose();
+    console.log(JSON.stringify({ st, cleanup: out.includes("CLEANUP_DONE") }));
+  ' -- "$JOBS/manager.ts"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"st":"killed","cleanup":true}' ]
+}
+
+@test "job_start and job_extend reject non-finite, negative, and overflowing durations" {
+  run node --input-type=module -e '
+    const { wire } = await import(process.argv[1]);
+    const tools = {}; const handlers = {};
+    wire({ on(ev, fn) { handlers[ev] = fn; }, registerTool(d) { tools[d.name] = d; }, sendMessage() {} });
+    const ctx = { cwd: process.cwd(), mode: "tui" };
+    await handlers.session_start({}, ctx);
+    const bad = [NaN, Infinity, -1, 1e9];
+    const starts = [];
+    for (const v of bad) starts.push((await tools.job_start.execute("s", { command: "sleep 30", timeout_minutes: v }, undefined, undefined, ctx)).isError === true);
+    const ok = await tools.job_start.execute("o", { command: "sleep 30", timeout_minutes: 5 }, undefined, undefined, ctx);
+    const exts = [];
+    for (const v of bad) exts.push((await tools.job_extend.execute("e", { id: ok.details.job.id, minutes: v })).isError === true);
+    const list = await tools.job_list.execute("l", {});
+    await handlers.session_shutdown({}, ctx);
+    console.log(JSON.stringify({ starts, exts, alive: list.content[0].text.startsWith("1 job(s), 1 running") }));
+  ' -- "$JOBS/wire.ts"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"starts":[true,true,true,true],"exts":[true,true,true,true],"alive":true}' ]
+}
+
+@test "job_start rejects missing or non-directory cwd synchronously without creating a job" {
+  run node --input-type=module -e '
+    const { wire } = await import(process.argv[1]);
+    const tools = {}; const handlers = {}; const sent = [];
+    wire({ on(ev, fn) { handlers[ev] = fn; }, registerTool(d) { tools[d.name] = d; }, sendMessage(m) { sent.push(m); } });
+    const ctx = { cwd: process.cwd(), mode: "tui" };
+    await handlers.session_start({}, ctx);
+    const missing = await tools.job_start.execute("1", { command: "echo hi", cwd: "/nonexistent-dir-xyz" }, undefined, undefined, ctx);
+    const file = await tools.job_start.execute("2", { command: "echo hi", cwd: process.argv[1] }, undefined, undefined, ctx);
+    await new Promise((r) => setTimeout(r, 200));
+    const list = await tools.job_list.execute("3", {});
+    await handlers.session_shutdown({}, ctx);
+    console.log(JSON.stringify({ missing: missing.isError === true, file: file.isError === true, none: list.content[0].text === "No background jobs.", sent: sent.length }));
+  ' -- "$JOBS/wire.ts"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"missing":true,"file":true,"none":true,"sent":0}' ]
+}
+
+@test "auto-wake budget exhaustion annotates completion message and sendMessage failure notifies UI" {
+  run node --input-type=module -e '
+    const { wire } = await import(process.argv[1]);
+    const tools = {}; const handlers = {}; const sent = []; const notes = [];
+    let fail = false;
+    wire({
+      on(ev, fn) { handlers[ev] = fn; },
+      registerTool(d) { tools[d.name] = d; },
+      sendMessage(m, o) { if (fail) throw new Error("boom"); sent.push({ m, o }); },
+    }, { maxAutoWakes: 1 });
+    const ctx = { cwd: process.cwd(), mode: "tui", ui: { notify(msg, lvl) { notes.push([msg, lvl]); } } };
+    await handlers.session_start({}, ctx);
+    const wait = async (n) => { const dl = Date.now() + 5000; while (sent.length < n && Date.now() < dl) await new Promise((r) => setTimeout(r, 20)); };
+    await tools.job_start.execute("1", { command: "echo a" }, undefined, undefined, ctx);
+    await wait(1);
+    await tools.job_start.execute("2", { command: "echo b" }, undefined, undefined, ctx);
+    await wait(2);
+    await handlers.input({}, ctx);
+    await tools.job_start.execute("3", { command: "echo c" }, undefined, undefined, ctx);
+    await wait(3);
+    fail = true;
+    await tools.job_start.execute("4", { command: "echo d" }, undefined, undefined, ctx);
+    const dl = Date.now() + 5000;
+    while (!notes.some((n) => n[0].includes("Failed to deliver")) && Date.now() < dl) await new Promise((r) => setTimeout(r, 20));
+    await handlers.session_shutdown({}, ctx);
+    console.log(JSON.stringify({
+      triggers: sent.map((s) => s.o.triggerTurn),
+      notice: sent.map((s) => s.m.content.includes("budget exhausted")),
+      failNotified: notes.some((n) => n[0].includes("Failed to deliver") && n[1] === "warning"),
+    }));
+  ' -- "$JOBS/wire.ts"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"triggers":[true,false,true],"notice":[false,true,false],"failNotified":true}' ]
 }

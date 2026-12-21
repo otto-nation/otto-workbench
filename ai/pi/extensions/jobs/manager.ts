@@ -20,6 +20,7 @@ export const DEFAULT_OUTPUT_BYTES = 16 * 1024;
 export const COMPLETION_TAIL_BYTES = 8 * 1024;
 export const MAX_CONCURRENT_JOBS = 16;
 const SIGKILL_GRACE_MS = 5_000;
+export const MAX_TIMER_MS = 2_147_483_647;
 
 export interface JobRecord {
   id: string;
@@ -135,6 +136,7 @@ export class JobManager {
   private tmpDir?: string;
   private nextId = 1;
   private disposed = false;
+  private disposePromise?: Promise<void>;
 
   constructor(opts: JobManagerOptions = {}) {
     this.onComplete = opts.onComplete;
@@ -218,8 +220,24 @@ export class JobManager {
       throw new Error(`Too many running background jobs (max ${MAX_CONCURRENT_JOBS}).`);
     }
 
+    if (opts.timeoutMs !== undefined) {
+      if (!Number.isFinite(opts.timeoutMs) || opts.timeoutMs < 0) {
+        throw new Error("timeout must be a finite, non-negative number of minutes.");
+      }
+      if (opts.timeoutMs > MAX_TIMER_MS) {
+        throw new Error(`timeout too large (max ${Math.floor(MAX_TIMER_MS / MS_PER_MINUTE)} minutes).`);
+      }
+    }
+    let cwdStat: fs.Stats;
+    try {
+      cwdStat = fs.statSync(opts.cwd);
+    } catch {
+      throw new Error(`cwd does not exist: ${opts.cwd}`);
+    }
+    if (!cwdStat.isDirectory()) throw new Error(`cwd is not a directory: ${opts.cwd}`);
+
     const id = `job-${this.nextId++}`;
-    const timeoutMs = opts.timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : Math.max(0, opts.timeoutMs);
+    const timeoutMs = opts.timeoutMs === undefined ? DEFAULT_TIMEOUT_MS : opts.timeoutMs;
     const now = Date.now();
     const logFile = path.join(this.ensureTmpDir(), `${id}.log`);
     const record: JobRecord = {
@@ -309,7 +327,13 @@ export class JobManager {
     if (entry.record.timeoutMs <= 0 || entry.record.deadlineAt === null) {
       return this.snapshot(entry);
     }
-    const extra = Math.max(0, addMs);
+    if (!Number.isFinite(addMs) || addMs < 0) {
+      throw new Error("minutes must be a finite, non-negative number.");
+    }
+    const extra = addMs;
+    if (entry.record.deadlineAt + extra - Date.now() > MAX_TIMER_MS) {
+      throw new Error(`extension too large (remaining limit may not exceed ${Math.floor(MAX_TIMER_MS / MS_PER_MINUTE)} minutes).`);
+    }
     entry.record.timeoutMs += extra;
     entry.record.deadlineAt += extra;
     this.armTimeout(entry);
@@ -323,14 +347,32 @@ export class JobManager {
     return true;
   }
 
-  dispose(): void {
-    if (this.disposed) return;
+  private async waitForExit(entries: InternalJob[], ms: number): Promise<void> {
+    const end = Date.now() + ms;
+    while (Date.now() < end && entries.some((e) => e.record.state === "running")) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+  }
+
+  dispose(): Promise<void> {
     this.disposed = true;
-    for (const entry of this.jobs.values()) {
+    this.disposePromise ??= this.doDispose();
+    return this.disposePromise;
+  }
+
+  private async doDispose(): Promise<void> {
+    const running = [...this.jobs.values()].filter((e) => e.record.state === "running");
+    for (const entry of running) {
+      this.clearTimers(entry);
+      signalGroup(entry.proc?.pid, "SIGTERM");
+    }
+    await this.waitForExit(running, this.sigkillGraceMs);
+    const stuck = running.filter((e) => e.record.state === "running");
+    for (const entry of stuck) signalGroup(entry.proc?.pid, "SIGKILL");
+    await this.waitForExit(stuck, 500);
+    for (const entry of running) {
       this.clearTimers(entry);
       if (entry.record.state === "running") {
-        signalGroup(entry.proc?.pid, "SIGTERM");
-        signalGroup(entry.proc?.pid, "SIGKILL");
         entry.record.state = "killed";
         entry.record.finishedAt = Date.now();
       }

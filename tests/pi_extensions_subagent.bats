@@ -66,6 +66,57 @@ if (task === "STALL") {
     });
     process.exit(0);
   }, 40);
+} else if (task === "BIG_OUT") {
+  emit({ type: "session", id: "sess-big" });
+  emit({
+    type: "message_end",
+    message: {
+      role: "assistant",
+      model,
+      stopReason: "stop",
+      content: [{ type: "text", text: "a".repeat(60000) }],
+      usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: { total: 0.001 } },
+    },
+  });
+} else if (task === "HUGE_LINE") {
+  process.stdout.write("x".repeat(1200000) + "\n");
+  emit({
+    type: "message_end",
+    message: {
+      role: "assistant",
+      model,
+      stopReason: "stop",
+      content: [{ type: "text", text: "after-huge" }],
+      usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: { total: 0.001 } },
+    },
+  });
+} else if (task === "SPLIT_UTF8") {
+  const line = Buffer.from(JSON.stringify({
+    type: "message_end",
+    message: {
+      role: "assistant",
+      model,
+      stopReason: "stop",
+      content: [{ type: "text", text: "héllo wörld ✓" }],
+      usage: { input: 1, output: 1, cacheRead: 0, cacheWrite: 0, cost: { total: 0.001 } },
+    },
+  }) + "\n");
+  const e = Buffer.from("é".repeat(40000));
+  const writeSplit = (stream, buf, size) => {
+    let p = 0;
+    const tick = () => {
+      if (p >= buf.length) return;
+      stream.write(buf.subarray(p, p + size));
+      p += size;
+      setImmediate(tick);
+    };
+    tick();
+  };
+  writeSplit(process.stderr, e, 4097);
+  const cut = line.indexOf(Buffer.from("é")) + 1;
+  process.stdout.write(line.subarray(0, cut));
+  setTimeout(() => process.stdout.write(line.subarray(cut)), 50);
+  setTimeout(() => process.exit(0), 400);
 } else if (task.startsWith("ECHO:")) {
   emit({ type: "session", id: "sess-echo" });
   emit({
@@ -423,4 +474,121 @@ teardown() {
   ' -- "$SUBAGENT/runner.ts"
   [ "$status" -eq 0 ]
   [ "$output" = '{"withinCap":true,"hasNotice":true,"noReplacement":true}' ]
+}
+
+@test "subagent finishing cleanly at maxTurns or maxCost budget succeeds instead of failing" {
+  run node --input-type=module -e '
+    const { runTask } = await import(process.argv[1]);
+    const run = (extra) => runTask(
+      { task: "TWO_TURNS", ...extra },
+      { mode: "single", defaultCwd: process.cwd(), projectTrusted: false, getInvocation: (args) => ({ command: process.argv[2], args }) },
+    );
+    const t2 = await run({ maxTurns: 2 });
+    const c3 = await run({ maxCost: 0.03 });
+    const t1 = await run({ maxTurns: 1 });
+    const c1 = await run({ maxCost: 0.01 });
+    console.log(JSON.stringify({ t2: t2.status, c3: c3.status, t1: t1.status, c1: c1.status }));
+  ' -- "$SUBAGENT/runner.ts" "$FAKE_PI"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"t2":"completed","c3":"completed","t1":"failed","c1":"failed"}' ]
+}
+
+@test "runner caps oversized stdout lines and truncates result.output at PER_TASK_OUTPUT_CAP" {
+  run node --input-type=module -e '
+    const { runTask, PER_TASK_OUTPUT_CAP } = await import(process.argv[1]);
+    const run = (task) => runTask(
+      { task },
+      { mode: "single", defaultCwd: process.cwd(), projectTrusted: false, getInvocation: (args) => ({ command: process.argv[2], args }) },
+    );
+    const huge = await run("HUGE_LINE");
+    const big = await run("BIG_OUT");
+    console.log(JSON.stringify({
+      hugeStatus: huge.status,
+      hugeOutput: huge.output,
+      bigWithin: Buffer.byteLength(big.output) <= PER_TASK_OUTPUT_CAP,
+      bigNotice: big.output.includes("output truncated"),
+    }));
+  ' -- "$SUBAGENT/runner.ts" "$FAKE_PI"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"hugeStatus":"completed","hugeOutput":"after-huge","bigWithin":true,"bigNotice":true}' ]
+}
+
+@test "runner preserves split multi-byte UTF-8 across stdout/stderr chunks and caps stderr by UTF-8 bytes" {
+  run node --input-type=module -e '
+    const { runTask } = await import(process.argv[1]);
+    const res = await runTask(
+      { task: "SPLIT_UTF8" },
+      { mode: "single", defaultCwd: process.cwd(), projectTrusted: false, getInvocation: (args) => ({ command: process.argv[2], args }) },
+    );
+    console.log(JSON.stringify({
+      status: res.status,
+      output: res.output,
+      stderrBytesOk: Buffer.byteLength(res.stderr) <= 32768 && Buffer.byteLength(res.stderr) > 32000,
+      stderrClean: !res.stderr.includes("\uFFFD") && /^é+$/.test(res.stderr),
+    }));
+  ' -- "$SUBAGENT/runner.ts" "$FAKE_PI"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"status":"completed","output":"héllo wörld ✓","stderrBytesOk":true,"stderrClean":true}' ]
+}
+
+@test "validation rejects malformed tasks and chain entries without throwing" {
+  run node --input-type=module -e '
+    const { wire } = await import(process.argv[1]);
+    let tool;
+    wire({ registerTool(def) { tool = def; } });
+    const ctx = { cwd: process.cwd() };
+    const bad = [null, {}, { task: "" }, { task: 123 }];
+    const out = [];
+    for (const key of ["tasks", "chain"]) {
+      for (const b of bad) {
+        try {
+          const r = await tool.execute("m", { [key]: [b] }, undefined, undefined, ctx);
+          out.push(r.isError === true);
+        } catch { out.push("threw"); }
+      }
+    }
+    console.log(JSON.stringify(out));
+  ' -- "$SUBAGENT/wire.ts"
+  [ "$status" -eq 0 ]
+  [ "$output" = '[true,true,true,true,true,true,true,true]' ]
+}
+
+@test "pre-spawn validation rejects unrecognized bare model names and accepts known bare ids" {
+  run node --input-type=module -e '
+    const { findUnavailableModels } = await import(process.argv[1]);
+    const available = [{ provider: "p", id: "claude-x" }];
+    console.log(JSON.stringify({
+      typo: findUnavailableModels(["sonet"], available).length,
+      alias: findUnavailableModels(["deep"], available).length,
+      ok: findUnavailableModels(["claude-x"], available).length,
+      okThink: findUnavailableModels(["claude-x:high"], available).length,
+      malformed: findUnavailableModels(["/id"], available).length,
+      empty: findUnavailableModels(["sonet"], []).length,
+    }));
+  ' -- "$SUBAGENT/wire.ts"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"typo":1,"alias":1,"ok":0,"okThink":0,"malformed":1,"empty":0}' ]
+}
+
+@test "chain mode truncates oversized {previous} output to PER_TASK_OUTPUT_CAP" {
+  run node --input-type=module -e '
+    const { wire } = await import(process.argv[1]);
+    const { PER_TASK_OUTPUT_CAP } = await import(process.argv[3]);
+    let tool;
+    wire({ registerTool(def) { tool = def; } }, { getInvocation: (args) => ({ command: process.argv[2], args }) });
+    const res = await tool.execute(
+      "c",
+      { chain: [{ task: "BIG_OUT" }, { task: "ECHO:{previous}" }] },
+      undefined, undefined, { cwd: process.cwd() },
+    );
+    const step2 = res.details.results[1].output;
+    console.log(JSON.stringify({
+      err: Boolean(res.isError),
+      step1Within: Buffer.byteLength(res.details.results[0].output) <= PER_TASK_OUTPUT_CAP,
+      notice: step2.includes("output truncated"),
+      within: Buffer.byteLength(step2) <= PER_TASK_OUTPUT_CAP,
+    }));
+  ' -- "$SUBAGENT/wire.ts" "$FAKE_PI" "$SUBAGENT/runner.ts"
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"err":false,"step1Within":true,"notice":true,"within":true}' ]
 }

@@ -11,6 +11,7 @@ import { spawn } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
+import { StringDecoder } from "node:string_decoder";
 
 export type SubagentMode = "single" | "parallel" | "chain";
 
@@ -34,6 +35,7 @@ export const PER_TASK_OUTPUT_CAP = 50 * 1024;
 export const DEFAULT_STALL_TIMEOUT_MS = 300_000;
 const SIGKILL_GRACE_MS = 5_000;
 const STDERR_CAP_BYTES = 32 * 1024;
+const MAX_LINE_CHARS = 1024 * 1024;
 const TRUNCATION_RESERVE = 256;
 
 export interface UsageStats {
@@ -386,6 +388,9 @@ export async function runTask(spec: TaskSpec, opts: RunTaskOptions): Promise<Tas
     await new Promise<void>((resolve) => {
       let finished = false;
       let stdoutBuf = "";
+      let droppingLine = false;
+      const stdoutDecoder = new StringDecoder("utf8");
+      const stderrDecoder = new StringDecoder("utf8");
       let stallTimer: ReturnType<typeof setTimeout> | undefined;
       let killTimer: ReturnType<typeof setTimeout> | undefined;
       let proc: ReturnType<typeof spawn> | undefined;
@@ -430,7 +435,11 @@ export async function runTask(spec: TaskSpec, opts: RunTaskOptions): Promise<Tas
       };
 
       const checkCaps = () => {
-        if (maxTurns !== undefined && result.usage.turns >= maxTurns) {
+        if (result.stopReason === "stop") return;
+        if (
+          maxTurns !== undefined &&
+          (result.usage.turns > maxTurns || (result.usage.turns >= maxTurns && result.stopReason === "toolUse"))
+        ) {
           terminate("failed", `Subagent reached maxTurns limit (${maxTurns})`);
         } else if (maxCost !== undefined && result.usage.cost >= maxCost) {
           terminate("failed", `Subagent reached maxCost limit ($${maxCost})`);
@@ -461,22 +470,48 @@ export async function runTask(spec: TaskSpec, opts: RunTaskOptions): Promise<Tas
 
       armStallTimer();
 
+      const feedStdout = (text: string) => {
+        const parts = text.split("\n");
+        for (let i = 0; i < parts.length; i++) {
+          if (!droppingLine) {
+            stdoutBuf += parts[i];
+            if (stdoutBuf.length > MAX_LINE_CHARS) {
+              stdoutBuf = "";
+              droppingLine = true;
+            }
+          }
+          if (i < parts.length - 1) {
+            if (!droppingLine && stdoutBuf) {
+              parseJsonlEvent(stdoutBuf, result);
+              checkCaps();
+            }
+            stdoutBuf = "";
+            droppingLine = false;
+          }
+        }
+      };
+
+      const appendStderr = (text: string) => {
+        if (!text) return;
+        const buf = Buffer.from(result.stderr + text, "utf8");
+        if (buf.length <= STDERR_CAP_BYTES) {
+          result.stderr = buf.toString("utf8");
+          return;
+        }
+        let start = buf.length - STDERR_CAP_BYTES;
+        while (start < buf.length && (buf[start] & 0xc0) === 0x80) start++;
+        result.stderr = buf.subarray(start).toString("utf8");
+      };
+
       proc.stdout?.on("data", (chunk: Buffer) => {
         armStallTimer();
-        stdoutBuf += chunk.toString("utf8");
-        const lines = stdoutBuf.split("\n");
-        stdoutBuf = lines.pop() ?? "";
-        for (const line of lines) {
-          parseJsonlEvent(line, result);
-          checkCaps();
-        }
+        feedStdout(stdoutDecoder.write(chunk));
         opts.onUpdate?.({ ...result, usage: { ...result.usage } });
       });
 
       proc.stderr?.on("data", (chunk: Buffer) => {
         armStallTimer();
-        const combined = result.stderr + chunk.toString("utf8");
-        result.stderr = combined.length > STDERR_CAP_BYTES ? combined.slice(-STDERR_CAP_BYTES) : combined;
+        appendStderr(stderrDecoder.write(chunk));
       });
 
       proc.on("error", (error) => {
@@ -486,9 +521,12 @@ export async function runTask(spec: TaskSpec, opts: RunTaskOptions): Promise<Tas
       });
 
       proc.on("close", (code) => {
-        if (stdoutBuf.trim()) {
+        feedStdout(stdoutDecoder.end());
+        appendStderr(stderrDecoder.end());
+        if (stdoutBuf.trim() && !droppingLine) {
           parseJsonlEvent(stdoutBuf, result);
         }
+        result.output = truncateOutput(result.output, PER_TASK_OUTPUT_CAP);
         result.exitCode = code;
         if (stopReasonOverride) {
           result.status = stopReasonOverride.status;

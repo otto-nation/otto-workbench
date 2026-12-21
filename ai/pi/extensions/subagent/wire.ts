@@ -173,12 +173,26 @@ export function findUnavailableModels(
   const seen = new Set<string>();
   for (const raw of models) {
     const trimmed = raw?.trim();
-    if (!trimmed || !trimmed.includes("/")) continue;
+    if (!trimmed) continue;
     const base = stripThinkingSuffix(trimmed);
+    if (!base.includes("/")) {
+      if (seen.has(base)) continue;
+      seen.add(base);
+      if (!available.some((m) => m.id === base)) {
+        problems.push(`Model "${base}" is not available in this session.`);
+      }
+      continue;
+    }
     const slash = base.indexOf("/");
     const provider = base.slice(0, slash);
     const id = base.slice(slash + 1);
-    if (!provider || !id) continue;
+    if (!provider || !id) {
+      if (!seen.has(base)) {
+        seen.add(base);
+        problems.push(`Model "${base}" is not available in this session.`);
+      }
+      continue;
+    }
     const key = `${provider}/${id}`;
     if (seen.has(key)) continue;
     seen.add(key);
@@ -187,6 +201,20 @@ export function findUnavailableModels(
       problems.push(`Model "${key}" is not available in this session.`);
     }
   }
+  return problems;
+}
+
+function findInvalidSpecs(specs: readonly unknown[]): string[] {
+  const problems: string[] = [];
+  specs.forEach((spec, i) => {
+    const ok =
+      spec !== null &&
+      typeof spec === "object" &&
+      !Array.isArray(spec) &&
+      typeof (spec as { task?: unknown }).task === "string" &&
+      (spec as { task: string }).task.trim().length > 0;
+    if (!ok) problems.push(`Entry ${i + 1} is invalid: each entry must be an object with a non-empty string "task".`);
+  });
   return problems;
 }
 
@@ -305,6 +333,11 @@ export function wire(pi: ExtensionAPI, deps: SubagentWireDeps = {}): void {
         );
       }
 
+      const specErrors = findInvalidSpecs(specs);
+      if (specErrors.length > 0) {
+        return toolResult(specErrors.join("\n"), { mode, results: [], isError: true }, true);
+      }
+
       const thinkingErrors = findInvalidThinking(specs);
       if (thinkingErrors.length > 0) {
         return toolResult(thinkingErrors.join("\n"), { mode, results: [], isError: true }, true);
@@ -421,7 +454,7 @@ export function wire(pi: ExtensionAPI, deps: SubagentWireDeps = {}): void {
             true,
           );
         }
-        previousOutput = result.output;
+        previousOutput = truncateOutput(result.output, PER_TASK_OUTPUT_CAP);
       }
 
       return toolResult(formatMultiText("chain", results), { mode, results, isError: false }, false);

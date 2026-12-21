@@ -75,6 +75,7 @@ function formatCompletionMessage(job: JobRecord, tail: string): string {
 
 export interface JobsWireDeps {
   sigkillGraceMs?: number;
+  maxAutoWakes?: number;
 }
 
 export function wire(pi: ExtensionAPI, deps: JobsWireDeps = {}): void {
@@ -84,9 +85,13 @@ export function wire(pi: ExtensionAPI, deps: JobsWireDeps = {}): void {
   let autoWakes = 0;
   let lastListing: string | undefined;
   const readWhileRunning = new Set<string>();
+  const maxAutoWakes = deps.maxAutoWakes ?? MAX_AUTO_WAKES;
   let liveCtx: {
     hasUI?: boolean;
-    ui?: { setStatus?: (key: string, value: string | undefined) => void };
+    ui?: {
+      setStatus?: (key: string, value: string | undefined) => void;
+      notify?: (message: string, level?: string) => void;
+    };
   } | undefined;
 
   const updateStatus = () => {
@@ -103,20 +108,31 @@ export function wire(pi: ExtensionAPI, deps: JobsWireDeps = {}): void {
       if (shutDown) return;
       updateStatus();
       const tail = manager.output(job.id, COMPLETION_TAIL_BYTES);
-      const triggerTurn = autoWakes < MAX_AUTO_WAKES;
+      const triggerTurn = autoWakes < maxAutoWakes;
       if (triggerTurn) autoWakes += 1;
+      let content = formatCompletionMessage(job, tail);
+      if (!triggerTurn) {
+        const notice = `Auto-wake budget exhausted (${maxAutoWakes}); this completion will not start a new turn until the user sends a prompt.`;
+        content += `\n\n${notice}`;
+        liveCtx?.ui?.notify?.(notice, "warning");
+      }
       try {
         pi.sendMessage(
           {
             customType: "workbench-job-complete",
-            content: formatCompletionMessage(job, tail),
+            content,
             display: true,
             details: { job },
           },
           { triggerTurn, deliverAs: "followUp" },
         );
-      } catch {
-        // Session may already be tearing down.
+      } catch (error) {
+        if (!shutDown) {
+          liveCtx?.ui?.notify?.(
+            `Failed to deliver completion of ${job.id}: ${error instanceof Error ? error.message : String(error)}`,
+            "warning",
+          );
+        }
       }
     },
   });
@@ -140,11 +156,11 @@ export function wire(pi: ExtensionAPI, deps: JobsWireDeps = {}): void {
     readWhileRunning.clear();
   });
 
-  pi.on("session_shutdown", () => {
+  pi.on("session_shutdown", async () => {
     shutDown = true;
     readWhileRunning.clear();
     lastListing = undefined;
-    manager.dispose();
+    await manager.dispose();
     if (touchedStatus && liveCtx?.hasUI) {
       liveCtx.ui?.setStatus?.(STATUS_KEY, undefined);
     }
@@ -196,7 +212,7 @@ export function wire(pi: ExtensionAPI, deps: JobsWireDeps = {}): void {
           timeoutMs:
             params.timeout_minutes === undefined
               ? DEFAULT_TIMEOUT_MS
-              : Math.max(0, params.timeout_minutes) * MS_PER_MINUTE,
+              : params.timeout_minutes * MS_PER_MINUTE,
         });
         touchedStatus = true;
         lastListing = undefined;
@@ -279,7 +295,12 @@ export function wire(pi: ExtensionAPI, deps: JobsWireDeps = {}): void {
       const job = manager.get(params.id);
       if (!job) return toolError(`No such job: ${params.id}`);
       if (job.state !== "running") return toolError(`${params.id} is already ${job.state}.`);
-      const updated = manager.extend(params.id, Math.max(0, params.minutes) * MS_PER_MINUTE);
+      let updated: JobRecord | undefined;
+      try {
+        updated = manager.extend(params.id, params.minutes * MS_PER_MINUTE);
+      } catch (error) {
+        return toolError(error instanceof Error ? error.message : String(error));
+      }
       if (!updated) return toolError(`Could not extend ${params.id}.`);
       if (updated.timeoutMs <= 0) return toolOk(`${params.id} has no time limit — nothing to extend.`, { job: updated });
       return toolOk(`Extended ${params.id} by ${params.minutes} min. New limit: ${toMinutes(updated.timeoutMs)} min.`, {

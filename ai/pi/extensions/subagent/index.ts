@@ -15,6 +15,9 @@ import { Text } from "@earendil-works/pi-tui";
 import { type SubagentDetails, formatUsageStats, isFailedResult } from "./runner.ts";
 import { type SubagentInput, wire } from "./wire.ts";
 
+// Retaining subagent-*.jsonl under ~/.pi/agent/sessions/ is deliberate: it matches Pi's main
+// session transcripts so truncated outputs and postmortems can inspect them. Flat naming
+// (no per-cwd subdirectory) keeps them out of pi-sessions / discover_sessions.
 function makeSessionFile(): string {
   const sessionsDir = path.join(getAgentDir(), "sessions");
   fs.mkdirSync(sessionsDir, { recursive: true });

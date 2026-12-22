@@ -114,7 +114,7 @@ function findingsText(run) {
   const parts = FINDING_PARTS.filter(([k]) => (findings[k] ?? 0) > 0).map(([k, label]) => {
     const open = findings[k];
     const gone = Math.min(declined[k] ?? 0, open);
-    if (gone === 0) return `${open} ${label}`;
+    if (!(gone > 0)) return `${open} ${label}`;
     return gone === open ? `${open} ${label} (declined)` : `${open} ${label} (${gone} declined)`;
   });
   return parts.length ? parts.join(' · ') : 'no findings';

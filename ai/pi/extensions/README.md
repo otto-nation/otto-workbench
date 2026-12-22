@@ -330,6 +330,10 @@ are left alone (`shouldBrief`).
   through `pi.setSessionName()` only when the session is unnamed or still carries
   the title this extension last set (`title_set`); a name a person chose is never
   touched, and the TL;DR always refreshes.
+- **Footer.** The PRs a brief records are shown under the footer status key `prs`
+  (`PRs #412 #418`; `repo#412` when they span repos; four, then `+N`), set when a
+  brief is written and, on `session_start`, from the last brief of a resumed
+  session. It is mechanical (`prsStatus`), never the light tier's words.
 - **Live marker.** `session_start` runs `pi-sessions live --pid … --session-file …
   --session-id … --cwd …` (marker under `<state>/pi-sessions/live/`, and
   `otto.session=<id>` on the herdr terminal). A new pi session file is not flushed

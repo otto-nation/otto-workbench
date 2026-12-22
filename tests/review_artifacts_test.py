@@ -482,7 +482,7 @@ def test_decline_problems_flags_a_decline_the_harness_would_not_believe(sid, dec
     assert bool(errors) is flagged
     if flagged:
         assert errors[0].kind is IngestErrorKind.BAD_CARRY
-        assert errors[0].at == "findings[0].declined"
+        assert errors[0].at == "$.findings[0].declined"
         assert "`N1` declines a finding this run raised" in errors[0].detail
 
 

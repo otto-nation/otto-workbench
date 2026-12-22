@@ -346,7 +346,7 @@ def decline_problems(
     """
     return tuple(
         _error(
-            IngestErrorKind.BAD_CARRY, f"findings[{i}].declined",
+            IngestErrorKind.BAD_CARRY, f"$.findings[{i}].declined",
             f"`{f.id}` declines a finding this run raised. Only a finding carried from the "
             "prior review or an open PR thread can be declined. If you checked it and it is "
             f"not a defect, delete it from `findings`, record the check in `verified`, and "

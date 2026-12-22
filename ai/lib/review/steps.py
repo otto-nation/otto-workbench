@@ -27,6 +27,7 @@ import review.phase_runs
 from agent.diagnosis import Diagnosis, DiagnosisKind
 from agent.registry import PHASES, SCAN_PHASES, phase_skip_argv
 from core.phases import Mode, Phase
+from core.trail import Trail
 from core.strict import example_json
 from agent.session import _parse_session_cost, diagnose_missing_output
 from review.convergence import change_set, drop_out_of_delta_nits, prior_ids
@@ -763,9 +764,10 @@ def _phase_merge(
     group_names: tuple[str, ...],
     *,
     declinable: frozenset[str],
+    trail: Trail | None = None,
 ) -> Merged:
     ingested = _ingest_group_outputs(
-        group_outputs, failed_groups, group_names, declinable,
+        group_outputs, failed_groups, group_names, declinable, trail=trail,
     )
     record = merge_records(list(ingested.records))
     if ingested.gaps:
@@ -801,6 +803,7 @@ def _merge_round(
     *merge_kwargs* go to `_phase_merge` untouched, so a merge that grows a
     keyword does not have to grow this signature as well.
     """
+    merge_kwargs.setdefault("trail", job.trail)
     with _stage(job, ReviewStage.MERGE, "Merge"):
         merged = _phase_merge(group_outputs, failed_groups, group_names, **merge_kwargs)
     if not _is_incremental(job):
@@ -831,6 +834,7 @@ def _ingest_group_outputs(
     group_outputs: list[str], failed_groups: list[GroupFailure],
     group_names: tuple[str, ...],
     declinable: frozenset[str],
+    trail: Trail | None = None,
 ) -> _GroupIngest:
     # group_outputs lists every group's path, so a rejected file is usually an
     # already-failed group rather than stale recovery output. A rejection whose
@@ -847,7 +851,7 @@ def _ingest_group_outputs(
             continue
         try:
             # A carried decline is believed only for a finding the prior round held (D19).
-            records.append(load_artifact(path, GroupArtifact).to_record(declinable=declinable))
+            records.append(load_artifact(path, GroupArtifact).to_record(declinable=declinable, trail=trail))
         except IngestRejected as exc:
             core.log.warn(f"{path} rejected ({exc}) — excluding from merge")
             _malformed_gap(

@@ -18,9 +18,11 @@ The second form exits 0 when ``github.owners`` names at least one owner and 1
 otherwise, with the reason on stderr. ``ai sync`` prints it as a notice.
 
 The third form prints exactly one line on stdout — ``write`` when COMMAND
-writes to GitHub, ``thread-answer`` when it is a write that answers a review
+writes to GitHub or runs ``workbench-slack post|standup`` with ``--post``,
+``thread-answer`` when it is a write that answers a review
 thread around ``pr comments`` (a raw ``gh api`` reply or a hand resolve), ``read``
-when it does not write — and exits 0 for all three. It never
+when it does not publish — and exits 0 for all three. The owner
+boundary of the first form still concerns GitHub writes only. It never
 reads config or cwd: both harnesses' subagent-publishing guards use it as the
 one classifier so they do not keep a bash/TS copy of the write shapes. The
 guards take a command as not publishing only on exit 0 with ``read``; any
@@ -130,7 +132,7 @@ def _classify(command: str) -> int:
         if gh.write_shapes.command_answers_thread(command):
             print(THREAD_ANSWER)
             return 0
-        is_write = gh.write_shapes.command_is_write(command)
+        is_write = gh.write_shapes.command_publishes(command)
     except ValueError:
         is_write = True
     print(WRITE if is_write else READ)

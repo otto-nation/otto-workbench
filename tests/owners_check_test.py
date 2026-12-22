@@ -118,6 +118,33 @@ def test_classify_answers_write_on_an_unparseable_command(capsys):
     assert capsys.readouterr().out == "write\n"
 
 
+def test_classify_answers_write_on_a_slack_post(capsys):
+    command = "workbench-slack post --channel C0123 --text hi --post"
+    assert cli.owners_check.main(["--classify", "--", command]) == 0
+    assert capsys.readouterr().out == "write\n"
+
+
+def test_classify_answers_read_on_a_slack_dry_run(capsys):
+    command = "workbench-slack post --channel C0123 --text hi"
+    assert cli.owners_check.main(["--classify", "--", command]) == 0
+    assert capsys.readouterr().out == "read\n"
+
+
+def test_a_slack_post_passes_the_owner_boundary_unconfigured(tmp_path):
+    # The boundary resolves a GitHub target for a GitHub write only; a Slack post
+    # has none, and an unset github.owners must not refuse it.
+    command = "workbench-slack post --channel C0123 --text hi --post"
+    assert cli.owners_check.main(["--cwd", str(tmp_path), "--", command]) == 0
+
+
+def test_a_slack_post_passes_the_owner_boundary_from_an_upstream_checkout(
+        github_owners, tmp_path):
+    github_owners({"work": ["otto-nation"]})
+    repo = remote_repo(tmp_path / "r", "git@github.com:stranger/lib.git")
+    command = "workbench-slack standup --channel C0123 --post"
+    assert cli.owners_check.main(["--cwd", str(repo), "--", command]) == 0
+
+
 def test_classify_does_not_load_owners(monkeypatch, capsys):
     monkeypatch.setattr(
         gh.owners.OwnerMap, "load",

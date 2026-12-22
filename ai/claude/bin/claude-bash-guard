@@ -49,10 +49,13 @@ SLEEP_WAIT_THRESHOLD_SECONDS=10
 # classify call and cannot let a write through; a name missing here would hide
 # every write Python knows it for. review-orchestrate is the extra: it runs
 # review-post, so the pre-filter already asks about it should the classifier
-# learn it. Same list as GITHUB_WRITE_PROGRAMS in
+# learn it. workbench-slack is the other: it posts to Slack, not GitHub, and rides
+# this list because the same classifier answers for it (command_publishes). The
+# owner boundary acts on GitHub writes only, so it allows a Slack command after
+# one Python start-up. Same list as GITHUB_WRITE_PROGRAMS in
 # ai/pi/extensions/_shared/github-writes.ts; tests/github_write_shapes.bats
 # fails when either loses a name Python has.
-GITHUB_WRITE_PROGRAMS='gh pr pr-describe review review-post review-threads review-orchestrate'
+GITHUB_WRITE_PROGRAMS='gh pr pr-describe review review-post review-threads review-orchestrate workbench-slack'
 
 # How long an owners-check call may run before the guard stops waiting and
 # treats it as a check that could not answer. The guard bounds itself: the hook
@@ -852,7 +855,7 @@ _scan "$cmd"
 # write to GitHub. Same command set as ai/pi/extensions/oneshot-publish-guard.
 # Empty agent_id is the main session and is left to the rules below.
 if [[ -n "$agent_id" ]] && _command_publishes; then
-  block 'A dispatched subagent does not file issues, post to a PR, or write to GitHub any other way — report the deferral (what, why, suggested title) and any proposed PR text to the parent, which files or edits. See git-operations.md § Subagent Publishing.'
+  block 'A dispatched subagent does not file issues, post to a PR, post to Slack, or write to GitHub any other way — report the deferral (what, why, suggested title) and any proposed PR text to the parent, which files or edits. See git-operations.md § Subagent Publishing.'
 fi
 
 # ── Whole-command rules ──────────────────────────────────────────────────────

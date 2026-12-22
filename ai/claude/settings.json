@@ -262,6 +262,9 @@
       "WebSearch",
       "Write"
     ],
+    "ask": [
+      "Bash(workbench-slack:*)"
+    ],
     "deny": [
       "Bash(git reset:*)",
       "Bash(git push --force:*)",

@@ -51,8 +51,8 @@ export default function (pi: ExtensionAPI) {
     return {
       block: true,
       reason:
-        "A dispatched subagent does not file issues, post to a PR, or write to " +
-        "GitHub any other way — report " +
+        "A dispatched subagent does not file issues, post to a PR, post to Slack, " +
+        "or write to GitHub any other way — report " +
         "the deferral (what, why, suggested title) and any proposed PR text to " +
         "the parent, which files or edits. See git-operations.md § Subagent Publishing.",
     };

@@ -191,8 +191,9 @@ def resolve_comment_verdict(record: ReviewRecord, meta: ReviewMeta) -> ReviewVer
     """The verdict the GitHub comment states; declined findings do not block Approve.
 
     `resolve_review_verdict` is the operator ledger — declined still counts. The
-    GitHub body asks the author for work; a declined finding is not that. Both the
-    body's verdict line and `--publish verdict` read this one function.
+    GitHub body asks the author for work; a declined finding is not that.
+    `--publish verdict` reads this function; the body's verdict line
+    (`comment_verdict_line`) shares `_declined_as_fixed` with it.
     """
     return resolve_review_verdict(_declined_as_fixed(record), meta)
 

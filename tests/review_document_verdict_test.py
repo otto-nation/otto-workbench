@@ -252,18 +252,12 @@ class TestCountsProse:
     def test_an_empty_tally_reads_as_nothing(self):
         assert counts_prose({"M": 0, "S": 0, "N": 0, "I": 0}) == ""
 
-
-
-
 class TestCommentVerdict:
-    def _meta(self):
-        return ReviewMeta(mode=Mode.PR, status=ReviewStatus.COMPLETED)
-
     def test_a_declined_should_fix_approves_on_the_comment_but_not_the_ledger(self):
         rec = record(finding("S1", "x", disposition=Disposition.DECLINED))
-        assert resolve_comment_verdict(rec, self._meta()) is ReviewVerdict.APPROVE
-        assert resolve_review_verdict(rec, self._meta()) is ReviewVerdict.NEEDS_DISCUSSION
+        assert resolve_comment_verdict(rec, _PR_DONE) is ReviewVerdict.APPROVE
+        assert resolve_review_verdict(rec, _PR_DONE) is ReviewVerdict.NEEDS_DISCUSSION
 
     def test_the_line_states_the_verdict_the_function_returns(self):
         rec = record(finding("S1", "x", disposition=Disposition.DECLINED))
-        assert comment_verdict_line(rec, self._meta()).startswith("**Verdict: Approve.**")
+        assert comment_verdict_line(rec, _PR_DONE).startswith("**Verdict: Approve.**")

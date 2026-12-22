@@ -334,7 +334,7 @@ EOF' null
   }
 }
 
-@test "coercePrJobTimeout: otto-queue run and wait coerce to 0 without blocking foreground bash" {
+@test "coercePrJobTimeout: otto-queue run and wait coerce to 0 inside job_start" {
   _coerce 'cd /wt && otto-queue run --ticket --class heavy -- git commit -m "fix"' 20
   [ "$status" -eq 0 ]
   [ "$output" = "otto-queue 20 0" ]
@@ -367,6 +367,44 @@ EOF' null
   [ "$status" -eq 0 ]
   [ "$output" = "null 20" ]
 
-  _assert_prog 'otto-queue run --ticket --class heavy -- git commit -m "fix"' null
-  _assert_prog 'otto-queue wait 18259' null
+}
+
+@test "foreground waiting otto-queue is blocked by both harnesses, other subcommands are not" {
+  local cmd
+  for cmd in \
+    'otto-queue run --ticket --class heavy -- git commit -m "fix"' \
+    'otto-queue wait 18259' \
+    "otto-queue 'run' --ticket -- make build" \
+    'otto-queue "wait" 18259' \
+    "otto-queue 'submit' --follow -- make build" \
+    'ai/bin/otto-queue submit --follow -- make build' \
+    'otto-queue run --ticket -- git commit -m x 2>&1 | tail -5'; do
+    _assert_prog "$cmd" otto-queue
+    _claude_fg "$cmd"
+    [[ "$_CLAUDE_VERDICT" == blocked ]] || {
+      echo "claude allowed: $cmd ($_CLAUDE_OUT)"
+      return 1
+    }
+    [[ "$_CLAUDE_OUT" == *"run_in_background: true"* ]]
+    # Background and subagent calls stay allowed.
+    _claude_fg "$cmd" true
+    [[ "$_CLAUDE_VERDICT" == allowed ]] || {
+      echo "claude blocked background: $cmd ($_CLAUDE_OUT)"
+      return 1
+    }
+    _claude_fg "$cmd" false sub-1
+    [[ "$_CLAUDE_VERDICT" == allowed ]] || {
+      echo "claude blocked subagent: $cmd ($_CLAUDE_OUT)"
+      return 1
+    }
+  done
+  for cmd in 'otto-queue status' 'otto-queue submit -- make build' \
+    'otto-queue run --help' 'otto-queue status --class run'; do
+    _assert_prog "$cmd" null
+    _claude_fg "$cmd"
+    [[ "$_CLAUDE_VERDICT" == allowed ]] || {
+      echo "claude blocked: $cmd ($_CLAUDE_OUT)"
+      return 1
+    }
+  done
 }

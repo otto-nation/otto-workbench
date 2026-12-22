@@ -31,9 +31,11 @@ teardown() {
 }
 
 # _claude CWD COMMAND — 0 to allow, 2 to refuse. Stderr is kept for the reason.
+# The call is a background one, so the foreground-wait rule of
+# pr-background-guard does not decide these queue-admission cases.
 _claude() {
   run --separate-stderr bash -c '
-    jq -n --arg cwd "$1" --arg cmd "$2" "{cwd: \$cwd, tool_input: {command: \$cmd}}" \
+    jq -n --arg cwd "$1" --arg cmd "$2" "{cwd: \$cwd, tool_input: {command: \$cmd, run_in_background: true}}" \
       | "$3/ai/claude/bin/claude-bash-guard"
   ' _ "$1" "$2" "$REPO_ROOT"
 }

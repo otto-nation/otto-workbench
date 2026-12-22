@@ -149,8 +149,9 @@ hand `resolveReviewThread`. It also adds a guideline to the two reply tools, who
 to prefer them. `gh_pr_post_comment` is not refused. Applies in every session mode; Claude Code gets
 the bash half from `claude-bash-guard`.
 
-pr-background-guard refuses a foreground `pr` or standalone `review` in an
-interactive session (only `-h`, `--help`, and `--tool-schema` stay in bash),
+pr-background-guard refuses a foreground `pr`, standalone `review` or waiting `otto-queue` (`run`, `wait`,
+`submit --follow`) in an interactive session (only `-h`, `--help`, and
+`--tool-schema` stay in bash, plus non-waiting `otto-queue` subcommands),
 coerces a `job_start` of those programs to `timeout_minutes: 0` (Pi's default
 is 30 minutes), and injects that rule as a `bash` tool guideline via
 `before_agent_start`. One-shot and subagent sessions keep foreground. Claude

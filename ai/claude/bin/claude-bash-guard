@@ -931,14 +931,14 @@ fi
 # (quoted --help is QUOTEDARG). Quotes and wrapping parens are stripped so `'pr'`
 # and `((pr status))` still match.
 _stmt_pr_program() {
-  local word prog="" seen=""
+  local word prog="" seen="" sub="" follow=""
   local -a raw_words ph_words
   read -ra raw_words <<< "$1"; read -ra ph_words <<< "$2"
   for word in "${raw_words[@]}"; do
     word="${word#[\'\"]}"; word="${word%[\'\"]}"; word="${word//[()]/}"
     [[ -z "$word" || ( -z "$prog" && "$word" =~ ^[A-Za-z_][A-Za-z0-9_]*= ) ]] && continue
-    [[ -z "$prog" ]] || continue
-    prog="${word##*/}"; [[ "$prog" == pr || "$prog" == review ]] || return 1
+    [[ -n "$prog" ]] && { [[ "$word" == -- ]] && break; [[ -z "$sub" && "$word" != -* ]] && sub="$word"; continue; }
+    prog="${word##*/}"; [[ "$prog" == pr || "$prog" == review || "$prog" == otto-queue ]] || return 1
   done
   [[ -n "$prog" ]] || return 1
   for word in "${ph_words[@]}"; do
@@ -946,9 +946,12 @@ _stmt_pr_program() {
     [[ -z "$word" || ( -z "$seen" && "$word" =~ ^[A-Za-z_][A-Za-z0-9_]*= ) ]] && continue
     [[ -n "$seen" ]] || { seen=1; continue; }
     [[ "$word" == -- ]] && break
+    [[ "$word" == --follow ]] && follow=1
     [[ "$word" == -h || "$word" == --help || "$word" == --tool-schema ]] && return 1
   done
-  FOREGROUND_PR_PROGRAM="$prog"
+  # Mirrors QUEUE_WAIT_SUBCOMMANDS in ai/pi/extensions/pr-background-guard/detect.ts.
+  # The final test is the function's status: a non-waiting otto-queue sets nothing and returns 1.
+  [[ "$prog" != otto-queue || "$sub" == run || "$sub" == wait || ( "$sub" == submit && -n "$follow" ) ]] && FOREGROUND_PR_PROGRAM="$prog"
 }
 
 _foreground_pr_program() {
@@ -962,7 +965,7 @@ _foreground_pr_program() {
 }
 
 if [[ -z "$agent_id" && "$run_in_background" != true ]] && _foreground_pr_program; then
-  block "Do not run \`$FOREGROUND_PR_PROGRAM\` in the foreground — it blocks steering and questions. Re-run with run_in_background: true (only -h, --help, and --tool-schema stay foreground). See general.md § Waiting on Background Work."
+  block "Do not run \`$FOREGROUND_PR_PROGRAM\` in the foreground — it blocks steering and questions. Re-run with run_in_background: true (only -h, --help, --tool-schema and non-waiting otto-queue subcommands stay foreground). See general.md § Waiting on Background Work."
 fi
 
 if [[ "$cmd" == *"-exec "* || "$cmd" == *'-exec"'* ]]; then

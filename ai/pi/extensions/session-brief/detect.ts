@@ -218,6 +218,24 @@ export function parseFacts(stdout: string): Facts {
   }
 }
 
+/** The footer status key the PR list is shown under. */
+export const PRS_STATUS_KEY = "prs";
+/** PRs named in the footer before the rest collapse into `+N`. */
+export const PRS_STATUS_MAX = 4;
+
+/**
+ * The footer line for a session's PRs: `PRs #412 #418`, or `repo#412` for each
+ * when they span more than one repo; undefined (clears the status) when none.
+ */
+export function prsStatus(prs: readonly PrRef[]): string | undefined {
+  if (!prs.length) return undefined;
+  const multiRepo = new Set(prs.map((p) => p.repo)).size > 1;
+  const label = (p: PrRef) => `${multiRepo ? p.repo.split("/").pop() : ""}#${p.number}`;
+  const shown = prs.slice(0, PRS_STATUS_MAX).map(label);
+  const rest = prs.length - shown.length;
+  return `PRs ${shown.join(" ")}${rest > 0 ? ` +${rest}` : ""}`;
+}
+
 export function briefData(fields: {
   titleSet: string | null; name: string | null; tldr: string; facts: Facts; at: Date;
   spend?: SpendItem[];

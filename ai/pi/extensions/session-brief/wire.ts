@@ -20,6 +20,8 @@ import {
   needsBrief,
   parseBrief,
   parseFacts,
+  PRS_STATUS_KEY,
+  prsStatus,
   pickModel,
   replyText,
   shouldBrief,
@@ -73,6 +75,11 @@ export function wire(pi: ExtensionAPI, deps: Deps): void {
     return run;
   }
 
+  // The footer is best-effort and TUI-only: a context with no ui leaves it alone.
+  function showPrs(ctx: ExtensionContext, prs: Parameters<typeof prsStatus>[0]): void {
+    ctx.ui?.setStatus?.(PRS_STATUS_KEY, prsStatus(prs));
+  }
+
   async function write(ctx: ExtensionContext, signal?: AbortSignal): Promise<void> {
     const file = ctx.sessionManager.getSessionFile();
     const entries = ctx.sessionManager.getBranch();
@@ -99,6 +106,7 @@ export function wire(pi: ExtensionAPI, deps: Deps): void {
         titleSet, name: pi.getSessionName() ?? null, tldr: brief.tldr, facts, at: deps.now(),
         spend: spendFromEntries(ctx.sessionManager.getEntries()),
       }));
+      showPrs(ctx, facts.prs);
     } catch {
       // Best-effort: a provider or exec failure leaves the last brief in place, and
       // needsBrief stays true, so the next idle tries again.
@@ -110,6 +118,8 @@ export function wire(pi: ExtensionAPI, deps: Deps): void {
   pi.on("session_start", async (_event, ctx) => {
     cancel();
     if (!shouldBrief(ctx.mode)) return;
+    // A resumed session shows the PRs its last brief recorded until the next one.
+    showPrs(ctx, latestBrief(ctx.sessionManager.getBranch())?.prs ?? []);
     const file = ctx.sessionManager.getSessionFile();
     const sessionId = ctx.sessionManager.getSessionId?.();
     const cwd = ctx.sessionManager.getCwd?.() ?? ctx.cwd;

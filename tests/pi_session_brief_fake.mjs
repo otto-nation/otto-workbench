@@ -3,7 +3,7 @@
 // push onto `entries`, which getBranch() returns, as a real session does.
 // Timers are recorded, never scheduled: a test fires one by calling its fn.
 export function fakePi({ entries = [], name, mode = 'tui', file = '/s/x_s1.jsonl', reply, facts } = {}) {
-  const calls = { handlers: {}, execs: [], completes: [], timers: [] };
+  const calls = { handlers: {}, execs: [], completes: [], timers: [], statuses: [] };
   const state = { name };
   const control = {
     reply: reply ?? {
@@ -28,6 +28,7 @@ export function fakePi({ entries = [], name, mode = 'tui', file = '/s/x_s1.jsonl
   const ctx = {
     mode,
     cwd: '/w/a',
+    ui: { setStatus: (key, value) => calls.statuses.push([key, value]) },
     model: { provider: 'anthropic', id: 'claude-opus' },
     modelRegistry: {
       find: (p, i) => (p === haiku.provider && i === haiku.id ? haiku : undefined),

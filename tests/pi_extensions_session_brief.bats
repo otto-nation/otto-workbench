@@ -307,6 +307,36 @@ _wired() {
   [ "$output" = '[["/w/a","/w/b"],[7],["facts","/s/x_s1.jsonl","--json"]]' ]
 }
 
+@test "prsStatus: PR numbers for one repo, repo-qualified across repos, capped with +N, undefined when none" {
+  _detect '
+    const pr = (repo, number) => ({ repo, number, url: "u", title: "t" });
+    out([
+      m.prsStatus([]) ?? null,
+      m.prsStatus([pr("a/w", 7), pr("a/w", 9)]),
+      m.prsStatus([pr("a/w", 7), pr("a/x", 9)]),
+      m.prsStatus([1, 2, 3, 4, 5, 6].map((n) => pr("a/w", n))),
+    ]);
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '[null,"PRs #7 #9","PRs w#7 x#9","PRs #1 #2 #3 #4 +2"]' ]
+}
+
+@test "wire: a brief puts its PRs in the footer; a resumed session shows the last brief's" {
+  _wired '
+    const facts = JSON.stringify({ worktrees: [], prs: [{ repo: "acme/widget", number: 7, url: "u", title: "t" }] });
+    const f = fakePi({ entries: turn(), facts });
+    wire(f.pi, f.deps);
+    await f.calls.handlers.session_shutdown({ reason: "quit" }, f.ctx);
+    const written = f.calls.statuses.slice();
+    const g = fakePi({ entries: f.entries });
+    wire(g.pi, g.deps);
+    await g.calls.handlers.session_start({}, g.ctx);
+    out([written, g.calls.statuses]);
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '[[["prs","PRs #7"]],[["prs","PRs #7"]]]' ]
+}
+
 @test "wire: a json-mode session never arms a timer or writes a brief" {
   _wired '
     const f = fakePi({ entries: turn(), mode: "json" }); wire(f.pi, f.deps);

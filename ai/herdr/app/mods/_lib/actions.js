@@ -219,11 +219,10 @@ function terminalReason(id, { batchBusy, live, finished }) {
 }
 
 // GitHub refuses a review's approval or change request on one's own PR, so an own PR is not offered them.
-const NOT_ON_OWN = /-(approve|request-changes)$/;
 
 export function actionsFor(ctx) {
   const { repo, number, repoDir, run, live, finished, own = false } = ctx;
-  return ACTION_IDS.filter((id) => !(own && NOT_ON_OWN.test(id))).map((id) => {
+  return ACTION_IDS.filter((id) => !(own && CHANGES_REVIEW_DECISION.has(id))).map((id) => {
     const isPr = id !== 'cancel' && id !== 'watch';
     const reason = isPr ? prReason(id, ctx) : terminalReason(id, ctx);
     const action = { id, label: LABELS[id], enabled: reason == null, reason };

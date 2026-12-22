@@ -26,7 +26,7 @@ from pr.domains import ReviewVerdict
 from review.notes import NotePlacement
 from review.record import ReviewRecord
 from review.store import StoredReview
-from review.verdict import resolve_review_verdict
+from review.verdict import resolve_comment_verdict
 
 import core.log
 from gh.client import LineResolutionError
@@ -91,14 +91,14 @@ def resolve_publish(
 ) -> ReviewEvent:
     """The event `requested` (one of `PUBLISH_CHOICES`) publishes as.
 
-    `--publish verdict` is read off the stored review's own verdict and the PR's
-    author; every other value is the event it names. Without `pr_data` (a dry
+    `--publish verdict` is read off the verdict the posted body states (a declined
+    finding does not block) and the PR's author; every other value is the event it names. Without `pr_data` (a dry
     run) the PR's author is unknown and the review is taken to be on another
     person's PR.
     """
     if requested != PUBLISH_VERDICT:
         return ReviewEvent(requested)
-    verdict = resolve_review_verdict(stored.record, stored.meta)
+    verdict = resolve_comment_verdict(stored.record, stored.meta)
     own_pr = (
         pr_data is not None and bool(pr_data.viewer_login)
         and pr_data.author.lower() == pr_data.viewer_login.lower()

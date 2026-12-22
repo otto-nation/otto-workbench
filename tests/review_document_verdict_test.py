@@ -18,7 +18,7 @@ from pr.domains import ReviewStatus, ReviewVerdict
 from review.document import ReviewDocument, ReviewHeader
 from review.record import Disposition, LedgerLine
 from review.types import CoverageGap, PriorDisposition, ReviewMeta, SEVERITIES, review_meta_from_dict
-from review.verdict import counts_prose, open_counts, resolve_review_verdict, verdict_line
+from review.verdict import counts_prose, open_counts, resolve_comment_verdict, resolve_review_verdict, verdict_line, comment_verdict_line
 
 from review_document_support import _write
 from review_record_support import finding, record
@@ -253,3 +253,17 @@ class TestCountsProse:
         assert counts_prose({"M": 0, "S": 0, "N": 0, "I": 0}) == ""
 
 
+
+
+class TestCommentVerdict:
+    def _meta(self):
+        return ReviewMeta(mode=Mode.PR, status=ReviewStatus.COMPLETED)
+
+    def test_a_declined_should_fix_approves_on_the_comment_but_not_the_ledger(self):
+        rec = record(finding("S1", "x", disposition=Disposition.DECLINED))
+        assert resolve_comment_verdict(rec, self._meta()) is ReviewVerdict.APPROVE
+        assert resolve_review_verdict(rec, self._meta()) is ReviewVerdict.NEEDS_DISCUSSION
+
+    def test_the_line_states_the_verdict_the_function_returns(self):
+        rec = record(finding("S1", "x", disposition=Disposition.DECLINED))
+        assert comment_verdict_line(rec, self._meta()).startswith("**Verdict: Approve.**")

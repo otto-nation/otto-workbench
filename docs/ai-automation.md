@@ -817,8 +817,8 @@ writer's `verdict` key is a schema violation.
 An objection to the approach is a must-fix finding about the PR as a whole;
 there is no Disapprove.
 
-Posting uses the event the operator chose (`--publish`); `--publish verdict` is the
-opt-in that maps the verdict to one. Readiness blocks on open must-fix counts, not
+Posting uses the event the operator chose (`--publish`); `--publish verdict` maps the
+posted body's verdict (declined findings do not block) to one. Readiness blocks on open must-fix counts, not
 on the verdict.
 
 Review, comments and CI fixes, and `already_addressed` verdicts, are checked by

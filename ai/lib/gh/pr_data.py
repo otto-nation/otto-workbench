@@ -125,6 +125,16 @@ query($owner: String!, $name: String!, $pr: Int!) {{
 """
 
 
+def is_reply_wrapper_review(user: str, state: str, body: str | None, my_login: str) -> bool:
+    """An empty-body COMMENTED review by `my_login`: GitHub's wrapper for an inline reply."""
+    return (
+        bool(my_login)
+        and user.lower() == my_login.lower()
+        and state == "COMMENTED"
+        and not (body or "").strip()
+    )
+
+
 @dataclass
 class PRData:
     """Consolidated PR data from a single GraphQL query.
@@ -197,14 +207,21 @@ class PRData:
             and r.get("body")
         ]
 
-    def reviewer_verdicts(self) -> list[dict]:
-        """Latest review verdict per reviewer as [{user, state, submitted_at}]."""
+    def reviewer_verdicts(self, my_login: str = "") -> list[dict]:
+        """Latest review verdict per reviewer as [{user, state, submitted_at}].
+
+        GitHub files every inline reply as an empty-body COMMENTED review under
+        the replier. Those carry no verdict, so `my_login`'s are skipped rather
+        than listing the author as a reviewer of their own PR.
+        """
         by_user: dict[str, dict] = {}
         for r in self.reviews:
             user = (r.get("author") or {}).get("login", "")
             submitted = r.get("submittedAt", "")
             state = r.get("state", "")
             if state == "PENDING":
+                continue
+            if is_reply_wrapper_review(user, state, r.get("body"), my_login):
                 continue
             if user not in by_user or submitted > by_user[user]["submitted_at"]:
                 by_user[user] = {"user": user, "state": state, "submitted_at": submitted}

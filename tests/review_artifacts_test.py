@@ -22,7 +22,7 @@ from review.artifact_format import (
 from review.artifacts import (
     AgentFinding, AgentQuestion, DisproveArtifact, GroupArtifact,
     HolisticArtifact, ReviewArtifact, ScoutArtifact, SeverityHint,
-    as_group_artifact, declinable_sids,
+    as_group_artifact, decline_problems, declinable_sids,
 )
 from review.behaviour_types import BehaviourReport
 from review.budget import DERIVED_AREA_RESERVE_BYTES, MAX_QUESTIONS, MAX_VERIFIED
@@ -464,3 +464,27 @@ def test_a_pre_2c_document_loads_with_no_questions():
     review = load_strict(ReviewArtifact, {"summary": "s"})
     group = load_strict(GroupArtifact, {"findings": []})
     assert review.questions == review.verified == group.questions == group.verified == ()
+
+
+# ── decline_problems ─────────────────────────────────────────────────────────
+
+
+@pytest.mark.parametrize("sid, declinable, flagged", [
+    ("aaaa1111", {"aaaa1111"}, False),   # carried from the prior review
+    ("cccc3333", {"aaaa1111"}, True),    # sid the group merge gave a finding born this run
+    ("", {"aaaa1111"}, True),            # no sid at all
+    ("", {""}, True),                    # an empty sid is never declinable
+    ("dddd4444", {"dddd4444"}, False),   # stable id of an open PR thread
+])
+def test_decline_problems_flags_a_decline_the_harness_would_not_believe(sid, declinable, flagged):
+    f = AgentFinding(id="N1", path="a.py", body="b", sid=sid, declined="not a defect")
+    errors = decline_problems([f], frozenset(declinable))
+    assert bool(errors) is flagged
+    if flagged:
+        assert errors[0].kind is IngestErrorKind.BAD_CARRY
+        assert errors[0].at == "$.findings[0].declined"
+        assert "`N1` declines a finding this run raised" in errors[0].detail
+
+
+def test_decline_problems_ignores_findings_with_no_decline():
+    assert decline_problems([AgentFinding(id="N1", path="a.py", body="b", sid="x1")], NONE) == ()

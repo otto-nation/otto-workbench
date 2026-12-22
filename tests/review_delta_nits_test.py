@@ -101,7 +101,7 @@ def test_the_merge_round_forwards_merge_keywords(tmp_path, monkeypatch):
     monkeypatch.setattr(review.steps, "_phase_merge",
                         lambda *a, **k: seen.update(k) or merged(fresh=0))
     review.steps._merge_round(_incremental(tmp_path), [], [], (), declinable=frozenset({"x"}))
-    assert seen == {"declinable": frozenset({"x"})}
+    assert seen == {"declinable": frozenset({"x"}), "trail": None}
 
 
 def test_a_full_round_keeps_every_nit(tmp_path, monkeypatch):

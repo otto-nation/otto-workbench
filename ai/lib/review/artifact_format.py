@@ -78,10 +78,13 @@ FIELD_NOTES: dict[type, dict[str, str]] = {
                     "— the code itself, with no `>` markers and no fence; \"\" for nits and idioms",
         "sid": "carrying a prior finding forward: the value in its `<!-- sid: … -->` marker, "
                "or the `sid` the merged findings show it with (synthesis sees one on every "
-               "finding, and keeps it); \"\" for a finding you raise yourself",
-        "declined": "carrying forward a finding the prior review records as declined, or one "
-                    "you decline on the merits: its one-line reason, so it is not raised or "
-                    "auto-fixed again. Needs `sid`; \"\" otherwise",
+               "finding, and keeps it — it identifies the finding and is not permission to "
+               "decline it); \"\" for a finding you raise yourself",
+        "declined": "carrying forward a finding the prior review or an open PR thread records "
+                    "as declined, or declining one of those on the merits: its one-line reason, "
+                    "so it is not raised or auto-fixed again. Needs the `sid` of that carried "
+                    "finding. A finding raised in this run cannot be declined: delete it "
+                    "instead; \"\" otherwise",
     },
     TriageEntry: {
         "path": "a file you were asked to review",

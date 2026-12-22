@@ -23,12 +23,14 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
 import core.log
 import review.behaviours
 from core.phases import Mode
+from core.trail import Trail, twarn
 from review.behaviour_types import BehaviourReport
 from review.grammar import SEVERITY_KEY, FindingIdentity, strip_line_suffix
 from review.budget import DERIVED_AREA_RESERVE_BYTES, MAX_QUESTIONS, MAX_VERIFIED
@@ -126,20 +128,28 @@ class AgentFinding:
                               "`<!-- sid: … -->` value, or make declined \"\""))
         return out
 
-    def to_record(self, *, checkbox: bool, declinable: frozenset[str]) -> RecordFinding:
+    def declines_unbelieved(self, declinable: frozenset[str]) -> bool:
+        """Whether a decline is set that `declinable` does not back. The one rule ingest and `to_record` share."""
+        sid = self.sid.strip()
+        return bool(self.declined.strip()) and (not sid or sid not in declinable)
+
+    def to_record(
+        self, *, checkbox: bool, declinable: frozenset[str], trail: Trail | None = None,
+    ) -> RecordFinding:
         """This finding as the record keeps it, open unless it carries a decline the harness believes.
 
         A decline is believed only when `sid` names a finding the prior round
         held (`declinable`, from `declinable_sids`). Any other is kept open, its
         reason dropped, and logged: an agent cannot adjudicate its own finding.
+        `trail`, when given, also records the discard.
         """
         path, body, sid = self.path or "", self.body.strip(), self.sid.strip()
         declined = self.declined.strip()
-        if declined and (not sid or sid not in declinable):
-            if not sid:
-                core.log.warn(f"{self.id}: declined without a sid — kept open")
-            else:
-                core.log.warn(f"{self.id}: declined, but {sid} names no prior finding — kept open")
+        if self.declines_unbelieved(declinable):
+            why = "declined without a sid" if not sid else f"declined, but {sid} names no prior finding"
+            core.log.warn(f"{self.id}: {why} — kept open")
+            twarn(trail, "review.decline_discarded", f"{self.id}: {why} — kept open",
+                  data={"finding": self.id, "sid": sid})
             declined = ""
         return RecordFinding(
             id=self.id, severity=self.severity, path=path, line=self.line,
@@ -229,11 +239,11 @@ class GroupArtifact:
             + _findings_problems(self.findings, "$.findings")
             + _ledger_problems(self.prior_findings, "$.prior_findings"))
 
-    def to_record(self, *, declinable: frozenset[str]) -> ReviewRecord:
+    def to_record(self, *, declinable: frozenset[str], trail: Trail | None = None) -> ReviewRecord:
         """The group's record. A group writes no checkboxes; the review's are synthesis's."""
         return ReviewRecord(
             triage=self.triage or None,
-            findings=tuple(f.to_record(checkbox=False, declinable=declinable) for f in self.findings),
+            findings=tuple(f.to_record(checkbox=False, declinable=declinable, trail=trail) for f in self.findings),
             ledger=self.prior_findings,
             behaviours=review.behaviours.from_group(
                 self.behaviours,
@@ -274,11 +284,13 @@ class ReviewArtifact:
             + _ledger_problems(self.prior_findings, "$.prior_findings")
             + _focus_report_problems(self.focus, "$.focus"))
 
-    def to_record(self, *, checkbox: bool, declinable: frozenset[str]) -> ReviewRecord:
+    def to_record(
+        self, *, checkbox: bool, declinable: frozenset[str], trail: Trail | None = None,
+    ) -> ReviewRecord:
         """The review's record. `checkbox` is the mode's: a self-review is a checklist."""
         return ReviewRecord(
             summary=self.summary.strip(),
-            findings=tuple(f.to_record(checkbox=checkbox, declinable=declinable) for f in self.findings),
+            findings=tuple(f.to_record(checkbox=checkbox, declinable=declinable, trail=trail) for f in self.findings),
             triage=self.triage or None,
             ledger=self.prior_findings,
             questions=_record_questions(self.questions),
@@ -321,6 +333,28 @@ def as_group_artifact(record: ReviewRecord) -> GroupArtifact:
             BehaviourReport(b.text, b.test_cited, b.paths) for b in record.behaviours),
         questions=tuple(AgentQuestion(q.path, q.line, q.body) for q in record.questions),
         verified=record.verified)
+
+
+def decline_problems(
+    findings: Sequence[AgentFinding], declinable: frozenset[str],
+) -> tuple[IngestError, ...]:
+    """One BAD_CARRY error per finding whose decline the harness would not believe.
+
+    A decline stands only when `sid` is in `declinable` (see `declinable_sids`);
+    `AgentFinding.to_record` applies the same rule to what ingest could not
+    get repaired, so the predicate is written once.
+    """
+    return tuple(
+        _error(
+            IngestErrorKind.BAD_CARRY, f"$.findings[{i}].declined",
+            f"`{f.id}` declines a finding this run raised. Only a finding carried from the "
+            "prior review or an open PR thread can be declined. If you checked it and it is "
+            f"not a defect, delete it from `findings`, record the check in `verified`, and "
+            f"remove `{f.id}` from summary, triage and focus; otherwise set `declined` to \"\".",
+        )
+        for i, f in enumerate(findings)
+        if f.declines_unbelieved(declinable)
+    )
 
 
 def declinable_sids(

@@ -5,8 +5,8 @@ export default function (pi: ExtensionAPI) {
   pi.registerCommand("clear", {
     description: "Start a new session with an empty context (like /new)",
     handler: async (_args, ctx) => {
-      await ctx.waitForIdle();
-      await ctx.newSession();
+      const result = await ctx.newSession();
+      if (!result.cancelled && ctx.hasUI) ctx.ui.notify("✓ New session started", "info");
     },
   });
 }

@@ -297,8 +297,9 @@ Tests: `tests/pi_extensions_vertex_claude.bats`.
 
 ## clear-command
 
-`/clear` waits for the agent to go idle, then starts a new session with an empty
-context — the Claude Code behaviour, equivalent to `/new`.
+`/otto-clear` starts a new session with an empty
+context — Claude Code's `/clear`, equivalent to `/new`. It carries the `otto-` prefix
+every global command does, so a repo's own `/clear` is never renamed to `clear:1`.
 
 ## session-brief
 

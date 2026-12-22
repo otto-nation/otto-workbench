@@ -22,6 +22,7 @@ import batch.plan  # noqa: E402
 import pr.comments  # noqa: E402
 import pr.fix_state  # noqa: E402
 import pr.settlement  # noqa: E402
+import pr.settle  # noqa: E402
 import pr.state  # noqa: E402
 import pr.thread_context  # noqa: E402
 import pr.triage  # noqa: E402

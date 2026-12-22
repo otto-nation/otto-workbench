@@ -22,6 +22,7 @@ import git.topology
 import pr.comments_fix
 import pr.attribution
 import pr.settlement
+import pr.settle
 from pr.summary_model import ActionCell
 from pr.fix import FixOutcome, FixRecord, ItemOutcome, SETTLED_REASON
 from pr.thread_models import CommentItem, ReportThread

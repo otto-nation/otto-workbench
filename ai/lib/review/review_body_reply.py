@@ -143,6 +143,7 @@ def run_review_body_reply(
             trail.info("review_body_reply", f"published reply to review {review_id}",
                        data={"review": review_id, "url": url})
         return 0
+    _report_settled_review_items(review_id, flipped, publishing=True)
     if trail:
         trail.warn("review_body_reply",
                    f"stored reply to review {review_id}; summary not published",

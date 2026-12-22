@@ -333,6 +333,15 @@ class TestSettledReviewItemsNotice:
         assert "rb-88-0, rb-88-1" in err
         assert "pr comments --settle rb-88-0 --as fixed --commit <sha>" in err
 
+    def test_failed_post_still_reports_settled_items(self, ctx, reply_body, capsys):
+        self._seed_open_rb(ctx, 2)
+        with core.publishing.run(post=True):
+            code, _post = _run(ctx, reply_body, post_url=None)
+        assert code == 1
+        err = capsys.readouterr().err
+        assert "Settled 2 open item(s) from review 88" in err
+        assert "pr comments --settle rb-88-0 --as fixed --commit <sha>" in err
+
     def test_draft_reply_logs_would_settle_notice(self, ctx, reply_body, capsys):
         self._seed_open_rb(ctx, 1)
         route = review.review_body_reply.ReplyRoute(pr_data=_pr_data(), source="rb-88")

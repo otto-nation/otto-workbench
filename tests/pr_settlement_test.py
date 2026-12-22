@@ -28,6 +28,7 @@ import pytest  # noqa: E402
 
 import git.topology  # noqa: E402
 import pr.settlement  # noqa: E402
+import pr.settle  # noqa: E402
 import pr.state  # noqa: E402
 import pr.thread_replies  # noqa: E402
 from pr.comments_fix import FixSummary  # noqa: E402

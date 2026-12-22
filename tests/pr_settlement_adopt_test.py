@@ -13,6 +13,7 @@ from review_threads_support import _fix, _make_state, _no_published_summary  # n
 from conftest import make_ctx
 import pr.state
 import pr.settlement
+import pr.settle
 import pr.triage
 from pr.fix import FixOutcome, ItemOutcome, SettledBy
 from pr.thread_models import CommentItem, CommentSourceKind, PRReport, ReportThread

@@ -26,6 +26,7 @@ import pr.comments
 import pr.comments_state
 import pr.fix_checkpoint
 import pr.settlement
+import pr.settle
 import pr.state
 from pr.comments_state import ThreadState
 from pr.fix import FixOutcome, ItemOutcome

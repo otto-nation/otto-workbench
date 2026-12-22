@@ -24,6 +24,7 @@ import pr.comments
 import pr.context
 import pr.thread_replies
 import pr.settlement
+import pr.settle
 from pr.fix import FixOutcome
 from pr.thread_models import PRReport
 import cli.locks

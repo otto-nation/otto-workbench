@@ -115,7 +115,9 @@ import json
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import replace
 
+import core.log
 from core.phases import Mode
+from core.trail import twarn
 import review.behaviours
 import review.budget
 import review.convergence
@@ -123,7 +125,7 @@ import review.coverage
 import review.focus
 import review.merge
 import review.verify
-from review.artifacts import ReviewArtifact
+from review.artifacts import ReviewArtifact, decline_problems, declinable_sids
 from review.claim_types import CITE_VERDICTS, ClaimEntry, ClaimReport, ClaimVerdict
 from review.grammar import strip_line_suffix
 from review.ingest import ArtifactOutcome, IngestError, IngestErrorKind
@@ -259,13 +261,17 @@ def without_vanished_links(record: ReviewRecord) -> ReviewRecord:
 def writer_check(
     job: ReviewJob,
 ) -> Callable[[ReviewArtifact], tuple[IngestError, ...]]:
-    """The writer's whole run-context `check=`: focus, claims, behaviours, triage.
+    """The writer's whole run-context `check=`: focus, claims, behaviours, triage, declines.
 
     `job` supplies the requested focus, whether derived areas are required,
     whether a claim or behaviour source exists, and the required-file set.
     Caps and cite rules live in `claims_problems` and `behaviours_problems`,
-    so an over-cap list degrades rather than rejects.
+    so an over-cap list degrades rather than rejects. A decline of a finding
+    the prior round and open threads do not hold is rejected here, while the
+    agent can still repair its prose, rather than discarded after it exits.
     """
+    declinable = declinable_sids(job.prior, job.reply_threads)
+
     def check(artifact: ReviewArtifact) -> tuple[IngestError, ...]:
         return review.focus.coverage_problems(
             artifact, job.focus, derive=review.focus.needs_derived(job.focus),
@@ -277,7 +283,7 @@ def writer_check(
             has_behaviour_source=review.behaviours.has_behaviour_source(job),
         ) + review.coverage.triage_problems(
             artifact, review.coverage.required_triage(job),
-        )
+        ) + decline_problems(artifact.findings, declinable)
     return check
 
 
@@ -326,6 +332,16 @@ def check_warning(errors: Sequence[IngestError], job: ReviewJob) -> str:
     if any(e.kind is IngestErrorKind.MISSING_TRIAGE for e in errors):
         more.append("files with no triage entry withhold Approve")
     return review.focus.check_warning(errors, more=more)
+
+
+def report_check_failure(
+    errors: Sequence[IngestError], job: ReviewJob, *, stage: str,
+) -> None:
+    """Warn on the console and record on the trail the errors left after a writer's repair turn."""
+    warning = check_warning(errors, job)
+    core.log.warn(warning)
+    twarn(job.trail, "review.check_failed", warning, data={
+        "stage": stage, "errors": [e.render() for e in errors]})
 
 
 def _derives_finding(claim: ClaimEntry) -> bool:

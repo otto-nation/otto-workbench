@@ -561,10 +561,10 @@ def _phase_synthesis(
     )
     if outcome.ok:
         if outcome.errors:
-            core.log.warn(review.claims.check_warning(outcome.errors, job))
+            review.claims.report_check_failure(outcome.errors, job, stage="synthesis")
         record = replace(
             outcome.artifact.to_record(
-                checkbox=job.mode is Mode.SELF, declinable=declinable_sids(job.prior, job.reply_threads),
+                checkbox=job.mode is Mode.SELF, declinable=declinable_sids(job.prior, job.reply_threads), trail=job.trail,
             ),
             # `Review gaps` and anything else the harness wrote into the merge
             # are the run's own sections; an agent has no field to copy them into.

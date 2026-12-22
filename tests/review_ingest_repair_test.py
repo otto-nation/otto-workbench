@@ -498,3 +498,105 @@ def test_a_missing_triage_entry_gets_one_repair_turn(tmp_path):
     (text, _), = agent.calls
     assert "missing_triage" in text
     assert "a.py" in text
+
+
+# ── a decline of a finding this run raised ───────────────────────────────────
+
+_OWN_AREA = [{"id": "", "title": "Retry", "rationale": "r", "paths": [], "coverage": "checked"}]
+_SELF_DECLINE = {
+    "summary": "s", "focus": _OWN_AREA,
+    "findings": [{"id": "N1", "path": "a.py", "line": 1, "body": "x",
+                  "sid": "3b7e873c", "declined": "checked, fine"}],
+}
+_DECLINE_REMOVED = {"summary": "s", "focus": _OWN_AREA, "findings": []}
+
+
+class _Trail:
+    def __init__(self):
+        self.events = []
+
+    def warn(self, action, detail, **kwargs):
+        self.events.append((action, detail, kwargs))
+
+
+def _decline_job(tmp_path):
+    from gh.types import PRContext, PRMetadata
+    from review.types import ReviewJob
+
+    job = ReviewJob(
+        repo="org/repo", pr_number="42",
+        pr=PRMetadata(
+            title="t", body="", head="feat", base="main", head_sha="abc",
+            additions=0, deletions=0, changed_files=0, files=[],
+        ),
+        ctx=PRContext(), wt_path=str(tmp_path),
+        review_file=str(tmp_path / "review.md"),
+        session_log=str(tmp_path / "session.jsonl"),
+    )
+    job.trail = _Trail()
+    return job
+
+
+def test_a_synthesis_decline_of_a_finding_this_run_raised_gets_one_repair_turn(tmp_path):
+    from review.claims import writer_check
+
+    path = tmp_path / "synthesis.json"
+    path.write_text(json.dumps(_SELF_DECLINE))
+    agent = FakeAgent(path, json.dumps(_DECLINE_REMOVED))
+    outcome = ingest_artifact(
+        str(path), "PROMPT", agent, ReviewArtifact,
+        check=writer_check(_decline_job(tmp_path)),
+    )
+    assert outcome.ok and outcome.repaired and outcome.errors == ()
+    (text, _), = agent.calls
+    assert "bad_carry" in text and "`N1` declines a finding this run raised" in text
+
+
+def test_a_decline_that_survives_the_repair_stays_open_and_reaches_the_trail(tmp_path):
+    from review.artifacts import declinable_sids
+    from review.claims import report_check_failure, writer_check
+    from review.record import Disposition
+
+    job = _decline_job(tmp_path)
+    path = tmp_path / "synthesis.json"
+    path.write_text(json.dumps(_SELF_DECLINE))
+    agent = FakeAgent(path, json.dumps(_SELF_DECLINE))
+    outcome = ingest_artifact(
+        str(path), "PROMPT", agent, ReviewArtifact, check=writer_check(job),
+    )
+    assert len(agent.calls) == 1
+    assert outcome.ok and outcome.errors[0].kind is IngestErrorKind.BAD_CARRY
+    report_check_failure(outcome.errors, job, stage="synthesis")
+    record = outcome.artifact.to_record(
+        checkbox=False, declinable=declinable_sids(None), trail=job.trail,
+    )
+    assert record.findings[0].disposition is Disposition.OPEN
+    assert [e[0] for e in job.trail.events] == ["review.check_failed", "review.decline_discarded"]
+
+
+def test_a_group_decline_of_its_own_finding_gets_one_repair_turn(tmp_path, monkeypatch):
+    import review.phases
+    from review.types import Group
+
+    bad = json.dumps({"findings": [{
+        "id": "N1", "path": "a.py", "line": 1, "body": "x",
+        "sid": "3b7e873c", "declined": "fine"}]})
+    prompts = []
+
+    def fake_invoke(inv, throttle=None):
+        prompts.append(inv.prompt)
+        Path(inv.session_log).write_text(json.dumps({
+            "type": "result", "subtype": "success", "num_turns": 3}) + "\n")
+        Path(inv.output_path).write_text(
+            GOOD_JSON if "Your output was rejected" in inv.prompt else bad)
+        return 0
+
+    monkeypatch.setattr(review.phases, "run_agent", fake_invoke)
+    monkeypatch.setattr(review.phases, "build_prompt", lambda *a, **k: "PROMPT")
+    _, group_output, failed = review.phases._review_group(
+        1, Group(name="g1", files=["a.py"], lines=10),
+        _decline_job(tmp_path), 1, "holistic",
+    )
+    assert failed is None
+    assert sum("Your output was rejected" in p for p in prompts) == 1
+    assert "declined" not in Path(group_output).read_text()

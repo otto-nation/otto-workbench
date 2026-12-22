@@ -238,11 +238,12 @@ def run_single_agent(
         core.log.dim(f"Session log: {job.session_log}")
         sys.exit(1)
     if outcome.errors:
-        core.log.warn(review.claims.check_warning(outcome.errors, job))
+        review.claims.report_check_failure(outcome.errors, job, stage="single")
     review.phase_runs.record(job, Phase.SINGLE, ran=True)
     # A carried decline is believed only for a finding the prior round held (D19).
     record = outcome.artifact.to_record(
         checkbox=job.mode is Mode.SELF, declinable=declinable_sids(job.prior, job.reply_threads),
+        trail=job.trail,
     )
     record = replace(
         record,

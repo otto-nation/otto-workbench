@@ -45,7 +45,7 @@ from agent.session import (
     _parse_session_cost, build_add_dirs,
     diagnose_missing_output, try_recover_output,
 )
-from review.artifacts import GroupArtifact
+from review.artifacts import GroupArtifact, decline_problems, declinable_sids
 from review.paths import (
     phase_log_path,
     phase_output_path,
@@ -506,6 +506,8 @@ def _review_group(
         outcome = ingest_artifact(
             group_output, sent, invoke, GroupArtifact,
             diagnose=lambda: diagnose_missing_output(group_log, output_path=group_output),
+            check=lambda artifact: decline_problems(
+                artifact.findings, declinable_sids(job.prior, job.reply_threads)),
         )
         if not outcome.ok:
             return _malformed_group(i, grp, job, group_output, outcome, pipeline_state)

@@ -17,7 +17,7 @@ ${test_hint_section}
 
 ## Task
 1. Write `summary` as its field note says. On a re-review, do not count the prior findings here ("13 of 19 fixed") — `prior_findings` is the record of what became of them, and a tally written twice is a tally that can disagree with itself
-2. Put every finding from the merged findings into `findings`. Keep each finding's `sid`, and keep `declined` wherever it is set — it marks a finding already adjudicated, and dropping it puts the finding back into the next fix pass
+2. Put every finding from the merged findings into `findings`. Keep each finding's `sid`, and keep `declined` wherever it is set — it marks a finding already adjudicated, and dropping it puts the finding back into the next fix pass. A `sid` identifies a finding and is not permission to decline it: a finding raised in this run cannot be declined, so delete one you checked and found not a defect, and note the check in `verified`
 3. Use any finding IDs — they will be mechanically renumbered after you write the file
 4. Keep each must-fix and should-fix finding's `evidence` exactly as the merged findings carry it
 5. Before including a Must-fix or Should-fix finding, verify its factual claims if they depend on config scope (check exclude rules, path filters), API contracts (trace the consumer chain to confirm required fields), or diff attribution (check `git log origin/main` to distinguish branch deletions from stale-base gaps). Drop findings that are factually incorrect — false positives erode trust more than missed findings

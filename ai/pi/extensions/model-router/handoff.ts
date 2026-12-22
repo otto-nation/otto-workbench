@@ -1,3 +1,4 @@
+import { workbenchCommand } from "../_shared/extension-names.ts";
 import { TIERS, type PartialTiers, type Tier } from "../_shared/tiers.ts";
 import { resolveNamedModel, type ModelRef } from "./latest.ts";
 import { ROUTER_ID, ROUTER_PROVIDER, type Phase } from "./route.ts";
@@ -9,6 +10,8 @@ import { ROUTER_ID, ROUTER_PROVIDER, type Phase } from "./route.ts";
  * `session_start`.
  */
 
+export const HANDOFF_SLUG = "handoff" as const;
+export const HANDOFF_COMMAND = workbenchCommand(HANDOFF_SLUG);
 export const HANDOFF_STASH_KEY = Symbol.for("otto.modelRouter.handoffTarget");
 
 export interface HandoffStash {

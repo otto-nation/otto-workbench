@@ -7,6 +7,10 @@
  */
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { SUBAGENT_TOOL } from "../_shared/extension-names.ts";
+import { type NamedToolDefinition, registerFallbackTools } from "../_shared/fallback-tools.ts";
+
+export { SUBAGENT_TOOL };
 import {
   MAX_CONCURRENCY,
   MAX_PARALLEL_TASKS,
@@ -265,8 +269,8 @@ function toolResult(text: string, details: SubagentDetails, isError: boolean) {
 }
 
 export function wire(pi: ExtensionAPI, deps: SubagentWireDeps = {}): void {
-  const toolDef: Record<string, unknown> = {
-    name: "subagent",
+  const toolDef: NamedToolDefinition = {
+    name: SUBAGENT_TOOL,
     label: "Subagent",
     description:
       "Delegate tasks to isolated pi subprocesses, each with its own context window. " +
@@ -371,7 +375,7 @@ export function wire(pi: ExtensionAPI, deps: SubagentWireDeps = {}): void {
           getInvocation: deps.getInvocation,
           onUpdate: (live) => {
             onUpdate?.({
-              content: [{ type: "text", text: live.output || `Running ${live.label ?? "subagent"}…` }],
+              content: [{ type: "text", text: live.output || `Running ${live.label ?? SUBAGENT_TOOL}…` }],
               details: { mode, results: [live], isError: false },
             });
           },
@@ -464,5 +468,9 @@ export function wire(pi: ExtensionAPI, deps: SubagentWireDeps = {}): void {
   if (deps.renderCall) toolDef.renderCall = deps.renderCall;
   if (deps.renderResult) toolDef.renderResult = deps.renderResult;
 
-  pi.registerTool(toolDef as never);
+  let registered = false;
+  pi.on("session_start", () => {
+    if (registered) return;
+    registered = registerFallbackTools(pi, [toolDef]).registered;
+  });
 }

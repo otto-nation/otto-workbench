@@ -15,6 +15,8 @@ export {
   type Vendor,
 } from "./vendor.ts";
 export {
+  HANDOFF_COMMAND,
+  HANDOFF_SLUG,
   HANDOFF_STASH_KEY,
   buildHandoffSystemPrompt,
   buildHandoffUserPrompt,
@@ -27,6 +29,7 @@ export {
   type HandoffStash,
   type ResolvedHandoffTarget,
 } from "./handoff.ts";
+export { SUBAGENT_TOOL, registerWorkbenchCommand } from "../_shared/extension-names.ts";
 export { UnresolvedModelError, type ModelRef } from "./latest.ts";
 export { formatSpend, spendFromEntries } from "../_shared/spend.ts";
 export { loadPartialTiers, loadTiers, parseTiers, type TierRef, type Tiers } from "../_shared/tiers.ts";

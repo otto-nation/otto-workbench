@@ -89,5 +89,5 @@ _answers() {
 }
 
 @test "review-thread-guard: the extension also checks job_start commands" {
-  grep -q '"job_start"' "$REPO_ROOT/ai/pi/extensions/review-thread-guard/index.ts"
+  grep -q 'JOB_TOOLS\.start' "$REPO_ROOT/ai/pi/extensions/review-thread-guard/index.ts"
 }

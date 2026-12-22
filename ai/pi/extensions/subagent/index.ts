@@ -2,9 +2,11 @@
  * `subagent`: delegate isolated tasks to `pi --mode json -p` subprocesses in
  * every Pi session on this machine.
  *
- * When a repository ships its own project-local `.pi/extensions/subagent`,
- * Pi loads project extensions before user extensions and first-registration
- * wins on tool name, so this extension stays inert there without colliding.
+ * When a repository ships its own project-local `subagent` tool, Pi loads
+ * project extensions before user extensions and dispatches `session_start` in
+ * load order. Registering inside `session_start` through
+ * `_shared/fallback-tools.ts` avoids Pi's load-time tool conflict error and
+ * yields cleanly whenever `subagent` is already registered.
  */
 
 import * as crypto from "node:crypto";
@@ -13,7 +15,7 @@ import * as path from "node:path";
 import { type ExtensionAPI, getAgentDir } from "@earendil-works/pi-coding-agent";
 import { Text } from "@earendil-works/pi-tui";
 import { type SubagentDetails, formatUsageStats, isFailedResult } from "./runner.ts";
-import { type SubagentInput, wire } from "./wire.ts";
+import { SUBAGENT_TOOL, type SubagentInput, wire } from "./wire.ts";
 
 // Retaining subagent-*.jsonl under ~/.pi/agent/sessions/ is deliberate: it matches Pi's main
 // session transcripts so truncated outputs and postmortems can inspect them. Flat naming
@@ -53,7 +55,7 @@ export default function (pi: ExtensionAPI) {
       }
       const lines = details.results.map((r, idx) => {
         const icon = isFailedResult(r) ? theme.fg("error", "✗") : r.status === "completed" ? theme.fg("success", "✓") : theme.fg("warning", "…");
-        const label = r.label || (details.mode === "single" ? "subagent" : `#${idx + 1}`);
+        const label = r.label || (details.mode === "single" ? SUBAGENT_TOOL : `#${idx + 1}`);
         const stats = formatUsageStats(r.usage, r.model);
         const tail = stats ? theme.fg("dim", ` (${stats})`) : "";
         return `${icon} ${label}${tail}`;

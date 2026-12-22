@@ -26,6 +26,7 @@ import {
   type ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
 import {
+  JOB_TOOLS,
   addPrBackgroundGuideline,
   appendCoerceNoteToResult,
   coercePrJobTimeout,
@@ -62,7 +63,7 @@ export default function (pi: ExtensionAPI) {
       return { block: true, reason: prBlockReason(prog) };
     }
 
-    if (isToolCallEventType<"job_start", JobStartTimeoutInput>("job_start", event)) {
+    if (isToolCallEventType<typeof JOB_TOOLS.start, JobStartTimeoutInput>(JOB_TOOLS.start, event)) {
       const info = coercePrJobTimeout(event.input);
       if (info !== null) coerced.set(event.toolCallId, info);
     }

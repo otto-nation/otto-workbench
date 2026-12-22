@@ -12,6 +12,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { StringDecoder } from "node:string_decoder";
+import { SUBAGENT_TOOL } from "../_shared/extension-names.ts";
 
 export type SubagentMode = "single" | "parallel" | "chain";
 
@@ -192,7 +193,7 @@ export function buildPiArgs(spec: TaskSpec, opts: BuildArgsOptions): string[] {
     }
   } else {
     // Default subagents keep normal tools while preventing accidental recursive forks.
-    args.push("--exclude-tools", "subagent");
+    args.push("--exclude-tools", SUBAGENT_TOOL);
   }
 
   if (opts.promptFile) {

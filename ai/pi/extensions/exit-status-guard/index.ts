@@ -32,7 +32,7 @@ import {
   type ExtensionAPI,
 } from "@earendil-works/pi-coding-agent";
 import { TEST_RUNNERS } from "../test-pipe-guard/detect.ts";
-import { maskedRunner, readsPrintedStatus } from "./detect.ts";
+import { JOB_TOOLS, maskedRunner, readsPrintedStatus } from "./detect.ts";
 
 /** The `job_start` input, which the SDK does not type for us. */
 type JobStartInput = { readonly command: string };
@@ -72,11 +72,11 @@ export default function (pi: ExtensionAPI) {
     // The case this guard exists for. job_start surfaces the process's exit
     // code as a pass/fail notice, so nothing about the command redeems a
     // masked status — not even persisting it to a file.
-    if (isToolCallEventType<"job_start", JobStartInput>("job_start", event)) {
+    if (isToolCallEventType<typeof JOB_TOOLS.start, JobStartInput>(JOB_TOOLS.start, event)) {
       const runner = maskedRunner(
         event.input.command,
         TEST_RUNNERS,
-        readsPrintedStatus("job_start"),
+        readsPrintedStatus(JOB_TOOLS.start),
       );
       if (runner === null) return;
       return { block: true, reason: refusal(runner, true) };

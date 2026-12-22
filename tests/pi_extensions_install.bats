@@ -380,3 +380,152 @@ _run_step_from_worktree() {
   [ "$status" -eq 0 ]
   [ ! -e "$PI_EXT_DIR/_shared" ]
 }
+
+# ─── Collision-safety and string-SSOT invariants for global extensions ──────
+
+@test "no global extension registers an unprefixed tool at factory load" {
+  # Pi runs detectExtensionConflicts() right after extension factories return
+  # and exits 1 on any duplicate tool name. Global extensions either register
+  # workbench-only tools under an `otto_` prefix via `registerWorkbenchTool` or
+  # defer shared-contract fallback tools to `session_start` via
+  # `_shared/fallback-tools.ts`.
+  run node --input-type=module -e '
+    import fs from "node:fs";
+    import path from "node:path";
+
+    const root = process.argv[1];
+    const { WORKBENCH_TOOL_PREFIX } = await import(path.join(root, "_shared/extension-names.ts"));
+    const { inspectExtensionsRoot } = await import(path.join(root, "_shared/inspect-wire.ts"));
+    if (WORKBENCH_TOOL_PREFIX !== "otto_") {
+      console.error(`unexpected WORKBENCH_TOOL_PREFIX: ${WORKBENCH_TOOL_PREFIX}`);
+      process.exit(1);
+    }
+    const inspected = await inspectExtensionsRoot(root);
+    const violations = [];
+    for (const entry of fs.readdirSync(root, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!entry.isDirectory() || entry.name.startsWith("_")) continue;
+      const dir = path.join(root, entry.name);
+      const files = fs.readdirSync(dir).filter((f) => f.endsWith(".ts") || f.endsWith(".js"));
+      const callsRegisterTool = files.some((f) =>
+        /\b(?:registerTool|registerWorkbenchTool)\s*\(/.test(fs.readFileSync(path.join(dir, f), "utf8")),
+      );
+      if (!callsRegisterTool) continue;
+      if (!inspected[entry.name]) {
+        violations.push(`${entry.name}: registers a tool outside a testable wire.ts`);
+        continue;
+      }
+      for (const name of inspected[entry.name].tools) {
+        if (!name.startsWith("otto_")) {
+          violations.push(`${entry.name}: registers unprefixed tool "${name}" at factory load`);
+        }
+      }
+    }
+    if (violations.length > 0) {
+      console.error(violations.join("\n"));
+      process.exit(1);
+    }
+  ' -- "$REPO_ROOT/ai/pi/extensions"
+  [ "$status" -eq 0 ]
+}
+
+@test "every global extension slash command and CLI flag registers through _shared/extension-names.ts" {
+  # Pi exits 1 on duplicate CLI flags and renames duplicate slash commands to
+  # `:1` / `:2`. Extensions never call `pi.registerCommand` / `pi.registerFlag`
+  # directly: they call `registerWorkbenchCommand` / `registerWorkbenchFlag` so
+  # the `otto-` prefix is applied dynamically at the single call site.
+  run node --input-type=module -e '
+    import fs from "node:fs";
+    import path from "node:path";
+
+    const root = process.argv[1];
+    const { WORKBENCH_COMMAND_PREFIX, WORKBENCH_FLAG_PREFIX } = await import(
+      path.join(root, "_shared/extension-names.ts"),
+    );
+    const { inspectExtensionsRoot } = await import(path.join(root, "_shared/inspect-wire.ts"));
+    if (WORKBENCH_COMMAND_PREFIX !== "otto-" || WORKBENCH_FLAG_PREFIX !== "otto-") {
+      console.error(`unexpected prefixes: ${WORKBENCH_COMMAND_PREFIX} / ${WORKBENCH_FLAG_PREFIX}`);
+      process.exit(1);
+    }
+    const stripComments = (src) =>
+      src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+    const inspected = await inspectExtensionsRoot(root);
+    const violations = [];
+    for (const entry of fs.readdirSync(root, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!entry.isDirectory() || entry.name.startsWith("_")) continue;
+      const dir = path.join(root, entry.name);
+      const files = fs.readdirSync(dir).filter((f) => f.endsWith(".ts") || f.endsWith(".js"));
+      let usesHelper = false;
+      for (const f of files) {
+        const code = stripComments(fs.readFileSync(path.join(dir, f), "utf8"));
+        for (const m of code.matchAll(/\bregister(Command|Flag)\s*\(/g)) {
+          violations.push(`${entry.name}/${f}: direct register${m[1]}() call — use registerWorkbench${m[1]}() from _shared/extension-names.ts`);
+        }
+        if (/\bregisterWorkbench(Command|Flag)\s*\(/.test(code)) usesHelper = true;
+      }
+      if (usesHelper && !inspected[entry.name]) {
+        violations.push(`${entry.name}: calls registerWorkbenchCommand/Flag outside a testable wire.ts`);
+        continue;
+      }
+      const reg = inspected[entry.name];
+      if (!reg) continue;
+      for (const name of reg.commands) {
+        if (!name.startsWith("otto-")) {
+          violations.push(`${entry.name}: command "${name}" must start with "otto-"`);
+        }
+      }
+      for (const name of reg.flags) {
+        if (!name.startsWith("otto-")) {
+          violations.push(`${entry.name}: flag "${name}" must start with "otto-"`);
+        }
+      }
+    }
+    if (violations.length > 0) {
+      console.error(violations.join("\n"));
+      process.exit(1);
+    }
+  ' -- "$REPO_ROOT/ai/pi/extensions"
+  [ "$status" -eq 0 ]
+}
+
+@test "shared-contract tool names and workbench command names are never hardcoded outside _shared/extension-names.ts" {
+  # JOB_TOOLS, SUBAGENT_TOOL, and workbenchCommand()/workbenchFlag()/workbenchTool()
+  # live in _shared/extension-names.ts as the single source of truth so tool
+  # guards, registrations, and user-facing command strings cannot drift.
+  run node --input-type=module -e '
+    import fs from "node:fs";
+    import path from "node:path";
+
+    const root = process.argv[1];
+    const names = await import(path.join(root, "_shared/extension-names.ts"));
+    const owned = new Set([
+      ...Object.values(names.JOB_TOOLS),
+      names.SUBAGENT_TOOL,
+      "otto-handoff",
+    ]);
+    const ssotRel = path.join("_shared", "extension-names.ts");
+    const stripComments = (src) =>
+      src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
+
+    const violations = [];
+    for (const entry of fs.readdirSync(root, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
+      if (!entry.isDirectory()) continue;
+      const dir = path.join(root, entry.name);
+      for (const file of fs.readdirSync(dir, { recursive: true }).sort()) {
+        if (!file.endsWith(".ts") && !file.endsWith(".js")) continue;
+        const rel = path.join(entry.name, file);
+        if (rel === ssotRel) continue;
+        const code = stripComments(fs.readFileSync(path.join(dir, file), "utf8"));
+        for (const m of code.matchAll(/(["'\''])([^"'\''\n]+)\1/g)) {
+          if (owned.has(m[2])) {
+            violations.push(`${rel}: hardcoded "${m[2]}" — import from _shared/extension-names.ts (or its owner constant)`);
+          }
+        }
+      }
+    }
+    if (violations.length > 0) {
+      console.error(violations.join("\n"));
+      process.exit(1);
+    }
+  ' -- "$REPO_ROOT/ai/pi/extensions"
+  [ "$status" -eq 0 ]
+}

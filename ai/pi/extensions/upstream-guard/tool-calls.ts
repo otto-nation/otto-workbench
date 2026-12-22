@@ -2,6 +2,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { CHECK_TIMEOUT_MS, OWNERS_CHECK, checkRefusal, upstreamRefusal } from "./detect.ts";
+import { JOB_TOOLS } from "../_shared/extension-names.ts";
 import { runOwnersCheck } from "../_shared/github-writes.ts";
 
 /**
@@ -88,7 +89,7 @@ export function toolCallRefusal(
   ownersCheck: string = OWNERS_CHECK,
   timeoutMs: number = CHECK_TIMEOUT_MS,
 ): string | null {
-  if (toolName === "job_start") {
+  if (toolName === JOB_TOOLS.start) {
     const effectiveCwd =
       typeof input.cwd === "string" && input.cwd !== "" ? resolve(cwd, input.cwd) : cwd;
     return upstreamRefusal(

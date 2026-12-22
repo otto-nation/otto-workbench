@@ -514,7 +514,7 @@ EOF'
   run grep -q 'readsPrintedStatus("bash")' \
     "$REPO_ROOT/ai/pi/extensions/exit-status-guard/index.ts"
   [ "$status" -eq 0 ]
-  run grep -q 'readsPrintedStatus("job_start")' \
+  run grep -q 'readsPrintedStatus(JOB_TOOLS\.start)' \
     "$REPO_ROOT/ai/pi/extensions/exit-status-guard/index.ts"
   [ "$status" -eq 0 ]
   # A literal at either call site would satisfy both greps above while the

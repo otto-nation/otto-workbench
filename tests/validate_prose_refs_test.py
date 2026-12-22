@@ -272,3 +272,36 @@ def test_a_skill_heading_follows_the_heading_boundary_rule(tmp_path, tools, name
 
 def test_pi_extension_registered_slash_command_resolves(tmp_path, tools, names):
     assert _reasons(tmp_path, "run `/otto-handoff standard` to cross vendors\n", tools, names) == []
+
+
+def test_pi_extension_commands_are_discovered_dynamically_from_wire(tmp_path):
+    ext = tmp_path / "ai" / "pi" / "extensions" / "demo"
+    ext.mkdir(parents=True)
+    shared = REPO_ROOT / "ai" / "pi" / "extensions" / "_shared" / "extension-names.ts"
+    (ext / "wire.ts").write_text(
+        f'import {{ registerWorkbenchCommand }} from {str(shared)!r};\n'
+        'const SLUG = "demo-check";\n'
+        'export function wire(pi) {\n'
+        '  registerWorkbenchCommand(pi, SLUG, { description: "demo", handler() {} });\n'
+        '}\n'
+    )
+    assert vpr._pi_extension_commands(tmp_path) == {"otto-demo-check"}
+
+
+def test_pi_extension_commands_wraps_missing_node_and_invalid_json(tmp_path, monkeypatch):
+    ext_root = tmp_path / "ai" / "pi" / "extensions"
+    ext_root.mkdir(parents=True)
+
+    def no_node(*args, **kwargs):
+        raise FileNotFoundError("node")
+
+    monkeypatch.setattr(vpr.subprocess, "run", no_node)
+    with pytest.raises(RuntimeError, match=str(ext_root)):
+        vpr._pi_extension_commands(tmp_path)
+
+    def bad_json(*args, **kwargs):
+        return vpr.subprocess.CompletedProcess(args, 0, stdout="not json", stderr="")
+
+    monkeypatch.setattr(vpr.subprocess, "run", bad_json)
+    with pytest.raises(RuntimeError, match=str(ext_root)):
+        vpr._pi_extension_commands(tmp_path)

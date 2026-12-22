@@ -110,7 +110,7 @@ def test_owed_approvers_and_commenters_are_appended_verbatim():
         comments=[{"author": {"login": "bob"}}],
     )
     text = cli.slack_standup.render(_payload_with(pull, owed="1 unresolved thread"))
-    assert "*Comments needing to be addressed*" in text
+    assert "*Approved, with comments*" in text
     assert "\u2014 1 unresolved thread \u2014 approved by alice \u2014 comments: bob" in text
 
 

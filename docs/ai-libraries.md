@@ -9969,6 +9969,44 @@ Not: fetching (`retro.github`), local-review parsing (`retro.reviews`),
 matching (`retro.rules`), rendering (`retro.report`), the consume record
 (`retro.consumed`), argument parsing (`cli.retro_scan`).
 
+### slack/mrkdwn.py
+
+Slack mrkdwn building blocks and the length cap on a message.
+
+Slack reads three characters in text as markup: `&`, `<` and `>`. A PR title holding `<!here>`
+or `<@U123>` would otherwise ping people from a bot's message, so every piece of text that did
+not come from the renderer's own template goes through `escape` before it is placed in a message.
+
+`MAX_LENGTH` is the size past which Slack truncates a message's `text`, so the poster refuses a
+longer one instead of sending a message that arrives cut off. Nothing is split: a message over
+the cap is the caller's to shorten.
+
+### slack/post.py
+
+Post one message to Slack with ``chat.postMessage``.
+
+``post`` makes exactly one request and never retries: a message that landed
+must not be sent twice, and only the caller knows whether to look at the
+channel before running it again. Every way the request can end is one
+``Outcome``, named so a caller can tell "nothing was sent" from "it may have
+been":
+
+* ``ok`` — Slack accepted the message.
+* ``rejected`` — Slack answered and refused: ``ok: false`` with its ``error``
+  string (``channel_not_found``, ``invalid_auth``), another 4xx, or a token that
+  cannot be sent as a header. Nothing was posted.
+* ``rate_limited`` — HTTP 429; ``retry_after`` carries Slack's ``Retry-After``
+  seconds. Nothing was posted.
+* ``server_error`` — a 5xx. Nothing was posted.
+* ``unreachable`` — the connection or the send failed before a response could
+  exist. Nothing was posted.
+* ``no_answer`` — the request was sent and the answer never arrived or could
+  not be read (a timeout, a reset, a truncated or unparseable body). The
+  message may have been posted.
+
+The token reaches the request's ``Authorization`` header and nothing else: no
+result field, ``repr`` or message built here carries it.
+
 ### wiki/backup.py
 
 Snapshots of a knowledge base, and getting one back.
@@ -10562,9 +10600,11 @@ The second form exits 0 when ``github.owners`` names at least one owner and 1
 otherwise, with the reason on stderr. ``ai sync`` prints it as a notice.
 
 The third form prints exactly one line on stdout — ``write`` when COMMAND
-writes to GitHub, ``thread-answer`` when it is a write that answers a review
+writes to GitHub or runs ``workbench-slack post|standup`` with ``--post``,
+``thread-answer`` when it is a write that answers a review
 thread around ``pr comments`` (a raw ``gh api`` reply or a hand resolve), ``read``
-when it does not write — and exits 0 for all three. It never
+when it does not publish — and exits 0 for all three. The owner
+boundary of the first form still concerns GitHub writes only. It never
 reads config or cwd: both harnesses' subagent-publishing guards use it as the
 one classifier so they do not keep a bash/TS copy of the write shapes. The
 guards take a command as not publishing only on exit 0 with ``read``; any
@@ -11417,6 +11457,22 @@ flag says so in both without anyone editing this module.
 This module is `schema.py`, and a tool name taken from its own filename would
 advertise the wrong command.
 
+### cli/slack_standup.py
+
+Render the standup inventory as a Slack mrkdwn message.
+
+`render` takes what `cli.standup.gather` returns and prints the standup skill's sections in
+`BUCKETS` order, one line per PR: the title as a link, the diff size, then each non-empty
+field of the row — `blockers`, `owed`, `approved_by`, `commented_by` — copied as the gatherer
+wrote it. It lives in `cli`, not in the `slack` package, because the bucket names, their order
+and the row fields belong to `cli.standup`.
+
+The failing checks are already named in each row's `blockers` string, mixed unlabelled with
+`conflicts`, `pending`, `behind` and `blocked`, in every open bucket (a draft's and an owed
+PR's too). They are copied from there and never re-derived from `fail`: a second reading of
+the same data would print every failing name twice, and would be a second owner of what
+`cli.standup.format_blockers` decides.
+
 ### cli/standup.py
 
 JSON inventory of the current user's PRs in one GitHub org.
@@ -11489,6 +11545,78 @@ guess between a committed base and a private one.
 
 Argument parsing, output and exit codes. Writes live in `core.workbench_rules`.
 Flags, exit codes and examples are `CONTRACT` below.
+
+### cli/workbench_slack.py
+
+``workbench-slack`` — post messages to Slack from the workbench.
+
+```
+workbench-slack post --channel C0123 (--text TEXT | --file PATH) [--post]
+workbench-slack standup [--org ORG] [--days N] --channel C0123 [--post]
+```
+
+`post` sends text you wrote. `standup` gathers your open and recently merged PRs in one org, as
+`standup` does, renders them as Slack mrkdwn — failing checks named on each row — and sends that.
+For example, `workbench-slack standup --channel C0123` prints the message, and the same command
+with `--post` posts it.
+
+`workbench-slack <command> --help` prints that command's own flags. Each command is the module
+named `cli.workbench_slack_<command>`: it keeps its own parser, exit codes and output, and this
+module only picks the one the first argument names and hands it the rest.
+
+**Dry run by default.** Without `--post` a command prints the message it would send and makes no
+request, so the preview is the same command with one flag fewer. `--post` sends.
+
+**Setup.** Create a Slack app with the `chat:write` bot scope, install it to the workspace, invite
+the bot to each channel it posts to, and put its bot token (`xoxb-…`) in `~/.env.local` as
+`SLACK_BOT_TOKEN`. `--channel` takes a channel ID (`C0123…`), which Slack's channel details show.
+The token is read from the environment only; it is never an argument, never printed and never
+written to a log.
+
+**Permission.** `workbench-slack` is held to a prompt in a Claude Code session by an `ask` rule, and
+a dispatched subagent or one-shot session is refused a `--post` by the publish guards. An interactive
+Pi session has no such gate, so the dry run is the only protection there.
+
+**Nothing is retried.** A post makes one request. After `no_answer` (exit 1) the message may have
+landed, so look at the channel before running it again.
+
+Exit codes:
+
+| Code | Meaning |
+|---|---|
+| 0 | Posted, or the dry run printed the message |
+| 1 | `--post` with `SLACK_BOT_TOKEN` unset or empty; Slack refused the message (`rejected`); or the request went out and no readable answer came back (`no_answer`) |
+| 2 | Bad arguments; an empty message; an unreadable `--file`; a message over Slack's length cap |
+| 69 | Slack could not be reached or answered with a server error (`unreachable`, `server_error`); or, for `standup`, GitHub failed while gathering; nothing was posted |
+| 75 | Slack rate-limited the request; stderr names its `Retry-After`; nothing was posted |
+
+### cli/workbench_slack_post.py
+
+``workbench-slack post`` — post a message to a Slack channel.
+
+```
+workbench-slack post --channel C0123 (--text TEXT | --file PATH) [--post]
+```
+
+The text is sent as written: the caller owns its `mrkdwn`. Without `--post` it prints the
+text and makes no request. With `--post` it reads `SLACK_BOT_TOKEN` and makes one request.
+A message over Slack's length cap is refused rather than split. See `cli.workbench_slack`
+for setup and the exit table.
+
+### cli/workbench_slack_standup.py
+
+``workbench-slack standup`` — post the standup inventory of your PRs to a Slack channel.
+
+```
+workbench-slack standup [--org ORG] [--days N] --channel C0123 [--post]
+```
+
+Gathers what `standup` gathers (`cli.standup.gather`: your open PRs in one org, bucketed, plus
+what merged in the last `--days`), renders it as Slack mrkdwn (`cli.slack_standup`), and prints
+it, or with `--post` posts it. The default org is the owner of the current directory's repo.
+A GitHub failure while gathering stops the command before anything is rendered, printed or
+posted: a partial inventory is never sent as a complete one. See `cli.workbench_slack` for
+setup and the exit table; this command adds exit 69 for that GitHub failure.
 
 ### cli/workbench_statusline.py
 

@@ -33,6 +33,8 @@ _HEADINGS = {
     cli.standup.CI_FAILURES: "CI failures",
     cli.standup.CONFLICTS_AND_CI_FAILURES: "Conflicts and CI failures",
     cli.standup.APPROVED: "Approved, not merged",
+    cli.standup.APPROVED_WITH_COMMENTS: "Approved, with comments",
+    cli.standup.DRAFT_WITH_COMMENTS: "Still draft, has comments",
     cli.standup.DRAFT: "Still draft (not ready)",
 }
 

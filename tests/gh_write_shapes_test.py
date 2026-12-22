@@ -36,8 +36,40 @@ def test_every_corpus_row_is_well_formed():
 
 @pytest.mark.parametrize("expected,command", _rows())
 def test_the_python_classifier_agrees_with_the_shared_corpus(expected, command):
-    got = "write" if gh.write_shapes.command_is_write(command) else "read"
+    got = "write" if gh.write_shapes.command_publishes(command) else "read"
     assert got == expected
+
+
+_SLACK_POSTS = [
+    "workbench-slack post --channel C0123 --text hi --post",
+    "workbench-slack standup --channel C0123 --post",
+    "bash -c 'workbench-slack standup --channel C0123 --post'",
+]
+
+
+@pytest.mark.parametrize("command", _SLACK_POSTS)
+def test_a_slack_post_is_not_a_github_write(command):
+    # The owner policy resolves a GitHub target for every statement_is_write, so a
+    # Slack post classified there would be refused when github.owners is unset.
+    assert not gh.write_shapes.command_is_write(command)
+    for statement in gh.write_shapes.statements(command):
+        assert not gh.write_shapes.statement_is_write(statement)
+
+
+@pytest.mark.parametrize("command", _SLACK_POSTS)
+def test_a_slack_post_publishes(command):
+    assert gh.write_shapes.command_publishes(command)
+
+
+def test_a_github_write_still_publishes_and_still_writes():
+    command = "gh issue create --title x"
+    assert gh.write_shapes.command_is_write(command)
+    assert gh.write_shapes.command_publishes(command)
+
+
+def test_an_unparseable_command_is_a_value_error_for_publishes_too():
+    with pytest.raises(ValueError):
+        gh.write_shapes.command_publishes("workbench-slack post --text 'x --post")
 
 
 def test_statements_split_on_operators_and_newlines_but_not_inside_quotes():

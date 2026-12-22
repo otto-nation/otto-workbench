@@ -37,9 +37,11 @@ import { statements } from "./statements.ts";
  * classify call and cannot let a write through, while a missing one would hide
  * every write Python knows it for. `review-orchestrate` is the extra — it runs
  * `review-post`, so the pre-filter already asks about it should the classifier
- * learn it. Same list as `GITHUB_WRITE_PROGRAMS` in
- * ai/claude/bin/claude-bash-guard; tests/github_write_shapes.bats fails when
- * either loses a name Python has.
+ * learn it. `workbench-slack` is the other: it posts to Slack, not GitHub, and
+ * rides this list because the same classifier answers for it
+ * (`command_publishes`); the owner boundary acts on GitHub writes only. Same
+ * list as `GITHUB_WRITE_PROGRAMS` in ai/claude/bin/claude-bash-guard;
+ * tests/github_write_shapes.bats fails when either loses a name Python has.
  */
 export const GITHUB_WRITE_PROGRAMS: ReadonlySet<string> = new Set([
   "gh",
@@ -49,6 +51,7 @@ export const GITHUB_WRITE_PROGRAMS: ReadonlySet<string> = new Set([
   "review-post",
   "review-threads",
   "review-orchestrate",
+  "workbench-slack",
 ]);
 
 /** ai/bin/owners-check, from this module's real path in the checkout. */

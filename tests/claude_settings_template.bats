@@ -115,6 +115,16 @@ project_granted_dirs() {
   done
 }
 
+# workbench-slack posts to Slack, and a tool with `permission: false` writes no
+# rule at all, so the command is left to the default prompt, which `Bash(* --help *)`
+# can pre-empt for a --post whose text contains --help. An `ask` rule outranks it.
+@test "the machine template holds workbench-slack to a prompt" {
+  run jq -e '.permissions.ask | index("Bash(workbench-slack:*)") != null' "$SETTINGS"
+  [ "$status" -eq 0 ]
+  run jq -e '.permissions.allow | index("Bash(workbench-slack:*)") == null' "$SETTINGS"
+  [ "$status" -eq 0 ]
+}
+
 # claude-bash-guard steers a ./-prefixed or absolute invocation back to the form
 # the allow list keys on, so it has to know the same directories the tracked file
 # grants. It cannot read that file — it runs with no resolved repo root, which is

@@ -129,6 +129,8 @@ _SHELLS = frozenset({"bash", "sh", "zsh"})
 _SHELL_VALUE_OPTIONS = frozenset({"-o", "+o", "-O", "+O"})
 _SPLIT_STRING = frozenset({"-S", "--split-string"})
 REPARSE_DEPTH = 3
+SLACK_PROGRAM = "workbench-slack"
+SLACK_POSTING_SUBCOMMANDS = frozenset({"post", "standup"})
 _GITHUB_COMMANDS = frozenset({
     "gh", "pr", "review", "pr-describe", "review-post", "review-threads",
 })
@@ -577,3 +579,40 @@ def statement_answers_thread(statement: Sequence[str]) -> bool:
 def command_answers_thread(command: str) -> bool:
     """Whether any statement of *command* answers a review thread around ``pr comments`` (ValueError if unparseable)."""
     return any(statement_answers_thread(statement) for statement in statements(command))
+
+
+def statement_posts_to_slack(statement: Sequence[str]) -> bool:
+    """Whether one statement runs ``workbench-slack post|standup`` with ``--post``.
+
+    Apart from ``statement_is_write`` on purpose: the owner policy resolves a
+    GitHub target for every statement that one answers true for, which would
+    refuse a Slack post whenever ``github.owners`` is unset and scan its text as
+    GitHub content. A wrapper that cannot be read (``env -C``) is a post when its
+    words name the command and ``--post``; ``xargs`` is read through to its command.
+
+    ceiling: a ``workbench-slack`` behind a shell alias or a wrapper script is not
+    matched. Upgrade trigger: the first such spelling seen in an agent transcript.
+    """
+    peeled = peeled_statement(statement)
+    if peeled.lookup or not peeled.words:
+        return False
+    if peeled.opaque:
+        tokens = set(_basename_tokens(statement))
+        return SLACK_PROGRAM in tokens and "--post" in tokens
+    inv = Invocation(env=peeled.env, words=peeled.words)
+    if inv.program == "xargs":
+        options = gh.shell_wrappers.parse_options(gh.shell_wrappers.XARGS, inv.args)
+        return options is not None and bool(options.rest) and statement_posts_to_slack(options.rest)
+    return (inv.program == SLACK_PROGRAM and "--post" in inv.args
+            and bool(SLACK_POSTING_SUBCOMMANDS & set(inv.args)))
+
+
+def command_publishes(command: str) -> bool:
+    """Whether any statement of *command* publishes: a GitHub write or a Slack post.
+
+    What ``owners-check --classify`` answers for the subagent guards, which refuse
+    both. ``command_is_write`` stays GitHub-only for the owner boundary.
+    ValueError if unparseable.
+    """
+    return any(statement_is_write(statement) or statement_posts_to_slack(statement)
+               for statement in statements(command))

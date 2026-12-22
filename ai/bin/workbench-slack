@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+"""Post messages to Slack from the workbench — see ai/lib/cli/workbench_slack.py.
+
+```
+workbench-slack post --channel C0123 (--text TEXT | --file PATH) [--post]
+workbench-slack standup [--org ORG] [--days N] --channel C0123 [--post]
+```
+
+A dry run unless `--post` is given. Setup (a Slack app with `chat:write`, `SLACK_BOT_TOKEN` in
+`~/.env.local`), the permission model and the exit codes are in `docs/ai-libraries.md`.
+`workbench-slack <command> --help` prints that command's flags.
+"""
+
+import os
+import sys
+from pathlib import Path
+
+# ai/lib, from WORKBENCH_AI_LIB_DIR's checkout when that is set — see ai/bin/_libdir.py
+_AI_LIB_DIR = Path(__file__).resolve().parent.parent / "lib"
+if os.environ.get("WORKBENCH_AI_LIB_DIR"):
+    sys.path.insert(0, str(_AI_LIB_DIR.parent / "bin"))
+    from _libdir import pinned_ai_lib_dir
+    del sys.path[0]
+    _AI_LIB_DIR = pinned_ai_lib_dir()
+sys.path.insert(0, str(_AI_LIB_DIR))
+
+from cli.workbench_slack import main  # noqa: E402
+
+sys.exit(main(sys.argv[1:]))

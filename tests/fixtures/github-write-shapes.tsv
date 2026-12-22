@@ -1,7 +1,8 @@
-# The GitHub write-shape corpus: <write|read><TAB><command>.
-# ai/lib/gh/write_shapes.py (command_is_write) is the one classifier; both agent
+# The publish-shape corpus: <write|read><TAB><command>. A write is a GitHub write,
+# or `workbench-slack post|standup ... --post`, which posts to Slack.
+# ai/lib/gh/write_shapes.py (command_publishes) is the one classifier; both agent
 # guards keep only a superset pre-filter and ask it through owners-check --classify.
-#   ai/lib/gh/write_shapes.py (command_is_write)                    tests/gh_write_shapes_test.py
+#   ai/lib/gh/write_shapes.py (command_publishes)                   tests/gh_write_shapes_test.py
 #   ai/claude/bin/claude-bash-guard (subagent rule)                 tests/github_write_shapes.bats
 #   ai/pi/extensions/oneshot-publish-guard/detect.ts (isPublishing) tests/github_write_shapes.bats
 write	gh issue create --title x --body y
@@ -272,3 +273,24 @@ write	gh repo edit -h https://example.com stranger/lib
 write	gh -R stranger/lib repo edit -h https://example.com
 write	gh repo create stranger/new -h https://example.com --public
 read	gh repo edit --help
+write	workbench-slack post --channel C0123 --text hi --post
+write	workbench-slack post --channel C0123 --file /tmp/m.txt --post
+write	workbench-slack standup --channel C0123 --post
+write	workbench-slack standup --org o --days 3 --channel C0123 --post
+write	/usr/local/bin/workbench-slack post --channel C0123 --text hi --post
+write	FOO=1 workbench-slack post --channel C0123 --text hi --post
+write	env FOO=1 workbench-slack standup --channel C0123 --post
+write	sudo workbench-slack standup --channel C0123 --post
+write	cd /tmp && workbench-slack post --channel C0123 --text hi --post
+write	bash -c 'workbench-slack post --channel C0123 --text hi --post'
+write	eval 'workbench-slack standup --channel C0123 --post'
+write	env -S 'workbench-slack standup --channel C0123 --post'
+read	workbench-slack post --channel C0123 --text hi
+read	workbench-slack post --channel C0123 --file /tmp/m.txt
+read	workbench-slack standup --channel C0123
+read	workbench-slack standup --org o --days 3 --channel C0123
+read	workbench-slack --help
+read	workbench-slack post --help
+read	echo 'workbench-slack post --channel C0123 --text hi --post'
+read	grep workbench-slack ai/registry.yml
+read	bash -c 'workbench-slack post --channel C0123 --text hi'

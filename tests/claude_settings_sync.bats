@@ -129,6 +129,43 @@ _run_sync() {
   [ "$wb_dirs" = '["/managed"]' ]
 }
 
+# ── ask rules ────────────────────────────────────────────────────────────────
+# `ask` outranks `allow`, so a template ask rule that never reaches
+# ~/.claude/settings.json leaves the allow list's wildcards unopposed.
+
+@test "ask: a template rule reaches a live file that has a permissions key" {
+  local result
+  result=$(_run_sync \
+    '{"permissions":{"allow":[],"ask":["Bash(workbench-slack:*)"],"deny":[]},"hooks":{}}' \
+    '{"permissions":{"allow":["Bash(ls:*)"]}}')
+  [ "$(jq -c '.settings.permissions.ask' <<< "$result")" = '["Bash(workbench-slack:*)"]' ]
+}
+
+@test "ask: a rule the user added is kept beside the template's" {
+  local result
+  result=$(_run_sync \
+    '{"permissions":{"allow":[],"ask":["managed"],"deny":[]},"hooks":{}}' \
+    '{"permissions":{"ask":["mine"]}}')
+  [ "$(jq -c '.settings.permissions.ask' <<< "$result")" = '["managed","mine"]' ]
+}
+
+@test "ask: a managed rule dropped from the template is removed" {
+  local result
+  result=$(_run_sync \
+    '{"permissions":{"allow":[],"ask":[],"deny":[]},"hooks":{}}' \
+    '{"permissions":{"ask":["old","mine"]}}' \
+    '{"permissions":{"ask":["old"]}}')
+  [ "$(jq -c '.settings.permissions.ask' <<< "$result")" = '["mine"]' ]
+}
+
+@test "ask: the manifest records the template's rules" {
+  local result
+  result=$(_run_sync \
+    '{"permissions":{"allow":[],"ask":["managed"],"deny":[]},"hooks":{}}' \
+    '{}')
+  [ "$(jq -c '.manifest.permissions.ask' <<< "$result")" = '["managed"]' ]
+}
+
 # ── manifest lives outside the settings file ─────────────────────────────────
 # Claude Code rejects a settings file that declares hook entries under any key
 # but `hooks` — and skips the whole file, so every permission and hook in it

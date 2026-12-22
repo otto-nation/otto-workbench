@@ -152,3 +152,7 @@ draft (not ready), or Approved, not merged (nothing for the author to do).
 | CI failures | `fix the failing CI checks on PRs <numbers>` |
 | Conflicts and CI failures | `update PRs <numbers> onto main, resolve conflicts, then fix failing CI` |
 | Still draft, has comments | `address review comments on draft PRs <numbers> with pr comments` |
+
+To post the standup to Slack instead of printing it, run
+`workbench-slack standup --channel <id>` (a dry run that prints the message),
+then the same command with `--post`.

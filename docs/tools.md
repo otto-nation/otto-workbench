@@ -33,6 +33,7 @@ Complete catalog of workbench scripts, installed tools, and shell aliases. Gener
 | `plans` | The plans and specs in a repository's workspace — list them with their frontmatter status, branch and PR, move the documents naming a branch to a status and PR, give older ones a frontmatter block, archive finished ones, bring their status up to date from GitHub, and judge a document before it is written |
 | `prototype` | Prototypes in a repository's workspace — make the next round of a topic, list the rounds, show one in a browser or on the host's tailnet address when it has none, and delete the rounds whose work has landed |
 | `standup` | JSON inventory of the current user's PRs in one GitHub org, including unaddressed review comments |
+| `workbench-slack` | Post a message to a Slack channel with a bot token — a dry run that prints the message unless --post is given |
 | `workbench-reference` | Reference card — lists all workbench skills, agents, and reuse modes |
 | `ci-check` | Fetch CI run data, classify failures, and output status dashboard |
 | `pr-describe` | Revise the PR description against the repo's PR template once the branch stops moving |
@@ -1864,6 +1865,37 @@ Takes no flags.
 **`workbench-rules project show`** — Display the current repo's AGENTS.md
 
 Takes no flags.
+
+### `workbench-slack`
+
+Post messages to Slack from the workbench — see ai/lib/cli/workbench_slack.py.
+
+```
+workbench-slack post --channel C0123 (--text TEXT | --file PATH) [--post]
+workbench-slack standup [--org ORG] [--days N] --channel C0123 [--post]
+```
+
+A dry run unless `--post` is given. Setup (a Slack app with `chat:write`, `SLACK_BOT_TOKEN` in
+`~/.env.local`), the permission model and the exit codes are in `docs/ai-libraries.md`.
+`workbench-slack <command> --help` prints that command's flags.
+
+**`workbench-slack post`** — Post a message to a Slack channel (a dry run unless --post)
+
+| Flag | Description |
+|------|-------------|
+| `--channel` `<channel>` | the channel ID to post to, e.g. C0123456789. Required. |
+| `--text` `<text>` | the message, in Slack mrkdwn. Not with `--file`. |
+| `--file` `<file>` | a file holding the message, in Slack mrkdwn. Not with `--text`. |
+| `--post` | send it (default: print the message and send nothing). |
+
+**`workbench-slack standup`** — Post your PR standup to a Slack channel (a dry run unless --post)
+
+| Flag | Description |
+|------|-------------|
+| `--channel` `<channel>` | the channel ID to post to, e.g. C0123456789. Required. |
+| `--org` `<org>` | GitHub org (default: owner of the current directory's repo). |
+| `--days` `<days>` | merged-since window in days (default: 7). |
+| `--post` | send it (default: print the message and send nothing). |
 
 ## Installed Tools
 

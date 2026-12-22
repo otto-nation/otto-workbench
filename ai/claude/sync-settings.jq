@@ -15,7 +15,7 @@
 # still read as a fallback so the first sync after the split inherits what the
 # last in-file stamp recorded, and the key is deleted from the settings output.
 #
-# Permissions (allow/deny arrays):
+# Permissions (allow/ask/deny arrays):
 #   user_entries = existing entries NOT in the manifest (never touched)
 #   result       = template entries + user_entries
 #   manifest     = updated to current template
@@ -38,12 +38,15 @@
 
 # ── Permissions ──────────────────────────────────────────────────────────────
 ($prev.permissions.allow // []) as $prev_allow |
+($prev.permissions.ask   // []) as $prev_ask   |
 ($prev.permissions.deny  // []) as $prev_deny  |
 ($prev.permissions.additionalDirectories // []) as $prev_dirs |
 [($e.permissions.allow // [])[] | select(. as $x | $prev_allow | index($x) == null)] as $user_allow |
+[($e.permissions.ask   // [])[] | select(. as $x | $prev_ask   | index($x) == null)] as $user_ask   |
 [($e.permissions.deny  // [])[] | select(. as $x | $prev_deny  | index($x) == null)] as $user_deny  |
 [($e.permissions.additionalDirectories // [])[] | select(. as $x | $prev_dirs | index($x) == null)] as $user_dirs |
 ($t.permissions.allow // []) as $new_allow |
+($t.permissions.ask   // []) as $new_ask   |
 ($t.permissions.deny  // []) as $new_deny  |
 ($t.permissions.additionalDirectories // []) as $new_dirs |
 
@@ -74,6 +77,7 @@
     $e
     | del(._workbench)
     | .permissions.allow = ($new_allow + $user_allow)
+    | .permissions.ask   = ($new_ask   + $user_ask)
     | .permissions.deny  = ($new_deny  + $user_deny)
     | .permissions.additionalDirectories = ($new_dirs + $user_dirs | unique)
     | .hooks = $merged_hooks
@@ -83,7 +87,7 @@
     | . + ($t | with_entries(select(.key != "permissions" and .key != "hooks" and (.key | in($e) | not))))
   ),
   manifest: {
-    permissions: {allow: $new_allow, deny: $new_deny, additionalDirectories: $new_dirs},
+    permissions: {allow: $new_allow, ask: $new_ask, deny: $new_deny, additionalDirectories: $new_dirs},
     hooks: $wb_hooks
   }
 }

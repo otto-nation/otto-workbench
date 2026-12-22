@@ -229,7 +229,7 @@ export const PRS_STATUS_MAX = 4;
  */
 export function prsStatus(prs: readonly PrRef[]): string | undefined {
   if (!prs.length) return undefined;
-  const multiRepo = new Set(prs.map((p) => p.repo)).size > 1;
+  const multiRepo = new Set(prs.map((p) => p.repo.toLowerCase())).size > 1;
   const label = (p: PrRef) => `${multiRepo ? p.repo.split("/").pop() : ""}#${p.number}`;
   const shown = prs.slice(0, PRS_STATUS_MAX).map(label);
   const rest = prs.length - shown.length;

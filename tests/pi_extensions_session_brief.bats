@@ -314,11 +314,12 @@ _wired() {
       m.prsStatus([]) ?? null,
       m.prsStatus([pr("a/w", 7), pr("a/w", 9)]),
       m.prsStatus([pr("a/w", 7), pr("a/x", 9)]),
+      m.prsStatus([pr("a/w", 7), pr("A/W", 9)]),
       m.prsStatus([1, 2, 3, 4, 5, 6].map((n) => pr("a/w", n))),
     ]);
   '
   [ "$status" -eq 0 ]
-  [ "$output" = '[null,"PRs #7 #9","PRs w#7 x#9","PRs #1 #2 #3 #4 +2"]' ]
+  [ "$output" = '[null,"PRs #7 #9","PRs w#7 x#9","PRs #7 #9","PRs #1 #2 #3 #4 +2"]' ]
 }
 
 @test "wire: a brief puts its PRs in the footer; a resumed session shows the last brief's" {

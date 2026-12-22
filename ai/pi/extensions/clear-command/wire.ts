@@ -11,8 +11,13 @@ export function wire(pi: ExtensionAPI): void {
   registerWorkbenchCommand(pi, "clear", {
     description: "Start a new session with an empty context (like /new)",
     handler: async (_args: string, ctx: any) => {
-      const result = await ctx.newSession();
-      if (!result.cancelled && ctx.hasUI) ctx.ui.notify("✓ New session started", "info");
+      // The command ctx is stale once the session is replaced; post-switch
+      // work must use the ctx handed to withSession.
+      await ctx.newSession({
+        withSession: async (next: any) => {
+          if (next.hasUI) next.ui.notify("✓ New session started", "info");
+        },
+      });
     },
   });
 }

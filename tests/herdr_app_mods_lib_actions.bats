@@ -267,3 +267,21 @@ _js() {
   [ "$status" -eq 0 ]
   [ "$output" = '["Review incomplete — recover or re-run before posting","Review failed — recover or re-run before posting"]' ]
 }
+
+@test "refreshAfter: a post that changes the review decision pulls in full only on exit 0" {
+  _js '["post-approve","post-request-changes","publish-approve","publish-request-changes"].map(id => [m.refreshAfter(id, 0), m.refreshAfter(id, 1), m.refreshAfter(id, null)])'
+  [ "$status" -eq 0 ]
+  [ "$output" = '[[{"listingOnly":false},{"listingOnly":true},{"listingOnly":true}],[{"listingOnly":false},{"listingOnly":true},{"listingOnly":true}],[{"listingOnly":false},{"listingOnly":true},{"listingOnly":true}],[{"listingOnly":false},{"listingOnly":true},{"listingOnly":true}]]' ]
+}
+
+@test "refreshAfter: every other action stays a listing read" {
+  _js '["review","rerun","force-review","recover","post-draft","post-comment","publish-comment","dismiss","focus",undefined].map(id => m.refreshAfter(id, 0).listingOnly)'
+  [ "$status" -eq 0 ]
+  [ "$output" = '[true,true,true,true,true,true,true,true,true,true]' ]
+}
+
+@test "CHANGES_REVIEW_DECISION is exactly the approve and request-changes posts" {
+  _js '[...m.CHANGES_REVIEW_DECISION].sort()'
+  [ "$status" -eq 0 ]
+  [ "$output" = '["post-approve","post-request-changes","publish-approve","publish-request-changes"]' ]
+}

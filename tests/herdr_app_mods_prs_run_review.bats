@@ -87,3 +87,21 @@ RUNS_JS
   [ "$status" -eq 0 ]
   [ "$output" = '{"before":"body of mac","after":"body of mac","cached":1,"reads":1}' ]
 }
+
+@test "finish: an approve that exits 0 pulls in full; a failed one and a comment read the listing" {
+  _host "$RUNS
+    const seen = [];
+    b.refresh = (cx, opts) => seen.push(opts);
+    const end = (action, exitCode) => {
+      const id = 't-' + seen.length;
+      b.actionOf.set(id, { action, exitCode: null });
+      b.finish(id, { exitCode }, b.detail, host.cx);
+    };
+    end('post-approve', 0);
+    end('post-approve', 1);
+    end('publish-request-changes', 0);
+    end('post-comment', 0);
+    out(seen);"
+  [ "$status" -eq 0 ]
+  [ "$output" = '[{"listingOnly":false},{"listingOnly":true},{"listingOnly":false},{"listingOnly":true}]' ]
+}

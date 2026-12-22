@@ -48,6 +48,19 @@ const POSTS = {
   'publish-request-changes': { mode: 'publish', event: 'request_changes' },
 };
 
+// The posts that change the PR's GitHub review decision. Derived from POSTS, not a second list.
+export const CHANGES_REVIEW_DECISION = new Set(
+  Object.keys(POSTS).filter((id) => POSTS[id].event === 'approve' || POSTS[id].event === 'request_changes'),
+);
+
+/**
+ * How the board refreshes once `action` ends with `exitCode`: a full pull when a post changed the
+ * review decision (only a status pull reads `reviewDecision`), else the cache-only listing read.
+ */
+export function refreshAfter(action, exitCode) {
+  return { listingOnly: !(CHANGES_REVIEW_DECISION.has(action) && exitCode === 0) };
+}
+
 const FAILED = new Set(['partial', 'error']);
 const APPROVE_POSTS = new Set(['post-approve', 'publish-approve']);
 const INCOMPLETE_PARTIAL = 'Review incomplete — recover or re-run before posting';

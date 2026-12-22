@@ -101,7 +101,9 @@ wt switch <branch> --no-cd --format json --no-hooks
 ```
 Extract the `path` from the JSON output and pass it as `--repo-dir <PATH>`.
 This is the only value the CLI needs — it derives repo, branch, and PR number
-from the worktree.
+from the worktree. Always write `--repo-dir` as a literal absolute path (never
+`$PWD`, `~`, or `$(…)`): the owner guard reads command text literally without
+shell expansion and refuses unexpanded variables or tilde paths.
 
 ### Step 2: Run fix pass
 
@@ -371,6 +373,13 @@ thread still needs discussion.
 ```bash
 pr comments --settle <thread_id> [--settle <thread_id> ...] [--repo-dir <PATH>]
 ```
+
+Each `<thread_id>` must come from `pr comments` output (the `fix_pass` /
+`comment_items` JSON or a drafted `--finish` listing): a GraphQL thread node ID
+(`PRRT_…`) or a synthetic item ID (`rb-<review_id>-<idx>`, `ic-<comment_id>-<idx>`).
+Do not pass a numeric comment `databaseId` or the `replyToId` from
+`gh_pr_unresolved_comments` — unlike `--reply`, `--settle` does not resolve
+comment database IDs or discussion URLs.
 
 `--settle` is repeatable and records `fixed` by default. `--as dismissed
 --reason "<text>"` records that the user rejected the reviewer's point — the

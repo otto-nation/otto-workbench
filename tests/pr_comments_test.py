@@ -593,3 +593,41 @@ class TestRewrittenAfterOurReply:
             {"author": {"login": "me"}, "createdAt": "2026-01-02T00:00:00Z"},
         ]
         assert pr.comments._rewritten_since_my_reply(thread, "me") is False
+
+
+# ── fetch_reviewer_verdicts ─────────────────────────────────────────────────
+
+
+class TestFetchReviewerVerdicts:
+    @staticmethod
+    def _review(user, state, body, at):
+        return {"user": {"login": user}, "state": state, "body": body, "submitted_at": at}
+
+    def test_pr_data_path_forwards_my_login(self):
+        pr_data = SimpleNamespace(reviewer_verdicts=lambda login: [{"seen_login": login}])
+        assert pr.comments.fetch_reviewer_verdicts(REPO, 1, "me", pr_data) == [{"seen_login": "me"}]
+
+    def test_rest_path_drops_pending_and_own_reply_wrappers(self):
+        reviews = [
+            self._review("kgn", "CHANGES_REQUESTED", "fix", "2026-01-01T00:00:00Z"),
+            self._review("bob", "PENDING", "", "2026-01-02T00:00:00Z"),
+            self._review("me", "COMMENTED", "", "2026-01-03T00:00:00Z"),
+            self._review("me", "COMMENTED", "", "2026-01-03T00:00:00Z"),
+            self._review("zed", "COMMENTED", "", "2026-01-04T00:00:00Z"),
+        ]
+        with patch.object(gh.client, "api_json", return_value=reviews):
+            out = pr.comments.fetch_reviewer_verdicts(REPO, 1, "me")
+        assert sorted(v["user"] for v in out) == ["kgn", "zed"]
+
+    def test_rest_path_keeps_own_reviews_with_body_or_other_state(self):
+        reviews = [
+            self._review("me", "COMMENTED", "note", "2026-01-01T00:00:00Z"),
+            self._review("me2", "APPROVED", "", "2026-01-01T00:00:00Z"),
+        ]
+        with patch.object(gh.client, "api_json", return_value=reviews):
+            out = pr.comments.fetch_reviewer_verdicts(REPO, 1, "me")
+        assert sorted(v["user"] for v in out) == ["me", "me2"]
+        reviews = [self._review("me", "APPROVED", "", "2026-01-01T00:00:00Z")]
+        with patch.object(gh.client, "api_json", return_value=reviews):
+            out = pr.comments.fetch_reviewer_verdicts(REPO, 1, "me")
+        assert [v["user"] for v in out] == ["me"]

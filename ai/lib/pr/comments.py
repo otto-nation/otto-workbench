@@ -626,9 +626,8 @@ def _patch_issue_comment(repo: str, comment_id: int, body: str) -> str | None:
 
 
 def fetch_reviewer_verdicts(
-    repo: str, pr_number: int,
+    repo: str, pr_number: int, my_login: str,
     pr_data: PRData | None = None,
-    my_login: str = "",
 ) -> list[dict]:
     """Fetch latest review verdict per reviewer, minus `my_login`'s reply wrappers."""
     if pr_data is not None:

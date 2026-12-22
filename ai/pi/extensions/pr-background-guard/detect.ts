@@ -1,5 +1,5 @@
 /**
- * The foreground-`pr` / standalone-`review` predicate, kept apart from the
+ * The foreground-`pr` / standalone-`review` / waiting-`otto-queue` predicate, kept apart from the
  * extension that uses it.
  *
  * index.ts imports `isToolCallEventType` from the Pi SDK as a value, so it can
@@ -7,8 +7,8 @@
  * imports nothing itself, so tests/pi_extensions_pr_background.bats can run it
  * under plain `node`.
  *
- * Interactive Pi sessions that have `job_start` must not run `pr` or standalone
- * `review` in foreground bash: those commands block steering and questions for
+ * Interactive Pi sessions that have `job_start` must not run `pr`, standalone
+ * `review` or waiting `otto-queue` (`run`, `wait`, `submit --follow`) in foreground bash: those commands block steering and questions for
  * seconds to over an hour. Help lookups (`-h`, `--help`, `--tool-schema`) stay
  * in bash. A finite `job_start` `timeout_minutes` on the same programs is
  * coerced to 0 so a queued review or pre-push hook is never killed mid-flight.
@@ -31,7 +31,7 @@ export { shouldAdviseJobStart } from "../_shared/wait-guidance.ts";
 /** Programs matched on the last path segment of a statement's invoked command. */
 export const PR_PROGRAMS = ["pr", "review"] as const;
 
-/** `otto-queue` subcommands that wait for a slot and must not be killed by a job_start cap. */
+/** `otto-queue` subcommands that wait for a slot and must not be killed by a job_start cap (`submit` does so only with `--follow`). */
 export const QUEUE_WAIT_SUBCOMMANDS = ["run", "wait"] as const;
 
 /** Unquoted tokens that exempt a statement from the foreground block. */
@@ -120,18 +120,6 @@ function statementQueueWait(statement: string): string | null {
 }
 
 /**
- * The first non-exempt `pr`, `review`, or waiting `otto-queue` (`run`/`wait`)
- * command that must run unbounded in `job_start`, or null.
- */
-export function unboundedJobProgram(command: string): string | null {
-  for (const statement of statements(command)) {
-    const prog = statementProgram(statement) ?? statementQueueWait(statement);
-    if (prog !== null) return prog;
-  }
-  return null;
-}
-
-/**
  * Coerce a `job_start` of `pr`, `review`, or waiting `otto-queue` (`run`/`wait`)
  * to `timeout_minutes: 0`.
  *
@@ -140,7 +128,7 @@ export function unboundedJobProgram(command: string): string | null {
  * commands are left alone.
  */
 export function coercePrJobTimeout(input: JobStartTimeoutInput): TimeoutCoercion | null {
-  const program = unboundedJobProgram(input.command);
+  const program = foregroundPrProgram(input.command);
   if (program === null || input.timeout_minutes === 0) return null;
   const previous = input.timeout_minutes;
   input.timeout_minutes = 0;
@@ -164,11 +152,17 @@ export function addPrBackgroundGuideline(toolGuidelines: Record<string, string[]
   toolGuidelines.bash = [...existing, PR_BACKGROUND_GUIDELINE];
 }
 
+function stayInBash(program: string): string {
+  return program === "otto-queue"
+    ? "only waiting subcommands need this; -h, --help, --tool-schema, status, cancel and submit without --follow stay in bash"
+    : "only -h, --help, and --tool-schema stay in bash";
+}
+
 /** Block reason returned when a foreground pr/review command is refused. */
 export function prBlockReason(program: string): string {
   return (
     `Do not run \`${program}\` in foreground bash — it blocks steering and questions. ` +
-    `Use job_start with timeout_minutes: 0 instead (only -h, --help, and --tool-schema stay in bash). ` +
+    `Use job_start with timeout_minutes: 0 instead (${stayInBash(program)}). ` +
     `See general.md § Waiting on Background Work.`
   );
 }

@@ -937,7 +937,11 @@ _stmt_pr_program() {
   for word in "${raw_words[@]}"; do
     word="${word#[\'\"]}"; word="${word%[\'\"]}"; word="${word//[()]/}"
     [[ -z "$word" || ( -z "$prog" && "$word" =~ ^[A-Za-z_][A-Za-z0-9_]*= ) ]] && continue
-    [[ -z "$prog" ]] || continue
+    if [[ -n "$prog" ]]; then
+      [[ "$word" == -- ]] && break
+      [[ -z "$sub" && "$word" != -* ]] && sub="$word"
+      continue
+    fi
     prog="${word##*/}"; [[ "$prog" == pr || "$prog" == review || "$prog" == otto-queue ]] || return 1
   done
   [[ -n "$prog" ]] || return 1
@@ -946,7 +950,7 @@ _stmt_pr_program() {
     [[ -z "$word" || ( -z "$seen" && "$word" =~ ^[A-Za-z_][A-Za-z0-9_]*= ) ]] && continue
     [[ -n "$seen" ]] || { seen=1; continue; }
     [[ "$word" == -- ]] && break
-    [[ "$word" == --follow ]] && follow=1; [[ -z "$sub" && "$word" != -* ]] && sub="$word"
+    [[ "$word" == --follow ]] && follow=1
     [[ "$word" == -h || "$word" == --help || "$word" == --tool-schema ]] && return 1
   done
   # Mirrors QUEUE_WAIT_SUBCOMMANDS in ai/pi/extensions/pr-background-guard/detect.ts.
@@ -965,7 +969,9 @@ _foreground_pr_program() {
 }
 
 if [[ -z "$agent_id" && "$run_in_background" != true ]] && _foreground_pr_program; then
-  block "Do not run \`$FOREGROUND_PR_PROGRAM\` in the foreground — it blocks steering and questions. Re-run with run_in_background: true (only -h, --help, and --tool-schema stay foreground). See general.md § Waiting on Background Work."
+  stay="only -h, --help, and --tool-schema stay foreground"
+  [[ "$FOREGROUND_PR_PROGRAM" == otto-queue ]] && stay="only waiting subcommands need this; -h, --help, --tool-schema, status, cancel and submit without --follow stay foreground"
+  block "Do not run \`$FOREGROUND_PR_PROGRAM\` in the foreground — it blocks steering and questions. Re-run with run_in_background: true ($stay). See general.md § Waiting on Background Work."
 fi
 
 if [[ "$cmd" == *"-exec "* || "$cmd" == *'-exec"'* ]]; then

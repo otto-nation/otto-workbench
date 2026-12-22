@@ -295,6 +295,12 @@ The model list is derived from pi's built-in `anthropic` catalogue (`models.ts`)
 `auth.ts` fetches tokens, `location.ts` builds URLs, `fetch.ts` rewrites requests.
 Tests: `tests/pi_extensions_vertex_claude.bats`.
 
+## clear-command
+
+`/otto-clear` starts a new session with an empty
+context — Claude Code's `/clear`, equivalent to `/new`. It carries the `otto-` prefix
+every global command does, so a repo's own `/clear` is never renamed to `clear:1`.
+
 ## session-brief
 
 Keeps a title and a short TL;DR on every interactive (`tui`) pi session, with the

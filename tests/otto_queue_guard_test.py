@@ -33,7 +33,8 @@ SUBMIT = (
 TICKET = (
     "This repo ({repo}) is listed in queue.heavy_repos, so this heavy command "
     "goes through otto-queue: run `otto-queue run --ticket --class heavy -- "
-    "{statement}`."
+    "{statement}`. Run it as a background job in an interactive session, in "
+    "the foreground in a one-shot one."
 )
 
 ALLOWED = (

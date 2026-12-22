@@ -113,7 +113,8 @@ def _reason(repo: str, statement: str, use_ticket: bool) -> str:
         return (
             f"This repo ({repo}) is listed in queue.heavy_repos, so this heavy "
             f"command goes through otto-queue: run `otto-queue run --ticket "
-            f"--class heavy -- {statement}`."
+            f"--class heavy -- {statement}`. Run it as a background job in an "
+            f"interactive session, in the foreground in a one-shot one."
         )
     return (
         f"This repo ({repo}) is listed in queue.heavy_repos, so a heavy command "

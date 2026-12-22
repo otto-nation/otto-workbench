@@ -72,7 +72,8 @@ function statementProgram(statement: string): string | null {
 }
 
 /**
- * The first non-exempt `pr` or `review` a command would run, or null.
+ * The first non-exempt `pr`, `review`, or waiting `otto-queue` (`run`/`wait`/
+ * `submit --follow`) a command would run, or null.
  *
  * Walks each statement so `pr --help && pr create` still matches: the help
  * statement is exempt, the create is not. Quoted `--help` and `-- --help` do
@@ -80,7 +81,7 @@ function statementProgram(statement: string): string | null {
  */
 export function foregroundPrProgram(command: string): string | null {
   for (const statement of statements(command)) {
-    const prog = statementProgram(statement);
+    const prog = statementProgram(statement) ?? statementQueueWait(statement);
     if (prog !== null) return prog;
   }
   return null;
@@ -151,7 +152,7 @@ export function coercePrJobTimeout(input: JobStartTimeoutInput): TimeoutCoercion
  * `before_agent_start` when `job_start` is the alternative.
  */
 export const PR_BACKGROUND_GUIDELINE =
-  "Run `pr` and `review` commands via `job_start` with `timeout_minutes: 0`, never in foreground `bash` — foreground calls block steering and questions. Only `-h`, `--help`, and `--tool-schema` stay in `bash`.";
+  "Run `pr`, `review` and waiting `otto-queue` commands (`run`, `wait`, `submit --follow`) via `job_start` with `timeout_minutes: 0`, never in foreground `bash` — foreground calls block steering and questions. Only `-h`, `--help`, and `--tool-schema` stay in `bash`.";
 
 /**
  * Append `PR_BACKGROUND_GUIDELINE` to `toolGuidelines.bash` once, without

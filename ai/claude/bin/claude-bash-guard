@@ -931,14 +931,14 @@ fi
 # (quoted --help is QUOTEDARG). Quotes and wrapping parens are stripped so `'pr'`
 # and `((pr status))` still match.
 _stmt_pr_program() {
-  local word prog="" seen=""
+  local word prog="" seen="" sub="" follow=""
   local -a raw_words ph_words
   read -ra raw_words <<< "$1"; read -ra ph_words <<< "$2"
   for word in "${raw_words[@]}"; do
     word="${word#[\'\"]}"; word="${word%[\'\"]}"; word="${word//[()]/}"
     [[ -z "$word" || ( -z "$prog" && "$word" =~ ^[A-Za-z_][A-Za-z0-9_]*= ) ]] && continue
     [[ -z "$prog" ]] || continue
-    prog="${word##*/}"; [[ "$prog" == pr || "$prog" == review ]] || return 1
+    prog="${word##*/}"; [[ "$prog" == pr || "$prog" == review || "$prog" == otto-queue ]] || return 1
   done
   [[ -n "$prog" ]] || return 1
   for word in "${ph_words[@]}"; do
@@ -946,9 +946,12 @@ _stmt_pr_program() {
     [[ -z "$word" || ( -z "$seen" && "$word" =~ ^[A-Za-z_][A-Za-z0-9_]*= ) ]] && continue
     [[ -n "$seen" ]] || { seen=1; continue; }
     [[ "$word" == -- ]] && break
+    [[ "$word" == --follow ]] && follow=1; [[ -z "$sub" && "$word" != -* ]] && sub="$word"
     [[ "$word" == -h || "$word" == --help || "$word" == --tool-schema ]] && return 1
   done
-  FOREGROUND_PR_PROGRAM="$prog"
+  # Mirrors QUEUE_WAIT_SUBCOMMANDS in ai/pi/extensions/pr-background-guard/detect.ts.
+  # The final test is the function's status: a non-waiting otto-queue sets nothing and returns 1.
+  [[ "$prog" != otto-queue || "$sub" == run || "$sub" == wait || ( "$sub" == submit && -n "$follow" ) ]] && FOREGROUND_PR_PROGRAM="$prog"
 }
 
 _foreground_pr_program() {

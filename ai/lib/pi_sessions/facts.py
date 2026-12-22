@@ -32,6 +32,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 import gh.shell_lex
+import gh.write_shapes
 import git.topology
 import pr.agent_worktree
 import pr.target
@@ -44,7 +45,11 @@ _GH_NUMBERED = frozenset({"view", "checkout", "merge", "close", "edit", "review"
 _PR_NUMBERED = frozenset({"review", "comments", "ci", "fix", "describe", "status", "rebase", "update"})
 # Subcommands that change or publish a PR: the session is working on it, not just
 # looking. Anything else (`view`, `checkout`, `diff`, `checks`, `status`, `ci`) reads.
-_GH_ACTED = frozenset({"merge", "close", "edit", "review", "comment", "ready", "reopen"})
+_GH_ACTED = gh.write_shapes.GH_WRITES["pr"]
+_GH_STDOUT_ACTED = frozenset({"create"})
+_PR_STDOUT_ACTED = frozenset({"create", "push"})
+_PR_GLOBAL_VALUE_FLAGS = ("--repo-dir", "--worktree", "--branch", "--pr", "--schema-version", "--phase-model")
+_PR_GLOBAL_BOOL_FLAGS = frozenset({"--no-queue", "--debug"})
 _PR_ACTED = frozenset({"create", "push", "review", "comments", "fix", "describe", "rebase", "update"})
 _TOOL_NAMES = {"bash": "Bash", "edit": "Edit", "write": "Write"}
 
@@ -160,19 +165,57 @@ def _flag(words: Sequence[str], names: tuple[str, ...]) -> str | None:
     return None
 
 
-def _statement_refs(words: Sequence[str], default_repo: str | None, host: str) -> tuple[list[PrRef], bool] | None:
-    """PR refs in one statement and whether it acts on a PR; None when not a `pr` / `gh pr` command."""
+def _gh_positionals(args: Sequence[str]) -> list[str]:
+    out: list[str] = []
+    i = 0
+    while i < len(args):
+        _, nxt = gh.write_shapes.take_repo_flag(args, i)
+        if nxt != i:
+            i = nxt
+            continue
+        out.append(args[i])
+        i += 1
+    return out
+
+
+def _pr_positionals(args: Sequence[str]) -> list[str]:
+    i = 0
+    while i < len(args):
+        word = args[i]
+        if word in _PR_GLOBAL_BOOL_FLAGS or _flag_equals(word, _PR_GLOBAL_VALUE_FLAGS) is not None:
+            i += 1
+        elif word in _PR_GLOBAL_VALUE_FLAGS:
+            i += 2
+        else:
+            break
+    return list(args[i:])
+
+
+@dataclass(frozen=True)
+class _StatementRefs:
+    refs: list[PrRef]
+    acted: bool
+    stdout_acted: bool
+
+
+def _statement_refs(
+    words: Sequence[str], default_repo: str | None, host: str,
+) -> _StatementRefs | None:
+    """PR refs in one statement, whether it acts on a PR and whether its stdout publishes one; None when not a `pr` / `gh pr` command."""
     command = list(words)
     while command and _ASSIGNMENT.match(command[0]):
         command.pop(0)
-    if command[:2] == ["gh", "pr"]:
-        rest, numbered, acting = command[2:], _GH_NUMBERED, _GH_ACTED
+    if command[:1] == ["gh"] and gh.write_shapes.gh_subcommands(command[1:], 1) == ("pr",):
+        rest = _gh_positionals(command[1:])[1:]
+        numbered, acting, stdout_acting = _GH_NUMBERED, _GH_ACTED, _GH_STDOUT_ACTED
         repo = _flag(command, ("--repo", "-R")) or default_repo
     elif command[:1] == ["pr"]:
-        rest, numbered, repo, acting = command[1:], _PR_NUMBERED, default_repo, _PR_ACTED
+        rest = _pr_positionals(command[1:])
+        numbered, repo, acting, stdout_acting = _PR_NUMBERED, default_repo, _PR_ACTED, _PR_STDOUT_ACTED
     else:
         return None
     acted = bool(rest) and rest[0] in acting
+    stdout_acted = bool(rest) and rest[0] in stdout_acting
     refs = _url_refs(" ".join(command), acted)
     numbers: list[int] = []
     if len(rest) > 1 and rest[0] in numbered and rest[1].isdigit():
@@ -183,7 +226,7 @@ def _statement_refs(words: Sequence[str], default_repo: str | None, host: str) -
     if repo:
         refs += [PrRef(repo=repo, number=n, url=f"https://{host}/{repo}/pull/{n}", acted=acted)
                  for n in numbers]
-    return refs, acted
+    return _StatementRefs(refs=refs, acted=acted, stdout_acted=stdout_acted)
 
 
 def _dedupe(refs: Iterable[PrRef]) -> list[PrRef]:
@@ -205,15 +248,15 @@ def prs_in_command(command: str, stdout: str, default_repo: str | None, host: st
     except ValueError:
         return []
     refs: list[PrRef] = []
-    is_pr = acting = False
+    is_pr = stdout_acting = False
     for words in statements:
         found = _statement_refs(words, default_repo, host)
         if found is not None:
             is_pr = True
-            acting = acting or found[1]
-            refs += found[0]
+            stdout_acting = stdout_acting or found.stdout_acted
+            refs += found.refs
     if is_pr:
-        refs += _url_refs(stdout, acting)
+        refs += _url_refs(stdout, stdout_acting)
     return _dedupe(refs)
 
 

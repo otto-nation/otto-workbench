@@ -331,7 +331,7 @@ are left alone (`shouldBrief`).
   the title this extension last set (`title_set`); a name a person chose is never
   touched, and the TL;DR always refreshes.
 - **PRs in the name and footer.** Each recorded PR carries `acted`: true when the
-  session changed or published it (`pr create|update|comments|fix|rebase|…`,
+  session changed or published it (`pr create|update|comments|fix|push|…`,
   `gh pr merge|edit|…`, or a PR on the branch of a worktree it worked in), false
   when it only looked (`gh pr view`, `pr status`, a URL in read output). The PRs
   with `acted` (a brief written before the field counts) are what the session "is

@@ -9300,7 +9300,9 @@ command and its output: PR URLs, ``gh pr <view|checkout|…> N`` (``--repo`` /
 needs a repo and is dropped without one. ``collect(path)`` does all of it for one
 session file and returns ``Facts``. ``pr_from_board_row`` reads a cached
 ``pr board`` listing row; ``merge_prs(seen, board)`` keeps one ``PrRef`` per
-(repo, number), board rows first, so their titles win.
+(repo, number), board rows first, so their titles win; a PR is ``acted`` when any
+source says so, and ``prs_in_command`` marks only the subcommands that change or
+publish one (``pr create|update|comments|…``, ``gh pr merge|edit|…``).
 
 ### pi_sessions/listing.py
 

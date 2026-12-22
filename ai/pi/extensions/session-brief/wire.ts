@@ -27,6 +27,7 @@ import {
   shouldBrief,
   shouldRename,
   spendFromEntries,
+  titleWithPrs,
   transcript,
 } from "./detect.ts";
 
@@ -99,8 +100,9 @@ export function wire(pi: ExtensionAPI, deps: Deps): void {
       const facts = ran.code === 0 ? parseFacts(ran.stdout) : EMPTY_FACTS;
       let titleSet = latestBrief(entries)?.title_set ?? null;
       if (shouldRename(pi.getSessionName(), titleSet)) {
-        pi.setSessionName(brief.title);
-        titleSet = brief.title;
+        // titleSet is the whole prefixed name, so the next brief still recognises it as ours.
+        titleSet = titleWithPrs(brief.title, facts.prs);
+        pi.setSessionName(titleSet);
       }
       pi.appendEntry(BRIEF_TYPE, briefData({
         titleSet, name: pi.getSessionName() ?? null, tldr: brief.tldr, facts, at: deps.now(),

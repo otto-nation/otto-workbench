@@ -73,14 +73,35 @@ def test_prs_in_command_reads_pr_subcommand_numbers_and_the_pr_flag():
 def test_prs_in_command_reads_pr_update_positional_numbers():
     refs = pi_sessions.facts.prs_in_command("pr update 9", "", "acme/widget", "github.com")
     assert refs == [pi_sessions.facts.PrRef(
-        repo="acme/widget", number=9, url="https://github.com/acme/widget/pull/9",
+        repo="acme/widget", number=9, url="https://github.com/acme/widget/pull/9", acted=True,
     )]
 
 
 def test_prs_in_command_reads_urls_from_a_pr_create_output():
     refs = pi_sessions.facts.prs_in_command(
         "pr create --draft", "Created https://github.com/acme/widget/pull/41\n", "acme/widget", "github.com")
-    assert refs == [pi_sessions.facts.PrRef(repo="acme/widget", number=41, url="https://github.com/acme/widget/pull/41")]
+    assert refs == [pi_sessions.facts.PrRef(
+        repo="acme/widget", number=41, url="https://github.com/acme/widget/pull/41", acted=True)]
+
+
+def test_prs_in_command_marks_only_changing_subcommands_as_acted():
+    refs = pi_sessions.facts.prs_in_command(
+        "gh pr view 1 && gh pr merge 2 && pr status 3 && pr comments 4 && pr update 5",
+        "", "acme/widget", "github.com")
+    assert {r.number: r.acted for r in refs} == {1: False, 2: True, 3: False, 4: True, 5: True}
+
+
+def test_prs_in_command_a_url_in_read_output_is_not_acted():
+    refs = pi_sessions.facts.prs_in_command(
+        "gh pr view 8", "https://github.com/acme/widget/pull/6\n", "acme/widget", "github.com")
+    assert {r.number: r.acted for r in refs} == {8: False, 6: False}
+
+
+def test_merge_prs_acted_when_any_source_acted():
+    read = pi_sessions.facts.PrRef(repo="acme/widget", number=7, url="u")
+    acted = pi_sessions.facts.PrRef(repo="Acme/Widget", number=7, url="u", acted=True)
+    assert [p.acted for p in pi_sessions.facts.merge_prs([read, acted], [])] == [True]
+    assert [p.acted for p in pi_sessions.facts.merge_prs([acted, read], [])] == [True]
 
 
 def test_prs_in_command_ignores_other_commands_and_list_limits():
@@ -100,7 +121,7 @@ def test_merge_prs_dedupes_by_repo_and_number_and_keeps_the_board_title():
 def test_pr_from_board_row_reads_number_repo_url_title():
     row = {"number": 7, "repo": "acme/widget", "url": "https://github.com/acme/widget/pull/7", "title": "feat: x"}
     assert pi_sessions.facts.pr_from_board_row(row) == pi_sessions.facts.PrRef(
-        repo="acme/widget", number=7, url=row["url"], title="feat: x")
+        repo="acme/widget", number=7, url=row["url"], title="feat: x", acted=True)
     assert pi_sessions.facts.pr_from_board_row({"repo": "acme/widget"}) is None
 
 
@@ -115,3 +136,32 @@ def test_collect_reads_a_session_file_end_to_end(tmp_path):
     assert [w.branch for w in found.worktrees] == ["main"]
     assert found.worktrees[0].repo_key
     assert [(p.repo, p.number) for p in found.seen_prs] == [("acme/widget", 3)]
+
+
+def _acted(command, stdout=""):
+    refs = pi_sessions.facts.prs_in_command(command, stdout, "acme/widget", "github.com")
+    return {(r.repo, r.number): r.acted for r in refs}
+
+
+def test_prs_in_command_marks_gh_pr_create_output_as_acted():
+    url = "https://github.com/acme/widget/pull/7"
+    refs = pi_sessions.facts.prs_in_command("gh pr create --fill", url, "acme/widget", "github.com")
+    assert [(r.number, r.acted) for r in refs] == [(7, True)]
+    assert "update-branch" in pi_sessions.facts._GH_ACTED
+
+
+def test_prs_in_command_does_not_promote_incidental_stdout_urls_to_acted():
+    other = "https://github.com/acme/widget/pull/99"
+    got = _acted("gh pr view 1 && gh pr merge 2", other)
+    assert got == {("acme/widget", 1): False, ("acme/widget", 2): True, ("acme/widget", 99): False}
+    got = _acted("pr comments 4", other)
+    assert got == {("acme/widget", 4): True, ("acme/widget", 99): False}
+    assert _acted("pr create", other)[("acme/widget", 99)] is True
+    assert _acted("pr push", other)[("acme/widget", 99)] is True
+    assert _acted("gh pr create", other)[("acme/widget", 99)] is True
+
+
+def test_prs_in_command_resolves_subcommand_past_leading_global_flags():
+    assert _acted("pr --pr 9 update") == {("acme/widget", 9): True}
+    assert _acted("pr --repo-dir /w/a update 9") == {("acme/widget", 9): True}
+    assert _acted("gh pr -R acme/other merge 12") == {("acme/other", 12): True}

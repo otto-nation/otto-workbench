@@ -24,7 +24,8 @@ const COMMAND_CHARS = 200;
 /** The checkout's ai/bin/pi-sessions: this file is loaded from its real path, not the install symlink. */
 export const PI_SESSIONS = fileURLToPath(new URL("../../../bin/pi-sessions", import.meta.url));
 
-export interface PrRef { repo: string; number: number; url: string; title: string }
+/** `acted`: the session changed or published the PR; absent on briefs written before it existed. */
+export interface PrRef { repo: string; number: number; url: string; title: string; acted?: boolean }
 export interface Facts { worktrees: string[]; prs: PrRef[] }
 export interface Brief { title: string; tldr: string }
 export interface BriefData {
@@ -220,20 +221,36 @@ export function parseFacts(stdout: string): Facts {
 
 /** The footer status key the PR list is shown under. */
 export const PRS_STATUS_KEY = "prs";
-/** PRs named in the footer before the rest collapse into `+N`. */
+/** PRs named in the footer and the title prefix before the rest collapse into `+N`. */
 export const PRS_STATUS_MAX = 4;
+/** Separates the PR prefix from the model's title. */
+export const TITLE_PREFIX_SEP = " · ";
 
-/**
- * The footer line for a session's PRs: `PRs #412 #418`, or `repo#412` for each
- * when they span more than one repo; undefined (clears the status) when none.
- */
-export function prsStatus(prs: readonly PrRef[]): string | undefined {
-  if (!prs.length) return undefined;
+/** The PRs a session is working on: acted on, not merely looked at. A brief from before `acted` existed counts. */
+export function actedPrs(prs: readonly PrRef[]): PrRef[] {
+  return prs.filter((p) => p.acted !== false);
+}
+
+/** `#412 #418`, or `repo#412` for each when they span more than one repo; four, then `+N`. Empty when none. */
+export function prLabels(prs: readonly PrRef[]): string {
+  if (!prs.length) return "";
   const multiRepo = new Set(prs.map((p) => p.repo.toLowerCase())).size > 1;
   const label = (p: PrRef) => `${multiRepo ? p.repo.split("/").pop() : ""}#${p.number}`;
   const shown = prs.slice(0, PRS_STATUS_MAX).map(label);
   const rest = prs.length - shown.length;
-  return `PRs ${shown.join(" ")}${rest > 0 ? ` +${rest}` : ""}`;
+  return `${shown.join(" ")}${rest > 0 ? ` +${rest}` : ""}`;
+}
+
+/** The footer line for a session's PRs (`PRs #412 #418`); undefined, which clears the status, when none. */
+export function prsStatus(prs: readonly PrRef[]): string | undefined {
+  const labels = prLabels(actedPrs(prs));
+  return labels ? `PRs ${labels}` : undefined;
+}
+
+/** The session name: the PRs it works on as a prefix, then the model's title (which is what TITLE_CHARS caps). */
+export function titleWithPrs(title: string, prs: readonly PrRef[]): string {
+  const labels = prLabels(actedPrs(prs));
+  return labels ? `${labels}${TITLE_PREFIX_SEP}${title}` : title;
 }
 
 export function briefData(fields: {

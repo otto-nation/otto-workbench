@@ -322,6 +322,49 @@ _wired() {
   [ "$output" = '[null,"PRs #7 #9","PRs w#7 x#9","PRs #7 #9","PRs #1 #2 #3 #4 +2"]' ]
 }
 
+@test "titleWithPrs and prsStatus: only PRs the session acted on; briefs without the flag count" {
+  _detect '
+    const pr = (number, acted) => ({ repo: "a/w", number, url: "u", title: "t", ...(acted === undefined ? {} : { acted }) });
+    const mixed = [pr(1, true), pr(2, false), pr(3)];
+    out([
+      m.titleWithPrs("Fix login", mixed),
+      m.titleWithPrs("Fix login", [pr(2, false)]),
+      m.prsStatus(mixed),
+      m.prsStatus([pr(2, false)]) ?? null,
+    ]);
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '["#1 #3 · Fix login","Fix login","PRs #1 #3",null]' ]
+}
+
+@test "wire: the session name carries the acted PRs as a prefix, kept up to date across briefs" {
+  _wired '
+    const prs = (...ns) => JSON.stringify({ worktrees: [], prs: ns.map(([number, acted]) => ({ repo: "acme/widget", number, url: "u", title: "t", acted })) });
+    const f = fakePi({ entries: turn(), facts: prs([7, true], [9, false]) });
+    wire(f.pi, f.deps);
+    await f.calls.handlers.session_shutdown({ reason: "quit" }, f.ctx);
+    const first = f.state.name;
+    f.entries.push(...turn());
+    f.control.facts = prs([7, true], [11, true]);
+    await f.calls.handlers.session_shutdown({ reason: "quit" }, f.ctx);
+    out([first, f.state.name, ofType(f.entries, m.BRIEF_TYPE).pop().data.title_set]);
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '["#7 · Fix login","#7 #11 · Fix login","#7 #11 · Fix login"]' ]
+}
+
+@test "wire: a name a person chose gets no PR prefix" {
+  _wired '
+    const facts = JSON.stringify({ worktrees: [], prs: [{ repo: "acme/widget", number: 7, url: "u", title: "t", acted: true }] });
+    const f = fakePi({ entries: turn(), name: "my own name", facts });
+    wire(f.pi, f.deps);
+    await f.calls.handlers.session_shutdown({ reason: "quit" }, f.ctx);
+    out(f.state.name);
+  '
+  [ "$status" -eq 0 ]
+  [ "$output" = '"my own name"' ]
+}
+
 @test "wire: a brief puts its PRs in the footer; a resumed session shows the last brief's" {
   _wired '
     const facts = JSON.stringify({ worktrees: [], prs: [{ repo: "acme/widget", number: 7, url: "u", title: "t" }] });

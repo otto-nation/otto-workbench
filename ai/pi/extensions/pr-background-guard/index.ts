@@ -1,8 +1,8 @@
 /**
- * Refuses foreground `pr` / standalone `review` in interactive Pi sessions,
+ * Refuses foreground `pr` / standalone `review` / waiting `otto-queue` in interactive Pi sessions,
  * and coerces `job_start` timeouts on those programs to 0.
  *
- * Foreground bash calls of `pr` and `review` block steering and questions for
+ * Foreground bash calls of `pr`, `review` and waiting `otto-queue` (`run`, `wait`, `submit --follow`) block steering and questions for
  * seconds to over an hour. Interactive sessions that have `job_start` must
  * run them there with `timeout_minutes: 0`; a finite bound risks killing a
  * queued review or pre-push hook mid-flight. Help lookups stay in bash.

@@ -374,6 +374,9 @@ EOF' null
   for cmd in \
     'otto-queue run --ticket --class heavy -- git commit -m "fix"' \
     'otto-queue wait 18259' \
+    "otto-queue 'run' --ticket -- make build" \
+    'otto-queue "wait" 18259' \
+    "otto-queue 'submit' --follow -- make build" \
     'ai/bin/otto-queue submit --follow -- make build' \
     'otto-queue run --ticket -- git commit -m x 2>&1 | tail -5'; do
     _assert_prog "$cmd" otto-queue

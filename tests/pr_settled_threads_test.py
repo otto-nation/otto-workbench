@@ -22,6 +22,7 @@ import batch.plan  # noqa: E402
 import pr.comments  # noqa: E402
 import pr.fix_state  # noqa: E402
 import pr.settlement  # noqa: E402
+import pr.settle  # noqa: E402
 import pr.state  # noqa: E402
 import pr.thread_context  # noqa: E402
 import pr.triage  # noqa: E402
@@ -104,7 +105,7 @@ class TestEveryDecisionIsDated:
 
     def test_record_settlement_dates_the_operator_s_decision(self):
         outcome = _outcome(outcome=FixOutcome.NEEDS_HUMAN, decided_at="")
-        pr.settlement.record_settlement(outcome, FixOutcome.FIXED, "", "abc1234")
+        pr.settle.record_settlement(outcome, FixOutcome.FIXED, "", "abc1234")
         assert pr.comments._instant(outcome.decided_at) is not None
 
     def test_reconciliation_dates_the_flip(self):

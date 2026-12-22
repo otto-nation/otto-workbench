@@ -26,6 +26,7 @@ import pr.comments
 import pr.comments_state
 import pr.fix_checkpoint
 import pr.settlement
+import pr.settle
 import pr.state
 from pr.comments_state import ThreadState
 from pr.fix import FixOutcome, ItemOutcome
@@ -332,7 +333,7 @@ class TestSettleAndFinishFromPartial:
             triage=TriageResult(threads=[_fixable()]),
         ))
         assert pr.state.load_state(ctx.target_dir) is None
-        assert pr.settlement.run_settle(
+        assert pr.settle.run_settle(
             ctx, ["t1"], "dismissed", "not our layer", "",
         ) == 0
         state = pr.state.load_state(ctx.target_dir)
@@ -466,7 +467,7 @@ class TestSettleAndFinishFromPartial:
             phase=pr.fix_checkpoint.CheckpointPhase.AGENT_RUNNING,
             triage=TriageResult(threads=[_fixable()]),
         ))
-        assert pr.settlement.run_settle(
+        assert pr.settle.run_settle(
             ctx, ["t1"], "fixed", "", "nosuchref",
         ) == 1
         loaded = pr.fix_checkpoint.load(ctx.target_dir)
@@ -484,7 +485,7 @@ class TestSettleAndFinishFromPartial:
             phase=pr.fix_checkpoint.CheckpointPhase.AGENT_RUNNING,
             triage=TriageResult(threads=[_fixable()]),
         ))
-        assert pr.settlement.run_settle(
+        assert pr.settle.run_settle(
             ctx, ["typo"], "dismissed", "not our layer", "",
         ) == 1
         loaded = pr.fix_checkpoint.load(ctx.target_dir)

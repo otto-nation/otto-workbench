@@ -307,3 +307,67 @@ class TestDraftOutput:
         assert drafts == []
         assert any("No draft body" in line and "push is still pending" in line
                    for line in infos)
+
+
+class TestSettledReviewItemsNotice:
+    """When `--reply rb-<id>` flips open items to SETTLED_ELSEWHERE, say so."""
+
+    def _seed_open_rb(self, ctx, count):
+        _seed(ctx, summary_deferred=False, commit_status=CommitStatus.NO_CHANGES)
+        state = pr.state.load_state(ctx.target_dir)
+        for i in range(count):
+            state.fix.fix.items.append(ItemOutcome(
+                id=f"rb-88-{i}", outcome=FixOutcome.NEEDS_HUMAN,
+                summary=f"point {i}",
+            ))
+        pr.state.save_state(ctx.target_dir, state)
+
+    def test_published_reply_logs_settled_rb_ids_and_settle_commit_hint(
+            self, ctx, reply_body, capsys):
+        self._seed_open_rb(ctx, 2)
+        with core.publishing.run(post=True):
+            code, _post = _run(ctx, reply_body)
+        assert code == 0
+        err = capsys.readouterr().err
+        assert "Settled 2 open item(s) from review 88" in err
+        assert "rb-88-0, rb-88-1" in err
+        assert "pr comments --settle rb-88-0 --as fixed --commit <sha>" in err
+
+    def test_failed_post_still_reports_settled_items(self, ctx, reply_body, capsys):
+        self._seed_open_rb(ctx, 2)
+        with core.publishing.run(post=True):
+            code, _post = _run(ctx, reply_body, post_url=None)
+        assert code == 1
+        err = capsys.readouterr().err
+        assert "Settled 2 open item(s) from review 88" in err
+        assert "pr comments --settle rb-88-0 --as fixed --commit <sha>" in err
+
+    def test_draft_reply_logs_would_settle_notice(self, ctx, reply_body, capsys):
+        self._seed_open_rb(ctx, 1)
+        route = review.review_body_reply.ReplyRoute(pr_data=_pr_data(), source="rb-88")
+        with core.publishing.run(post=False):
+            code = review.review_body_reply.run_review_body_reply(ctx, route, reply_body)
+        assert code == 0
+        err = capsys.readouterr().err
+        assert "Would settle 1 open item(s) from review 88" in err
+        assert "pr comments --settle rb-88-0 --as fixed --commit <sha>" in err
+
+    # passes-at-base: asserts no settle notice fires when no open review items exist
+    def test_reply_with_no_open_items_prints_no_settle_notice(
+            self, ctx, reply_body, capsys):
+        with core.publishing.run(post=True):
+            code, _post = _run(ctx, reply_body)
+        assert code == 0
+        err = capsys.readouterr().err
+        assert "open item(s) from review 88" not in err
+
+    def test_many_settled_items_are_summarised_with_total_count(
+            self, ctx, reply_body, capsys):
+        self._seed_open_rb(ctx, 7)
+        with core.publishing.run(post=True):
+            code, _post = _run(ctx, reply_body)
+        assert code == 0
+        err = capsys.readouterr().err
+        assert "Settled 7 open item(s) from review 88" in err
+        assert "rb-88-0, rb-88-1, rb-88-2, rb-88-3, rb-88-4, … (7 total)" in err
+        assert "rb-88-5" not in err

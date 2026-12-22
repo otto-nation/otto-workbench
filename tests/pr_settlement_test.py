@@ -28,6 +28,7 @@ import pytest  # noqa: E402
 
 import git.topology  # noqa: E402
 import pr.settlement  # noqa: E402
+import pr.settle  # noqa: E402
 import pr.state  # noqa: E402
 import pr.thread_replies  # noqa: E402
 from pr.comments_fix import FixSummary  # noqa: E402
@@ -589,7 +590,7 @@ class TestASettlementWillNotCiteAStaleCoordinate:
     def _resolved(self, shifted, outcome, explicit=""):
         with patch.object(git.topology, "default_branch_cached", return_value="main"), \
              patch.object(git.push, "holds", return_value=True):
-            return pr.settlement.resolve_settled_commit(
+            return pr.settle.resolve_settled_commit(
                 shifted.path, outcome, explicit)
 
     def test_a_stale_line_settles_without_a_citation(self, shifted):
@@ -635,48 +636,48 @@ class TestOneCitationPerSettlement:
         return [ItemOutcome(id="c1"), ItemOutcome(id="c2")]
 
     def test_a_settlement_that_cites_nothing_never_asks_git(self, picked):
-        with patch.object(pr.settlement, "resolve_settled_commit") as resolve:
-            assert pr.settlement.settled_commits(
+        with patch.object(pr.settle, "resolve_settled_commit") as resolve:
+            assert pr.settle.settled_commits(
                 None, picked, FixOutcome.DISMISSED, "") == ["", ""]
         assert not resolve.called
 
     def test_an_addressed_row_cites_a_commit(self, picked, tmp_path):
         answers = [
-            pr.settlement.SettledCommit(sha="aaa1111"),
-            pr.settlement.SettledCommit(sha="bbb2222"),
+            pr.settle.SettledCommit(sha="aaa1111"),
+            pr.settle.SettledCommit(sha="bbb2222"),
         ]
-        with patch.object(pr.settlement, "resolve_settled_commit", side_effect=answers):
-            shas = pr.settlement.settled_commits(
+        with patch.object(pr.settle, "resolve_settled_commit", side_effect=answers):
+            shas = pr.settle.settled_commits(
                 tmp_path, picked, FixOutcome.ALREADY_ADDRESSED, "HEAD",
             )
         assert shas == ["aaa1111", "bbb2222"]
 
     def test_a_fix_cites_one_commit_per_row(self, picked, tmp_path):
         answers = [
-            pr.settlement.SettledCommit(sha="aaa1111"),
-            pr.settlement.SettledCommit(sha="bbb2222"),
+            pr.settle.SettledCommit(sha="aaa1111"),
+            pr.settle.SettledCommit(sha="bbb2222"),
         ]
-        with patch.object(pr.settlement, "resolve_settled_commit", side_effect=answers):
-            shas = pr.settlement.settled_commits(
+        with patch.object(pr.settle, "resolve_settled_commit", side_effect=answers):
+            shas = pr.settle.settled_commits(
                 tmp_path, picked, FixOutcome.FIXED, "",
             )
         assert shas == ["aaa1111", "bbb2222"]
 
     def test_one_unresolvable_commit_discards_the_whole_run(self, picked, tmp_path):
         answers = [
-            pr.settlement.SettledCommit(sha="aaa1111"),
-            pr.settlement.SettledCommit(error="--commit names no commit"),
+            pr.settle.SettledCommit(sha="aaa1111"),
+            pr.settle.SettledCommit(error="--commit names no commit"),
         ]
-        with patch.object(pr.settlement, "resolve_settled_commit", side_effect=answers):
-            assert pr.settlement.settled_commits(
+        with patch.object(pr.settle, "resolve_settled_commit", side_effect=answers):
+            assert pr.settle.settled_commits(
                 tmp_path, picked, FixOutcome.FIXED, "",
             ) is None
 
     def test_the_failure_is_reported_rather_than_swallowed(self, picked, tmp_path):
-        answers = [pr.settlement.SettledCommit(error="named no commit"), None]
-        with patch.object(pr.settlement, "resolve_settled_commit", side_effect=answers), \
+        answers = [pr.settle.SettledCommit(error="named no commit"), None]
+        with patch.object(pr.settle, "resolve_settled_commit", side_effect=answers), \
              patch("core.log.error") as err:
-            pr.settlement.settled_commits(tmp_path, picked, FixOutcome.FIXED, "")
+            pr.settle.settled_commits(tmp_path, picked, FixOutcome.FIXED, "")
         assert "named no commit" in err.call_args[0][0]
 
 
@@ -739,28 +740,28 @@ class TestWhatTheOperatorIsToldTheyRecorded:
 
     def test_the_prior_outcome_is_named_when_it_changed(self, outcome):
         with patch("core.log.info") as info:
-            pr.settlement.report_settlement(
+            pr.settle.report_settlement(
                 outcome, FixOutcome.FIXED, FixOutcome.DEFERRED, "abc1234",
             )
         assert "was deferred" in info.call_args_list[0][0][0]
 
     def test_nothing_is_named_when_the_outcome_is_unchanged(self, outcome):
         with patch("core.log.info") as info:
-            pr.settlement.report_settlement(
+            pr.settle.report_settlement(
                 outcome, FixOutcome.FIXED, FixOutcome.FIXED, "abc1234",
             )
         assert "was " not in info.call_args_list[0][0][0]
 
     def test_a_cited_commit_is_quoted_back(self, outcome):
         with patch("core.log.info") as info:
-            pr.settlement.report_settlement(
+            pr.settle.report_settlement(
                 outcome, FixOutcome.FIXED, FixOutcome.DEFERRED, "abc1234",
             )
         assert "fixed in abc1234" in info.call_args_list[0][0][0]
 
     def test_an_uncited_fix_says_how_to_cite_it(self, outcome):
         with patch("core.log.info") as info:
-            pr.settlement.report_settlement(
+            pr.settle.report_settlement(
                 outcome, FixOutcome.FIXED, FixOutcome.DEFERRED, "",
             )
         assert len(info.call_args_list) == 2
@@ -768,7 +769,7 @@ class TestWhatTheOperatorIsToldTheyRecorded:
 
     def test_a_settlement_that_cites_nothing_owes_no_such_line(self, outcome):
         with patch("core.log.info") as info:
-            pr.settlement.report_settlement(
+            pr.settle.report_settlement(
                 outcome, FixOutcome.DISMISSED, FixOutcome.DEFERRED, "",
             )
         assert len(info.call_args_list) == 1
@@ -776,7 +777,7 @@ class TestWhatTheOperatorIsToldTheyRecorded:
     def test_the_recorded_line_carries_the_finding(self, outcome):
         outcome.summary = "Merge order with the sibling PR before landing"
         with patch("core.log.info") as info:
-            pr.settlement.report_settlement(
+            pr.settle.report_settlement(
                 outcome, FixOutcome.FIXED, FixOutcome.DEFERRED, "abc1234",
             )
         line = info.call_args_list[0][0][0]
@@ -802,7 +803,7 @@ class TestSettleRearmsThroughTheOwner:
         state.fix.updated_at = "2026-07-14T00:00:00+00:00"
         pr.state.save_state(ctx.target_dir, state)
 
-        assert pr.settlement.run_settle(
+        assert pr.settle.run_settle(
             ctx, ["t1"], "dismissed", "not our layer", "",
         ) == 0
 

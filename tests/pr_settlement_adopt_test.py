@@ -13,6 +13,7 @@ from review_threads_support import _fix, _make_state, _no_published_summary  # n
 from conftest import make_ctx
 import pr.state
 import pr.settlement
+import pr.settle
 import pr.triage
 from pr.fix import FixOutcome, ItemOutcome, SettledBy
 from pr.thread_models import CommentItem, CommentSourceKind, PRReport, ReportThread
@@ -51,7 +52,7 @@ class TestSettleAdoptsOffSnapshot:
         ctx = self._ctx(tmp_path)
         self._save(ctx, self._needs_human("t-other"))
         fetch = MagicMock(return_value={"PRRT_t1": self._thread()})
-        assert pr.settlement.run_settle(
+        assert pr.settle.run_settle(
             ctx, ["PRRT_t1"], "already_addressed", "", "",
             fetch_threads=fetch,
         ) == 0
@@ -68,7 +69,7 @@ class TestSettleAdoptsOffSnapshot:
     def test_no_snapshot_and_a_known_thread_creates_state(self, tmp_path):
         ctx = self._ctx(tmp_path)
         thread = self._thread("t1")
-        assert pr.settlement.run_settle(
+        assert pr.settle.run_settle(
             ctx, ["t1"], "already_addressed", "", "",
             fetch_threads=lambda: {"t1": thread},
         ) == 0
@@ -81,11 +82,11 @@ class TestSettleAdoptsOffSnapshot:
 
     def test_no_snapshot_settle_cites_the_commit_it_was_given(self, tmp_path):
         ctx = self._ctx(tmp_path)
-        resolved = pr.settlement.SettledCommit(sha="abc1234")
+        resolved = pr.settle.SettledCommit(sha="abc1234")
         with patch.object(
-            pr.settlement, "resolve_settled_commit", return_value=resolved,
+            pr.settle, "resolve_settled_commit", return_value=resolved,
         ) as resolve:
-            assert pr.settlement.run_settle(
+            assert pr.settle.run_settle(
                 ctx, ["t1"], "fixed", "", "abc1234",
                 fetch_threads=lambda: {"t1": self._thread("t1")},
             ) == 0
@@ -97,7 +98,7 @@ class TestSettleAdoptsOffSnapshot:
     def test_unknown_both_sides_is_never_recorded(self, tmp_path, capsys):
         ctx = self._ctx(tmp_path)
         self._save(ctx, self._needs_human("t-other"))
-        assert pr.settlement.run_settle(
+        assert pr.settle.run_settle(
             ctx, ["typo"], "already_addressed", "", "",
             fetch_threads=lambda: {"t1": self._thread("t1")},
         ) == 1
@@ -110,7 +111,7 @@ class TestSettleAdoptsOffSnapshot:
         ctx = self._ctx(tmp_path)
         self._save(ctx, self._needs_human())
         fetch = MagicMock()
-        assert pr.settlement.run_settle(
+        assert pr.settle.run_settle(
             ctx, ["t1"], "already_addressed", "", "",
             fetch_threads=fetch,
         ) == 0
@@ -126,7 +127,7 @@ class TestSettleAdoptsOffSnapshot:
         fetch = MagicMock(
             return_value=review.comment_threads.settle_adoptable_map(report),
         )
-        assert pr.settlement.run_settle(
+        assert pr.settle.run_settle(
             ctx, ["rb-88-0"], "already_addressed", "", "",
             fetch_threads=fetch,
         ) == 0
@@ -152,3 +153,35 @@ class TestSettleAdoptsOffSnapshot:
         assert item.id in adoptable
         assert "PRRT_t1" in adoptable
         assert adoptable[item.id].reviewer == "alice"
+
+    def test_adopted_fixed_without_commit_prints_uncited_hint(self, tmp_path, capsys):
+        ctx = self._ctx(tmp_path)
+        report = PRReport(review_body_comments=[{
+            "id": 88, "user": "alice", "body": "fix the guard",
+        }])
+        assert pr.settle.run_settle(
+            ctx, ["rb-88-0"], "fixed", "", "",
+            fetch_threads=lambda: review.comment_threads.settle_adoptable_map(report),
+        ) == 0
+        err = capsys.readouterr().err
+        assert "not in the fix snapshot — taken from the PR" in err
+        assert "no commit cited" in err
+        assert "Pass --commit <sha>" in err
+
+    def test_adopted_fixed_with_commit_cites_sha_in_log(self, tmp_path, capsys):
+        ctx = self._ctx(tmp_path)
+        report = PRReport(review_body_comments=[{
+            "id": 88, "user": "alice", "body": "fix the guard",
+        }])
+        resolved = pr.settle.SettledCommit(sha="abc1234")
+        with patch.object(
+            pr.settle, "resolve_settled_commit", return_value=resolved,
+        ):
+            assert pr.settle.run_settle(
+                ctx, ["rb-88-0"], "fixed", "", "abc1234",
+                fetch_threads=lambda: review.comment_threads.settle_adoptable_map(report),
+            ) == 0
+        err = capsys.readouterr().err
+        assert "fixed in abc1234" in err
+        assert "not in the fix snapshot — taken from the PR" in err
+        assert "no commit cited" not in err

@@ -41,7 +41,7 @@ drops a row it is the only comment holding.
 from __future__ import annotations
 
 import functools
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -66,7 +66,7 @@ from pr.summary_render import SUMMARY_MARKER
 from pr.thread_models import CommentItem, PRReport, ReportThread
 
 def _warn_unattributed_fixes(
-    fixed: list[CommentItem],
+    fixed: Sequence[CommentItem],
     cp: pr.attribution.CommitPushResult,
     folded: set[str] | None = None,
     history: pr.attribution.AddressingHistory | None = None,
@@ -123,41 +123,27 @@ def _warn_unattributed_fixes(
     )
 
 
-def _warned_history(
+def _round_history(
     content: pr.summary_model.RoundContent,
-    cp: pr.attribution.CommitPushResult,
-    threads_by_id: dict[str, ReportThread],
     wt_path: Path | None,
 ) -> pr.attribution.AddressingHistory:
-    """The history this render will resolve rows against, warned over first.
-
-    Both publish paths open the same way and must keep doing so: the warning
-    describes the table about to go out, so it has to see the same folded set
-    and the same history the table will use. Spelled once because the two
-    copies were byte-identical and a change to one was a silent disagreement
-    between what the count reported and what the reader saw.
+    """The history this render resolves rows against, memoized for the whole render.
 
     One instance per render rather than one per question: `history` memoizes on
     the location a row cites, and `git log -L` is a process per location, so
-    handing the same instance to the warning and to the table costs one lookup
-    instead of two.
+    handing the same instance to the table and to the post-reconcile warning
+    costs one lookup instead of two.
 
     The comment timestamps are read off the same round the table is built from,
     so a decomposed item's row can be dated against the comment it was cut out
     of. Without them every such row reads as predating the review, because the
     only other thing that dates a row is a review thread and an item has none.
     """
-    history = pr.attribution.AddressingHistory(
+    return pr.attribution.AddressingHistory(
         wt_path,
         pr.summary_rounds.comment_timestamps(
             content.issue_comments, content.review_body_comments),
     )
-    _warn_unattributed_fixes(
-        content.of(FixOutcome.FIXED), cp,
-        pr.summary_model.folded_item_ids(content, threads_by_id),
-        history, threads_by_id,
-    )
-    return history
 
 
 def newest_reviewer_activity(report: PRReport) -> str:
@@ -221,12 +207,13 @@ def _earlier_rounds(
 
 
 def publish_summary(
-    repo: str, pr_number: int, build_body: Callable[..., str],
+    repo: str, pr_number: int, build_body: Callable[..., str | pr.summary_render.RenderedSummary],
     activity_at: str = "", folded: frozenset[str] = frozenset(),
     folded_texts: frozenset[str] = frozenset(),
     reply_keys: frozenset[str] = frozenset(),
     force_reply_keys: frozenset[str] = frozenset(),
     known_reply_keys: frozenset[str] = frozenset(),
+    warn_fixed: Callable[[tuple[CommentItem, ...]], None] | None = None,
 ) -> str | None:
     """Publish the round without shrinking the record the PR already holds.
 
@@ -296,6 +283,8 @@ def publish_summary(
             f"GitHub's {GITHUB_COMMENT_LIMIT} even scoped to this round — not posting it"
         )
         return None
+    if warn_fixed is not None:
+        warn_fixed(reconciled.fixed_rows)
     for row in reconciled.held:
         core.log.warn(
             f"Keeping the hand-written row {_row_label(row.published)}: "
@@ -348,10 +337,20 @@ class _Reconciled:
     held: list[pr.summary_model.HeldRow]
     carried: int
     replies: pr.summary_replies.KeptReplies = pr.summary_replies.KeptReplies()
+    fixed_rows: tuple[CommentItem, ...] = ()
+
+
+def _unpack_render(
+    result: str | pr.summary_render.RenderedSummary,
+) -> pr.summary_render.RenderedSummary:
+    if isinstance(result, pr.summary_render.RenderedSummary):
+        return result
+    return pr.summary_render.RenderedSummary(body=result)
 
 
 def _reconcile(
-    marked: pr.comments.MarkerHistory, answered: bool, *, build_body: Callable[..., str],
+    marked: pr.comments.MarkerHistory, answered: bool, *,
+    build_body: Callable[..., str | pr.summary_render.RenderedSummary],
     folded: frozenset[str], folded_texts: frozenset[str],
     reply_keys: frozenset[str], force_reply_keys: frozenset[str],
     known_reply_keys: frozenset[str],
@@ -378,9 +377,9 @@ def _reconcile(
         chain=_earlier_rounds(marked, None if answered else existing.comment_id),
         **({"kept_replies": replies.blocks} if replies.blocks else {}),
     )
-    identity = render(carried_over=[], questions_as_rows=True)
+    identity = _unpack_render(render(carried_over=[], questions_as_rows=True)).body
     hand_held = pr.summary_scope.hand_written_rows(marked.bodies, identity)
-    body = render(carried_over=[], hand_held=hand_held)
+    rendered = _unpack_render(render(carried_over=[], hand_held=hand_held))
     # Only against the comment being replaced. A row on any other summary
     # comment is still published there, and lifting it into this one would
     # restate the round the chain already carries. Matching uses the identity
@@ -389,8 +388,10 @@ def _reconcile(
         "" if answered else existing.body, identity, scope.elsewhere_keys, folded,
         folded_texts)
     if carried:
-        body = render(carried_over=carried, hand_held=hand_held)
-    return _Reconciled(body, hand_held, len(carried), replies)
+        rendered = _unpack_render(render(carried_over=carried, hand_held=hand_held))
+    return _Reconciled(
+        rendered.body, hand_held, len(carried), replies, rendered.fixed_rows,
+    )
 
 
 def _row_label(row: str) -> str:
@@ -423,8 +424,9 @@ def post_fix_summary(
     """Post summary issue comment to the PR. Returns the comment URL or None."""
     if not content.has_content:
         return None
+    history = history or _round_history(content, wt_path)
     url = publish_summary(repo, pr_number, functools.partial(
-        pr.summary_render.build_summary_body,
+        pr.summary_render.render_summary,
         content, cp, repo, pr_number, threads_by_id,
         has_comment_items=has_comment_items,
         head_sha=head_sha,
@@ -441,7 +443,9 @@ def post_fix_summary(
         # (`record_items`). Upgrade trigger: once a stale dismissal block
         # surviving a live edit is reported, read `known_reviews` off
         # `record_items` and pass it here.
-        reply_keys=pr.summary_replies.reply_block_keys(content))
+        reply_keys=pr.summary_replies.reply_block_keys(content),
+        warn_fixed=lambda rows: _warn_unattributed_fixes(
+            rows, cp, None, history, threads_by_id))
     if url:
         core.log.info(f"Posted fix summary: {url}")
     elif core.publishing.enabled():
@@ -499,7 +503,6 @@ def post_or_defer_summary(
     Returns the comment URL if posted, None if deferred or nothing to post.
     When deferred, the summary is re-rendered from FixSummary during --finish.
     """
-    history = _warned_history(content, cp, threads_by_id, wt_path)
     if pr.attribution.commit_unpushed(cp.status):
         core.log.info("Deferred fix summary — commit not on the remote, will post after push lands")
         return None
@@ -511,7 +514,6 @@ def post_or_defer_summary(
             head_sha=head_sha,
             activity_at=activity_at,
             wt_path=wt_path,
-            history=history,
             host=host,
         )
 
@@ -721,9 +723,9 @@ def render_deferred_summary(
     )
 
     cp = pr.history_rewrite.reconciled_commit(record, status, wt_path)
-    history = _warned_history(content, cp, threads_by_id, wt_path)
+    history = _round_history(content, wt_path)
     url = publish_summary(repo, pr_number, functools.partial(
-        pr.summary_render.build_summary_body,
+        pr.summary_render.render_summary,
         content, cp, repo, pr_number, threads_by_id,
         deferred_issue_id=fix.deferred_issue_id,
         deferred_issue_url=fix.deferred_issue_url,
@@ -737,7 +739,9 @@ def render_deferred_summary(
         folded_texts=pr.summary_model.folded_restatements(content, threads_by_id),
         reply_keys=pr.summary_replies.reply_block_keys(content),
         force_reply_keys=force_reply_keys,
-        known_reply_keys=pr.summary_replies.known_reviews(content))
+        known_reply_keys=pr.summary_replies.known_reviews(content),
+        warn_fixed=lambda rows: _warn_unattributed_fixes(
+            rows, cp, None, history, threads_by_id))
     if url:
         core.log.info(f"Posted deferred fix summary: {url}")
         fix.summary_posted(url)

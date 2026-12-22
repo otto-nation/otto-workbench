@@ -24,6 +24,7 @@ import pr.comments
 import pr.context
 import pr.thread_replies
 import pr.settlement
+import pr.settle
 from pr.fix import FixOutcome
 from pr.thread_models import PRReport
 import cli.locks
@@ -133,7 +134,7 @@ class TestSettleIsNotAPublishingPhase:
     def test_it_does_not_announce_a_draft_run_it_is_not(self, capsys):
         """Nothing here was ever going to be posted, drafted or otherwise."""
         with patch.object(pr.context, "resolve", return_value=make_ctx()), \
-             patch.object(pr.settlement, "run_settle", return_value=0) as settle:
+             patch.object(pr.settle, "run_settle", return_value=0) as settle:
             assert cli.review_threads.main(["--settle", "t1"]) == 0
         assert "Draft mode" not in capsys.readouterr().err
         assert settle.call_args[0][1] == ["t1"]
@@ -451,7 +452,7 @@ class TestWorktreeGuard:
     def test_settle_exits_before_reading_the_snapshot(self, capsys):
         """A settled fix is attributed to a commit, which needs a checkout to find."""
         assert_no_worktree_exit(capsys, "isaac/feat/x",
-                                pr.settlement.run_settle, self._ctx(), ["t1"], "fixed", "", "")
+                                pr.settle.run_settle, self._ctx(), ["t1"], "fixed", "", "")
 
 
 # ── A truncated fetch must not erase the ledger (#1354) ─────────────────────

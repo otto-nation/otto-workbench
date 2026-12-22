@@ -42,6 +42,20 @@ QUESTIONS_HEADING = "### Questions"
 
 
 @dataclass(frozen=True)
+class RenderedSummary:
+    """One rendered summary body paired with the fixed rows that reached its table.
+
+    Returning the shown fixed entries alongside the markdown keeps the
+    unattributed-fix warning bound to the exact rows this round emitted —
+    after folding, `RoundScope` filtering, and hand-held row preservation —
+    without re-deriving row identity in a second module.
+    """
+
+    body: str
+    fixed_rows: tuple[CommentItem, ...] = ()
+
+
+@dataclass(frozen=True)
 class _QuestionBullet:
     """An open question paired with the hashed key `RoundScope` tracks it by."""
 
@@ -54,7 +68,7 @@ class _QuestionBullet:
 summarize_comment_body = core.text.summarize_comment_body
 
 
-def build_summary_body(
+def render_summary(
     content: pr.summary_model.RoundContent,
     cp: pr.attribution.CommitPushResult,
     repo: str,
@@ -73,8 +87,8 @@ def build_summary_body(
     host: str = "",
     kept_replies: Mapping[str, str] | None = None,
     questions_as_rows: bool = False,
-) -> str:
-    """Build the markdown body for the fix summary comment.
+) -> RenderedSummary:
+    """Build the markdown body and record which fixed rows reached its table.
 
     ``carried_over`` holds rows lifted verbatim from the published comment that
     this render cannot account for — see `summary_scope.carried_over_rows`. They are already
@@ -217,8 +231,9 @@ def build_summary_body(
     # Built as lists, not generators, so the row-emitting side effect always
     # runs to completion before the count is taken — a later swap to a
     # short-circuiting aggregate over these lists cannot skip an entry.
-    fixed_count = sum([
-        emit(
+    shown_fixed = [
+        e for e in fixed
+        if emit(
             e,
             pr.summary_row.fixed_status_for(
                 e, cp, repo, history, threads_by_id.get(e.id), host),
@@ -226,8 +241,8 @@ def build_summary_body(
                 e, cp, history, threads_by_id.get(e.id)).sha or link_sha,
             FixOutcome.FIXED,
         )
-        for e in fixed
-    ])
+    ]
+    fixed_count = len(shown_fixed)
     # The cited SHA is the tree that satisfies the comment: an operator's
     # `--commit` when they named one, otherwise the same HEAD the file cell
     # permalinks against. Line history is not asked.
@@ -362,7 +377,46 @@ def build_summary_body(
 
     parts.extend(_render_round_chain(chain))
 
-    return "\n".join(parts)
+    return RenderedSummary(body="\n".join(parts), fixed_rows=tuple(shown_fixed))
+
+
+def build_summary_body(
+    content: pr.summary_model.RoundContent,
+    cp: pr.attribution.CommitPushResult,
+    repo: str,
+    pr_number: int,
+    threads_by_id: dict[str, ReportThread],
+    deferred_issue_id: str = "",
+    deferred_issue_url: str = "",
+    has_comment_items: bool = False,
+    head_sha: str = "",
+    carried_over: list[str] | None = None,
+    hand_held: list[pr.summary_model.HeldRow] | None = None,
+    wt_path: Path | None = None,
+    history: pr.attribution.AddressingHistory | None = None,
+    scope: pr.summary_rounds.RoundScope | None = None,
+    chain: list[pr.summary_rounds.SummaryRound] | None = None,
+    host: str = "",
+    kept_replies: Mapping[str, str] | None = None,
+    questions_as_rows: bool = False,
+) -> str:
+    """Build the markdown body for the fix summary comment."""
+    return render_summary(
+        content, cp, repo, pr_number, threads_by_id,
+        deferred_issue_id=deferred_issue_id,
+        deferred_issue_url=deferred_issue_url,
+        has_comment_items=has_comment_items,
+        head_sha=head_sha,
+        carried_over=carried_over,
+        hand_held=hand_held,
+        wt_path=wt_path,
+        history=history,
+        scope=scope,
+        chain=chain,
+        host=host,
+        kept_replies=kept_replies,
+        questions_as_rows=questions_as_rows,
+    ).body
 
 
 def _render_questions(

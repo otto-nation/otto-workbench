@@ -22,6 +22,7 @@ import git.topology
 import pr.comments_fix
 import pr.attribution
 import pr.settlement
+import pr.settle
 from pr.summary_model import ActionCell
 from pr.fix import FixOutcome, FixRecord, ItemOutcome, SETTLED_REASON
 from pr.thread_models import CommentItem, ReportThread
@@ -60,24 +61,24 @@ class TestSettleFlagValidation:
     """A flag the recorded outcome will never read is refused, not ignored."""
 
     def test_a_dismissal_needs_its_reason(self):
-        assert "--reason" in pr.settlement.settle_flag_error(FixOutcome.DISMISSED, "", "")
+        assert "--reason" in pr.settle.settle_flag_error(FixOutcome.DISMISSED, "", "")
 
     def test_a_dismissal_that_gives_the_reviewer_something_to_answer_passes(self):
-        assert pr.settlement.settle_flag_error(FixOutcome.DISMISSED, "not our layer", "") == ""
+        assert pr.settle.settle_flag_error(FixOutcome.DISMISSED, "not our layer", "") == ""
 
     @pytest.mark.parametrize("kind", [FixOutcome.FIXED, FixOutcome.ALREADY_ADDRESSED])
     def test_a_reason_no_reply_renders_is_refused(self, kind):
-        assert "--reason is only read" in pr.settlement.settle_flag_error(kind, "because", "")
+        assert "--reason is only read" in pr.settle.settle_flag_error(kind, "because", "")
 
     def test_a_commit_no_row_cites_is_refused(self):
-        assert "--commit is only read" in pr.settlement.settle_flag_error(
+        assert "--commit is only read" in pr.settle.settle_flag_error(
             FixOutcome.DISMISSED, "not our layer", "abc1234")
 
     def test_a_fix_may_name_the_commit_that_carries_it(self):
-        assert pr.settlement.settle_flag_error(FixOutcome.FIXED, "", "abc1234") == ""
+        assert pr.settle.settle_flag_error(FixOutcome.FIXED, "", "abc1234") == ""
 
     def test_an_addressed_row_may_name_the_tree_that_satisfies_it(self):
-        assert pr.settlement.settle_flag_error(
+        assert pr.settle.settle_flag_error(
             FixOutcome.ALREADY_ADDRESSED, "", "abc1234") == ""
 
 
@@ -92,17 +93,17 @@ class TestSettleTargets:
         ])
 
     def test_resolves_the_named_outcomes(self):
-        result = pr.settlement.settle_targets(self._record(), ["t3", "t1"])
+        result = pr.settle.settle_targets(self._record(), ["t3", "t1"])
         assert [o.id for o in result.picked] == ["t3", "t1"]
         assert result.adopted == frozenset()
 
     def test_one_unknown_id_settles_none_of_them(self, capsys):
         """"Settled nothing" and "settled the thread you meant" read alike."""
-        assert pr.settlement.settle_targets(self._record(), ["t1", "typo"]) is None
+        assert pr.settle.settle_targets(self._record(), ["t1", "typo"]) is None
         assert "typo" in capsys.readouterr().err
 
     def test_the_error_names_the_threads_still_waiting_on_a_person(self, capsys):
-        pr.settlement.settle_targets(self._record(), ["typo"])
+        pr.settle.settle_targets(self._record(), ["typo"])
         err = capsys.readouterr().err
         assert "t1  needs_human" in err
         assert "t3  deferred" in err
@@ -123,7 +124,7 @@ class TestSettleTargets:
                 summary="Merge order with the sibling PR before landing",
             ),
         ])
-        pr.settlement.settle_targets(record, ["typo"])
+        pr.settle.settle_targets(record, ["typo"])
         err = capsys.readouterr().err
         assert 't1  needs_human  "rename the guard"' in err
         assert (
@@ -134,7 +135,7 @@ class TestSettleTargets:
 
     def test_a_snapshot_with_nothing_left_to_settle_says_so(self, capsys):
         record = FixRecord(items=[ItemOutcome(id="t2", outcome=FixOutcome.FIXED)])
-        assert pr.settlement.settle_targets(record, ["typo"]) is None
+        assert pr.settle.settle_targets(record, ["typo"]) is None
         assert "No thread in the fix snapshot is waiting" in capsys.readouterr().err
 
 
@@ -147,45 +148,45 @@ class TestRecordSettlement:
     def test_a_dismissal_carries_the_operators_own_words(self):
         """Its reply is the one a reviewer may argue with, so it is theirs to write."""
         outcome = self._outcome()
-        assert pr.settlement.record_settlement(outcome, FixOutcome.DISMISSED, "not our layer", "")
+        assert pr.settle.record_settlement(outcome, FixOutcome.DISMISSED, "not our layer", "")
         assert outcome.outcome is FixOutcome.DISMISSED
         assert outcome.reason == "not our layer"
 
     def test_a_fix_records_where_the_settlement_came_from(self):
         outcome = self._outcome()
-        assert pr.settlement.record_settlement(outcome, FixOutcome.FIXED, "", "abc1234")
+        assert pr.settle.record_settlement(outcome, FixOutcome.FIXED, "", "abc1234")
         assert outcome.reason == SETTLED_REASON
         assert outcome.commit_sha == "abc1234"
 
     def test_saying_the_same_thing_twice_is_a_no_op(self):
         outcome = self._outcome()
-        pr.settlement.record_settlement(outcome, FixOutcome.FIXED, "", "abc1234")
-        assert pr.settlement.record_settlement(outcome, FixOutcome.FIXED, "", "abc1234") is False
+        pr.settle.record_settlement(outcome, FixOutcome.FIXED, "", "abc1234")
+        assert pr.settle.record_settlement(outcome, FixOutcome.FIXED, "", "abc1234") is False
 
     def test_a_commit_that_has_since_become_resolvable_is_a_change(self):
         """Reporting it as a no-op would leave a row uncited that can now cite."""
         outcome = self._outcome()
-        pr.settlement.record_settlement(outcome, FixOutcome.FIXED, "", "")
-        assert pr.settlement.record_settlement(outcome, FixOutcome.FIXED, "", "abc1234")
+        pr.settle.record_settlement(outcome, FixOutcome.FIXED, "", "")
+        assert pr.settle.record_settlement(outcome, FixOutcome.FIXED, "", "abc1234")
 
     def test_an_earlier_attribution_survives_a_re_settle_that_found_none(self):
         outcome = self._outcome()
-        pr.settlement.record_settlement(outcome, FixOutcome.FIXED, "", "abc1234")
-        pr.settlement.record_settlement(outcome, FixOutcome.FIXED, "", "")
+        pr.settle.record_settlement(outcome, FixOutcome.FIXED, "", "abc1234")
+        pr.settle.record_settlement(outcome, FixOutcome.FIXED, "", "")
         assert outcome.commit_sha == "abc1234"
 
     def test_a_dismissal_drops_the_commit_it_replaced(self):
         """"Dismissed, fixed in abc1234" is not a state the operator can have meant."""
         outcome = self._outcome()
-        pr.settlement.record_settlement(outcome, FixOutcome.FIXED, "", "abc1234")
-        assert pr.settlement.record_settlement(
+        pr.settle.record_settlement(outcome, FixOutcome.FIXED, "", "abc1234")
+        assert pr.settle.record_settlement(
             outcome, FixOutcome.DISMISSED, "not our layer", "")
         assert outcome.commit_sha == ""
 
     def test_an_addressed_re_settle_keeps_the_tree_it_already_named(self):
         outcome = self._outcome()
-        pr.settlement.record_settlement(outcome, FixOutcome.FIXED, "", "abc1234")
-        assert pr.settlement.record_settlement(
+        pr.settle.record_settlement(outcome, FixOutcome.FIXED, "", "abc1234")
+        assert pr.settle.record_settlement(
             outcome, FixOutcome.ALREADY_ADDRESSED, "", "")
         assert outcome.commit_sha == "abc1234"
 
@@ -200,7 +201,7 @@ class TestResolveSettledCommit:
     def test_an_unnamed_commit_is_not_inferred_from_the_threads_line(self, tmp_path):
         repo = _hand_fixed(tmp_path)
         with patch.object(pr.attribution, "find_addressing_commit") as infer:
-            resolved = pr.settlement.resolve_settled_commit(repo.path, self._outcome(), "")
+            resolved = pr.settle.resolve_settled_commit(repo.path, self._outcome(), "")
         infer.assert_not_called()
         assert resolved.ok
         assert resolved.sha == ""
@@ -209,27 +210,27 @@ class TestResolveSettledCommit:
         """A link into a commit the remote never saw is a 404 for the reviewer."""
         repo = _hand_fixed(tmp_path, pushed=False)
         with patch.object(git.topology, "default_branch_cached", return_value="main"):
-            resolved = pr.settlement.resolve_settled_commit(repo.path, self._outcome(), "")
+            resolved = pr.settle.resolve_settled_commit(repo.path, self._outcome(), "")
         assert resolved.ok
         assert resolved.sha == ""
 
     def test_a_thread_with_no_line_cites_nothing_and_is_no_error(self, tmp_path):
         repo = _hand_fixed(tmp_path)
         with patch.object(git.topology, "default_branch_cached", return_value="main"):
-            resolved = pr.settlement.resolve_settled_commit(repo.path, self._outcome(line=0), "")
+            resolved = pr.settle.resolve_settled_commit(repo.path, self._outcome(line=0), "")
         assert resolved.ok
         assert resolved.sha == ""
 
     def test_a_commit_this_worktree_does_not_have_stops_the_run(self, tmp_path):
         repo = _hand_fixed(tmp_path)
-        resolved = pr.settlement.resolve_settled_commit(repo.path, self._outcome(), "nosuchref")
+        resolved = pr.settle.resolve_settled_commit(repo.path, self._outcome(), "nosuchref")
         assert not resolved.ok
         assert "nosuchref" in resolved.error
 
     def test_an_unpushed_commit_the_operator_named_stops_the_run(self, tmp_path):
         """They asked for this citation, so declining it quietly is the wrong answer."""
         repo = _hand_fixed(tmp_path, pushed=False)
-        resolved = pr.settlement.resolve_settled_commit(repo.path, self._outcome(), repo.sha)
+        resolved = pr.settle.resolve_settled_commit(repo.path, self._outcome(), repo.sha)
         assert not resolved.ok
         assert "404" in resolved.error
 
@@ -237,7 +238,7 @@ class TestResolveSettledCommit:
         """The point of --commit: a fix that landed away from the anchored line."""
         repo = _hand_fixed(tmp_path)
         with patch.object(pr.attribution, "find_addressing_commit") as infer:
-            resolved = pr.settlement.resolve_settled_commit(repo.path, self._outcome(), "HEAD")
+            resolved = pr.settle.resolve_settled_commit(repo.path, self._outcome(), "HEAD")
         infer.assert_not_called()
         assert resolved.sha == repo.sha[:7]
 
@@ -262,13 +263,13 @@ class TestRunSettle:
         return pr.state.load_state(ctx.target_dir).fix
 
     def _resolves_to(self, sha):
-        return patch.object(pr.settlement, "resolve_settled_commit",
-                            return_value=pr.settlement.SettledCommit(sha=sha))
+        return patch.object(pr.settle, "resolve_settled_commit",
+                            return_value=pr.settle.SettledCommit(sha=sha))
 
     def test_a_settled_thread_rejoins_the_ordinary_closeout(self, tmp_path):
         ctx = self._ctx(tmp_path)
         self._save(ctx, self._needs_human())
-        assert pr.settlement.run_settle(ctx, ["t1"], "dismissed", "not our layer", "") == 0
+        assert pr.settle.run_settle(ctx, ["t1"], "dismissed", "not our layer", "") == 0
         fix = self._reload(ctx)
         assert fix.fix.items[0].outcome is FixOutcome.DISMISSED
         assert fix.fix.items[0].reason == "not our layer"
@@ -281,7 +282,7 @@ class TestRunSettle:
         ctx = self._ctx(tmp_path)
         self._save(ctx, self._needs_human())
         with self._resolves_to("abc1234"):
-            assert pr.settlement.run_settle(ctx, ["t1"], "fixed", "", "") == 0
+            assert pr.settle.run_settle(ctx, ["t1"], "fixed", "", "") == 0
         outcome = self._reload(ctx).fix.items[0]
         assert outcome.outcome is FixOutcome.FIXED
         assert outcome.commit_sha == "abc1234"
@@ -291,25 +292,25 @@ class TestRunSettle:
         ctx = self._ctx(tmp_path)
         self._save(ctx, self._needs_human())
         with patch("core.proc.subprocess.run") as run:
-            assert pr.settlement.run_settle(ctx, ["t1"], "already_addressed", "", "") == 0
+            assert pr.settle.run_settle(ctx, ["t1"], "already_addressed", "", "") == 0
         run.assert_not_called()
         assert pr.comments_fix.CLOSEOUT_COMMAND in capsys.readouterr().err
 
     def test_a_dismissal_with_no_reason_writes_nothing(self, tmp_path):
         ctx = self._ctx(tmp_path)
         self._save(ctx, self._needs_human())
-        assert pr.settlement.run_settle(ctx, ["t1"], "dismissed", "", "") == 1
+        assert pr.settle.run_settle(ctx, ["t1"], "dismissed", "", "") == 1
         assert self._reload(ctx).fix.items[0].outcome is FixOutcome.NEEDS_HUMAN
 
     def test_no_fix_snapshot_names_the_pass_that_makes_one(self, tmp_path, capsys):
-        assert pr.settlement.run_settle(self._ctx(tmp_path), ["t1"], "fixed", "", "") == 1
+        assert pr.settle.run_settle(self._ctx(tmp_path), ["t1"], "fixed", "", "") == 1
         assert "pr comments --fix" in capsys.readouterr().err
 
     def test_an_unknown_id_leaves_every_other_thread_alone(self, tmp_path):
         ctx = self._ctx(tmp_path)
         self._save(ctx, self._needs_human("t1"), self._needs_human("t2"))
         with self._resolves_to("abc1234"):
-            assert pr.settlement.run_settle(ctx, ["t1", "typo"], "fixed", "", "") == 1
+            assert pr.settle.run_settle(ctx, ["t1", "typo"], "fixed", "", "") == 1
         assert [o.outcome for o in self._reload(ctx).fix.items] == \
             [FixOutcome.NEEDS_HUMAN] * 2
 
@@ -317,10 +318,10 @@ class TestRunSettle:
         """Half a run recorded is the state surgery this command exists to replace."""
         ctx = self._ctx(tmp_path)
         self._save(ctx, self._needs_human("t1"), self._needs_human("t2"))
-        answers = [pr.settlement.SettledCommit(sha="abc1234"),
-                   pr.settlement.SettledCommit(error="--commit names no commit")]
-        with patch.object(pr.settlement, "resolve_settled_commit", side_effect=answers):
-            assert pr.settlement.run_settle(ctx, ["t1", "t2"], "fixed", "", "") == 1
+        answers = [pr.settle.SettledCommit(sha="abc1234"),
+                   pr.settle.SettledCommit(error="--commit names no commit")]
+        with patch.object(pr.settle, "resolve_settled_commit", side_effect=answers):
+            assert pr.settle.run_settle(ctx, ["t1", "t2"], "fixed", "", "") == 1
         assert [o.outcome for o in self._reload(ctx).fix.items] == \
             [FixOutcome.NEEDS_HUMAN] * 2
 
@@ -329,11 +330,11 @@ class TestRunSettle:
     ):
         ctx = self._ctx(tmp_path)
         self._save(ctx, self._needs_human())
-        pr.settlement.run_settle(ctx, ["t1"], "dismissed", "not our layer", "")
+        pr.settle.run_settle(ctx, ["t1"], "dismissed", "not our layer", "")
         state_file = ctx.target_dir / pr.state.STATE_FILE
         before = state_file.read_text()
         capsys.readouterr()
-        assert pr.settlement.run_settle(ctx, ["t1"], "dismissed", "not our layer", "") == 0
+        assert pr.settle.run_settle(ctx, ["t1"], "dismissed", "not our layer", "") == 0
         assert "already recorded as dismissed" in capsys.readouterr().err
         assert state_file.read_text() == before
 
@@ -342,10 +343,10 @@ class TestRunSettle:
     ):
         ctx = self._ctx(tmp_path)
         self._save(ctx, self._needs_human())
-        pr.settlement.run_settle(ctx, ["t1"], "dismissed", "not our layer", "")
+        pr.settle.run_settle(ctx, ["t1"], "dismissed", "not our layer", "")
         capsys.readouterr()
         with self._resolves_to("abc1234"):
-            assert pr.settlement.run_settle(ctx, ["t1"], "fixed", "", "") == 0
+            assert pr.settle.run_settle(ctx, ["t1"], "fixed", "", "") == 0
         assert "(was dismissed)" in capsys.readouterr().err
         assert self._reload(ctx).fix.items[0].outcome is FixOutcome.FIXED
 
@@ -355,7 +356,7 @@ class TestRunSettle:
         ctx = self._ctx(tmp_path)
         self._save(ctx, self._needs_human())
         with self._resolves_to(""):
-            assert pr.settlement.run_settle(ctx, ["t1"], "fixed", "", "") == 0
+            assert pr.settle.run_settle(ctx, ["t1"], "fixed", "", "") == 0
         err = capsys.readouterr().err
         assert ActionCell.UNATTRIBUTED in err
         assert "--commit" in err

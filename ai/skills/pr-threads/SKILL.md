@@ -371,7 +371,7 @@ otherwise reply to nobody, resolve nothing, and publish a summary saying the
 thread still needs discussion.
 
 ```bash
-pr comments --settle <thread_id> [--settle <thread_id> ...] [--repo-dir <PATH>]
+pr comments --settle <thread_id> [--settle <thread_id> ...] [--commit <sha>] [--repo-dir <PATH>]
 ```
 
 Each `<thread_id>` must come from `pr comments` output (the `fix_pass` /
@@ -394,10 +394,19 @@ stays as it is.
 
 `--as addressed` and `--as fixed` cite `--commit <sha>` when it is passed.
 Without it nothing is inferred from line history; an addressed row with no
-stored SHA still cites HEAD at closeout, because the Action cell is a commit.
+stored SHA still cites HEAD at closeout, because the Action cell is a commit,
+while an uncited `fixed` row renders as `Addressed outside the fix pass`.
 `--commit` is taken only once the remote holds that SHA; if the run says the
 named commit is not on the remote, have the user push it first rather than
 letting the row publish a 404.
+
+For review-body findings fixed in commits, record each `rb-<review>-<n>` item
+with `pr comments --settle <rb-id> --as fixed --commit <sha>` (group items that
+share a commit into one run) and publish with `pr comments --finish --post`.
+A prose `pr comments --reply rb-<review> --body-file <path> --post` settles
+open `rb-<review>-<n>` items as `Addressed outside the fix pass` with no commit
+SHA; if it already ran, `--settle <rb-id> --as fixed --commit <sha>` followed
+by `pr comments --finish --post` updates those rows to cite their commits.
 
 Recording is not publishing: `--settle` writes local state only and refuses
 `--post` and every other phase flag. Read back what it reports — it names the

@@ -21,11 +21,15 @@ if str(LIB_DIR) not in sys.path:
 
 from git.land import CommitStatus  # noqa: E402
 import pr.attribution
+import pr.comments
+import pr.state
 import pr.summary_publish  # noqa: E402
-from pr.fix import FixOutcome  # noqa: E402
+import pr.summary_render
+from pr.comments_fix import FixSummary  # noqa: E402
+from pr.fix import FixOutcome, FixRecord, ItemOutcome  # noqa: E402
 from pr.summary_model import RoundContent  # noqa: E402
 from pr.summary_publish import SummaryOutcome  # noqa: E402
-from pr.thread_models import CommentItem, PRReport  # noqa: E402
+from pr.thread_models import CommentItem, PRReport, ReportThread  # noqa: E402
 
 
 def _content(**buckets):
@@ -116,3 +120,115 @@ class TestPublishAsksBothHalvesOfOneRound:
         outcome, _ = self._publish(_content(), has_unaccounted=True, url=None)
         assert outcome.owed is True
         assert outcome.deferred is True
+
+
+class TestUnattributedFixWarningRespectsRoundScope:
+    """Earlier-round fixed rows excluded by RoundScope must not trigger a warning."""
+
+    def _thread(self, tid, db_id, created_at):
+        return ReportThread(
+            id=tid, file="f.go", line=db_id, reviewer="kgn",
+            comments=[{"databaseId": db_id, "createdAt": created_at,
+                       "author": {"login": "kgn"}, "body": f"fix {tid}"}],
+        )
+
+    def _earlier_summary(self, entry, thread, cp):
+        body = pr.summary_render.build_summary_body(
+            _content(**{FixOutcome.FIXED: [entry]}), cp, "owner/repo", 1,
+            {thread.id: thread}, head_sha="aaa1111",
+        )
+        return pr.comments.MarkerHistory(comments=(
+            pr.comments.MarkerComment(
+                comment_id=10, body=body,
+                url="https://github.com/owner/repo/pull/1#issuecomment-10",
+                created_at="2026-01-01T10:00:00Z",
+                updated_at="2026-01-01T10:00:00Z",
+                newest_other_at="2026-01-02T10:00:00Z",
+            ),
+        ))
+
+    def test_earlier_round_unattributed_row_outside_scope_draws_no_warning(
+            self, capsys):
+        old_entry = _entry("t-old")
+        old_thread = self._thread("t-old", 101, "2026-01-01T09:00:00Z")
+        new_entry = CommentItem(
+            id="t-new", file="g.go", line=5, reviewer="kgn", summary="new point",
+        )
+        new_thread = self._thread("t-new", 102, "2026-01-02T11:00:00Z")
+        cp = pr.attribution.CommitPushResult(None, CommitStatus.NO_CHANGES, "")
+        marked = self._earlier_summary(old_entry, old_thread, cp)
+        # Round 2 posts a fresh comment because a reviewer spoke after round 1;
+        # `t-old` stays in round 1 while `t-new` is dismissed on round 2.
+        round2 = _content(**{
+            FixOutcome.FIXED: [old_entry],
+            FixOutcome.DISMISSED: [new_entry],
+        })
+        with patch.object(pr.comments, "find_marker_comments", return_value=marked), \
+             patch.object(pr.comments, "post_issue_comment", return_value="https://u") as post:
+            pr.summary_publish.post_fix_summary(
+                round2, cp, "owner/repo", 1,
+                {"t-old": old_thread, "t-new": new_thread},
+                head_sha="bbb2222", activity_at="2026-01-02T11:00:00Z",
+            )
+        body = post.call_args[0][2]
+        assert "t-old summary" not in body
+        assert "no commit to attribute" not in capsys.readouterr().err
+
+    def test_only_this_rounds_rendered_unattributed_rows_are_counted(self, capsys):
+        old_entry = _entry("t-old")
+        old_thread = self._thread("t-old", 101, "2026-01-01T09:00:00Z")
+        new_entry = CommentItem(
+            id="t-new", file="g.go", line=5, reviewer="kgn", summary="new fix",
+        )
+        new_thread = self._thread("t-new", 102, "2026-01-02T11:00:00Z")
+        cp = pr.attribution.CommitPushResult(None, CommitStatus.NO_CHANGES, "")
+        marked = self._earlier_summary(old_entry, old_thread, cp)
+        round2 = _content(**{FixOutcome.FIXED: [old_entry, new_entry]})
+        with patch.object(pr.comments, "find_marker_comments", return_value=marked), \
+             patch.object(pr.comments, "post_issue_comment", return_value="https://u") as post:
+            pr.summary_publish.post_fix_summary(
+                round2, cp, "owner/repo", 1,
+                {"t-old": old_thread, "t-new": new_thread},
+                head_sha="bbb2222", activity_at="2026-01-02T11:00:00Z",
+            )
+        body = post.call_args[0][2]
+        assert "t-old summary" not in body
+        assert "new fix" in body
+        assert "1 fixed row(s) have no commit to attribute them to" in capsys.readouterr().err
+
+    def test_deferred_summary_respects_round_scope_when_warning(self, capsys):
+        old_entry = _entry("t-old")
+        old_thread = self._thread("t-old", 101, "2026-01-01T09:00:00Z")
+        new_thread = self._thread("t-new", 102, "2026-01-02T11:00:00Z")
+        cp = pr.attribution.CommitPushResult(None, CommitStatus.NO_CHANGES, "")
+        marked = self._earlier_summary(old_entry, old_thread, cp)
+        state = pr.state.PRState(
+            identity=pr.state.PRIdentity(
+                repo="owner/repo", branch="feat", pr_number=1, head_sha="bbb2222",
+                worktree_root="",
+            ),
+            fix=FixSummary(
+                fix=FixRecord(
+                    items=[
+                        ItemOutcome(id="t-old", file="f.go", line=3,
+                                    summary="t-old summary", outcome=FixOutcome.FIXED),
+                        ItemOutcome(id="t-new", file="g.go", line=5,
+                                    summary="new point", outcome=FixOutcome.DISMISSED),
+                    ],
+                    commit_status=CommitStatus.NO_CHANGES,
+                    head_sha="aaa1111",
+                ),
+                reviewers={"t-old": "kgn", "t-new": "kgn"},
+                summary_deferred=True,
+            ),
+        )
+        report = PRReport(threads=[old_thread, new_thread])
+        with patch.object(pr.comments, "find_marker_comments", return_value=marked), \
+             patch.object(pr.comments, "post_issue_comment", return_value="https://u") as post:
+            pr.summary_publish.render_deferred_summary(
+                state, report, "owner/repo", 1,
+                {"t-old": old_thread, "t-new": new_thread},
+            )
+        body = post.call_args[0][2]
+        assert "t-old summary" not in body
+        assert "no commit to attribute" not in capsys.readouterr().err

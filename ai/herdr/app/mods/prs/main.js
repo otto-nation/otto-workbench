@@ -7,7 +7,7 @@ import { renderDetail, renderActionBar, renderOutput, detailOf, renderDescriptio
 import { renderBatchTab } from "./workflows_view.js";
 import { renderFileList, renderDiff } from "./files_view.js";
 import { MONO, LAYOUT } from "./_lib/tokens.js";
-import { actionBarWarn, actionsFor, prArgv, STARTS_REVIEW } from "./_lib/actions.js";
+import { actionBarWarn, actionsFor, prArgv, refreshAfter, STARTS_REVIEW } from "./_lib/actions.js";
 import {
   expandButtonState, expandErrorMessage, focusArgv, focusOutPath,
   initialFocusState, onFocusInputChange, parseExpandResult, resolveLaunchFocus,
@@ -463,8 +463,9 @@ export default class PrsBoard extends Board {
     const overlayAct = overlayActionForExit(rec?.action, rec?.exitCode ?? null);
     if (overlayAct) overlayAfter({ overlay: this.overlay, action: overlayAct, pr: overlayPr(d) });
     notify({ title: outcome.title, body: `#${d.number} ${d.title ?? ""}`, level: outcome.level });
-    // The card, its runs and the head-moved flag come from the board's own refresh.
-    this.refresh(cx, { listingOnly: true });
+    // The card, its runs and the head-moved flag come from the board's own refresh; a post that
+    // changed the review decision needs a full pull, the only read of `reviewDecision`.
+    this.refresh(cx, refreshAfter(rec?.action, rec?.exitCode ?? null));
     cx.notify();
   }
 

@@ -64,7 +64,7 @@ setup() {
   section="$(awk '/^## Waiting on Background Work$/{p=1;next} /^## /{p=0} p' \
     "$REPO_ROOT/ai/guidelines/rules/general.md")"
 
-  [[ "$section" == *'behind an older entry'* ]]
+  [[ "$section" == *'behind another entry'* ]]
   [[ "$section" == *'Do not `--no-queue`'* ]]
   [[ "$section" == *'stuck'* ]]
 }

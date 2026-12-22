@@ -50,7 +50,8 @@ import otto_queue.supervisor
 import otto_queue.ticket
 from core.exit_codes import ExitCode
 from core.proc import INTERRUPT_RETURNCODE
-from otto_queue.model import Entry, EntryClass, EntryKind, EntryState, NewEntry
+from otto_queue.model import (
+    PRIORITY_NORMAL, Entry, EntryClass, EntryKind, EntryState, NewEntry)
 
 
 class SubmitMode(StrEnum):
@@ -84,16 +85,18 @@ class SubmitRequest:
     mode: SubmitMode = SubmitMode.ADD
     label: str | None = None
     env_allow: tuple[str, ...] = ()
+    priority: int = PRIORITY_NORMAL
 
     def entry(self) -> NewEntry:
         return NewEntry(argv=self.argv, cwd=self.cwd, kind=EntryKind.JOB,
                         entry_class=self.entry_class, idem_key=self.idem_key,
-                        env_allow=self.env_allow, label=self.label)
+                        env_allow=self.env_allow, label=self.label,
+                        priority=self.priority)
 
     def ticket(self) -> otto_queue.ticket.TicketRequest:
         return otto_queue.ticket.TicketRequest(argv=self.argv, cwd=self.cwd, entry_class=self.entry_class,
                                                idem_key=self.idem_key, force=self.force, reuse=self.reuse,
-                                               label=self.label)
+                                               label=self.label, priority=self.priority)
 
 
 @dataclass(frozen=True)

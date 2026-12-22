@@ -30,6 +30,9 @@ export { shouldAdviseJobStart } from "../_shared/wait-guidance.ts";
 /** Programs matched on the last path segment of a statement's invoked command. */
 export const PR_PROGRAMS = ["pr", "review"] as const;
 
+/** `otto-queue` subcommands that wait for a slot and must not be killed by a job_start cap. */
+export const QUEUE_WAIT_SUBCOMMANDS = ["run", "wait"] as const;
+
 /** Unquoted tokens that exempt a statement from the foreground block. */
 export const HELP_FLAGS = ["-h", "--help", "--tool-schema"] as const;
 
@@ -94,15 +97,48 @@ export interface TimeoutCoercion {
   previous: number | null | undefined;
 }
 
+function statementQueueWait(statement: string): string | null {
+  const words = tokenize(statement).filter((t) => !t.operator);
+  let i = 0;
+  while (i < words.length && isEnvAssignment(words[i])) {
+    i++;
+  }
+  if (i >= words.length) return null;
+  if (basename(words[i].value) !== "otto-queue") return null;
+  let sub: string | null = null;
+  let follow = false;
+  for (const w of words.slice(i + 1)) {
+    if (!w.quoted && w.value === "--") break;
+    if (!w.quoted && w.value === "--follow") follow = true;
+    if (!w.quoted && isListed(HELP_FLAGS, w.value)) return null;
+    if (sub === null && !w.value.startsWith("-")) sub = w.value;
+  }
+  if (sub === "submit" && follow) return "otto-queue";
+  return sub !== null && isListed(QUEUE_WAIT_SUBCOMMANDS, sub) ? "otto-queue" : null;
+}
+
 /**
- * Coerce a `job_start` of `pr` / `review` to `timeout_minutes: 0`.
+ * The first non-exempt `pr`, `review`, or waiting `otto-queue` (`run`/`wait`)
+ * command that must run unbounded in `job_start`, or null.
+ */
+export function unboundedJobProgram(command: string): string | null {
+  for (const statement of statements(command)) {
+    const prog = statementProgram(statement) ?? statementQueueWait(statement);
+    if (prog !== null) return prog;
+  }
+  return null;
+}
+
+/**
+ * Coerce a `job_start` of `pr`, `review`, or waiting `otto-queue` (`run`/`wait`)
+ * to `timeout_minutes: 0`.
  *
  * Mutates *input* in place when a finite or omitted timeout would otherwise
  * bound the job (Pi's default is 30 minutes). Already-zero and non-matching
  * commands are left alone.
  */
 export function coercePrJobTimeout(input: JobStartTimeoutInput): TimeoutCoercion | null {
-  const program = foregroundPrProgram(input.command);
+  const program = unboundedJobProgram(input.command);
   if (program === null || input.timeout_minutes === 0) return null;
   const previous = input.timeout_minutes;
   input.timeout_minutes = 0;

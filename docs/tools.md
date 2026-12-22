@@ -904,6 +904,7 @@ Exit codes: `0` ok · `1` failure · `2` usage · `69` unavailable · `75` tempf
 |------|-------------|
 | `--ticket` | Run the command in this process and terminal once admitted. Required. |
 | `--class` `<heavy\|agent\|light>` | heavy: counted and memory-checked (default); agent: counted only, bounds LLM loops; light: counted only, short reads. |
+| `--priority` `<low\|normal\|high>` | Priority within the class: high (auto-selected for hook-on git commit), normal (default), or low (background maintenance); older entries age up so lower-priority work never starves. |
 | `--label` `<label>` | What `status` and the Herdr queue view show for this entry. |
 | `--key` `<key>` | Join a live entry with this key, or return a done one's status. |
 | `--force` | Run even when --key matches an entry. |
@@ -916,6 +917,7 @@ Exit codes: `0` ok · `1` failure · `2` usage · `69` unavailable · `75` tempf
 | Flag | Description |
 |------|-------------|
 | `--class` `<heavy\|agent\|light>` | heavy: counted and memory-checked (default); agent: counted only, bounds LLM loops; light: counted only, short reads. |
+| `--priority` `<low\|normal\|high>` | Priority within the class: high (auto-selected for hook-on git commit), normal (default), or low (background maintenance); older entries age up so lower-priority work never starves. |
 | `--label` `<label>` | What `status` and the Herdr queue view show for this entry. |
 | `--key` `<key>` | Join a live entry with this key, or return a done one's status. |
 | `--force` | Run even when --key matches an entry. |

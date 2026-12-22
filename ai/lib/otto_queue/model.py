@@ -43,6 +43,31 @@ class EntryClass(StrEnum):
     LIGHT = "light"
 
 
+class Priority(StrEnum):
+    """Named queue priorities within a class."""
+
+    LOW = "low"
+    NORMAL = "normal"
+    HIGH = "high"
+
+
+# Queue priority within a class: higher runs first; ties break by oldest id.
+# Each PRIORITY_HIGH step (+10) grants a PRIORITY_AGING_S head start over
+# normal priority, so short commits go ahead of fresh pushes while any entry
+# waiting past PRIORITY_AGING_S promotes ahead of fresh work and never starves.
+PRIORITY_LOW = -10
+PRIORITY_NORMAL = 0
+PRIORITY_HIGH = 10
+PRIORITY_AGING_S = 600.0
+PRIORITY_STEP_S = PRIORITY_AGING_S / PRIORITY_HIGH
+
+PRIORITY_VALUES = {
+    Priority.LOW: PRIORITY_LOW,
+    Priority.NORMAL: PRIORITY_NORMAL,
+    Priority.HIGH: PRIORITY_HIGH,
+}
+
+
 # Read by `cli.queue_gate` (and set by `pr batch`); `run_ticket` does not. Here rather than in
 # `ticket` so a caller that only names them does not import the whole ticket machinery.
 LABEL_ENV = "OTTO_QUEUE_LABEL"
@@ -139,6 +164,7 @@ class NewEntry:
     subject: str | None = None
     action: str | None = None
     terminal: str | None = None
+    priority: int = PRIORITY_NORMAL
 
 
 @dataclass(frozen=True)
@@ -166,6 +192,8 @@ class Entry:
     subject: str | None = None
     action: str | None = None
     terminal: str | None = None
+    priority: int = PRIORITY_NORMAL
+    queued_at: float | None = None
 
     @property
     def holds_lease(self) -> bool:

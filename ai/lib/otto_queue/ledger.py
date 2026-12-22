@@ -40,7 +40,8 @@ long: the joiner reaps it and resolves again. An orphaned ticket becomes
 `queued` for the worker, until it has run `MAX_JOB_ATTEMPTS` times, when it is
 `failed`. A job that exits 75 is put back by `requeue` with `not_before` set;
 `next_job` does not offer it before then. `label` is an optional display
-string stored beside `not_before`; it is never used to match entries.
+string stored beside `not_before`; `resolve` never matches on it. Only the retry-rank
+inheritance of an unkeyed ticket compares it, beside cwd and argv.
 `subject`, `action` and `terminal` are optional structured facts about the work
 (`owner/repo#N`, the `pr` subcommand, the herdr pane); they are never used to match.
 `resolve(reuse=False)` joins a live entry but never answers from a `done` one.
@@ -76,6 +77,8 @@ from otto_queue.hogs import TrackedHeavy
 from otto_queue.model import (
     LIVE_STATES,
     MAX_JOB_ATTEMPTS,
+    PRIORITY_NORMAL,
+    PRIORITY_STEP_S,
     Entry,
     EntryClass,
     EntryKind,
@@ -87,6 +90,16 @@ from otto_queue.model import (
 # Finished rows `entries()` returns beside the live ones: enough for `status` to
 # show what just ended without reading the whole history.
 RECENT_TERMINAL = 20
+
+# How long after a ticket ends `tempfail` a retry of the same work inherits its
+# original queue rank (`queued_at`) instead of re-entering at the tail.
+RETRY_PLACE_WINDOW_S = 1800.0
+
+# Single owner for admission ordering across `_first_waiting_id` and `next_job`.
+# Lower effective queue time runs first: +10 priority equals PRIORITY_AGING_S
+# earlier arrival, so aged lower-priority entries overtake fresh high-priority
+# ones and never starve. Ties break by oldest id.
+_QUEUE_ORDER = "(COALESCE(queued_at, created_at) - priority * ?) ASC, id ASC"
 
 MIGRATIONS: tuple[tuple[str, ...], ...] = (
     (
@@ -116,6 +129,10 @@ MIGRATIONS: tuple[tuple[str, ...], ...] = (
         "ALTER TABLE entries ADD COLUMN subject TEXT",
         "ALTER TABLE entries ADD COLUMN action TEXT",
         "ALTER TABLE entries ADD COLUMN terminal TEXT",
+    ),
+    (
+        "ALTER TABLE entries ADD COLUMN priority INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE entries ADD COLUMN queued_at REAL",
     ),
 )
 
@@ -341,17 +358,21 @@ def _entry(row: sqlite3.Row | None) -> Entry | None:
                  created_at=row["created_at"], started_at=row["started_at"],
                  finished_at=row["finished_at"], not_before=row["not_before"],
                  label=row["label"], subject=row["subject"], action=row["action"],
-                 terminal=row["terminal"])
+                 terminal=row["terminal"],
+                 priority=row["priority"] if row["priority"] is not None else PRIORITY_NORMAL,
+                 queued_at=row["queued_at"])
 
 
 def _first_waiting_id(conn: sqlite3.Connection, entry_class: EntryClass, jobs: bool,
                       moment: float) -> int | None:
     row = conn.execute(
-        "SELECT MIN(id) AS id FROM entries WHERE state = ? AND entry_class = ? "
-        "AND (kind = ? OR (? AND kind = ? AND (not_before IS NULL OR not_before <= ?)))",
+        "SELECT id FROM entries WHERE state = ? AND entry_class = ? "
+        "AND (kind = ? OR (? AND kind = ? AND (not_before IS NULL OR not_before <= ?))) "
+        f"ORDER BY {_QUEUE_ORDER} LIMIT 1",
         (EntryState.QUEUED.value, entry_class.value, EntryKind.TICKET.value, int(jobs),
-         EntryKind.JOB.value, moment)).fetchone()
-    return row["id"]
+         EntryKind.JOB.value, moment, PRIORITY_STEP_S),
+    ).fetchone()
+    return None if row is None else row["id"]
 
 
 class Outcome(StrEnum):
@@ -384,13 +405,42 @@ def _match(conn: sqlite3.Connection, key: str, reuse: bool) -> Resolution | None
     return None
 
 
+def _inherited_queued_at(conn: sqlite3.Connection, new: NewEntry,
+                         argv_json: str, now: float) -> float | None:
+    """Carry forward rank from an immediately preceding `tempfail` ticket retry."""
+    if new.kind is not EntryKind.TICKET or (not new.argv and not new.label):
+        return None
+    if new.idem_key is not None:
+        # A keyed ticket is the same work only under the same key.
+        match, params = "idem_key = ?", (new.idem_key,)
+    else:
+        match = "idem_key IS NULL AND argv = ? AND COALESCE(label, '') = ?"
+        params = (argv_json, new.label or "")
+    row = conn.execute(
+        "SELECT state, created_at, queued_at, finished_at FROM entries "
+        f"WHERE kind = ? AND entry_class = ? AND cwd = ? AND {match} "
+        f"AND state IN {_TERMINAL_IN} ORDER BY id DESC LIMIT 1",
+        (EntryKind.TICKET.value, new.entry_class.value, new.cwd, *params, *_TERMINAL),
+    ).fetchone()
+    if row is None or row["state"] != EntryState.TEMPFAIL.value:
+        return None
+    finished = row["finished_at"]
+    if finished is None or now - finished > RETRY_PLACE_WINDOW_S:
+        return None
+    return row["queued_at"] if row["queued_at"] is not None else row["created_at"]
+
+
 def _insert(conn: sqlite3.Connection, new: NewEntry, pid: int | None) -> int:
+    now = time.time()
+    argv_json = json.dumps(list(new.argv))
+    queued_at = _inherited_queued_at(conn, new, argv_json, now)
     cur = conn.execute(
         "INSERT INTO entries (kind, entry_class, idem_key, argv, cwd, env_allow, state, pid, "
-        "created_at, label, subject, action, terminal) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        (new.kind.value, new.entry_class.value, new.idem_key, json.dumps(list(new.argv)),
-         new.cwd, json.dumps(list(new.env_allow)), EntryState.QUEUED.value, pid, time.time(),
-         new.label, new.subject, new.action, new.terminal))
+        "created_at, label, subject, action, terminal, priority, queued_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (new.kind.value, new.entry_class.value, new.idem_key, argv_json,
+         new.cwd, json.dumps(list(new.env_allow)), EntryState.QUEUED.value, pid, now,
+         new.label, new.subject, new.action, new.terminal, new.priority, queued_at))
     return cur.lastrowid
 
 
@@ -631,12 +681,14 @@ class Ledger:
         return _run(self.root, tx, write=True)
 
     def next_job(self, entry_class: EntryClass, now: float) -> Entry | None:
-        """The oldest queued job of *entry_class* whose retry time has come, or None."""
+        """The highest-priority ready queued job of *entry_class*, or None."""
         def read(conn):
             return conn.execute(
                 "SELECT * FROM entries WHERE kind = ? AND state = ? AND entry_class = ? "
-                "AND (not_before IS NULL OR not_before <= ?) ORDER BY id LIMIT 1",
-                (EntryKind.JOB.value, EntryState.QUEUED.value, entry_class.value, now)).fetchone()
+                f"AND (not_before IS NULL OR not_before <= ?) ORDER BY {_QUEUE_ORDER} LIMIT 1",
+                (EntryKind.JOB.value, EntryState.QUEUED.value, entry_class.value, now,
+                 PRIORITY_STEP_S),
+            ).fetchone()
         return _entry(_run(self.root, read))
 
     def live_jobs(self) -> int:
@@ -694,7 +746,7 @@ class Ledger:
 
     def first_waiting(self, entry_class: EntryClass, *, jobs: bool = False,
                       now: float | None = None) -> int | None:
-        """The oldest entry of *entry_class* waiting for a slot, or None.
+        """The next entry of *entry_class* to run (highest priority, then oldest) waiting for a slot, or None.
 
         Tickets always count. With *jobs*, so do queued jobs whose retry time has
         come: pass it only while a worker is alive to start them, or a job nobody
@@ -705,7 +757,7 @@ class Ledger:
 
     def wait_poll(self, entry_id: int, entry_class: EntryClass, *, jobs: bool = False,
                   now: float | None = None) -> tuple[Entry | None, int | None]:
-        """*entry_id*'s row and the oldest waiter of *entry_class*, one connection.
+        """*entry_id*'s row and the next waiter of *entry_class*, one connection.
 
         A waiting ticket's poll needs both; two `_run`s would open two connections.
         `get` and `first_waiting` keep their own contracts.

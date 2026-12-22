@@ -5,7 +5,7 @@
 # Claude half: ai/claude/bin/claude-bash-guard.
 # Pi half: ai/pi/extensions/queue-guard/detect.ts.
 #
-# select-on: bin/local/queue-guard-check ai/claude/bin/claude-bash-guard ai/pi/extensions/queue-guard/detect.ts
+# select-on: bin/local/queue-guard-check ai/claude/bin/claude-bash-guard ai/pi/extensions/queue-guard/detect.ts ai/pi/extensions/queue-guard/index.ts
 
 bats_require_minimum_version 1.5.0
 
@@ -142,4 +142,28 @@ _pi() {
   [ "$status" -eq 0 ]
   _pi "$LISTED" "git -C $UNLISTED commit -m x"
   [ -z "$output" ]
+}
+
+@test "Pi queue-guard inspects both bash and job_start tool calls" {
+  run node --input-type=module -e "
+    import { guardedCommand } from '$REPO_ROOT/ai/pi/extensions/queue-guard/detect.ts';
+    const out = [
+      guardedCommand('bash', { command: 'python3 -m tasks lint' }),
+      guardedCommand('job_start', { command: 'python3 -m tasks lint' }),
+      guardedCommand('read', { command: 'python3 -m tasks lint' }),
+      guardedCommand('job_start', {}),
+    ];
+    process.stdout.write(JSON.stringify(out));
+  "
+  [ "$status" -eq 0 ]
+  [ "$output" = '["python3 -m tasks lint","python3 -m tasks lint",null,null]' ]
+}
+
+@test "Pi queue-guard index.ts wires the typed tool-call helper to guardedCommand" {
+  local index="$REPO_ROOT/ai/pi/extensions/queue-guard/index.ts"
+  grep -qF 'isToolCallEventType("bash", event)' "$index"
+  grep -qF '"job_start", event)' "$index"
+  grep -qF 'guardedCommand("bash", event.input)' "$index"
+  grep -qF 'commandRefusal(command, cwd)' "$index"
+  grep -qF 'resolve(ctx.cwd, requested)' "$index"
 }

@@ -5467,7 +5467,8 @@ long: the joiner reaps it and resolves again. An orphaned ticket becomes
 `queued` for the worker, until it has run `MAX_JOB_ATTEMPTS` times, when it is
 `failed`. A job that exits 75 is put back by `requeue` with `not_before` set;
 `next_job` does not offer it before then. `label` is an optional display
-string stored beside `not_before`; it is never used to match entries.
+string stored beside `not_before`; `resolve` never matches on it. Only the retry-rank
+inheritance of an unkeyed ticket compares it, beside cwd and argv.
 `subject`, `action` and `terminal` are optional structured facts about the work
 (`owner/repo#N`, the `pr` subcommand, the herdr pane); they are never used to match.
 `resolve(reuse=False)` joins a live entry but never answers from a `done` one.

@@ -112,8 +112,9 @@ import otto_queue.stuck
 import otto_queue.supervisor
 import otto_queue.wait_report
 from otto_queue.model import (  # noqa: F401  env names are re-exported for callers
-    ACTION_ENV, ADOPT_ENV, ENTRY_CLASS_ENV, ENTRY_ENV, LABEL_ENV, LEASE_FD_ENV, SUBJECT_ENV,
-    WAIT_ENV, Entry, EntryClass, EntryKind, EntryState, NewEntry, nested_bypasses)
+    ACTION_ENV, ADOPT_ENV, ENTRY_CLASS_ENV, ENTRY_ENV, LABEL_ENV, LEASE_FD_ENV,
+    PRIORITY_NORMAL, SUBJECT_ENV, WAIT_ENV, Entry, EntryClass, EntryKind,
+    EntryState, NewEntry, nested_bypasses)
 
 # How long a ticket waits for a slot before ending as `tempfail`. A review takes
 # about ten minutes, so an hour is several heavy entries deep. An unclaimed job
@@ -160,12 +161,14 @@ class TicketRequest:
     action: str | None = None
     # The command takes no lock: nothing joins or displays its run, so a light one may skip the ledger.
     lockless: bool = False
+    priority: int = PRIORITY_NORMAL
 
     def entry(self) -> NewEntry:
         return NewEntry(argv=self.argv, cwd=self.cwd, entry_class=self.entry_class,
                         idem_key=self.idem_key, label=self.label,
                         subject=self.subject, action=self.action,
-                        terminal=os.environ.get(TERMINAL_ENV) or None)
+                        terminal=os.environ.get(TERMINAL_ENV) or None,
+                        priority=self.priority)
 
 
 @dataclass(frozen=True)
@@ -585,10 +588,10 @@ def _host_admits(policy: otto_queue.slots.Policy, ledger: otto_queue.ledger.Ledg
 
 def _waiting_ahead(ledger: otto_queue.ledger.Ledger, entry_class: EntryClass,
                    policy: otto_queue.slots.Policy) -> tuple[int | None, Entry | None]:
-    """Oldest waiter that can take a slot now, and its row when already loaded.
+    """Highest-ranked waiter that can take a slot now, and its row when already loaded.
 
     A queued job the worker cannot admit is not ahead of a ticket. Tickets
-    ignore host pressure; counting that job as FIFO head made `stuck` fail
+    ignore host pressure; counting that job as the head made `stuck` fail
     every interactive heavy ticket while PSI blocked the worker. Called on
     the reap path, the same cadence that would otherwise ask `unclaimed_job`.
     The row is returned so `_behind` does not load it again.
@@ -607,15 +610,15 @@ def _waiting_ahead(ledger: otto_queue.ledger.Ledger, entry_class: EntryClass,
 def _try_once(ledger: otto_queue.ledger.Ledger, entry_id: int, entry_class: EntryClass,
               policy: otto_queue.slots.Policy, first: int | None, *,
               reap: bool) -> otto_queue.slots.Admission:
-    """Ask for a slot, unless an older entry of the class is still waiting.
+    """Ask for a slot, unless a higher-ranked entry of the class is still waiting.
 
-    An older entry is a ticket, or a job a live worker can admit. Non-first
+    A higher-ranked entry is a ticket, or a job a live worker can admit. Non-first
     waiters use *first* from `wait_poll` and skip the host check unless *reap*,
     so they do not add ledger reads on every poll. The skip of a host-blocked
     job runs on reap, the same cadence as `stuck`.
     """
     if first is not None and first != entry_id and not reap:
-        return otto_queue.slots.Admission(None, f"behind entry {first}, which queued first")
+        return otto_queue.slots.Admission(None, f"behind entry {first}, which ranks ahead")
     ledger.reap_orphans()
     first, ahead = _waiting_ahead(ledger, entry_class, policy)
     if first is not None and first != entry_id:
@@ -626,7 +629,7 @@ def _try_once(ledger: otto_queue.ledger.Ledger, entry_id: int, entry_class: Entr
 
 def _behind(ledger: otto_queue.ledger.Ledger, first_id: int,
             entry_class: EntryClass, ahead: Entry | None = None) -> otto_queue.slots.Admission:
-    """Refuse this waiter: FIFO, or stuck if the older job will never start."""
+    """Refuse this waiter: an entry ranks ahead of it, or stuck if the job ahead will never start."""
     running = ledger.count_running(entry_class)
     if ahead is None:
         ahead = ledger.get(first_id)
@@ -635,7 +638,7 @@ def _behind(ledger: otto_queue.ledger.Ledger, first_id: int,
         worker_alive=otto_queue.lease.worker_alive(ledger.root), running=running)
     if reason:
         return otto_queue.slots.Admission(None, reason)
-    return otto_queue.slots.Admission(None, f"behind entry {first_id}, which queued first")
+    return otto_queue.slots.Admission(None, f"behind entry {first_id}, which ranks ahead")
 
 
 def wrap_heavy_argv(

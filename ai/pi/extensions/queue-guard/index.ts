@@ -13,16 +13,24 @@
  * The probe lives in ./detect.ts so it can be tested without the SDK.
  */
 
-import {
-  isToolCallEventType,
-  type ExtensionAPI,
-} from "@earendil-works/pi-coding-agent";
-import { commandRefusal } from "./detect.ts";
+import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { isToolCallEventType } from "@earendil-works/pi-coding-agent";
+import { resolve } from "node:path";
+import { commandRefusal, guardedCommand } from "./detect.ts";
 
 export default function (pi: ExtensionAPI) {
   pi.on("tool_call", async (event, ctx) => {
-    if (!isToolCallEventType("bash", event)) return;
-    const reason = commandRefusal(event.input.command, ctx.cwd);
+    let command: string | null = null;
+    let cwd = ctx.cwd;
+    if (isToolCallEventType("bash", event)) {
+      command = guardedCommand("bash", event.input);
+    } else if (isToolCallEventType<"job_start", { readonly command: string; readonly cwd?: unknown }>("job_start", event)) {
+      command = guardedCommand("job_start", event.input);
+      const requested = event.input.cwd;
+      if (typeof requested === "string" && requested !== "") cwd = resolve(ctx.cwd, requested);
+    }
+    if (!command) return;
+    const reason = commandRefusal(command, cwd);
     // terminate is left off deliberately, as in the other guards: the agent
     // should re-issue the command through the queue and carry on.
     if (reason) return { block: true, reason };

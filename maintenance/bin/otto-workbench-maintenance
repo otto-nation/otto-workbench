@@ -60,7 +60,7 @@ OTTO_QUEUE_BIN="${OTTO_QUEUE_BIN:-$WORKBENCH_DIR/ai/bin/otto-queue}"
 if [[ "${1:-}" == "--no-queue" ]]; then
   shift
 elif [[ -z "${OTTO_QUEUE_ENTRY:-}" && -z "${_WB_MAINTENANCE_QUEUED:-}" && -x "$OTTO_QUEUE_BIN" ]]; then
-  queue_command=(submit --run-here)
+  queue_command=(submit --run-here --priority low)
   if [[ "${1:-}" == "--ticket" ]]; then
     queue_command=(run --ticket)
   fi

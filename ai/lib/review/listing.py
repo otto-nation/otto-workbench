@@ -44,6 +44,8 @@ than a subtly-wrong document.
           "started_at": "2026-08-18T13:47:03+00:00",
           "findings": {"must_fix": 0, "should_fix": 2, "nit": 1, "idiom": 0,
                        "total": 3},
+          "declined": {"must_fix": 0, "should_fix": 1, "nit": 0, "idiom": 0,
+                       "total": 1},
           "verdict": "approve",
           "status": "complete",
           "failure_detail": "",
@@ -54,6 +56,11 @@ than a subtly-wrong document.
         }
       ]
     }
+
+`declined` is the part of `findings` the review marked declined, keyed the same
+way: the ledger still counts those, so a consumer shows them apart rather than
+subtracting them. Optional, so the schema does not bump; a consumer treats a
+missing key as none declined.
 
 A row reports its review's *path*, never its content: a consumer polling on an
 interval would otherwise carry every review's full text on every tick. Finding
@@ -111,7 +118,7 @@ from review.state import build_failure_detail, read_pipeline_status
 from review.store import StoredReview
 from review.types import SEVERITIES
 from review.usage_cache import FILENAME_USAGE_CACHE, TEMP_PREFIX, UsageCache
-from review.verdict import open_counts, resolve_review_verdict
+from review.verdict import declined_counts, open_counts, resolve_review_verdict
 
 # Row-schema versions this build serves, oldest first. See "Version policy" in
 # docs/ai-automation.md: a new optional field does not bump it, a removed or
@@ -172,6 +179,8 @@ class ReviewRun:
     # Count of coverage misses recorded on `ReviewMeta.coverage_gaps`. Optional,
     # so the schema does not bump.
     coverage_gaps: int = 0
+    # The declined part of `findings`, keyed like it. Optional, so the schema does not bump.
+    declined: dict[str, int] | None = None
 
 
 @dataclass(frozen=True)
@@ -240,11 +249,20 @@ class ReviewRow:
     # Count of coverage misses recorded on `ReviewMeta.coverage_gaps`. Optional,
     # so the schema does not bump.
     coverage_gaps: int = 0
+    # The declined part of `findings`, keyed like it. Optional, so the schema does not bump.
+    declined: dict[str, int] | None = None
+
+
+def _keyed(by_key: dict[str, int]) -> dict[str, int]:
+    return {**{s.json_key: by_key[s.key] for s in SEVERITIES}, "total": sum(by_key.values())}
 
 
 def _findings(doc: ReviewDocument | None) -> dict[str, int]:
-    by_key = open_counts(doc)
-    return {**{s.json_key: by_key[s.key] for s in SEVERITIES}, "total": sum(by_key.values())}
+    return _keyed(open_counts(doc))
+
+
+def _declined(doc: ReviewDocument | None) -> dict[str, int]:
+    return _keyed(declined_counts(doc))
 
 
 def _post_from(path: Path) -> RunPost | None:
@@ -275,6 +293,7 @@ def _run_for(review_dir: Path, stamp: str, cache: UsageCache) -> ReviewRun:
         reviewed_at=meta.reviewed_at,
         verdict=verdict.value if verdict else "",
         findings=_findings(doc),
+        declined=_declined(doc),
         status=meta.status.value if meta.status else "",
         cost_usd=usage.cost,
         input_tokens=usage.input_tokens,
@@ -321,6 +340,7 @@ def row_for(entry: ReviewEntry) -> ReviewRow:
         reviewed_at=entry.reviewed_at,
         started_at=meta.started_at,
         findings=_findings(doc),
+        declined=_declined(doc),
         verdict=verdict.value if verdict else "",
         status=read_pipeline_status(entry.path),
         failure_detail=build_failure_detail(entry.path),

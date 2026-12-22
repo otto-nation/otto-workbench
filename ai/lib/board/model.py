@@ -164,6 +164,8 @@ class ReviewRunRef:
     post: RunPostRef | None = None
     models: str = ""
     coverage_gaps: int = 0
+    # The declined part of `findings`, keyed like it; None from a `pr` that predates it.
+    declined: object | None = None
 
 
 @dataclass(frozen=True)

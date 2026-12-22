@@ -557,3 +557,49 @@ def test_coverage_gaps_count_is_reported_on_live_row(reviews_dir):
     assert len(found) == 1
     assert found[0].coverage_gaps == 2
     assert found[0].verdict == ""
+
+
+
+def test_a_declined_should_fix_is_counted_open_and_declined(reviews_dir):
+    from review.record import Disposition
+    rec = record(
+        finding("S1", "b.py:2 — smell", path="", disposition=Disposition.DECLINED),
+        finding("N1", "c.py:3 — spacing", path=""),
+    )
+    _review(reviews_dir, rec=rec, repo="acme/widget", pr_number=42, mode="pr")
+
+    row, = review.listing.rows()
+
+    assert row.findings == {"must_fix": 0, "should_fix": 1, "nit": 1, "idiom": 0, "total": 2}
+    assert row.declined == {"must_fix": 0, "should_fix": 1, "nit": 0, "idiom": 0, "total": 1}
+
+
+def test_nothing_declined_reports_zeros(reviews_dir):
+    _review(reviews_dir, repo="acme/widget", pr_number=42, mode="pr")
+
+    row, = review.listing.rows()
+
+    assert row.declined == {"must_fix": 0, "should_fix": 0, "nit": 0, "idiom": 0, "total": 0}
+
+
+def test_declined_counts_are_a_subset_of_open_counts():
+    from review.document import ReviewDocument
+    from review.record import Disposition
+    from review.types import ReviewMeta
+    from review.store import StoredReview
+    from review.verdict import declined_counts, open_counts
+
+    rec = record(
+        finding("M1", "a", path="", disposition=Disposition.DECLINED),
+        finding("M2", "b", path="", disposition=Disposition.FIXED),
+        finding("S1", "c", path="", disposition=Disposition.SKIPPED),
+        finding("N1", "d", path="", disposition=Disposition.DECLINED),
+    )
+    doc = ReviewDocument.from_stored(StoredReview(rec, ReviewMeta()))
+
+    declined = declined_counts(doc)
+    opened = open_counts(doc)
+
+    assert declined == {"M": 1, "S": 0, "N": 1, "I": 0}
+    assert all(declined[k] <= opened[k] for k in opened)
+    assert declined_counts(None) == {k: 0 for k in opened}

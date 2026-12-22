@@ -3687,6 +3687,8 @@ than a subtly-wrong document.
           "started_at": "2026-08-18T13:47:03+00:00",
           "findings": {"must_fix": 0, "should_fix": 2, "nit": 1, "idiom": 0,
                        "total": 3},
+          "declined": {"must_fix": 0, "should_fix": 1, "nit": 0, "idiom": 0,
+                       "total": 1},
           "verdict": "approve",
           "status": "complete",
           "failure_detail": "",
@@ -3697,6 +3699,11 @@ than a subtly-wrong document.
         }
       ]
     }
+
+`declined` is the part of `findings` the review marked declined, keyed the same
+way: the ledger still counts those, so a consumer shows them apart rather than
+subtracting them. Optional, so the schema does not bump; a consumer treats a
+missing key as none declined.
 
 A row reports its review's *path*, never its content: a consumer polling on an
 interval would otherwise carry every review's full text on every tick. Finding

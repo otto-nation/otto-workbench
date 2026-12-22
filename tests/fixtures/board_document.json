@@ -164,7 +164,8 @@
             "submitted": null
           },
           "models": "",
-          "coverage_gaps": 0
+          "coverage_gaps": 0,
+          "declined": null
         },
         {
           "posted_event": "comment",
@@ -185,7 +186,8 @@
             "submitted": null
           },
           "models": "",
-          "coverage_gaps": 0
+          "coverage_gaps": 0,
+          "declined": null
         }
       ],
       "my_review_state": "COMMENTED",
@@ -472,7 +474,8 @@
           "output_tokens": 0,
           "post": null,
           "models": "",
-          "coverage_gaps": 0
+          "coverage_gaps": 0,
+          "declined": null
         }
       ],
       "my_review_state": null,

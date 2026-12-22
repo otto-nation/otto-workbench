@@ -298,3 +298,13 @@ def test_runs_for_pr_carries_coverage_gaps_count():
     )]
     runs = runs_for_pr(listing, "o/n", "github.com", 7)
     assert [run.coverage_gaps for run in runs] == [4, 1]
+
+
+def test_runs_for_pr_carries_declined_counts_and_leaves_absent_absent():
+    declined = {"must_fix": 0, "should_fix": 1, "nit": 0, "idiom": 0, "total": 1}
+    listing = [_row(
+        head_sha="b", declined=declined,
+        history=[{"head_sha": "a", "reviewed_at": "2026-01-01"}],
+    )]
+    runs = runs_for_pr(listing, "o/n", "github.com", 7)
+    assert [run.declined for run in runs] == [declined, None]

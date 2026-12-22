@@ -49,6 +49,18 @@ def open_counts(doc: ReviewDocument | None) -> dict[str, int]:
     return doc.open_counts
 
 
+def declined_counts(doc: ReviewDocument | None) -> dict[str, int]:
+    """How many of `open_counts`' findings are declined, by severity key, zeroed when absent.
+
+    A subset of `open_counts` by construction — both read `ReviewRecord.unfixed` —
+    so a declined finding is one the ledger still counts, never one it dropped.
+    """
+    tally: Counter[str] = Counter()
+    if doc is not None and doc.record is not None:
+        tally.update(f.severity for f in doc.record.unfixed if f.disposition is Disposition.DECLINED)
+    return {s.key: tally[s.key] for s in SEVERITIES}
+
+
 def counts_prose(counts: dict[str, int]) -> str:
     """A tally read out as prose — `2 must-fix, 1 nit` — or "" when it is empty.
 

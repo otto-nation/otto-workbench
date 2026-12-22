@@ -50,6 +50,7 @@ import pr.comments_fix
 import pr.context
 import pr.fix_checkpoint
 import pr.needs_person
+import pr.settle
 import pr.settlement
 import pr.target_events
 import pr.thread_replies
@@ -303,7 +304,7 @@ def _github_only(
         )
         return review.comment_threads.settle_adoptable_map(report)
 
-    status = pr.settlement.run_settle(
+    status = pr.settle.run_settle(
         ctx, args.settle, args.settle_as, args.reason or "", args.commit or "",
         answers=review.closeout.tracking_answers(ctx.target_dir, phase=phase),
         fetch_threads=fetch_threads,

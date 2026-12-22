@@ -37,6 +37,7 @@ import pr.permalinks
 import pr.published_record
 import pr.settlement
 import pr.state
+import pr.summary_model
 import pr.summary_publish
 import pr.thread_replies
 import review.comment_threads
@@ -109,7 +110,7 @@ def run_review_body_reply(
     )
     state.fix.source_replies[route.source] = pr.published_record.normalise(body)
     state.fix.updated_at = pr.state.now_iso()
-    pr.settlement.settle_review_body_questions(state.fix.fix, review_id)
+    flipped = pr.settlement.settle_review_body_questions(state.fix.fix, review_id)
     # Read before re-arming: a summary already held back for `--finish` must stay
     # owed after this publish, or `--finish` skips the re-render that writes the
     # tracking-issue link into its deferred rows.
@@ -128,6 +129,8 @@ def run_review_body_reply(
     url = render.url
     if not publishing:
         _explain_draft(state, review_id, render.refused)
+        if not render.refused and not pr.summary_publish.push_still_pending(state):
+            _report_settled_review_items(review_id, flipped, publishing=False)
         return 0
     if url:
         # Only the debt this reply created is retired by the post.
@@ -135,6 +138,7 @@ def run_review_body_reply(
     pr.state.save_state(ctx.target_dir, state)
     if url:
         core.log.info(f"Replied to review {review_id} in the summary: {url}")
+        _report_settled_review_items(review_id, flipped, publishing=True)
         if trail:
             trail.info("review_body_reply", f"published reply to review {review_id}",
                        data={"review": review_id, "url": url})
@@ -169,3 +173,37 @@ def _explain_draft(state: pr.state.PRState, review_id: str, refused: bool = Fals
             f"`{pr.comments_fix.CLOSEOUT_COMMAND}` publishes it after the push")
         return
     core.log.info(f"Nothing stored — rerun with --post to publish the reply to review {review_id}")
+
+
+_SETTLED_IDS_LIMIT = 5
+
+
+def _format_settled_ids(ids: list[str]) -> str:
+    """Format settled `rb-<review>-<n>` ids concisely for an operator notice."""
+    if len(ids) <= _SETTLED_IDS_LIMIT:
+        return ", ".join(ids)
+    shown = ", ".join(ids[:_SETTLED_IDS_LIMIT])
+    return f"{shown}, … ({len(ids)} total)"
+
+
+def _report_settled_review_items(
+    review_id: str, flipped: list[str], *, publishing: bool,
+) -> None:
+    """Tell the operator when `--reply` settled open review-body items without a commit.
+
+    A prose reply answers questions without claiming code fixes, so those items
+    land as `SETTLED_ELSEWHERE` with no SHA. Naming the affected `rb-` ids and
+    the `--settle … --commit` command lets an operator who landed code fixes
+    attribute them instead of leaving the summary rows uncited.
+    """
+    if not flipped:
+        return
+    verb = "Settled" if publishing else "Would settle"
+    core.log.info(
+        f"{verb} {len(flipped)} open item(s) from review {review_id} as "
+        f'"{pr.summary_model.ActionCell.OUTSIDE_THE_PASS}" '
+        f"({_format_settled_ids(flipped)}) with no commit ref. "
+        f"For items fixed in a commit, attribute them with: "
+        f"pr comments --settle {flipped[0]} --as fixed --commit <sha> "
+        f"(then `{pr.comments_fix.CLOSEOUT_COMMAND}`)"
+    )

@@ -135,7 +135,7 @@ def validate_track(state: pr.state.PRState, track) -> bool:
     and says nothing, so the guard costs an ordinary no-op run no noise while
     still catching the id that could never have matched.
 
-    Reports rather than exits, matching `pr.settlement.settle_targets`: the
+    Reports rather than exits, matching `pr.settle.settle_targets`: the
     caller owns the exit, so nothing here can end a process that called this
     in passing. The complaint is logged here rather than by the caller, which
     is why the callers that forward the `False` up — `finalize_deferred`,

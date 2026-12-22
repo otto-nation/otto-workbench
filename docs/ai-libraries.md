@@ -3181,48 +3181,54 @@ The verdict type and callable contract for whether a self-review covers HEAD.
 from a HEAD sha to that verdict. `pr create` takes the callable so this
 layer never reads the review pipeline.
 
+### pr/settle.py
+
+Recording an operator's hand-settled review threads (`pr comments --settle`).
+
+`--settle <id>` is how the operator tells the CLI what they did by hand where
+nothing the tool can read was left behind. It is repeatable, and `--as` picks
+which of the three terminal outcomes to record — `fixed` (the default),
+`dismissed`, or `addressed` (`already_addressed` is the same outcome, kept so
+existing invocations still parse). From there the thread is indistinguishable
+from one the pass settled: `--finish` replies on it, resolves it, and gives it
+a summary row attributed to the commit that carries the change.
+
+`--as dismissed` requires `--reason <text>`, which becomes the body of the
+reply; the other two outcomes render no reason and refuse the flag rather than
+swallowing it. `--as fixed` and `--as addressed` cite a commit when
+`--commit <sha>` names one; without it, nothing is inferred from line history.
+The closeout still names HEAD on an addressed row that stored no SHA, because
+the Action cell is a commit, not a verdict word. A `--commit` the remote does
+not hold is an error rather than a dropped citation — a link to a commit still
+sitting on the machine 404s for the reviewer it was written for.
+
+Naming an id no fix pass recorded is an error listing the threads that are
+waiting on a person, unless that id is still open on the PR — then it is
+recorded from the PR rather than refused. Recording the outcome a thread
+already carries is a no-op that says so; recording a different terminal outcome
+replaces it. Recording is its own step: `--settle` publishes nothing and
+refuses `--post` and every other phase flag alongside it (`cli.review_threads`).
+
+Split out of `pr.settlement`, which keeps the shared outcome vocabulary and the
+GitHub reconciliation half.
+
 ### pr/settlement.py
 
 How a review thread ends when the fix pass is not what ended it.
 
-Two ways in, one vocabulary. Reconciliation asks GitHub what became of the
-threads a snapshot still calls unsettled — a reply of ours naming the verdict, a
-resolve button pressed by someone else — and rewrites the rows GitHub
-contradicts. `--settle` is the operator stating an ending outright, for work
-they did by hand where nothing the tool can read was left behind.
+Shared settlement vocabulary and GitHub reconciliation. Reconciliation asks
+GitHub what became of the threads a snapshot still calls unsettled — a reply of
+ours naming the verdict, a resolve button pressed by someone else — and
+rewrites the rows GitHub contradicts. The grade of the evidence is the central
+rule: a standing reply of ours names a verdict and supports FIXED, a resolve
+button on its own settles the thread without saying anybody fixed anything and
+supports only SETTLED_ELSEWHERE. Getting that wrong publishes a false claim
+about someone's code.
 
-Both write the same outcomes onto the same records, and both have to agree on
-what evidence counts, which is why they are one module rather than two. The
-grade of the evidence is the thing they share: a standing reply of ours names a
-verdict and supports FIXED, a resolve button on its own settles the thread
-without saying anybody fixed anything and supports only SETTLED_ELSEWHERE.
-Getting that wrong publishes a false claim about someone's code.
-
-What is not here: the summary that renders these endings, the replies that
-announce them, and the argparse layer that spells `--settle`. This module
-decides what happened and records it; the surfaces read the record.
-
-`--settle <id>` is how the operator tells the CLI what they did by hand. It is
-repeatable, and `--as` picks which of the three terminal outcomes to record —
-`fixed` (the default), `dismissed`, or `addressed` (`already_addressed` is the
-same outcome, kept so existing invocations still parse). From there the thread
-is indistinguishable from one the pass settled: `--finish` replies on it,
-resolves it, and gives it a summary row attributed to the commit that carries
-the change. `--as dismissed` requires `--reason <text>`, which becomes the body
-of the reply; the other two outcomes render no reason and refuse the flag rather
-than swallowing it. `--as fixed` and `--as addressed` cite a commit when `--commit <sha>`
-names one; without it, nothing is inferred from line history. The closeout
-still names HEAD on an addressed row that stored no SHA, because the Action
-cell is a commit, not a verdict word.
-A `--commit` the remote does not hold is an error rather than a dropped
-citation — a link to a commit still sitting on the machine 404s for the
-reviewer it was written for. Naming an id no fix pass recorded is an error
-listing the threads that are waiting on a person, unless that id is still open
-on the PR — then it is recorded from the PR rather than refused. Recording the
-outcome a thread already carries is a no-op that says so; recording a different
-terminal outcome replaces it.
-Recording is its own step: `--settle` publishes nothing and refuses `--post` and
-every other phase flag alongside it (the argparse layer in `cli.review_threads`).
+The operator's manual `--settle` path lives in `pr.settle` and shares the
+outcome sets and item formatters defined here. What is not in either module:
+the summary that renders these endings, the replies that announce them, and the
+argparse layer that spells `--settle`.
 
 ### pr/summary_model.py
 

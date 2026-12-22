@@ -148,3 +148,21 @@ class TestUnansweredHandbacks:
     ))
     def test_a_terminal_or_deferred_outcome_is_not_returned(self, outcome):
         assert _owed([_outcome(outcome=outcome)], {"t1": _thread()}) == []
+
+
+class TestReportUnansweredHandbacks:
+    """The refusal names the commit flag and warns about review-body replies."""
+
+    def test_hint_includes_commit_flag_and_omits_rb_note_for_threads(self, capsys):
+        pr.settlement.report_unanswered_handbacks([_outcome(tid="PRRT_1")])
+        err = capsys.readouterr().err
+        assert "--settle <id> --as fixed|addressed [--commit <sha>]" in err
+        assert "a --reply rb-<review> settles open" not in err
+
+    def test_hint_warns_about_review_body_reply_when_rb_item_is_owed(self, capsys):
+        pr.settlement.report_unanswered_handbacks([_outcome(tid="rb-88-0")])
+        err = capsys.readouterr().err
+        assert "--settle <id> --as fixed|addressed [--commit <sha>]" in err
+        assert 'a --reply rb-<review> settles open rb-<review>-<n> items' in err
+        assert pr.summary_model.ActionCell.OUTSIDE_THE_PASS in err
+        assert "--settle <rb-id> --as fixed --commit <sha>" in err

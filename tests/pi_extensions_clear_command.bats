@@ -21,9 +21,14 @@ drive() {
     const calls = [];
     await handler('', {
       hasUI: true,
-      newSession: async () => { calls.push('newSession'); return $1; },
+      newSession: async (opts) => {
+        calls.push('newSession');
+        const r = $1;
+        if (!r.cancelled) await opts.withSession({ hasUI: true, ui: { notify: (msg) => calls.push('notify:' + msg) } });
+        return r;
+      },
       waitForIdle: async () => { calls.push('waitForIdle'); },
-      ui: { notify: (msg) => calls.push('notify:' + msg) },
+      ui: { notify: () => { throw new Error('stale ctx used'); } },
     });
     process.stdout.write(JSON.stringify({ name, calls }));
   "

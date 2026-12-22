@@ -295,6 +295,11 @@ The model list is derived from pi's built-in `anthropic` catalogue (`models.ts`)
 `auth.ts` fetches tokens, `location.ts` builds URLs, `fetch.ts` rewrites requests.
 Tests: `tests/pi_extensions_vertex_claude.bats`.
 
+## clear-command
+
+`/clear` waits for the agent to go idle, then starts a new session with an empty
+context — the Claude Code behaviour, equivalent to `/new`.
+
 ## session-brief
 
 Keeps a title and a short TL;DR on every interactive (`tui`) pi session, with the

@@ -518,6 +518,10 @@ class _Trail:
     def warn(self, action, detail, **kwargs):
         self.events.append((action, detail, kwargs))
 
+    def span(self, name, **kwargs):
+        from contextlib import nullcontext
+        return nullcontext()
+
 
 def _decline_job(tmp_path):
     from gh.types import PRContext, PRMetadata
@@ -600,3 +604,46 @@ def test_a_group_decline_of_its_own_finding_gets_one_repair_turn(tmp_path, monke
     assert failed is None
     assert sum("Your output was rejected" in p for p in prompts) == 1
     assert "declined" not in Path(group_output).read_text()
+
+
+def test_a_group_decline_surviving_repair_warns_and_reaches_the_trail(tmp_path, monkeypatch):
+    import core.log
+    import review.phases
+    from review.types import Group
+
+    bad = json.dumps({"findings": [{
+        "id": "N1", "path": "a.py", "line": 1, "body": "x",
+        "sid": "3b7e873c", "declined": "fine"}]})
+
+    def fake_invoke(inv, throttle=None):
+        Path(inv.session_log).write_text(json.dumps({
+            "type": "result", "subtype": "success", "num_turns": 3}) + "\n")
+        Path(inv.output_path).write_text(bad)
+        return 0
+
+    warnings = []
+    monkeypatch.setattr(core.log, "warn", warnings.append)
+    monkeypatch.setattr(review.phases, "run_agent", fake_invoke)
+    monkeypatch.setattr(review.phases, "build_prompt", lambda *a, **k: "PROMPT")
+    job = _decline_job(tmp_path)
+    grp = Group(name="g1", files=["a.py"], lines=10)
+    _, _, failed = review.phases._review_group(1, grp, job, 1, "holistic")
+    assert failed is None
+    assert warnings
+    event, = [e for e in job.trail.events if e[0] == "review.check_failed"]
+    assert event[2]["data"]["stage"] == "group:g1"
+
+
+def test_a_group_decline_discarded_at_merge_reaches_the_trail(tmp_path):
+    import review.steps
+    from review.record import Disposition
+
+    path = tmp_path / "g1.json"
+    path.write_text(json.dumps({"findings": [{
+        "id": "N1", "path": "a.py", "line": 1, "body": "x",
+        "sid": "3b7e873c", "declined": "fine"}]}))
+    job = _decline_job(tmp_path)
+    merged = review.steps._merge_round(
+        job, [str(path)], [], ("g1",), declinable=frozenset())
+    assert merged.record.findings[0].disposition is Disposition.OPEN
+    assert [e[0] for e in job.trail.events] == ["review.decline_discarded"]

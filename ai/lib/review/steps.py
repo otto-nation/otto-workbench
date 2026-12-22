@@ -833,8 +833,7 @@ def _malformed_gap(
 def _ingest_group_outputs(
     group_outputs: list[str], failed_groups: list[GroupFailure],
     group_names: tuple[str, ...],
-    declinable: frozenset[str],
-    trail: Trail | None = None,
+    declinable: frozenset[str], trail: Trail | None = None,
 ) -> _GroupIngest:
     # group_outputs lists every group's path, so a rejected file is usually an
     # already-failed group rather than stale recovery output. A rejection whose

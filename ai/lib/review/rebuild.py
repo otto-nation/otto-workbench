@@ -56,7 +56,9 @@ def discover_group_files(review_dir: Path) -> list[str]:
     return groups
 
 
-def _group_records(group_files: list[str], declinable: frozenset[str]) -> list[ReviewRecord]:
+def _group_records(
+    group_files: list[str], declinable: frozenset[str], trail: Trail | None = None,
+) -> list[ReviewRecord]:
     """The record of every group file that loads; the rest are skipped and named.
 
     A carried decline is believed only for a sid in `declinable` (D19).
@@ -68,7 +70,7 @@ def _group_records(group_files: list[str], declinable: frozenset[str]) -> list[R
         if not Path(path).read_text().strip():
             continue
         try:
-            records.append(load_artifact(path, GroupArtifact).to_record(declinable=declinable))
+            records.append(load_artifact(path, GroupArtifact).to_record(declinable=declinable, trail=trail))
         except IngestRejected as exc:
             core.log.warn(f"{path} skipped — {exc}")
     return records
@@ -119,7 +121,8 @@ def rebuild(review_dir: Path, pr: str, *, script: str, debug: bool = False) -> i
         # GitHub (or a rebuild with no PR number) leaves the prior record's
         # sids alone, which is the offline behaviour.
         threads = fetch_reply_threads(repo, pr) if pr.isdigit() else ReplyThreads([], {})
-        records = _group_records(group_files, declinable_sids(read_prior(review_dir), threads))
+        records = _group_records(
+            group_files, declinable_sids(read_prior(review_dir), threads), trail)
         # Overwriting the review when none of them loaded would destroy the last
         # good record.
         if not records:

@@ -179,19 +179,32 @@ def verdict_line(record: ReviewRecord, meta: ReviewMeta) -> str:
     return f"**Verdict: {verdict.prose}.** {_rationale(record)}{tail}{coverage_tail}"
 
 
-def comment_verdict_line(record: ReviewRecord, meta: ReviewMeta) -> str:
-    """The verdict the GitHub comment states; declined findings do not block Approve.
-
-    `verdict_line` is the operator ledger — declined still counts, so a declined
-    must-fix cannot become Approve on review.md or `pr status`. The GitHub body
-    asks the author for work; a declined finding is not that.
-    """
-    asked = replace(record, findings=tuple(
+def _declined_as_fixed(record: ReviewRecord) -> ReviewRecord:
+    return replace(record, findings=tuple(
         replace(f, disposition=Disposition.FIXED)
         if f.disposition is Disposition.DECLINED else f
         for f in record.findings
     ))
-    return verdict_line(asked, meta)
+
+
+def resolve_comment_verdict(record: ReviewRecord, meta: ReviewMeta) -> ReviewVerdict | None:
+    """The verdict the GitHub comment states; declined findings do not block Approve.
+
+    `resolve_review_verdict` is the operator ledger — declined still counts. The
+    GitHub body asks the author for work; a declined finding is not that.
+    `--publish verdict` reads this function; the body's verdict line
+    (`comment_verdict_line`) shares `_declined_as_fixed` with it.
+    """
+    return resolve_review_verdict(_declined_as_fixed(record), meta)
+
+
+def comment_verdict_line(record: ReviewRecord, meta: ReviewMeta) -> str:
+    """The verdict line the GitHub comment states, from `resolve_comment_verdict`'s record.
+
+    `verdict_line` is the operator ledger — declined still counts, so a declined
+    must-fix cannot become Approve on review.md or `pr status`.
+    """
+    return verdict_line(_declined_as_fixed(record), meta)
 
 
 # What the Summary says when no synthesis agent wrote the review — the

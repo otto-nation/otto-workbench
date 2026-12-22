@@ -28,6 +28,8 @@ from gh.pr_data import PRData  # noqa: E402
 from pr.domains import ReviewStatus, ReviewVerdict  # noqa: E402
 from pr.state import PostedAs, PostEvent, PostTracking  # noqa: E402
 from review.paths import FILENAME_POST_SESSION  # noqa: E402
+from review.record import Disposition  # noqa: E402
+from review.render import comment_body  # noqa: E402
 from review.posting import (  # noqa: E402
     PUBLISH_CHOICES, PUBLISH_VERDICT, ReviewEvent, event_for_verdict, resolve_publish,
 )
@@ -108,6 +110,44 @@ class TestResolvePublish:
     def test_an_unknown_viewer_is_not_the_author(self):
         pr = _pr(author="", viewer="")
         assert resolve_publish(PUBLISH_VERDICT, _stored(NIT), pr).value == "approve"
+
+
+def _declined(f):
+    return finding(f.id, f.body, path="file.go", line=5, disposition=Disposition.DECLINED)
+
+
+class TestADeclinedFindingDoesNotBlockTheEvent:
+    """The event follows the verdict the posted body states, not the operator ledger."""
+
+    def test_a_declined_should_fix_alone_approves(self):
+        stored = _stored(_declined(SHOULD))
+        assert resolve_publish(PUBLISH_VERDICT, stored, _pr()).value == "approve"
+
+    def test_a_declined_must_fix_alone_approves(self):
+        stored = _stored(_declined(MUST))
+        assert resolve_publish(PUBLISH_VERDICT, stored, _pr()).value == "approve"
+
+    def test_an_open_should_fix_beside_a_declined_one_comments(self):
+        other = finding("S2", "Another", path="file.go", line=9)
+        stored = _stored(_declined(SHOULD), other)
+        assert resolve_publish(PUBLISH_VERDICT, stored, _pr()).value == "comment"
+
+    def test_your_own_pr_still_comments(self):
+        pr = _pr(author="bot", viewer="bot")
+        assert resolve_publish(PUBLISH_VERDICT, _stored(_declined(SHOULD)), pr).value == "comment"
+
+    @pytest.mark.parametrize("findings, word, event", [
+        ((_declined(SHOULD),), "Approve", "approve"),
+        ((_declined(MUST),), "Approve", "approve"),
+        ((SHOULD,), "Needs discussion", "comment"),
+        ((MUST,), "Request changes", "request_changes"),
+    ])
+    def test_the_posted_event_and_the_body_verdict_agree(self, findings, word, event):
+        stored = _stored(*findings)
+        body = comment_body(
+            stored.record, [], meta=stored.meta, has_inline=False, severity_filter=set())
+        assert f"**Verdict: {word}.**" in body
+        assert resolve_publish(PUBLISH_VERDICT, stored, _pr()).value == event
 
 
 class TestTheFlagIsAccepted:

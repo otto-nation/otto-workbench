@@ -53,6 +53,7 @@
     "command:workbench-export",
     "command:workbench-reference",
     "command:workbench-rules",
+    "command:workbench-slack",
     "command:workbench-statusline",
     "setting:attribution",
     "setting:enabledPlugins",

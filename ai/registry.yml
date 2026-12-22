@@ -161,6 +161,14 @@ tools:
     visibility: brief
     description: "JSON inventory of the current user's PRs in one GitHub org, including unaddressed review comments"
 
+  - name: workbench-slack
+    parser: cli.workbench_slack:reference_shape
+    permission: false
+    visibility: full
+    usage_mode: help
+    description: "Post a message to a Slack channel with a bot token — a dry run that prints the message unless --post is given"
+    when_to_use: "Sending text to Slack: `workbench-slack post --channel C0123 --text '...'` prints what it would send; add `--post` to send it. Needs SLACK_BOT_TOKEN in ~/.env.local and the bot invited to the channel. A dispatched subagent never posts; nothing is retried, so after exit 1 from a lost answer check the channel before running it again"
+
   - name: workbench-reference
     permission: true
     visibility: brief

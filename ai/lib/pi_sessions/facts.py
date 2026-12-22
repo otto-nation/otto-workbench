@@ -12,7 +12,9 @@ command and its output: PR URLs, ``gh pr <view|checkout|…> N`` (``--repo`` /
 needs a repo and is dropped without one. ``collect(path)`` does all of it for one
 session file and returns ``Facts``. ``pr_from_board_row`` reads a cached
 ``pr board`` listing row; ``merge_prs(seen, board)`` keeps one ``PrRef`` per
-(repo, number), board rows first, so their titles win.
+(repo, number), board rows first, so their titles win; a PR is ``acted`` when any
+source says so, and ``prs_in_command`` marks only the subcommands that change or
+publish one (``pr create|update|comments|…``, ``gh pr merge|edit|…``).
 """
 
 # ceiling: every brief re-reads the whole session file and resolves each
@@ -26,7 +28,7 @@ from __future__ import annotations
 import os
 import re
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 import gh.shell_lex
@@ -40,20 +42,30 @@ _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _GH_NUMBERED = frozenset({"view", "checkout", "merge", "close", "edit", "review",
                           "comment", "diff", "ready", "reopen", "checks"})
 _PR_NUMBERED = frozenset({"review", "comments", "ci", "fix", "describe", "status", "rebase", "update"})
+# Subcommands that change or publish a PR: the session is working on it, not just
+# looking. Anything else (`view`, `checkout`, `diff`, `checks`, `status`, `ci`) reads.
+_GH_ACTED = frozenset({"merge", "close", "edit", "review", "comment", "ready", "reopen"})
+_PR_ACTED = frozenset({"create", "push", "review", "comments", "fix", "describe", "rebase", "update"})
 _TOOL_NAMES = {"bash": "Bash", "edit": "Edit", "write": "Write"}
 
 
 @dataclass(frozen=True)
 class PrRef:
-    """One PR a session is attributed: its repo slug, number, link and (from the board) title."""
+    """One PR a session is attributed: its repo slug, number, link and (from the board) title.
+
+    ``acted`` is true when the session changed or published the PR (or works in
+    the worktree of its branch) and false when it only looked at it.
+    """
 
     repo: str
     number: int
     url: str
     title: str = ""
+    acted: bool = False
 
     def to_json(self) -> dict:
-        return {"repo": self.repo, "number": self.number, "url": self.url, "title": self.title}
+        return {"repo": self.repo, "number": self.number, "url": self.url, "title": self.title,
+                "acted": self.acted}
 
 
 @dataclass(frozen=True)
@@ -126,8 +138,9 @@ def worktrees_of(calls: Sequence[pr.agent_worktree.ToolCall], cwd: str) -> list[
     return found
 
 
-def _url_refs(text: str) -> list[PrRef]:
-    return [PrRef(repo=m.group(2), number=int(m.group(3)), url=m.group(0)) for m in _PR_URL.finditer(text)]
+def _url_refs(text: str, acted: bool = False) -> list[PrRef]:
+    return [PrRef(repo=m.group(2), number=int(m.group(3)), url=m.group(0), acted=acted)
+            for m in _PR_URL.finditer(text)]
 
 
 def _flag_equals(word: str, names: tuple[str, ...]) -> str | None:
@@ -147,19 +160,20 @@ def _flag(words: Sequence[str], names: tuple[str, ...]) -> str | None:
     return None
 
 
-def _statement_refs(words: Sequence[str], default_repo: str | None, host: str) -> list[PrRef] | None:
-    """PR refs in one statement, or None when it is not a `pr` / `gh pr` command."""
+def _statement_refs(words: Sequence[str], default_repo: str | None, host: str) -> tuple[list[PrRef], bool] | None:
+    """PR refs in one statement and whether it acts on a PR; None when not a `pr` / `gh pr` command."""
     command = list(words)
     while command and _ASSIGNMENT.match(command[0]):
         command.pop(0)
     if command[:2] == ["gh", "pr"]:
-        rest, numbered = command[2:], _GH_NUMBERED
+        rest, numbered, acting = command[2:], _GH_NUMBERED, _GH_ACTED
         repo = _flag(command, ("--repo", "-R")) or default_repo
     elif command[:1] == ["pr"]:
-        rest, numbered, repo = command[1:], _PR_NUMBERED, default_repo
+        rest, numbered, repo, acting = command[1:], _PR_NUMBERED, default_repo, _PR_ACTED
     else:
         return None
-    refs = _url_refs(" ".join(command))
+    acted = bool(rest) and rest[0] in acting
+    refs = _url_refs(" ".join(command), acted)
     numbers: list[int] = []
     if len(rest) > 1 and rest[0] in numbered and rest[1].isdigit():
         numbers.append(int(rest[1]))
@@ -167,19 +181,22 @@ def _statement_refs(words: Sequence[str], default_repo: str | None, host: str) -
     if pr_flag and pr_flag.isdigit():
         numbers.append(int(pr_flag))
     if repo:
-        refs += [PrRef(repo=repo, number=n, url=f"https://{host}/{repo}/pull/{n}") for n in numbers]
-    return refs
+        refs += [PrRef(repo=repo, number=n, url=f"https://{host}/{repo}/pull/{n}", acted=acted)
+                 for n in numbers]
+    return refs, acted
 
 
 def _dedupe(refs: Iterable[PrRef]) -> list[PrRef]:
-    seen: set[tuple[str, int]] = set()
-    out: list[PrRef] = []
+    # One ref per (repo, number): first seen keeps its data, `acted` is true if any was.
+    out: dict[tuple[str, int], PrRef] = {}
     for ref in refs:
         key = (ref.repo.lower(), ref.number)
-        if key not in seen:
-            seen.add(key)
-            out.append(ref)
-    return out
+        held = out.get(key)
+        if held is None:
+            out[key] = ref
+        elif ref.acted and not held.acted:
+            out[key] = replace(held, acted=True)
+    return list(out.values())
 
 
 def prs_in_command(command: str, stdout: str, default_repo: str | None, host: str) -> list[PrRef]:
@@ -188,14 +205,15 @@ def prs_in_command(command: str, stdout: str, default_repo: str | None, host: st
     except ValueError:
         return []
     refs: list[PrRef] = []
-    is_pr = False
+    is_pr = acting = False
     for words in statements:
         found = _statement_refs(words, default_repo, host)
         if found is not None:
             is_pr = True
-            refs += found
+            acting = acting or found[1]
+            refs += found[0]
     if is_pr:
-        refs += _url_refs(stdout)
+        refs += _url_refs(stdout, acting)
     return _dedupe(refs)
 
 
@@ -204,7 +222,8 @@ def pr_from_board_row(row: Mapping) -> PrRef | None:
     if not isinstance(number, int) or not isinstance(repo, str) or not repo:
         return None
     url = row.get("url") if isinstance(row.get("url"), str) else f"https://github.com/{repo}/pull/{number}"
-    return PrRef(repo=repo, number=number, url=url, title=str(row.get("title") or ""))
+    # A board row is a PR on a branch of a worktree the session worked in.
+    return PrRef(repo=repo, number=number, url=url, title=str(row.get("title") or ""), acted=True)
 
 
 def merge_prs(seen: Iterable[PrRef], board: Iterable[PrRef]) -> list[PrRef]:

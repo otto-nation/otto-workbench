@@ -330,10 +330,19 @@ are left alone (`shouldBrief`).
   through `pi.setSessionName()` only when the session is unnamed or still carries
   the title this extension last set (`title_set`); a name a person chose is never
   touched, and the TL;DR always refreshes.
-- **Footer.** The PRs a brief records are shown under the footer status key `prs`
-  (`PRs #412 #418`; `repo#412` when they span repos; four, then `+N`), set when a
-  brief is written and, on `session_start`, from the last brief of a resumed
-  session. It is mechanical (`prsStatus`), never the light tier's words.
+- **PRs in the name and footer.** Each recorded PR carries `acted`: true when the
+  session changed or published it (`pr create|update|comments|fix|rebase|…`,
+  `gh pr merge|edit|…`, or a PR on the branch of a worktree it worked in), false
+  when it only looked (`gh pr view`, `pr status`, a URL in read output). The PRs
+  with `acted` (a brief written before the field counts) are what the session "is
+  working on", and the panel's tags still list every PR. They are shown two ways,
+  both mechanical (`prLabels` in `detect.ts`), never the light tier's words:
+  - a prefix on the auto title, `#412 #418 · Fix retry in pr update` (`repo#412`
+    when they span repos; four, then `+N`), recomputed each brief — `title_set`
+    holds the whole prefixed name, so a name a person chose still gets no prefix;
+    the title cap applies to the model's part only;
+  - the footer status key `prs` (`PRs #412 #418`), set when a brief is written and,
+    on `session_start`, from the last brief of a resumed session.
 - **Live marker.** `session_start` runs `pi-sessions live --pid … --session-file …
   --session-id … --cwd …` (marker under `<state>/pi-sessions/live/`, and
   `otto.session=<id>` on the herdr terminal). A new pi session file is not flushed

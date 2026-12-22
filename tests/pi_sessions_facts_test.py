@@ -73,14 +73,35 @@ def test_prs_in_command_reads_pr_subcommand_numbers_and_the_pr_flag():
 def test_prs_in_command_reads_pr_update_positional_numbers():
     refs = pi_sessions.facts.prs_in_command("pr update 9", "", "acme/widget", "github.com")
     assert refs == [pi_sessions.facts.PrRef(
-        repo="acme/widget", number=9, url="https://github.com/acme/widget/pull/9",
+        repo="acme/widget", number=9, url="https://github.com/acme/widget/pull/9", acted=True,
     )]
 
 
 def test_prs_in_command_reads_urls_from_a_pr_create_output():
     refs = pi_sessions.facts.prs_in_command(
         "pr create --draft", "Created https://github.com/acme/widget/pull/41\n", "acme/widget", "github.com")
-    assert refs == [pi_sessions.facts.PrRef(repo="acme/widget", number=41, url="https://github.com/acme/widget/pull/41")]
+    assert refs == [pi_sessions.facts.PrRef(
+        repo="acme/widget", number=41, url="https://github.com/acme/widget/pull/41", acted=True)]
+
+
+def test_prs_in_command_marks_only_changing_subcommands_as_acted():
+    refs = pi_sessions.facts.prs_in_command(
+        "gh pr view 1 && gh pr merge 2 && pr status 3 && pr comments 4 && pr update 5",
+        "", "acme/widget", "github.com")
+    assert {r.number: r.acted for r in refs} == {1: False, 2: True, 3: False, 4: True, 5: True}
+
+
+def test_prs_in_command_a_url_in_read_output_is_not_acted():
+    refs = pi_sessions.facts.prs_in_command(
+        "gh pr view 8", "https://github.com/acme/widget/pull/6\n", "acme/widget", "github.com")
+    assert {r.number: r.acted for r in refs} == {8: False, 6: False}
+
+
+def test_merge_prs_acted_when_any_source_acted():
+    read = pi_sessions.facts.PrRef(repo="acme/widget", number=7, url="u")
+    acted = pi_sessions.facts.PrRef(repo="Acme/Widget", number=7, url="u", acted=True)
+    assert [p.acted for p in pi_sessions.facts.merge_prs([read, acted], [])] == [True]
+    assert [p.acted for p in pi_sessions.facts.merge_prs([acted, read], [])] == [True]
 
 
 def test_prs_in_command_ignores_other_commands_and_list_limits():
@@ -100,7 +121,7 @@ def test_merge_prs_dedupes_by_repo_and_number_and_keeps_the_board_title():
 def test_pr_from_board_row_reads_number_repo_url_title():
     row = {"number": 7, "repo": "acme/widget", "url": "https://github.com/acme/widget/pull/7", "title": "feat: x"}
     assert pi_sessions.facts.pr_from_board_row(row) == pi_sessions.facts.PrRef(
-        repo="acme/widget", number=7, url=row["url"], title="feat: x")
+        repo="acme/widget", number=7, url=row["url"], title="feat: x", acted=True)
     assert pi_sessions.facts.pr_from_board_row({"repo": "acme/widget"}) is None
 
 

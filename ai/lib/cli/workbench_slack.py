@@ -2,7 +2,13 @@
 
 ```
 workbench-slack post --channel C0123 (--text TEXT | --file PATH) [--post]
+workbench-slack standup [--org ORG] [--days N] --channel C0123 [--post]
 ```
+
+`post` sends text you wrote. `standup` gathers your open and recently merged PRs in one org, as
+`standup` does, renders them as Slack mrkdwn — failing checks named on each row — and sends that.
+For example, `workbench-slack standup --channel C0123` prints the message, and the same command
+with `--post` posts it.
 
 `workbench-slack <command> --help` prints that command's own flags. Each command is the module
 named `cli.workbench_slack_<command>`: it keeps its own parser, exit codes and output, and this
@@ -31,7 +37,7 @@ Exit codes:
 | 0 | Posted, or the dry run printed the message |
 | 1 | `--post` with `SLACK_BOT_TOKEN` unset or empty; Slack refused the message (`rejected`); or the request went out and no readable answer came back (`no_answer`) |
 | 2 | Bad arguments; an empty message; an unreadable `--file`; a message over Slack's length cap |
-| 69 | Slack could not be reached or answered with a server error (`unreachable`, `server_error`); nothing was posted |
+| 69 | Slack could not be reached or answered with a server error (`unreachable`, `server_error`); or, for `standup`, GitHub failed while gathering; nothing was posted |
 | 75 | Slack rate-limited the request; stderr names its `Retry-After`; nothing was posted |
 """
 
@@ -71,8 +77,14 @@ def _post() -> ModuleType:
     return cli.workbench_slack_post
 
 
+def _standup() -> ModuleType:
+    import cli.workbench_slack_standup
+    return cli.workbench_slack_standup
+
+
 COMMANDS = (
     Subcommand("post", "Post a message to a Slack channel (a dry run unless --post)", _post),
+    Subcommand("standup", "Post your PR standup to a Slack channel (a dry run unless --post)", _standup),
 )
 
 _BY_NAME = {command.name: command for command in COMMANDS}

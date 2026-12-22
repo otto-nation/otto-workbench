@@ -95,6 +95,54 @@ def slack_server(monkeypatch):
         thread.join(timeout=5)
 
 
+def raw_pr(**overlay) -> dict:
+    """A raw `gh pr list` row, the shape `cli.standup.item_from_open` reads."""
+    body = {
+        "number": 1,
+        "title": "Add widget",
+        "url": "https://github.com/o/r/pull/1",
+        "isDraft": False,
+        "mergeable": "MERGEABLE",
+        "reviewDecision": "REVIEW_REQUIRED",
+        "additions": 10,
+        "deletions": 2,
+        "statusCheckRollup": [{"name": "Unit", "conclusion": "SUCCESS"}],
+    }
+    body.update(overlay)
+    return body
+
+
+def empty_payload() -> dict:
+    """A `cli.standup.gather` payload with every bucket empty."""
+    import cli.standup
+
+    return {"org": "o", "author": "me", "days": 7,
+            "buckets": {name: [] for name in cli.standup.BUCKETS}}
+
+
+def sample_payload() -> dict:
+    """A gather payload built the way production builds it: raw PR dicts through the row builders."""
+    import cli.standup
+
+    payload = empty_payload()
+    buckets = payload["buckets"]
+    for pull in (
+        raw_pr(),
+        raw_pr(number=2, title="Fix flake", url="https://github.com/o/r/pull/2",
+               additions=3, deletions=1,
+               statusCheckRollup=[{"name": "Lint", "conclusion": "FAILURE"},
+                                  {"name": "Unit", "conclusion": "FAILURE"}]),
+    ):
+        row = cli.standup.item_from_open(pull, "o/r")
+        buckets[row["bucket"]].append(row)
+    landed = cli.standup.item_from_merged({
+        "number": 9, "title": "Done", "url": "https://github.com/o/r/pull/9",
+        "repository": {"nameWithOwner": "o/r"}, "closedAt": "2026-12-20T00:00:00Z",
+    })
+    buckets[landed["bucket"]].append(landed)
+    return payload
+
+
 def closed_port_url() -> str:
     """A localhost URL nothing is listening on."""
     with socket.socket() as probe:

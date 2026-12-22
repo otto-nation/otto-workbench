@@ -1872,6 +1872,7 @@ Post messages to Slack from the workbench — see ai/lib/cli/workbench_slack.py.
 
 ```
 workbench-slack post --channel C0123 (--text TEXT | --file PATH) [--post]
+workbench-slack standup [--org ORG] [--days N] --channel C0123 [--post]
 ```
 
 A dry run unless `--post` is given. Setup (a Slack app with `chat:write`, `SLACK_BOT_TOKEN` in
@@ -1885,6 +1886,15 @@ A dry run unless `--post` is given. Setup (a Slack app with `chat:write`, `SLACK
 | `--channel` `<channel>` | the channel ID to post to, e.g. C0123456789. Required. |
 | `--text` `<text>` | the message, in Slack mrkdwn. Not with `--file`. |
 | `--file` `<file>` | a file holding the message, in Slack mrkdwn. Not with `--text`. |
+| `--post` | send it (default: print the message and send nothing). |
+
+**`workbench-slack standup`** — Post your PR standup to a Slack channel (a dry run unless --post)
+
+| Flag | Description |
+|------|-------------|
+| `--channel` `<channel>` | the channel ID to post to, e.g. C0123456789. Required. |
+| `--org` `<org>` | GitHub org (default: owner of the current directory's repo). |
+| `--days` `<days>` | merged-since window in days (default: 7). |
 | `--post` | send it (default: print the message and send nothing). |
 
 ## Installed Tools

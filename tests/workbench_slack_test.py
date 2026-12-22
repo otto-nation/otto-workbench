@@ -26,11 +26,12 @@ def test_an_unknown_command_names_it_and_exits_2(capsys):
     assert "unknown command 'nope'" in capsys.readouterr().err
 
 
-def test_help_lists_post_and_exits_0(capsys):
+def test_help_lists_each_command_and_exits_0(capsys):
     assert int(cli.workbench_slack.main(["--help"])) == 0
     out = capsys.readouterr().out
     assert "usage: workbench-slack" in out
-    assert "post" in out
+    assert "post " in out
+    assert "standup " in out
 
 
 def test_a_command_gets_the_arguments_after_its_name(capsys):
@@ -40,10 +41,17 @@ def test_a_command_gets_the_arguments_after_its_name(capsys):
     assert "--channel" in capsys.readouterr().out
 
 
-def test_reference_shape_renders_post_from_its_own_parser():
+def test_standup_gets_the_arguments_after_its_name(capsys):
+    with pytest.raises(SystemExit) as excinfo:
+        cli.workbench_slack.main(["standup", "--help"])
+    assert excinfo.value.code == 0
+    assert "--days" in capsys.readouterr().out
+
+
+def test_reference_shape_renders_each_command_from_its_own_parser():
     shape = cli.workbench_slack.reference_shape()
     assert shape.prog == "workbench-slack"
-    assert [command.name for command in shape.commands] == ["post"]
+    assert [command.name for command in shape.commands] == ["post", "standup"]
 
 
 def test_the_shim_runs_the_same_dispatcher():

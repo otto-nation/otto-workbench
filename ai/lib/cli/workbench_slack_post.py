@@ -64,16 +64,16 @@ def message_text(args: argparse.Namespace) -> str | None:
         return None
 
 
-def send(channel: str, text: str) -> int:
+def send(channel: str, text: str, script: str = SCRIPT) -> int:
     """Post *text* to *channel* with the token from the environment and return the exit status."""
     token = os.environ.get(TOKEN_ENV, "")
     if not token:
-        print(f"{SCRIPT}: {TOKEN_ENV} is not set; --post needs a Slack bot token", file=sys.stderr)
+        print(f"{script}: {TOKEN_ENV} is not set; --post needs a Slack bot token", file=sys.stderr)
         return ExitCode.FAILURE
     result = slack.post.post(channel, text, token)
     if result.ok:
         return ExitCode.OK
-    print(f"{SCRIPT}: {_failure_line(result)}", file=sys.stderr)
+    print(f"{script}: {_failure_line(result)}", file=sys.stderr)
     return _EXITS[result.outcome]
 
 
@@ -90,6 +90,22 @@ def _failure_line(result: slack.post.PostResult) -> str:
     return f"Slack could not be reached or failed{detail}; nothing was posted"
 
 
+def publish(channel: str, text: str, post: bool, script: str = SCRIPT) -> int:
+    """Refuse a message over Slack's cap, else print it (a dry run) or send it, and return the exit status.
+
+    The one path every `workbench-slack` command ends in, so the cap, the dry run and the
+    outcome-to-exit mapping cannot differ between commands. *script* names the command in messages.
+    """
+    if not slack.mrkdwn.within_cap(text):
+        print(f"{script}: the message is {len(text)} characters; Slack keeps at most "
+              f"{slack.mrkdwn.MAX_LENGTH}", file=sys.stderr)
+        return ExitCode.USAGE
+    if not post:
+        print(text)
+        return ExitCode.OK
+    return send(channel, text, script)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(sys.argv[1:] if argv is None else argv)
     text = message_text(args)
@@ -98,11 +114,4 @@ def main(argv: list[str] | None = None) -> int:
     if not text.strip():
         print(f"{SCRIPT}: the message is empty", file=sys.stderr)
         return ExitCode.USAGE
-    if not slack.mrkdwn.within_cap(text):
-        print(f"{SCRIPT}: the message is {len(text)} characters; Slack keeps at most "
-              f"{slack.mrkdwn.MAX_LENGTH}", file=sys.stderr)
-        return ExitCode.USAGE
-    if not args.post:
-        print(text)
-        return ExitCode.OK
-    return send(args.channel, text)
+    return publish(args.channel, text, args.post)

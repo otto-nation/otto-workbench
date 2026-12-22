@@ -3,6 +3,7 @@
 
 ```
 workbench-slack post --channel C0123 (--text TEXT | --file PATH) [--post]
+workbench-slack standup [--org ORG] [--days N] --channel C0123 [--post]
 ```
 
 A dry run unless `--post` is given. Setup (a Slack app with `chat:write`, `SLACK_BOT_TOKEN` in

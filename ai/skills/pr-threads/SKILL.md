@@ -1,6 +1,6 @@
 ---
 name: pr-threads
-description: "Analyze and address PR review comments with lifecycle tracking: fetch, classify, verify, fix, then publish clean rounds directly and draft contested ones for approval. TRIGGER when: user asks about PR comments, review comments, reviewer feedback, or addressing suggestions on a PR; user references a PR with review threads; user asks to analyze, fix, respond to, or resolve review comments. SKIP: initial code review requests (use reviewer or pr review instead); self-review before PR creation (use self-review-fix instead)."
+description: "Analyze and address PR review comments: fetch, classify, verify, fix, then publish clean rounds and draft contested ones. TRIGGER when: user mentions PR comments, reviewer feedback, or unresolved review threads. SKIP: initial code review (reviewer); pre-PR self-review (self-review-fix)."
 source: otto-workbench/ai/skills/pr-threads/SKILL.md
 invocation: "/pr-threads [<pr_number_or_branch>]"
 trigger: "Use when user asks about PR comments, review comments, reviewer feedback, or addressing suggestions on a PR; user references a PR with review threads; user asks to analyze, fix, respond to, or resolve review comments."

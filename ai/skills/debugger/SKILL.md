@@ -1,6 +1,6 @@
 ---
 name: debugger
-description: "Systematic code-level bug diagnosis — traces through source code to find root causes, and modifies nothing. TRIGGER when: a bug, a test failure, or unexpected behavior needs a diagnosis before anyone changes code, or an investigation is dispatched read-only. SKIP: this session will implement the fix — that is superpowers:systematic-debugging, whose last phase implements; this protocol stops at the diagnosis."
+description: "Read-only code-level bug diagnosis that traces to a root cause and modifies nothing. TRIGGER when: a bug, test failure, or unexpected behavior needs diagnosis before changes, or an investigation is dispatched read-only. SKIP: this session implements the fix (superpowers:systematic-debugging)."
 source: otto-workbench/ai/skills/debugger/SKILL.md
 agent: debugger
 trigger: "Loaded automatically for debugging work. Pi has no agent files, so the protocol arrives as a skill."

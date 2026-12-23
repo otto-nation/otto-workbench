@@ -1,6 +1,6 @@
 ---
 name: self-review-fix
-description: "Run self-review and auto-fix findings. Wraps pr review --self --fix --push. Can also fix from an existing review without re-running. TRIGGER when: user asks to self-review a branch, run pre-merge review, or auto-fix findings before PR creation. SKIP: reviewing someone else's PR (use reviewer); addressing existing PR review comments (use pr-threads)."
+description: "Run self-review and auto-fix findings (pr review --self --fix --push), or fix from an existing review. TRIGGER when: user asks to self-review a branch or auto-fix findings before PR creation. SKIP: someone else's PR (reviewer); PR comments (pr-threads)."
 source: otto-workbench/ai/skills/self-review-fix/SKILL.md
 invocation: "/self-review-fix [branch_name]"
 trigger: "Use when the user asks to self-review a branch, run a pre-merge review, or auto-fix review findings before creating a PR."

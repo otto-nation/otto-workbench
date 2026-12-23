@@ -1,6 +1,6 @@
 ---
 name: writing-skills
-description: "Write or change a skill in this workbench — SKILL.md frontmatter, the agent: contract, and the generators to re-run. TRIGGER when: creating a skill, editing a SKILL.md, changing lifecycle hooks, or asked how to write a skill. SKIP: invoking an existing skill; authoring a rule (see rules-authoring)."
+description: "Write or change a workbench skill: SKILL.md frontmatter, the agent: contract, generators to re-run. TRIGGER when: creating a skill, editing a SKILL.md, or changing lifecycle hooks. SKIP: invoking a skill; authoring a rule (rules-authoring)."
 source: otto-workbench/ai/skills/writing-skills/SKILL.md
 invocation: "/writing-skills"
 trigger: "Use when creating a new skill, editing an existing SKILL.md, changing auto-triggered lifecycle behavior, or when the user asks how to write or author a skill."

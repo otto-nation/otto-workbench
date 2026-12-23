@@ -1,6 +1,6 @@
 ---
 name: update-branch
-description: "Refresh a feature branch onto its base with pr update (rebase or merge-main). TRIGGER when: user asks to rebase a branch, update it onto its base, bring it up to date, catch up with main, merge main in, squash-and-rebase, resolve rebase or merge conflicts with main, says update <branch> and resolve conflicts, or says hand rebase / rebase by hand. SKIP: simple git pull --rebase with no conflicts; commit rewording; merge-queue or CI failures that are not git conflicts; sweeping several PRs (use pr-batch)."
+description: "Refresh a feature branch onto its base with pr update (rebase or merge-main). TRIGGER when: user asks to rebase, update a branch, catch up with main, squash-and-rebase, or resolve conflicts with main. SKIP: plain git pull --rebase; CI failures; several PRs (pr-batch)."
 source: otto-workbench/ai/skills/update-branch/SKILL.md
 invocation: "/update-branch [branch]"
 trigger: "Use when the user asks to rebase a branch, update it onto its base, bring it up to date, catch up with main, merge main in, squash-and-rebase, resolve conflicts with main, says update <branch> and resolve conflicts, or says hand rebase / rebase by hand."

@@ -1,6 +1,6 @@
 ---
 name: ci-failures
-description: "Diagnose and fix GitHub Actions CI failures with run-aware progression tracking: fetch, classify, diagnose, fix, push, and monitor across workflow runs. TRIGGER when: user asks about CI failures, broken builds, failing checks, or wants to fix CI on their PR branch; CI checks fail after a push; user asks why CI is red. SKIP: reviewing code (use reviewer or pr review instead); addressing PR review comments (use pr-threads instead)."
+description: "Diagnose and fix GitHub Actions CI failures across workflow runs: fetch, classify, fix, push, monitor. TRIGGER when: CI is red, checks fail after a push, or a build is broken on a PR branch. SKIP: code review (reviewer); review comments (pr-threads)."
 source: otto-workbench/ai/skills/ci-failures/SKILL.md
 invocation: "/ci-failures [<pr_number_or_run_id_or_branch>]"
 trigger: "Use when user asks about CI failures, broken builds, failing checks, or wants to fix CI on their PR branch; CI checks fail after a push; user asks why CI is red."

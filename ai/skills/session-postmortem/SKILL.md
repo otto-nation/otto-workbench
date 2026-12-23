@@ -1,6 +1,6 @@
 ---
 name: session-postmortem
-description: "Write a friction-only local session postmortem grounded in the JSONL transcript. TRIGGER when: the user asks for a local or session postmortem, living or final postmortem for this or a past session, or runs /session-postmortem. SKIP: Grafana IRM or production-incident writeups (repo postmortem skill; incident for triage); knowledge-base log lines (wiki-capture)."
+description: "Write a friction-only local session postmortem grounded in the JSONL transcript. TRIGGER when: user asks for a local or session postmortem, or runs /session-postmortem. SKIP: production-incident writeups (incident); wiki log lines (wiki-capture)."
 source: otto-workbench/ai/skills/session-postmortem/SKILL.md
 invocation: "/session-postmortem"
 trigger: "Use when the user asks for a local or session postmortem, living or final notes for this session or a past session by id or transcript path, or runs /session-postmortem."

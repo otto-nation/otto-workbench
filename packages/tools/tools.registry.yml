@@ -10,11 +10,9 @@ meta:
 tools:
   - name: linear
     permission: true
-    visibility: full
+    visibility: brief
     brew_name: "schpet/tap/linear"
     description: "Linear CLI (schpet/linear-cli) — manage Linear issues from the terminal"
-    when_to_use: "Listing, creating, or starting Linear issues; git-aware issue tracking"
-    usage: "linear issue query --search \"term\"  |  linear issue view <ID> --json  |  linear issue create --team <KEY>  |  linear issue relation list <ID>  |  linear issue comment add <ID> --body-file <path>"
     docs: "https://github.com/schpet/linear-cli"
 
   - name: mas

@@ -1,6 +1,6 @@
 ---
 name: wiki-capture
-description: "Reviews sessions on disk since the last capture for anything worth keeping and logs it to the knowledge base, without writing articles. TRIGGER when: a capture is due in a repo with a knowledge base. SKIP: writing or editing articles (use wiki compile); one-off answers already in the codebase."
+description: "Review sessions since the last capture and log anything worth keeping to the knowledge base, without writing articles. TRIGGER when: a capture is due in a repo with a knowledge base. SKIP: writing articles (wiki compile)."
 source: otto-workbench/ai/skills/wiki-capture/SKILL.md
 invocation: "/wiki-capture"
 trigger: "Auto-triggers at session end in repos that have a knowledge base, once 24h and 3 sessions have both passed since the last capture. Reviews transcripts on disk for that repo, not the session that spawned the run."

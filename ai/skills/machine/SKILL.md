@@ -1,6 +1,6 @@
 ---
 name: machine
-description: "Refresh the machine profile (~/.claude/machine/machine.md) — hardware, OS, runtimes, Docker, Git identity, and project registry. TRIGGER when: user upgrades tools, installs new runtimes, or machine.md is stale (>7 days). SKIP: project-specific architecture (use architecture); memory consolidation (use dream)."
+description: "Refresh the machine profile (~/.claude/machine/machine.md): hardware, OS, runtimes, Docker, Git identity, project registry. TRIGGER when: tools or runtimes change, or machine.md is stale (>7 days). SKIP: architecture (architecture); memory (dream)."
 source: otto-workbench/ai/skills/machine/SKILL.md
 invocation: "/machine"
 trigger: "Run after upgrading runtimes, installing new tools, or when machine.md last-updated is more than 7 days old. Auto-triggers every 24h."

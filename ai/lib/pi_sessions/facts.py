@@ -38,7 +38,7 @@ import gh.write_shapes
 import git.topology
 import pr.agent_worktree
 import pr.target
-from pi_sessions.session_file import _strip_skill_wrapper, iter_entries, read_header
+from pi_sessions.session_file import strip_skill_wrapper, iter_entries, read_header
 
 _PR_URL = re.compile(r"https?://([^/\s]+)/([^/\s]+/[^/\s]+?)/pull/(\d+)")
 # `owner/repo#N` or a bare `#N`, not glued to a word or a longer reference.
@@ -291,7 +291,7 @@ def _user_prompts(entries: Iterable[Mapping]) -> list[str]:
     return [text for entry in entries
             if entry.get("type") == "message" and isinstance(entry.get("message"), Mapping)
             and entry["message"].get("role") == "user"
-            and (text := _strip_skill_wrapper(_text(entry["message"].get("content"))))
+            and (text := strip_skill_wrapper(_text(entry["message"].get("content"))))
             and len(text) <= _PROMPT_MAX_CHARS]
 
 

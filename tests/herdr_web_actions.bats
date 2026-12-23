@@ -21,9 +21,9 @@ let cur = null;
 const board = { snapshot: () => ({ prs: [] }), findPr: (r, n) => (cur && r === "acme/box" && n === cur.number ? cur : null),
   refresh: (o) => { board.asked = o; return Promise.resolve(); }, reviewsRootFor: () => "/r" };
 const mk = (over = {}) => ({ repoSlug: "acme/box", number: 3, cwd: "/w/box", on: null, reviewRuns: [], features: ["review-publish"], ...over });
-const build = (exec) => createApp({ config: { token: TOK, origin: null }, board, hub: createHub({ every: () => 0, stopEvery: () => {} }),
+const build = (exec, maxPolls) => createApp({ config: { token: TOK, origin: null }, board, hub: createHub({ every: () => 0, stopEvery: () => {} }),
   files: {}, readTextFile: async () => "", statics: new Map(), version: "v1", sleep: async () => {},
-  pages: { index: "", login: () => "", loginCss: "", themeCss: "", tokensCss: "" }, actions: createActions({ board, exec, sleep: async () => {} }) });
+  pages: { index: "", login: () => "", loginCss: "", themeCss: "", tokensCss: "" }, actions: createActions({ board, exec, sleep: async () => {}, maxPolls }) });
 const HC_OK = [{ prefix: "hc run", stdout: "{\"address\":\"t1\"}" }];
 const H = "http://127.0.0.1:7330";
 const cookie = { cookie: "pr_board_session=" + auth.sessionValue(TOK) };
@@ -122,12 +122,21 @@ board.refresh = (o) => { asked.push(o); return Promise.resolve(); };'
         await send(c, { repo: 'acme/box', number: 3, id: 'post-comment', confirmed: true });
         await settle();
         const gone = build(fakeExec([...HC_OK, { prefix: 'hc get', code: 1, stderr: 'no such terminal' }]));
-        const before = calls.length;
         await send(gone, { repo: 'acme/box', number: 3, id: 'post-approve', confirmed: true });
         await settle();
         out([asked, calls.filter((x) => x.args[0] === 'get').length]);"
   [ "$status" -eq 0 ]
   [ "$output" = '[[{"listingOnly":true},{"listingOnly":true}],5]' ]
+}
+
+@test "action: a post whose terminal stays live stops polling at maxPolls without refreshing" {
+  _web "$ACT $FOLLOW cur = mk({ reviewRuns: [{ run: done }] });
+        const app = build(fakeExec([...HC_OK, gets({ address: 't1', state: 'live' })]), 3);
+        await send(app, { repo: 'acme/box', number: 3, id: 'post-approve', confirmed: true });
+        await settle();
+        out([asked, calls.filter((x) => x.args[0] === 'get').length]);"
+  [ "$status" -eq 0 ]
+  [ "$output" = '[[{"listingOnly":true}],3]' ]
 }
 
 @test "action: an own PR is not offered approve; unknown ids, bad refs and unknown PRs are refused" {

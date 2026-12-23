@@ -71,7 +71,7 @@ Analyze a project's codebase and populate scaffolded AGENTS.md and .claude/rules
 
 ### `/anatomy`
 
-Generate or refresh a project file index (.agents/anatomy.md) with per-file descriptions and token estimates. Helps Claude decide what to read before exploring. TRIGGER when: user wants an overview of codebase structure, before exploring an unfamiliar project, or after significant file changes. SKIP: user asks about a specific known file — read it directly.
+Generate or refresh the project file index (.agents/anatomy.md) with descriptions and token estimates. TRIGGER when: an overview of codebase structure is wanted, before exploring an unfamiliar project, or after big file changes. SKIP: a specific known file.
 
 ```
 /anatomy
@@ -84,7 +84,7 @@ Generate or refresh a project file index (.agents/anatomy.md) with per-file desc
 
 ### `/architecture`
 
-On-demand architecture.md refresh. Reads recent sessions and memory to identify architectural facts that are missing or stale, then proposes specific additions to architecture.md (committed .agents/architecture.md or private <container>/architecture.md). TRIGGER when: user discovers wrong-software assumptions, adds a new service or role, or architecture.md is stale (last-reviewed >14 days). SKIP: memory consolidation (use dream); machine-level facts (use machine).
+Refresh architecture.md from recent sessions and memory, proposing missing or stale facts. TRIGGER when: a wrong-software assumption surfaces, a service or role is added, or architecture.md is stale (>14 days). SKIP: memory consolidation (dream); machine facts (machine).
 
 ```
 /architecture
@@ -109,7 +109,7 @@ Scan for ceiling: markers and present the debt ledger. TRIGGER when: user asks a
 
 ### `/ci-failures [<pr_number_or_run_id_or_branch>]`
 
-Diagnose and fix GitHub Actions CI failures with run-aware progression tracking: fetch, classify, diagnose, fix, push, and monitor across workflow runs. TRIGGER when: user asks about CI failures, broken builds, failing checks, or wants to fix CI on their PR branch; CI checks fail after a push; user asks why CI is red. SKIP: reviewing code (use reviewer or pr review instead); addressing PR review comments (use pr-threads instead).
+Diagnose and fix GitHub Actions CI failures across workflow runs: fetch, classify, fix, push, monitor. TRIGGER when: CI is red, checks fail after a push, or a build is broken on a PR branch. SKIP: code review (reviewer); review comments (pr-threads).
 
 ```
 /ci-failures [<pr_number_or_run_id_or_branch>]
@@ -120,7 +120,7 @@ Diagnose and fix GitHub Actions CI failures with run-aware progression tracking:
 
 ### `/diverge`
 
-Generate options from isolated parallel branches, then critique them in a separate pass — for a decision where the first answer is likely an anchor. Runs only when named. TRIGGER when: user types /diverge or asks to run diverge on a problem. SKIP: any request that does not name it; one-canonical-answer questions; bugs with a known root cause; choosing between options the user already listed.
+Generate options from isolated parallel branches, then critique them separately, for decisions where the first answer is likely an anchor. Runs only when named. TRIGGER when: user types /diverge or asks to run diverge. SKIP: any request that does not name it.
 
 ```
 /diverge
@@ -130,7 +130,7 @@ Generate options from isolated parallel branches, then critique them in a separa
 
 ### `/dream`
 
-Memory consolidation for Claude Code. Scans session transcripts for corrections, decisions, preferences, and patterns, then merges findings into persistent memory files. TRIGGER when: user asks to consolidate memory, clean up notes, or after sessions with corrections and decisions. SKIP: project architecture facts (use architecture); machine profile updates (use machine).
+Consolidate memory: scan session transcripts for corrections, decisions and preferences and merge them into memory files. TRIGGER when: user asks to consolidate memory or clean up notes. SKIP: architecture facts (architecture); machine profile (machine).
 
 ```
 /dream
@@ -143,7 +143,7 @@ Memory consolidation for Claude Code. Scans session transcripts for corrections,
 
 ### `/finishing-a-development-branch`
 
-Complete a development branch — verify tests, self-review, then open a draft PR. TRIGGER when: implementation is complete and the work needs to reach main, even if the user did not ask for a PR. SKIP: work still in progress; a branch whose PR is already open; the user named a different next step.
+Complete a development branch: verify tests, self-review, open a draft PR. TRIGGER when: implementation is complete and must reach main, even if no PR was requested. SKIP: work in progress; a PR already open; user named another next step.
 
 ```
 /finishing-a-development-branch
@@ -153,7 +153,7 @@ Complete a development branch — verify tests, self-review, then open a draft P
 
 ### `/git-workflow`
 
-Git and PR procedures: creating and describing a PR with pr create, the PR template, rebasing with pr update, answering review comments, pushing to a branch that has an open PR, keeping a branch fresh, finishing a branch, diagnosing a failed git command, and analysing what a branch holds. TRIGGER when: about to open, describe, update or push to a PR, rebase or resolve conflicts, reply to review comments, start work on an existing branch, or debug a failed push or fetch. SKIP: the always-on prohibitions (never commit on main, never amend, never raw force-push), which are already in context.
+Git and PR procedures: pr create, the PR template, pr update rebases, review replies, pushing to a branch with an open PR, failed git commands. TRIGGER when: about to open, update or push to a PR, rebase, resolve conflicts, or reply to review comments. SKIP: always-on git prohibitions.
 
 ```
 /git-workflow
@@ -163,7 +163,7 @@ Git and PR procedures: creating and describing a PR with pr create, the PR templ
 
 ### `/host-load`
 
-Diagnose why a herdr Hosts card or Linux user is loaded/strained — read-only, using host-health --json and the Hosts mod thresholds. TRIGGER when: a herdr host, machine, space, or user looks loaded, strained, or under heavy load (agent/agent-maximum, Hosts panel, swap/load on a workbench box). SKIP: production service outage (incident); code bug (debugger); killing or reaping processes.
+Read-only diagnosis of why a herdr Hosts card or Linux user is loaded, using host-health --json. TRIGGER when: a herdr host, machine, or user looks loaded or strained (swap, load, Hosts panel). SKIP: service outage (incident); code bug (debugger); killing processes.
 
 ```
 /host-load
@@ -173,7 +173,7 @@ Diagnose why a herdr Hosts card or Linux user is loaded/strained — read-only, 
 
 ### `/issue-tracker`
 
-Issue tracker conventions: resolving which tracker a repo uses (github, linear, jira), filing, assigning, labelling and linking issues, attaching analysis as a tracker document, and per-provider CLI patterns. TRIGGER when: creating, editing, searching or closing an issue, filing a follow-up or deferred item, attaching an analysis or plan to an issue, or asked which tracker a repo uses. SKIP: opening a PR (see git-workflow); reading an issue a user pasted.
+Issue tracker conventions: which tracker a repo uses (github, linear, jira) and how to file, label, link and attach analysis. TRIGGER when: creating, editing, searching or closing an issue, or filing a follow-up. SKIP: opening a PR (git-workflow).
 
 ```
 /issue-tracker
@@ -183,7 +183,7 @@ Issue tracker conventions: resolving which tracker a repo uses (github, linear, 
 
 ### `/machine`
 
-Refresh the machine profile (~/.claude/machine/machine.md) — hardware, OS, runtimes, Docker, Git identity, and project registry. TRIGGER when: user upgrades tools, installs new runtimes, or machine.md is stale (>7 days). SKIP: project-specific architecture (use architecture); memory consolidation (use dream).
+Refresh the machine profile (~/.claude/machine/machine.md): hardware, OS, runtimes, Docker, Git identity, project registry. TRIGGER when: tools or runtimes change, or machine.md is stale (>7 days). SKIP: architecture (architecture); memory (dream).
 
 ```
 /machine
@@ -206,7 +206,7 @@ Sweep many open PRs with pr batch and turn the result into focused per-PR sessio
 
 ### `/pr-threads [<pr_number_or_branch>]`
 
-Analyze and address PR review comments with lifecycle tracking: fetch, classify, verify, fix, then publish clean rounds directly and draft contested ones for approval. TRIGGER when: user asks about PR comments, review comments, reviewer feedback, or addressing suggestions on a PR; user references a PR with review threads; user asks to analyze, fix, respond to, or resolve review comments. SKIP: initial code review requests (use reviewer or pr review instead); self-review before PR creation (use self-review-fix instead).
+Analyze and address PR review comments: fetch, classify, verify, fix, then publish clean rounds and draft contested ones. TRIGGER when: user mentions PR comments, reviewer feedback, or unresolved review threads. SKIP: initial code review (reviewer); pre-PR self-review (self-review-fix).
 
 ```
 /pr-threads [<pr_number_or_branch>]
@@ -216,7 +216,7 @@ Analyze and address PR review comments with lifecycle tracking: fetch, classify,
 
 ### `/promote`
 
-Reviews accumulated Claude Code memories for promotion into durable workbench artifacts — lint rules, scripts, coding rules, hooks. Prioritizes mechanical enforcement over prose. TRIGGER when: user wants to review memories for promotion, or after dream has consolidated corrections. SKIP: direct rule/script edits — just edit them; memory consolidation (use dream).
+Review accumulated memories for promotion into durable artifacts (lint rules, scripts, rules, hooks), preferring mechanical enforcement. TRIGGER when: user wants to promote memories, or after dream consolidates corrections. SKIP: direct rule edits; memory consolidation (dream).
 
 ```
 /promote
@@ -229,7 +229,7 @@ Reviews accumulated Claude Code memories for promotion into durable workbench ar
 
 ### `/prototype`
 
-Build a working prototype of a screen, flow, or service, grounded in what the product already is, and show it to the user. Covers the grounding rule (reuse the real UI, styling, data shapes and capabilities; mark anything new), what a prototype contains, where it lives (`prototype new`, in the repo workspace), and how to show it, including over the tailnet when the host has no browser. TRIGGER when: asked for a prototype, mockup, wireframe or design options; designing or redesigning a screen or flow; exploring several directions before anyone builds; a follow-up round on an earlier prototype. SKIP: a one-off fix or small tweak to an existing screen (change the code and show before and after); styling real app code; capturing PR screenshots.
+Build a working prototype of a screen, flow or service grounded in the real product, and show it. TRIGGER when: asked for a prototype, mockup, wireframe or design options, or a redesign or follow-up round. SKIP: small tweaks to an existing screen; PR screenshots.
 
 ```
 /prototype
@@ -251,7 +251,7 @@ Show a reference card of all workbench skills, agents, and reuse modes. TRIGGER 
 
 ### `/retro`
 
-Analyze PR review comments to identify gaps in coding rules. Fetches comments from all registered repos, classifies them against existing rules, and proposes specific rule additions or refinements. TRIGGER when: user wants to analyze review patterns for rule gaps, after a batch of PR reviews. SKIP: addressing comments on a specific PR (use pr-threads); memory consolidation (use dream).
+Analyze PR review comments across registered repos to find gaps in coding rules and propose additions. TRIGGER when: user wants review patterns analyzed for rule gaps, after a batch of reviews. SKIP: comments on one PR (pr-threads); memory consolidation (dream).
 
 ```
 /retro
@@ -264,7 +264,7 @@ Analyze PR review comments to identify gaps in coding rules. Fetches comments fr
 
 ### `/self-review`
 
-The self-review policy before opening a PR: run pr review --self --fix, read what the fix pass did against the diff, and check that a review covers the commit being shipped. TRIGGER when: about to create or mark ready a PR, reading a self-review or fix-pass summary, deciding whether a review is stale after HEAD moved, or on a third review round on one subsystem. SKIP: running the review itself (use self-review-fix); reviewing someone else's PR.
+Self-review policy before opening a PR: run pr review --self --fix, check the fix pass against the diff, confirm the review covers the shipped commit. TRIGGER when: creating or readying a PR, reading a fix-pass summary, or a review looks stale. SKIP: running the review (self-review-fix).
 
 ```
 /self-review
@@ -274,7 +274,7 @@ The self-review policy before opening a PR: run pr review --self --fix, read wha
 
 ### `/self-review-fix [branch_name]`
 
-Run self-review and auto-fix findings. Wraps pr review --self --fix --push. Can also fix from an existing review without re-running. TRIGGER when: user asks to self-review a branch, run pre-merge review, or auto-fix findings before PR creation. SKIP: reviewing someone else's PR (use reviewer); addressing existing PR review comments (use pr-threads).
+Run self-review and auto-fix findings (pr review --self --fix --push), or fix from an existing review. TRIGGER when: user asks to self-review a branch or auto-fix findings before PR creation. SKIP: someone else's PR (reviewer); PR comments (pr-threads).
 
 ```
 /self-review-fix [branch_name]
@@ -284,7 +284,7 @@ Run self-review and auto-fix findings. Wraps pr review --self --fix --push. Can 
 
 ### `/session-postmortem`
 
-Write a friction-only local session postmortem grounded in the JSONL transcript. TRIGGER when: the user asks for a local or session postmortem, living or final postmortem for this or a past session, or runs /session-postmortem. SKIP: Grafana IRM or production-incident writeups (repo postmortem skill; incident for triage); knowledge-base log lines (wiki-capture).
+Write a friction-only local session postmortem grounded in the JSONL transcript. TRIGGER when: user asks for a local or session postmortem, or runs /session-postmortem. SKIP: production-incident writeups (incident); wiki log lines (wiki-capture).
 
 ```
 /session-postmortem
@@ -296,7 +296,7 @@ Write a friction-only local session postmortem grounded in the JSONL transcript.
 
 ### `/standup`
 
-Inventory the current user's PRs in this GitHub org and format a standup update (landed, ready for review, ready for re-review, comments needing to be addressed, conflicts, CI failures, conflicts and CI failures, approved, approved with comments, drafts). TRIGGER when: user asks for a standup, standup update, or what landed vs what they are working on. SKIP: reviewing a single PR (use reviewer or pr-threads); sweeping many PRs with pr batch; filing or pushing.
+Inventory the user's PRs in this GitHub org and format a standup update (landed, ready, comments, conflicts, CI failures, approved, drafts). TRIGGER when: user asks for a standup or what landed. SKIP: a single PR (reviewer, pr-threads); pr batch sweeps.
 
 ```
 /standup
@@ -306,7 +306,7 @@ Inventory the current user's PRs in this GitHub org and format a standup update 
 
 ### `/subagents`
 
-Delegating work to subagents or other AI agents: how to brief them, what stalls them, running several at once, and what to verify afterwards. TRIGGER when: about to dispatch a subagent or another agent, run several agents in one worktree, delegate a rebase, implementation or review, or read back what a subagent returned. SKIP: doing the work directly in this session.
+How to brief, run in parallel, and verify subagents or other AI agents. TRIGGER when: about to dispatch a subagent, run several agents in one worktree, delegate work, or read back a subagent's result. SKIP: doing the work directly.
 
 ```
 /subagents
@@ -316,7 +316,7 @@ Delegating work to subagents or other AI agents: how to brief them, what stalls 
 
 ### `/test-verification`
 
-Proving a test holds its subject: the revert check, fixtures that mask a condition, restoring a reverted file safely, pinning conditional paths, check-new-tests and the passes-at-base marker, and hand-run drills. TRIGGER when: writing, reviewing or verifying a test, running a revert check, or adding a regression test for a fix. SKIP: reading a suite result (stays in testing.md); running a suite with no new or changed test.
+Prove a test holds its subject: revert check, masking fixtures, safe restore, check-new-tests, passes-at-base marker. TRIGGER when: writing, reviewing or verifying a test, or adding a regression test. SKIP: reading a suite result; running a suite with no test changes.
 
 ```
 /test-verification
@@ -326,7 +326,7 @@ Proving a test holds its subject: the revert check, fixtures that mask a conditi
 
 ### `/update-branch [branch]`
 
-Refresh a feature branch onto its base with pr update (rebase or merge-main). TRIGGER when: user asks to rebase a branch, update it onto its base, bring it up to date, catch up with main, merge main in, squash-and-rebase, resolve rebase or merge conflicts with main, says update <branch> and resolve conflicts, or says hand rebase / rebase by hand. SKIP: simple git pull --rebase with no conflicts; commit rewording; merge-queue or CI failures that are not git conflicts; sweeping several PRs (use pr-batch).
+Refresh a feature branch onto its base with pr update (rebase or merge-main). TRIGGER when: user asks to rebase, update a branch, catch up with main, squash-and-rebase, or resolve conflicts with main. SKIP: plain git pull --rebase; CI failures; several PRs (pr-batch).
 
 ```
 /update-branch [branch]
@@ -346,7 +346,7 @@ Ensure work happens in an isolated worktree before implementation begins. TRIGGE
 
 ### `/wiki [init|ingest|compile|status|lint|signals|promote|archive] [args]`
 
-Build and maintain a compiled knowledge base — ingest sources, compile them into interlinked articles, query them, and keep them healthy. TRIGGER when: user wants a knowledge base, asks to ingest or compile a source, queries compiled knowledge, or asks about wiki health. SKIP: one-off questions answerable from the codebase; project docs that belong in docs/.
+Build and maintain a compiled knowledge base: ingest, compile, query, health. TRIGGER when: user wants a knowledge base, or asks to ingest, compile, query or lint one. SKIP: one-off codebase questions; docs/ content.
 
 ```
 /wiki [init|ingest|compile|status|lint|signals|promote|archive] [args]
@@ -358,7 +358,7 @@ Build and maintain a compiled knowledge base — ingest sources, compile them in
 
 ### `/wiki-capture`
 
-Reviews sessions on disk since the last capture for anything worth keeping and logs it to the knowledge base, without writing articles. TRIGGER when: a capture is due in a repo with a knowledge base. SKIP: writing or editing articles (use wiki compile); one-off answers already in the codebase.
+Review sessions since the last capture and log anything worth keeping to the knowledge base, without writing articles. TRIGGER when: a capture is due in a repo with a knowledge base. SKIP: writing articles (wiki compile).
 
 ```
 /wiki-capture
@@ -371,7 +371,7 @@ Reviews sessions on disk since the last capture for anything worth keeping and l
 
 ### `/writing-skills`
 
-Write or change a skill in this workbench — SKILL.md frontmatter, the agent: contract, and the generators to re-run. TRIGGER when: creating a skill, editing a SKILL.md, changing lifecycle hooks, or asked how to write a skill. SKIP: invoking an existing skill; authoring a rule (see rules-authoring).
+Write or change a workbench skill: SKILL.md frontmatter, the agent: contract, generators to re-run. TRIGGER when: creating a skill, editing a SKILL.md, or changing lifecycle hooks. SKIP: invoking a skill; authoring a rule (rules-authoring).
 
 ```
 /writing-skills

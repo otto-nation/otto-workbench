@@ -1,6 +1,6 @@
 ---
 name: host-load
-description: "Diagnose why a herdr Hosts card or Linux user is loaded/strained — read-only, using host-health --json and the Hosts mod thresholds. TRIGGER when: a herdr host, machine, space, or user looks loaded, strained, or under heavy load (agent/agent-maximum, Hosts panel, swap/load on a workbench box). SKIP: production service outage (incident); code bug (debugger); killing or reaping processes."
+description: "Read-only diagnosis of why a herdr Hosts card or Linux user is loaded, using host-health --json. TRIGGER when: a herdr host, machine, or user looks loaded or strained (swap, load, Hosts panel). SKIP: service outage (incident); code bug (debugger); killing processes."
 source: otto-workbench/ai/skills/host-load/SKILL.md
 invocation: "/host-load"
 trigger: "Use when a herdr host, machine, space, or Linux user looks loaded, strained, or under heavy load, including Hosts-panel status and names like agent/agent-maximum."

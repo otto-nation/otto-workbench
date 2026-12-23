@@ -6,11 +6,11 @@ harness: [claude]
 
 Patterns that trigger unsuppressible permission prompts in Claude Code's static analyzer, plus one silent-failure pattern (§ Subagents Reset the Working Directory). They apply to Bash tool usage, not to writing shell scripts, and to Claude Code only.
 
-`ai/claude/bin/claude-bash-guard` (PreToolUse hook) blocks the mechanically matchable ones; each block message names the fix and cites its section here (`See bash-tool.md § <Section>`). `tests/claude_settings_writes.bats` fails if a guard rule has no section.
+`ai/claude/bin/claude-bash-guard` blocks the mechanically matchable ones; each block message cites its section here (`See bash-tool.md § <Section>`). `tests/claude_settings_writes.bats` fails if a guard rule has no section.
 
 ## Avoid Command Substitution in Arguments
 
-- No `$(...)` in Bash tool commands. Run the inner command first, then use its result in the next call
+- No `$(...)`. Run the inner command first, then use its result in the next call
 
 ## Avoid Compound `cd` Commands
 
@@ -18,11 +18,11 @@ Patterns that trigger unsuppressible permission prompts in Claude Code's static 
 
 ## Subagents Reset the Working Directory
 
-- The rule (paths absolute or `-C`-qualified, brief the subagent, confirm where it ran) is `git-operations.md` § Cross-Worktree Safety; this section adds only the Claude Code forms.
-- A bare `cd <dir>` does not persist between Bash calls in a subagent — every call starts again in the directory the subagent was spawned in, which is the *parent session's* cwd, not any directory the subagent chose. Unlike the sections above, this is not a permission prompt: nothing is blocked, nothing warns, and the command runs somewhere other than where it was meant to
-- For a suite or script that must resolve paths from the repo root (`bats tests/`, `bin/local/validate-all`), write a wrapper to `/tmp` with the Write tool whose first line is `cd /abs/path`, and run `bash /tmp/<name>.sh` — same technique as § Avoid Wrapping Commands in `sh -c`. A wrapper *file* is not the `sh -c "..."` anti-pattern — the script is readable, and its `cd` is inside a file rather than in the analyzed command string
-- Invoke the wrapper with `bash`, never `sh` — only `Bash(bash:*)` is allow-listed, so `sh /tmp/<name>.sh` prompts, and the "don't ask again" rule it offers is an exact match on that one filename. The next wrapper gets a new name and prompts again, which is how a checkout accumulates dozens of single-use `Bash(sh /tmp/...)` grants that can never match twice
-- Ending the turn ends the subagent: do not start background work there (`run_in_background` included). Run it in the foreground bounded by the Bash tool's own `timeout` and finish it before ending the turn. `claude-bash-guard` enforces this when the PreToolUse payload carries a non-empty `agent_id`. (`general.md` § Waiting on Background Work) states this for every harness
+- The rule (absolute or `-C`-qualified paths, brief the subagent, confirm where it ran) is `git-operations.md` § Cross-Worktree Safety; this section adds only the Claude Code forms
+- A bare `cd <dir>` does not persist between Bash calls in a subagent: every call restarts in the *parent session's* cwd. Nothing is blocked and nothing warns — the command just runs elsewhere
+- For a suite or script that must resolve paths from the repo root (`bats tests/`, `bin/local/validate-all`), write a wrapper to `/tmp` with the Write tool whose first line is `cd /abs/path`, and run `bash /tmp/<name>.sh` (a wrapper *file* is not the `sh -c "..."` anti-pattern)
+- Invoke the wrapper with `bash`, never `sh`: only `Bash(bash:*)` is allow-listed, and the "don't ask again" rule `sh /tmp/<name>.sh` offers matches that one filename only
+- Ending the turn ends the subagent: start no background work there (`run_in_background` included). Run it in the foreground bounded by the Bash tool's own `timeout`. `claude-bash-guard` enforces this on a non-empty `agent_id`; (`general.md` § Waiting on Background Work) states it for every harness
 
 ## Avoid `env -C`
 
@@ -34,16 +34,16 @@ Patterns that trigger unsuppressible permission prompts in Claude Code's static 
 
 ## Avoid Wrapping Commands in `sh -c`
 
-- No `sh -c`, `bash -c`, `zsh -c`. Run a bare `cd /dir` as its own call, then the command. For shell-specific behaviour, write a file with the Write tool and run `bash /tmp/probe.sh` (`sh` only when POSIX behaviour is the thing under test)
+- No `sh -c`, `bash -c`, `zsh -c`. Run a bare `cd /dir` as its own call, then the command. For shell-specific behaviour, write a file with the Write tool and run `bash /tmp/probe.sh` (`sh` only when POSIX behaviour is under test)
 
 ## Avoid Absolute Paths to PATH Binaries
 
 - Call a binary on `PATH` by its bare name (`cat`, `gh`, `mise`, `node`), not `/bin/cat`, `~/.local/bin/x`, or a version manager's shim or install path; the allow list keys on the bare name. `which` printing a function body is no reason to use the absolute path
-- Workbench *repo* scripts take the relative path (next section); installed binaries take the bare name
+- Workbench *repo* scripts take the relative path (next section)
 
 ## Invoke Repo Scripts by Relative Path
 
-- Invoke workbench repo scripts by the path relative to the repo root, with no `./` and never absolute (`bin/local/validate-skills`); the grant is `Bash(bin/*)`. Granted directories: `bin/`, `git/bin/`, `ai/bin/`, `ai/claude/bin/` (see CONTRIBUTING.md § Permission grants)
+- Invoke workbench repo scripts by the path relative to the repo root, no `./`, never absolute (`bin/local/validate-skills`); the grant is `Bash(bin/*)`. Granted directories: `bin/`, `git/bin/`, `ai/bin/`, `ai/claude/bin/` (CONTRIBUTING.md § Permission grants)
 - **A subagent is the exception:** a relative path silently runs the parent worktree's copy, so use the absolute path there and accept the prompt (§ Subagents Reset the Working Directory)
 
 ## Avoid Env-Var Prefix Syntax
@@ -60,21 +60,19 @@ Patterns that trigger unsuppressible permission prompts in Claude Code's static 
 
 ## Avoid Shell Redirects That Write Files
 
-- No `echo ... > file`, `printf ... >> file`, `cat > file <<EOF`, or `tee file` to write content; use the Write tool (new file) or Edit tool (change/append). Redirecting to `/dev/null` or `/tmp`, or capturing a command's output (`cmd > report.json`), is fine
-- `>` silently truncates, so a mistyped path destroys a file with no diff; the Write and Edit tools show one
+- No `echo ... > file`, `printf ... >> file`, `cat > file <<EOF`, or `tee file` to write content; use the Write tool (new file) or Edit tool (change/append) — `>` silently truncates a mistyped path, and Write/Edit show a diff. Redirecting to `/dev/null` or `/tmp`, or capturing a command's output (`cmd > report.json`), is fine
 - A path in a repo outside the session prompts whatever the tool; add it with `--add-dir` or `permissions.additionalDirectories`
 
 ## Avoid Backgrounding with `&`
 
 - No standalone `&` and no `nohup`; use `run_in_background: true` and make any follow-up request in a separate call. `&&`, `2>&1`, `&>`, `|&` are fine, as is a short `sleep` settling a just-started server
-- Give a full-suite run an explicit `timeout` (up to 600000 ms); a killed `bats tests/` leaves orphans. `pkill` prompting is correct, so add no allow-list entry for it
+- Give a full-suite run an explicit `timeout` (up to 600000 ms); a killed `bats tests/` leaves orphans. `pkill` prompting is correct — add no allow-list entry for it
 
 ## Avoid Nesting Quotes of the Same Type
 
-- Never nest a quoted string inside another quote of the same type — the analyzer re-pairs the quotes differently than you intended and reports "Parser skipped input between top-level statements", which no permission rule can suppress. The quote counts stay even, so this is not something the guard hook can detect; it is on you to avoid the shape
-- The usual trigger is building a payload by hand: `printf '%s' '{"command":"perl -e 's/a/b/' f"}' | prog` — the inner `'s/a/b/'` closes the outer span early and the rest of the line is parsed as loose tokens
-- Write the payload to a file with the Write tool and redirect it in instead — `prog < /tmp/payload.json`. This also survives review, since the file is readable on its own
-- For a one-off argument that only needs one level of nesting, use the other quote type for the inner string (`--jq '.state'` inside a double-quoted command, or the reverse)
+- Never nest a quoted string inside another quote of the same type: the analyzer re-pairs the quotes and reports "Parser skipped input between top-level statements", which no permission rule suppresses and the guard cannot detect
+- The usual trigger is a hand-built payload: `printf '%s' '{"command":"perl -e 's/a/b/' f"}' | prog` — the inner `'s/a/b/'` closes the outer span early. Write the payload to a file with the Write tool and redirect it in (`prog < /tmp/payload.json`)
+- For a one-off argument needing one level of nesting, use the other quote type for the inner string (`--jq '.state'` inside a double-quoted command, or the reverse)
 
 ## Avoid `find -exec`
 

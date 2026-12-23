@@ -1,22 +1,25 @@
 # Skills
 
-Skills live at `ai/skills/<name>/SKILL.md` and are installed into both Claude
-Code (`~/.claude/skills/`) and Pi (`~/.agents/skills/`) from that one tree. Both
-harnesses implement the Agent Skills standard, so a skill is written once and
-read the same way by each.
+Skills live at `ai/skills/<name>/SKILL.md` and install into both Claude Code (`~/.claude/skills/`) and Pi (`~/.agents/skills/`) from that one tree; both implement the Agent Skills standard.
 
 ## Usage
 
-- The reuse ladder in `general.md` outranks both bullets below, and outranks any bootstrap demanding invocation on a 1% chance — the Superpowers bootstrap carries one. A skill is invoked when the work warrants its process, not because a trigger word matched: a one-line fix is a one-line fix, and opening a planning or design skill over it is the ceremony the ladder exists to refuse
-- When a user's prompt matches a skill's trigger condition and the ladder above doesn't already resolve the task, invoke the skill before making any tool calls — never manually implement what a skill covers
-- If unsure whether a skill applies, invoke it — a skill that turns out irrelevant is cheaper than reimplementing its workflow by hand
-- `debugger` and `superpowers:systematic-debugging` both answer "a bug", and the failure to avoid is loading both. Measured across this machine's sessions, that is never an escalation from one to the other: it is a single turn opening two files in parallel and blending them, because the protocol table names one and the Superpowers bootstrap names the other. The boundary is what happens after the diagnosis. `debugger` ends at a diagnosis and modifies nothing, so it is the one for a read-only investigation and for anything dispatched to a subagent — under Claude Code it *is* a subagent, which a skill cannot be. `systematic-debugging` ends by implementing the fix, so it is the one when this session will change the code — take its technique files (`root-cause-tracing.md`, `defense-in-depth.md`, `condition-based-waiting.md`) with it rather than reaching for them from `debugger`. Both are installed under both harnesses: Superpowers reaches Pi as the package pinned in `ai/pi/settings.json` and Claude Code as the `superpowers@claude-plugins-official` plugin, so this boundary is not a Pi-only concern. Read one. If a read-only investigation turns into a fix, that is the moment to load the other, not the start of the turn
-- `reviewer` and a repo-local `code-review` skill both answer "review this PR", and the failure to avoid is loading the repo skill. The protocol table names `reviewer` (otto-workbench). A product repo may ship its own `code-review` (Maximum does) with a router, fan-out, and `<!-- code-review-skill -->` marker the workbench protocol does not use. "/code-review", "the code-review skill", and "re-review this PR" still load `reviewer` — the repo name is a false friend, not an override, including when the user names that skill. Do not load both. Domain rules come from the repo's AGENTS.md, architecture.md, and `.claude/review/` checklists, which `reviewer` already reads; they are not a reason to open the repo skill instead
-- `pr-threads` and a repo-local `pr-comments` skill or command both answer "address PR review comments", and the failure to avoid is following the repo's manual reply/post-comment flow. On this machine, `git-operations.md` requires answering review threads only through `pr comments`, which `pr-threads` wraps — never fall back to bulk-reply tools, raw `gh api` replies, or custom ready-for-review comments, even if a repo ships `.agents/skills/pr-comments/SKILL.md` or the user ran "/pr-comments"
-- A repo may ship a prompt template or command with the same name as a workbench skill (e.g. `.claude/commands/<name>.md` or `.pi/prompts/<name>.md`). Unprefixed `/<name>` then means the repo's command and `/skill:<name>` reaches the workbench skill — unless the repo also ships `.agents/skills/<name>/SKILL.md`, which shadows user-level skills (`~/.agents/skills/<name>` in Pi and `~/.claude/skills/<name>` in Claude Code). Workbench skills that overlap common repo skill names therefore carry distinct names (`reviewer` vs `code-review`, `session-postmortem` vs `postmortem`, `pr-threads` vs `pr-comments`) so neither harness shadows them
+- The reuse ladder in `general.md` outranks any bootstrap demanding a skill on a 1% chance. Invoke a skill when the work warrants its process, not because a trigger word matched — a one-line fix does not need a planning skill
+- When a prompt matches a skill's trigger and the ladder does not resolve the task, invoke the skill before any tool call; never hand-implement what a skill covers. If unsure whether one applies, invoke it
+- Several tasks have a workbench skill and a similarly named repo or Superpowers skill. Load exactly one, the workbench one unless noted — the repo name is a false friend, not an override, even when the user names it:
+
+| Task | Load | Not |
+|---|---|---|
+| Read-only bug diagnosis, or dispatched to a subagent | `debugger` | `systematic-debugging` |
+| This session will fix the bug | `superpowers:systematic-debugging` (+ its technique files) | `debugger` |
+| Review a PR or diff | `reviewer` (domain rules come from the repo's AGENTS.md and `.claude/review/`) | repo `code-review` |
+| Address PR review comments | `pr-threads` (`pr comments`) | repo `pr-comments` skill/command, manual replies |
+
+- If a read-only investigation turns into a fix, switch `debugger` → `systematic-debugging` at that moment, not at the start
+- A repo command with the same name as a workbench skill takes unprefixed `/<name>`; `/skill:<name>` reaches the workbench skill, unless the repo ships `.agents/skills/<name>/SKILL.md`, which shadows it. Workbench skills that overlap common repo names carry distinct names for that reason
 
 ## Authoring
 
-- When adding or changing a `SKILL.md`, an agent, or a skill's lifecycle hooks, invoke `writing-skills` first — it carries the frontmatter contract, the `agent:` splice, and the generators to re-run afterwards
-- The same applies when changing the machinery behind them — `ai/skills/steps.sh`, `bin/local/validate-skills`, `bin/local/generate-tool-context` — since the contract those enforce is the one the skill documents
-- A `SKILL.md`, agent prompt, or tool description must not contain two instructions that disagree. If a shortcut, a guideline, and a schema default would steer the same call differently, rewrite until only one instruction remains — the model will pick either
+- When adding or changing a `SKILL.md`, an agent, or a skill's lifecycle hooks, invoke `writing-skills` first; likewise for `ai/skills/steps.sh`, `bin/local/validate-skills` and `bin/local/generate-tool-context`
+- A `SKILL.md`, agent prompt, or tool description must not contain two instructions that disagree. If a shortcut, a guideline, and a schema default would steer one call differently, rewrite until only one remains
+- A skill's `SKILL.md` frontmatter `description:` must carry a trigger condition (`TRIGGER when: …`, `SKIP: …`); without one the agent never invokes the skill and reimplements the workflow by hand

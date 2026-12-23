@@ -1,6 +1,6 @@
 ---
 name: retro
-description: "Analyze PR review comments to identify gaps in coding rules. Fetches comments from all registered repos, classifies them against existing rules, and proposes specific rule additions or refinements. TRIGGER when: user wants to analyze review patterns for rule gaps, after a batch of PR reviews. SKIP: addressing comments on a specific PR (use pr-threads); memory consolidation (use dream)."
+description: "Analyze PR review comments across registered repos to find gaps in coding rules and propose additions. TRIGGER when: user wants review patterns analyzed for rule gaps, after a batch of reviews. SKIP: comments on one PR (pr-threads); memory consolidation (dream)."
 source: otto-workbench/ai/skills/retro/SKILL.md
 invocation: "/retro"
 trigger: "Run to analyze recent PR review comments for coding rule gaps, after a round of PR reviews has been completed, or when rule coverage feels incomplete. Auto-triggers once 72h and 5 sessions have both passed since the last run and the current RETRO.md is drained."

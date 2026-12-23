@@ -26,7 +26,7 @@ tools:
   - name: pi-sessions
     permission: true
     visibility: brief
-    description: "Lists pi and Claude Code sessions with their title, TL;DR, worktrees, PRs and live RSS/idle, and closes a live one — read by the Sessions herdr panel and written to by the session-brief Pi extension"
+    description: "Lists pi and Claude Code sessions with title, worktrees, PRs and live RSS/idle, and closes a live one"
 
   - name: pr
     parser: cli.pr:reference_shape
@@ -34,7 +34,7 @@ tools:
     visibility: full
     usage_mode: help
     description: "Unified PR lifecycle CLI — creation, CI failures, code review, and review comments"
-    when_to_use: "Managing PR lifecycle: opening a PR, checking CI status, running reviews, addressing comments, or viewing unified PR status. Locked subcommands wait for an otto-queue slot (`--no-queue` to skip). Across many open PRs at once (rebase, fix CI, comments, self-review): `pr batch run --checkout DIR`; `pr batch report` prints per-PR session commands; see `pr batch run --help`"
+    when_to_use: "Opening a PR, CI status, reviews, review comments, PR status. Locked subcommands wait for an otto-queue slot (`--no-queue` to skip). Many PRs at once: `pr batch run --checkout DIR`, then `pr batch report`"
     # Every other `pr` subcommand is an MCP tool (`pr_status`, `pr_comments`, ...)
     # built from its own parser. These are not: each spawns agents and runs for
     # minutes, and an MCP call has no streaming, no partial output and no
@@ -59,18 +59,14 @@ tools:
   - name: review
     parser: cli.review_entry:build_parser
     permission: true
-    visibility: full
-    usage_mode: help
+    visibility: brief
     description: "Run the configured review agent on a PR with local worktree checkout and iterative review support"
-    when_to_use: "Running a structured code review on a PR; supports re-reviews that track resolved vs open findings. Use --self for self-review before PR creation. Use --recover to finish a review whose agents failed — it completes at the commit the run started from, even if the branch has new commits (so it cannot be combined with --fix once HEAD has moved). For multiple PRs, dispatch separate subagents — do not background with &"
 
   - name: otto-log
     parser: cli.otto_log:reference_shape
     permission: true
-    visibility: full
-    usage_mode: help
+    visibility: brief
     description: "Query the unified trail root and AI usage across otto-workbench scripts — audit trail plus cost and token stats"
-    when_to_use: "Tracing what an AI script did (recent, query, show, list), seeing what AI calls cost across scripts, tasks, models, and days (stats), or reclaiming the trail root ahead of its retention horizon (prune). One user command spans several processes; show takes any of their invocation IDs and renders the whole command"
 
   - name: otto-queue
     parser: cli.otto_queue:reference_shape
@@ -142,18 +138,14 @@ tools:
   - name: plans
     parser: cli.plans:reference_shape
     permission: ["Bash(plans list:*)", "Bash(plans set:*)", "Bash(plans sync:*)"]
-    visibility: full
-    usage_mode: help
-    description: "The plans and specs in a repository's workspace — list them with their frontmatter status, branch and PR, move the documents naming a branch to a status and PR, give older ones a frontmatter block, archive finished ones, bring their status up to date from GitHub, and judge a document before it is written"
-    when_to_use: "Reading what plans and specs exist and where each stands (`plans list --all --json`, read by the Plans herdr panel); recording that a PR opened or merged (`plans set --branch B --status in-progress --pr N`, `plans set --branch B --status shipped`); setting `shipped` and `in-progress` from what GitHub says about each document's branch (`plans sync`, a dry run until `--apply`; the maintenance timer runs it); moving finished documents into archive/ (`plans archive --finished`, a dry run until `--apply`). `plans init` and `plans check` are run by a migration and by the write guards"
+    visibility: brief
+    description: "Plans and specs in a repository's workspace — list, set status/PR, sync from GitHub, archive finished ones (`plans --help`)"
 
   - name: prototype
     parser: cli.prototype:reference_shape
     permission: ["Bash(prototype new:*)", "Bash(prototype list:*)", "Bash(prototype serve:*)"]
-    visibility: full
-    usage_mode: help
-    description: "Prototypes in a repository's workspace — make the next round of a topic, list the rounds, show one in a browser or on the host's tailnet address when it has none, and delete the rounds whose work has landed"
-    when_to_use: "Making or showing a UI or service prototype: `prototype new <topic>` makes the next round and prints its folder; `prototype serve <topic>` opens it in a browser, or on a host with no browser serves it on the tailnet address and prints the URL (run it as a background job; it stops after `--ttl` hours) and refuses a round whose grounding.md does not say what was copied from the product; `prototype gc` deletes prototypes whose plans and specs have shipped (a dry run until `--apply`; the maintenance cycle runs it)"
+    visibility: brief
+    description: "Prototypes in a repository's workspace — new round, list, serve, gc (`prototype --help`)"
 
   - name: standup
     parser: cli.standup:build_parser
@@ -164,10 +156,8 @@ tools:
   - name: workbench-slack
     parser: cli.workbench_slack:reference_shape
     permission: false
-    visibility: full
-    usage_mode: help
-    description: "Post a message to a Slack channel with a bot token — a dry run that prints the message unless --post is given"
-    when_to_use: "Sending text to Slack: `workbench-slack post --channel C0123 --text '...'` prints what it would send; add `--post` to send it. Needs SLACK_BOT_TOKEN in ~/.env.local and the bot invited to the channel. A dispatched subagent never posts; nothing is retried, so after exit 1 from a lost answer check the channel before running it again"
+    visibility: brief
+    description: "Post a message to a Slack channel with a bot token — a dry run unless --post is given; never retried, so check the channel before re-running after a lost answer. Needs SLACK_BOT_TOKEN in ~/.env.local"
 
   - name: workbench-reference
     permission: true

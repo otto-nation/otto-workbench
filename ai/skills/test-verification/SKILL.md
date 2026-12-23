@@ -1,6 +1,6 @@
 ---
 name: test-verification
-description: "Proving a test holds its subject: the revert check, fixtures that mask a condition, restoring a reverted file safely, pinning conditional paths, check-new-tests and the passes-at-base marker, and hand-run drills. TRIGGER when: writing, reviewing or verifying a test, running a revert check, or adding a regression test for a fix. SKIP: reading a suite result (stays in testing.md); running a suite with no new or changed test."
+description: "Prove a test holds its subject: revert check, masking fixtures, safe restore, check-new-tests, passes-at-base marker. TRIGGER when: writing, reviewing or verifying a test, or adding a regression test. SKIP: reading a suite result; running a suite with no test changes."
 source: otto-workbench/ai/skills/test-verification/SKILL.md
 kind: rule
 invocation: "/test-verification"

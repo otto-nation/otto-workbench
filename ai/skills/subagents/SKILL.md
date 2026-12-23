@@ -1,6 +1,6 @@
 ---
 name: subagents
-description: "Delegating work to subagents or other AI agents: how to brief them, what stalls them, running several at once, and what to verify afterwards. TRIGGER when: about to dispatch a subagent or another agent, run several agents in one worktree, delegate a rebase, implementation or review, or read back what a subagent returned. SKIP: doing the work directly in this session."
+description: "How to brief, run in parallel, and verify subagents or other AI agents. TRIGGER when: about to dispatch a subagent, run several agents in one worktree, delegate work, or read back a subagent's result. SKIP: doing the work directly."
 source: otto-workbench/ai/skills/subagents/SKILL.md
 kind: rule
 invocation: "/subagents"

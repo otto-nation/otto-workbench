@@ -1,6 +1,6 @@
 ---
 name: self-review
-description: "The self-review policy before opening a PR: run pr review --self --fix, read what the fix pass did against the diff, and check that a review covers the commit being shipped. TRIGGER when: about to create or mark ready a PR, reading a self-review or fix-pass summary, deciding whether a review is stale after HEAD moved, or on a third review round on one subsystem. SKIP: running the review itself (use self-review-fix); reviewing someone else's PR."
+description: "Self-review policy before opening a PR: run pr review --self --fix, check the fix pass against the diff, confirm the review covers the shipped commit. TRIGGER when: creating or readying a PR, reading a fix-pass summary, or a review looks stale. SKIP: running the review (self-review-fix)."
 source: otto-workbench/ai/skills/self-review/SKILL.md
 kind: rule
 invocation: "/self-review"

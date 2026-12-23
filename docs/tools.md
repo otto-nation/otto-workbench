@@ -15,7 +15,7 @@ Complete catalog of workbench scripts, installed tools, and shell aliases. Gener
 | `record-filed-issue` | Records an issue filed by hand in the branch's follow-up ledger — called by both harnesses' post-execution hooks |
 | `report-agent-worktree` | Labels the agent's herdr terminal with the worktree a tool call targeted — called by both harnesses' post-tool and session-start hooks |
 | `agent-worktree` | Decides and publishes an agent's worktree label on its herdr terminal — reached through report-agent-worktree |
-| `pi-sessions` | Lists pi and Claude Code sessions with their title, TL;DR, worktrees, PRs and live RSS/idle, and closes a live one — read by the Sessions herdr panel and written to by the session-brief Pi extension |
+| `pi-sessions` | Lists pi and Claude Code sessions with title, worktrees, PRs and live RSS/idle, and closes a live one |
 | `pr` | Unified PR lifecycle CLI — creation, CI failures, code review, and review comments |
 | `review` | Run the configured review agent on a PR with local worktree checkout and iterative review support |
 | `otto-log` | Query the unified trail root and AI usage across otto-workbench scripts — audit trail plus cost and token stats |
@@ -30,10 +30,10 @@ Complete catalog of workbench scripts, installed tools, and shell aliases. Gener
 | `retro-consume` | Delete the local reviews a retro consumed, for the scan ID that recorded them |
 | `wiki` | Mechanical operations over a compiled knowledge base — status, lint, signals, archive, source hashes, index, browsing link, snapshots |
 | `resolve-architecture` | Locate a repo's architecture.md (committed .agents/architecture.md or private <container>/architecture.md), or print the target path for a chosen mode |
-| `plans` | The plans and specs in a repository's workspace — list them with their frontmatter status, branch and PR, move the documents naming a branch to a status and PR, give older ones a frontmatter block, archive finished ones, bring their status up to date from GitHub, and judge a document before it is written |
-| `prototype` | Prototypes in a repository's workspace — make the next round of a topic, list the rounds, show one in a browser or on the host's tailnet address when it has none, and delete the rounds whose work has landed |
+| `plans` | Plans and specs in a repository's workspace — list, set status/PR, sync from GitHub, archive finished ones (`plans --help`) |
+| `prototype` | Prototypes in a repository's workspace — new round, list, serve, gc (`prototype --help`) |
 | `standup` | JSON inventory of the current user's PRs in one GitHub org, including unaddressed review comments |
-| `workbench-slack` | Post a message to a Slack channel with a bot token — a dry run that prints the message unless --post is given |
+| `workbench-slack` | Post a message to a Slack channel with a bot token — a dry run unless --post is given; never retried, so check the channel before re-running after a lost answer. Needs SLACK_BOT_TOKEN in ~/.env.local |
 | `workbench-reference` | Reference card — lists all workbench skills, agents, and reuse modes |
 | `ci-check` | Fetch CI run data, classify failures, and output status dashboard |
 | `pr-describe` | Revise the PR description against the repo's PR template once the branch stops moving |

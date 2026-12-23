@@ -1,6 +1,6 @@
 ---
 name: finishing-a-development-branch
-description: "Complete a development branch — verify tests, self-review, then open a draft PR. TRIGGER when: implementation is complete and the work needs to reach main, even if the user did not ask for a PR. SKIP: work still in progress; a branch whose PR is already open; the user named a different next step."
+description: "Complete a development branch: verify tests, self-review, open a draft PR. TRIGGER when: implementation is complete and must reach main, even if no PR was requested. SKIP: work in progress; a PR already open; user named another next step."
 source: otto-workbench/ai/skills/finishing-a-development-branch/SKILL.md
 invocation: "/finishing-a-development-branch"
 trigger: "Use when implementation is complete and the work needs to reach main — including when the user did not ask to finish or open a PR — or when the user asks to finish, wrap up, or ship a branch."

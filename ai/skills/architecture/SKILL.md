@@ -1,6 +1,6 @@
 ---
 name: architecture
-description: "On-demand architecture.md refresh. Reads recent sessions and memory to identify architectural facts that are missing or stale, then proposes specific additions to architecture.md (committed .agents/architecture.md or private <container>/architecture.md). TRIGGER when: user discovers wrong-software assumptions, adds a new service or role, or architecture.md is stale (last-reviewed >14 days). SKIP: memory consolidation (use dream); machine-level facts (use machine)."
+description: "Refresh architecture.md from recent sessions and memory, proposing missing or stale facts. TRIGGER when: a wrong-software assumption surfaces, a service or role is added, or architecture.md is stale (>14 days). SKIP: memory consolidation (dream); machine facts (machine)."
 source: otto-workbench/ai/skills/architecture/SKILL.md
 invocation: "/architecture"
 trigger: "Run after discovering wrong-software assumptions, adding a new service or role to a project, when architecture.md last-reviewed date is more than 14 days old, or after discovering container tool constraints."

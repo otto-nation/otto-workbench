@@ -1,6 +1,6 @@
 ---
 name: diverge
-description: "Generate options from isolated parallel branches, then critique them in a separate pass — for a decision where the first answer is likely an anchor. Runs only when named. TRIGGER when: user types /diverge or asks to run diverge on a problem. SKIP: any request that does not name it; one-canonical-answer questions; bugs with a known root cause; choosing between options the user already listed."
+description: "Generate options from isolated parallel branches, then critique them separately, for decisions where the first answer is likely an anchor. Runs only when named. TRIGGER when: user types /diverge or asks to run diverge. SKIP: any request that does not name it."
 source: otto-workbench/ai/skills/diverge/SKILL.md
 invocation: "/diverge"
 trigger: "Use when the user explicitly invokes /diverge or asks to run diverge on an open-ended design, naming or strategy question."

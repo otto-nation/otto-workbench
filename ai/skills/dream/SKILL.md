@@ -1,6 +1,6 @@
 ---
 name: dream
-description: "Memory consolidation for Claude Code. Scans session transcripts for corrections, decisions, preferences, and patterns, then merges findings into persistent memory files. TRIGGER when: user asks to consolidate memory, clean up notes, or after sessions with corrections and decisions. SKIP: project architecture facts (use architecture); machine profile updates (use machine)."
+description: "Consolidate memory: scan session transcripts for corrections, decisions and preferences and merge them into memory files. TRIGGER when: user asks to consolidate memory or clean up notes. SKIP: architecture facts (architecture); machine profile (machine)."
 source: otto-workbench/ai/skills/dream/SKILL.md
 invocation: "/dream"
 trigger: "Run to consolidate scattered memory notes, after multiple sessions with corrections or decisions, or when MEMORY.md is cluttered. Auto-triggers once 24h and 5 sessions have both passed since the last run."

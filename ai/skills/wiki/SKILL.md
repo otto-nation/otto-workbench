@@ -1,6 +1,6 @@
 ---
 name: wiki
-description: "Build and maintain a compiled knowledge base — ingest sources, compile them into interlinked articles, query them, and keep them healthy. TRIGGER when: user wants a knowledge base, asks to ingest or compile a source, queries compiled knowledge, or asks about wiki health. SKIP: one-off questions answerable from the codebase; project docs that belong in docs/."
+description: "Build and maintain a compiled knowledge base: ingest, compile, query, health. TRIGGER when: user wants a knowledge base, or asks to ingest, compile, query or lint one. SKIP: one-off codebase questions; docs/ content."
 source: otto-workbench/ai/skills/wiki/SKILL.md
 invocation: "/wiki [init|ingest|compile|status|lint|signals|promote|archive] [args]"
 trigger: "wiki, knowledge base, ingest a source, compile articles, query the wiki, wiki health"

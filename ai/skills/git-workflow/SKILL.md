@@ -1,6 +1,6 @@
 ---
 name: git-workflow
-description: "Git and PR procedures: creating and describing a PR with pr create, the PR template, rebasing with pr update, answering review comments, pushing to a branch that has an open PR, keeping a branch fresh, finishing a branch, diagnosing a failed git command, and analysing what a branch holds. TRIGGER when: about to open, describe, update or push to a PR, rebase or resolve conflicts, reply to review comments, start work on an existing branch, or debug a failed push or fetch. SKIP: the always-on prohibitions (never commit on main, never amend, never raw force-push), which are already in context."
+description: "Git and PR procedures: pr create, the PR template, pr update rebases, review replies, pushing to a branch with an open PR, failed git commands. TRIGGER when: about to open, update or push to a PR, rebase, resolve conflicts, or reply to review comments. SKIP: always-on git prohibitions."
 source: otto-workbench/ai/skills/git-workflow/SKILL.md
 kind: rule
 invocation: "/git-workflow"

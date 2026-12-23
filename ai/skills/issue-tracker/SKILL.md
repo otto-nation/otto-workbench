@@ -1,6 +1,6 @@
 ---
 name: issue-tracker
-description: "Issue tracker conventions: resolving which tracker a repo uses (github, linear, jira), filing, assigning, labelling and linking issues, attaching analysis as a tracker document, and per-provider CLI patterns. TRIGGER when: creating, editing, searching or closing an issue, filing a follow-up or deferred item, attaching an analysis or plan to an issue, or asked which tracker a repo uses. SKIP: opening a PR (see git-workflow); reading an issue a user pasted."
+description: "Issue tracker conventions: which tracker a repo uses (github, linear, jira) and how to file, label, link and attach analysis. TRIGGER when: creating, editing, searching or closing an issue, or filing a follow-up. SKIP: opening a PR (git-workflow)."
 source: otto-workbench/ai/skills/issue-tracker/SKILL.md
 kind: rule
 invocation: "/issue-tracker"

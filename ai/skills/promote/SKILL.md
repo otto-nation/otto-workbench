@@ -1,6 +1,6 @@
 ---
 name: promote
-description: "Reviews accumulated Claude Code memories for promotion into durable workbench artifacts — lint rules, scripts, coding rules, hooks. Prioritizes mechanical enforcement over prose. TRIGGER when: user wants to review memories for promotion, or after dream has consolidated corrections. SKIP: direct rule/script edits — just edit them; memory consolidation (use dream)."
+description: "Review accumulated memories for promotion into durable artifacts (lint rules, scripts, rules, hooks), preferring mechanical enforcement. TRIGGER when: user wants to promote memories, or after dream consolidates corrections. SKIP: direct rule edits; memory consolidation (dream)."
 source: otto-workbench/ai/skills/promote/SKILL.md
 invocation: "/promote"
 trigger: "Run to evaluate accumulated memories for promotion into workbench artifacts, or after dream has consolidated several sessions of corrections and decisions. Auto-triggers once 7 days and 10 sessions have both passed since the last run."

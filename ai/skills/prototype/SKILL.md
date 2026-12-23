@@ -1,6 +1,6 @@
 ---
 name: prototype
-description: "Build a working prototype of a screen, flow, or service, grounded in what the product already is, and show it to the user. Covers the grounding rule (reuse the real UI, styling, data shapes and capabilities; mark anything new), what a prototype contains, where it lives (`prototype new`, in the repo workspace), and how to show it, including over the tailnet when the host has no browser. TRIGGER when: asked for a prototype, mockup, wireframe or design options; designing or redesigning a screen or flow; exploring several directions before anyone builds; a follow-up round on an earlier prototype. SKIP: a one-off fix or small tweak to an existing screen (change the code and show before and after); styling real app code; capturing PR screenshots."
+description: "Build a working prototype of a screen, flow or service grounded in the real product, and show it. TRIGGER when: asked for a prototype, mockup, wireframe or design options, or a redesign or follow-up round. SKIP: small tweaks to an existing screen; PR screenshots."
 source: otto-workbench/ai/skills/prototype/SKILL.md
 invocation: "/prototype"
 trigger: "Use when the user asks for a prototype, mockup, wireframe or design options, or when designing or redesigning a screen, flow or service surface before it is built."

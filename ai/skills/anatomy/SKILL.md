@@ -1,6 +1,6 @@
 ---
 name: anatomy
-description: "Generate or refresh a project file index (.agents/anatomy.md) with per-file descriptions and token estimates. Helps Claude decide what to read before exploring. TRIGGER when: user wants an overview of codebase structure, before exploring an unfamiliar project, or after significant file changes. SKIP: user asks about a specific known file — read it directly."
+description: "Generate or refresh the project file index (.agents/anatomy.md) with descriptions and token estimates. TRIGGER when: an overview of codebase structure is wanted, before exploring an unfamiliar project, or after big file changes. SKIP: a specific known file."
 source: otto-workbench/ai/skills/anatomy/SKILL.md
 invocation: "/anatomy"
 trigger: "Run to refresh the project file index before exploring an unfamiliar codebase, or after significant file changes."

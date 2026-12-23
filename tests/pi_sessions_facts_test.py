@@ -125,6 +125,43 @@ def test_pr_from_board_row_reads_number_repo_url_title():
     assert pi_sessions.facts.pr_from_board_row({"repo": "acme/widget"}) is None
 
 
+def _named(text, repo="acme/widget"):
+    return [(r.repo, r.number, r.acted) for r in pi_sessions.facts.prs_in_prompt(text, repo, "github.com")]
+
+
+def test_prs_in_prompt_reads_urls_owner_repo_shorthand_and_bare_hash_as_acted():
+    text = "review https://github.com/acme/other/pull/4, then acme/lib#5 and #6"
+    assert _named(text) == [("acme/other", 4, True), ("acme/lib", 5, True), ("acme/widget", 6, True)]
+
+
+def test_prs_in_prompt_without_a_repo_keeps_only_urls_and_qualified_shorthand():
+    assert _named("#6 and acme/lib#5 and https://github.com/acme/o/pull/4", repo=None) == [
+        ("acme/o", 4, True), ("acme/lib", 5, True)]
+
+
+def test_prs_in_prompt_ignores_things_that_only_look_like_a_pr():
+    # A bare number, a heading, a word glued to the hash, an HTML entity and a hex colour are not PRs.
+    assert _named("update 6638, ## 1 heading, C#1, &#39;, color #123456x, ab/cd/ef#7") == []
+
+
+def test_user_prompts_skips_a_pasted_document():
+    short = {"type": "message", "message": {"role": "user", "content": "fix #12"}}
+    long = {"type": "message", "message": {"role": "user", "content": "context #13 " + "x" * 2000}}
+    assert pi_sessions.facts._user_prompts([short, long]) == ["fix #12"]
+
+
+def test_collect_counts_a_pr_the_user_named_in_a_prompt(tmp_path):
+    home = _repo(tmp_path / "a")
+    session = tmp_path / "s" / "x_s1.jsonl"
+    session.parent.mkdir()
+    header = {"type": "session", "version": 3, "id": "s1", "timestamp": "t", "cwd": str(home)}
+    user = {"type": "message", "message": {"role": "user", "content": [{"type": "text", "text": "look at #12"}]}}
+    reply = {"type": "message", "message": {"role": "assistant", "content": [{"type": "text", "text": "#99"}]}}
+    session.write_text("".join(json.dumps(x) + "\n" for x in [header, user, reply]))
+    found = pi_sessions.facts.collect(session)
+    assert [(p.repo, p.number, p.acted) for p in found.seen_prs] == [("acme/widget", 12, True)]
+
+
 def test_collect_reads_a_session_file_end_to_end(tmp_path):
     home = _repo(tmp_path / "a")
     session = tmp_path / "s" / "x_s1.jsonl"
@@ -165,3 +202,26 @@ def test_prs_in_command_resolves_subcommand_past_leading_global_flags():
     assert _acted("pr --pr 9 update") == {("acme/widget", 9): True}
     assert _acted("pr --repo-dir /w/a update 9") == {("acme/widget", 9): True}
     assert _acted("gh pr -R acme/other merge 12") == {("acme/other", 12): True}
+
+
+def _user(text):
+    return {"type": "message", "message": {"role": "user", "content": text}}
+
+
+def test_user_prompts_strips_leading_skill_wrapper():
+    big = '<skill name="x">' + "a" * (pi_sessions.facts._PROMPT_MAX_CHARS + 10) + "</skill>\n#412"
+    short = '<skill name="x">see #99</skill>'
+    bare = '<skill name="y">b</skill>'
+    assert pi_sessions.facts._user_prompts([_user(big), _user(short), _user(bare)]) == ["#412"]
+
+
+def test_prs_in_prompt_rejects_zero_leading_zero_invalid_prefixes_and_url_fragments():
+    for t in ["#0", "#000", "#000000", "#012", "./foo#1", "../bar#2", "--flag/x#3", "acme/.#1", "acme/..#1"]:
+        assert _named(t) == [], t
+    assert _named("https://github.com/acme/widget/pull/4#123") == [("acme/widget", 4, True)]
+
+
+def test_prs_in_prompt_enforces_prompt_max_chars():
+    n = pi_sessions.facts._PROMPT_MAX_CHARS
+    assert _named("#12".ljust(n + 1)) == []
+    assert _named("#12".ljust(n)) == [("acme/widget", 12, True)]

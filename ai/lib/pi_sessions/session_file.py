@@ -106,7 +106,7 @@ def _text_part(item: object) -> str:
     return text if isinstance(text, str) else ""
 
 
-def _strip_skill_wrapper(raw: str) -> str:
+def strip_skill_wrapper(raw: str) -> str:
     text = raw.lstrip()
     if not text.startswith("<skill "):
         return text
@@ -127,7 +127,7 @@ def raw_text(content: object) -> str:
 
 def prompt_text(content: object) -> str:
     """A title-sized prompt: skill wrappers stripped, whitespace collapsed, cut to PROMPT_CHARS."""
-    collapsed = " ".join(_strip_skill_wrapper(raw_text(content)).split())
+    collapsed = " ".join(strip_skill_wrapper(raw_text(content)).split())
     if len(collapsed) <= PROMPT_CHARS:
         return collapsed
     return collapsed[: PROMPT_CHARS - 1].rstrip() + "…"

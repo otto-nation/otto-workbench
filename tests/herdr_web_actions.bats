@@ -23,7 +23,7 @@ const board = { snapshot: () => ({ prs: [] }), findPr: (r, n) => (cur && r === "
 const mk = (over = {}) => ({ repoSlug: "acme/box", number: 3, cwd: "/w/box", on: null, reviewRuns: [], features: ["review-publish"], ...over });
 const build = (exec) => createApp({ config: { token: TOK, origin: null }, board, hub: createHub({ every: () => 0, stopEvery: () => {} }),
   files: {}, readTextFile: async () => "", statics: new Map(), version: "v1", sleep: async () => {},
-  pages: { index: "", login: () => "", loginCss: "", themeCss: "", tokensCss: "" }, actions: createActions({ board, exec }) });
+  pages: { index: "", login: () => "", loginCss: "", themeCss: "", tokensCss: "" }, actions: createActions({ board, exec, sleep: async () => {} }) });
 const HC_OK = [{ prefix: "hc run", stdout: "{\"address\":\"t1\"}" }];
 const H = "http://127.0.0.1:7330";
 const cookie = { cookie: "pr_board_session=" + auth.sessionValue(TOK) };
@@ -93,6 +93,41 @@ const tail = (args) => args.slice(args.indexOf("--") + 1);'
         out([ask.s, ask.b, no.s, asked, ok.s, tail(calls[0].args)]);"
   [ "$status" -eq 0 ]
   [ "$output" = '[409,{"error":"confirm_required","message":"Post comment on acme/box#3? Publishes the review of 0123456 as a comment."},409,0,202,["pr","review","--post","--publish","comment","--pr","3","--repo-dir","/w/box"]]' ]
+}
+
+# A post's follow polls `hc get` until the terminal leaves "live", then asks for the refresh the mod's finish() asks for.
+FOLLOW='const gets = (...states) => { let i = 0; return { prefix: "hc get", get stdout() { return JSON.stringify(states[Math.min(i++, states.length - 1)]); } }; };
+const settle = () => new Promise((r) => setTimeout(r, 30));
+const asked = [];
+board.refresh = (o) => { asked.push(o); return Promise.resolve(); };'
+
+@test "action: an approve that exits 0 refreshes in full once the terminal ends; a failed one reads the listing" {
+  _web "$ACT $FOLLOW cur = mk({ reviewRuns: [{ run: done }] });
+        const live = { address: 't1', state: 'live' };
+        const ok = build(fakeExec([...HC_OK, gets(live, live, { address: 't1', state: 'finished', exit_code: 0 })]));
+        await send(ok, { repo: 'acme/box', number: 3, id: 'post-approve', confirmed: true });
+        await settle();
+        const first = asked.splice(0);
+        const bad = build(fakeExec([...HC_OK, gets({ address: 't1', state: 'finished', exit_code: 1 })]));
+        await send(bad, { repo: 'acme/box', number: 3, id: 'post-request-changes', confirmed: true });
+        await settle();
+        out([first, asked]);"
+  [ "$status" -eq 0 ]
+  [ "$output" = '[[{"listingOnly":true},{"listingOnly":false}],[{"listingOnly":true},{"listingOnly":true}]]' ]
+}
+
+@test "action: a comment post is not followed; an unreadable terminal is given up on without a refresh" {
+  _web "$ACT $FOLLOW cur = mk({ reviewRuns: [{ run: done }] });
+        const c = build(fakeExec([...HC_OK, gets({ address: 't1', state: 'finished', exit_code: 0 })]));
+        await send(c, { repo: 'acme/box', number: 3, id: 'post-comment', confirmed: true });
+        await settle();
+        const gone = build(fakeExec([...HC_OK, { prefix: 'hc get', code: 1, stderr: 'no such terminal' }]));
+        const before = calls.length;
+        await send(gone, { repo: 'acme/box', number: 3, id: 'post-approve', confirmed: true });
+        await settle();
+        out([asked, calls.filter((x) => x.args[0] === 'get').length]);"
+  [ "$status" -eq 0 ]
+  [ "$output" = '[[{"listingOnly":true},{"listingOnly":true}],5]' ]
 }
 
 @test "action: an own PR is not offered approve; unknown ids, bad refs and unknown PRs are refused" {

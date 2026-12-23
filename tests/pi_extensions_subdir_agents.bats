@@ -42,11 +42,11 @@ _discover() {
 
 # _paths — the discovered file paths from the last _discover, comma-joined.
 _paths() {
-  node -e 'const r = JSON.parse(process.argv[1]); process.stdout.write(r.files.map((f) => f.path).join(","))' "$output"
+  printf '%s' "$output" | node -e 'const r = JSON.parse(require("fs").readFileSync(0, "utf8")); process.stdout.write(r.files.map((f) => f.path).join(","))'
 }
 
 _field() {
-  node -e 'const r = JSON.parse(process.argv[1]); const v = eval("r." + process.argv[2]); process.stdout.write(typeof v === "string" ? v : JSON.stringify(v))' "$output" "$1"
+  printf '%s' "$output" | node -e 'const r = JSON.parse(require("fs").readFileSync(0, "utf8")); const v = process.argv[1].split(".").reduce((o, k) => o[k], r); process.stdout.write(typeof v === "string" ? v : JSON.stringify(v))' "$1"
 }
 
 @test "subdir-agents: finds nested AGENTS.md below cwd, outermost first" {
@@ -141,6 +141,36 @@ _field() {
   [ "$(_paths)" = "" ]
 }
 
+@test "subdir-agents: a symlinked context file pointing to cwd root is ignored" {
+  mkdir -p "$PROJ/sub"
+  echo R > "$PROJ/AGENTS.md"
+  ln -s ../AGENTS.md "$PROJ/sub/AGENTS.md"
+  echo x > "$PROJ/sub/f"
+  _discover sub/f
+  [ "$(_paths)" = "" ]
+}
+
+@test "subdir-agents: a nested symlink to an ancestor context file is injected only once" {
+  mkdir -p "$PROJ/a/b"
+  echo A > "$PROJ/a/AGENTS.md"
+  ln -s ../AGENTS.md "$PROJ/a/b/AGENTS.md"
+  echo x > "$PROJ/a/b/f"
+  _discover a/b/f
+  [ "$(_paths)" = "a/AGENTS.md" ]
+}
+
+@test "subdir-agents: reading a symlinked context file targeting a non-context filename self-matches without injecting itself" {
+  mkdir -p "$PROJ/sub"
+  echo R > "$PROJ/sub/README.md"
+  ln -s README.md "$PROJ/sub/AGENTS.md"
+  _discover sub/AGENTS.md
+  [ "$(_field self)" = "sub/README.md" ]
+  [ "$(_paths)" = "" ]
+  _discover sub/README.md
+  [ "$(_field self)" = "sub/README.md" ]
+  [ "$(_paths)" = "" ]
+}
+
 @test "subdir-agents: leading @ is stripped from the path" {
   mkdir -p "$PROJ/sub"
   echo S > "$PROJ/sub/AGENTS.md"
@@ -217,6 +247,16 @@ _field() {
   [ "$(_field total)" = 102400 ]
   [ "$(_field sizes)" = "[45000,45000,12400]" ]
   [ "$(_field cuts)" = "[0,0,32600]" ]
+}
+
+@test "subdir-agents: a file whose first character does not fit the remaining budget is deferred" {
+  mkdir -p "$PROJ/a/b/c"
+  head -c 51200 /dev/zero | tr '\0' 'x' > "$PROJ/a/AGENTS.md"
+  head -c 51198 /dev/zero | tr '\0' 'x' > "$PROJ/a/b/AGENTS.md"
+  printf '€€€' > "$PROJ/a/b/c/AGENTS.md"
+  echo x > "$PROJ/a/b/c/f"
+  _discover a/b/c/f
+  [ "$(_field files.length)" = 2 ]
 }
 
 # _evict MESSAGES_JSON LOADED_JSON_PAIRS — prints the surviving map keys as JSON.

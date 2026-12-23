@@ -93,7 +93,7 @@ function contextFileIn(dir: string, canonicalCwd: string): string | null {
       const candidate = join(dir, name);
       if (!statSync(candidate).isFile()) continue;
       const canonical = realpathSync(candidate);
-      return strictlyInside(canonicalCwd, canonical) ? canonical : null;
+      return strictlyInside(canonicalCwd, dirname(canonical)) ? canonical : null;
     } catch {
       // Missing or unreadable: try the next name.
     }
@@ -135,7 +135,8 @@ export function discoverSubdirContextFiles(
   if (!target || !strictlyInside(canonicalCwd, target)) return EMPTY;
 
   let selfMatched: string | null = null;
-  if ((CONTEXT_FILENAMES as readonly string[]).includes(basename(target))) {
+  const names = CONTEXT_FILENAMES as readonly string[];
+  if (names.includes(basename(target)) || names.includes(basename(resolved))) {
     try {
       if (statSync(target).isFile()) selfMatched = target;
     } catch {
@@ -144,10 +145,17 @@ export function discoverSubdirContextFiles(
   }
 
   const found: string[] = [];
+  const seen = new Set<string>(alreadyLoaded);
   for (let dir = dirname(target); strictlyInside(canonicalCwd, dir); dir = dirname(dir)) {
     if (isSkippedDir(relative(canonicalCwd, dir))) continue;
     const file = contextFileIn(dir, canonicalCwd);
-    if (!file || file === selfMatched || alreadyLoaded.has(file)) continue;
+    if (!file) continue;
+    if (file === target) {
+      selfMatched = file;
+      continue;
+    }
+    if (file === selfMatched || seen.has(file)) continue;
+    seen.add(file);
     found.push(file);
   }
   found.reverse();
@@ -166,6 +174,8 @@ export function discoverSubdirContextFiles(
     if (text.charCodeAt(0) === 0xfeff) text = text.slice(1);
     const full = Buffer.from(text, "utf-8");
     const kept = cutBytes(full, Math.min(MAX_FILE_BYTES, remaining));
+    // Budget too small for even one character: defer the file to a later call.
+    if (kept.length === 0 && full.length > 0) break;
     total += kept.length;
     files.push({
       canonicalPath,

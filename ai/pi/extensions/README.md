@@ -401,6 +401,27 @@ project-local `jobs` extension takes precedence cleanly with no collision.
 `manager.ts` imports Node built-ins only and `wire.ts` imports SDK types only,
 so `tests/pi_extensions_jobs.bats` drives both under plain `node`.
 
+## subdir-agents
+
+Loads a subdirectory's context file when the session first reads, edits or
+writes a file under it. Pi loads `AGENTS.md` / `CLAUDE.md` from the cwd and its
+ancestors at startup only, so one in a subdirectory reached later is never seen.
+On a successful `read`, `edit` or `write`, `tool_result` walks from the file's
+directory up to, but not including, the cwd, takes the first of
+`AGENTS.override.md`, `AGENTS.md`, `AGENTS.MD`, `CLAUDE.md`, `CLAUDE.MD` in
+each, and appends them (outermost first) to that result in a
+`<subdirectory-context>` block. The system prompt and message history are never
+rewritten. Paths outside the cwd (including through symlinks), `.git` and
+`node_modules` are ignored; a file is capped at 50 KiB and one result at
+100 KiB, with a truncation note. Touching a context file itself marks it loaded
+without repeating its body.
+
+Each file is injected once per session. The `context` handler forgets a file
+whose carrying result has left the transcript (resume pruning, compaction), and
+`session_start`, `session_compact`, `session_tree` and `session_shutdown` clear
+the record. Registers no tools, commands or flags; `detect.ts` imports Node
+built-ins only, so it is tested under plain `node`.
+
 ## Overriding one
 
 `~/.config/workbench/overrides/ai/pi/extensions/<name>/` replaces the extension

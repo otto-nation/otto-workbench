@@ -42,6 +42,18 @@ _js() {
   jq -e '.a=="no findings" and .b.findingsText=="2 must-fix · 1 should-fix · 3 nit" and .b.costText=="$0.42 · 31k tok" and .b.shortSha=="abcdef1" and .b.reviewFile=="/r.md"' <<<"$output"
 }
 
+@test "findingsText: declined findings are named; all, some, none, and a run without the key" {
+  _js '({all:historyRows([run({findings:{must_fix:0,should_fix:1,nit:6,idiom:0},declined:{should_fix:1}})],now)[0].findingsText,mixed:historyRows([run({findings:{must_fix:0,should_fix:0,nit:3,idiom:0},declined:{nit:1}})],now)[0].findingsText,none:historyRows([run({findings:{must_fix:1,should_fix:0,nit:0,idiom:0},declined:{must_fix:0,should_fix:0,nit:0,idiom:0}})],now)[0].findingsText,missing:historyRows([run({findings:{should_fix:2}})],now)[0].findingsText,nullKey:historyRows([run({findings:{should_fix:2},declined:null})],now)[0].findingsText})'
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"all":"1 should-fix (declined) · 6 nit","mixed":"3 nit (1 declined)","none":"1 must-fix","missing":"2 should-fix","nullKey":"2 should-fix"}' ]
+}
+
+@test "findingsText: negative or NaN declined counts are ignored" {
+  _js '({neg:historyRows([run({findings:{should_fix:2},declined:{should_fix:-1}})],now)[0].findingsText,nan:historyRows([run({findings:{should_fix:2},declined:{should_fix:"x"}})],now)[0].findingsText})'
+  [ "$status" -eq 0 ]
+  [ "$output" = '{"neg":"2 should-fix","nan":"2 should-fix"}' ]
+}
+
 @test "formatTokens: 0, 999, 1000, 31k, 1.2M" {
   _js '({a:formatTokens(0),b:formatTokens(999),c:formatTokens(1000),d:formatTokens(31000),e:formatTokens(1200000)})'
   [ "$status" -eq 0 ]

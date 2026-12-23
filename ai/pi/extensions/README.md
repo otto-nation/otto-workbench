@@ -332,7 +332,8 @@ are left alone (`shouldBrief`).
   touched, and the TL;DR always refreshes.
 - **PRs in the name and footer.** Each recorded PR carries `acted`: true when the
   session changed or published it (`pr create|update|comments|fix|push|…`,
-  `gh pr merge|edit|…`, or a PR on the branch of a worktree it worked in), false
+  `gh pr merge|edit|…`, a PR on the branch of a worktree it worked in, or a PR the
+  person named in a prompt of at most 2000 characters — a URL, `owner/repo#N` or `#N`), false
   when it only looked (`gh pr view`, `pr status`, a URL in read output). The PRs
   with `acted` (a brief written before the field counts) are what the session "is
   working on", and the panel's tags still list every PR. They are shown two ways,

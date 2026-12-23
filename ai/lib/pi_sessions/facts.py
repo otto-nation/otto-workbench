@@ -9,7 +9,9 @@ every other worktree a call targeted, first seen first. ``prs_in_command(command
 stdout, default_repo, host)`` reads PR references from one ``pr …`` / ``gh pr …``
 command and its output: PR URLs, ``gh pr <view|checkout|…> N`` (``--repo`` /
 ``-R`` naming the repo), ``pr <review|comments|…> N`` and ``--pr N``; a bare number
-needs a repo and is dropped without one. ``collect(path)`` does all of it for one
+needs a repo and is dropped without one. ``prs_in_prompt(text, default_repo, host)`` reads the PRs a person named in a
+prompt (URLs, ``owner/repo#N``, bare ``#N``) in a prompt of at most 2000 characters, all
+``acted``. ``collect(path)`` does all of it for one
 session file and returns ``Facts``. ``pr_from_board_row`` reads a cached
 ``pr board`` listing row; ``merge_prs(seen, board)`` keeps one ``PrRef`` per
 (repo, number), board rows first, so their titles win; a PR is ``acted`` when any
@@ -39,6 +41,13 @@ import pr.target
 from pi_sessions.session_file import iter_entries, read_header
 
 _PR_URL = re.compile(r"https?://([^/\s]+)/([^/\s]+/[^/\s]+?)/pull/(\d+)")
+# `owner/repo#N` or a bare `#N`, not glued to a word or a longer reference.
+_PR_SHORTHAND = re.compile(r"(?<![\w/#&])(?:([\w.-]+/[\w.-]+))?#(\d+)\b")
+# A prompt longer than this is a pasted document (a context transfer, an analysis), which
+# names PRs incidentally; only a short instruction is read as "work on this PR".
+# ceiling: a flat length cap also drops a long context transfer that is genuinely about
+# one PR; upgrade to reading only the document's title line if that is common.
+_PROMPT_MAX_CHARS = 2000
 _ASSIGNMENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 _GH_NUMBERED = frozenset({"view", "checkout", "merge", "close", "edit", "review",
                           "comment", "diff", "ready", "reopen", "checks"})
@@ -260,6 +269,30 @@ def prs_in_command(command: str, stdout: str, default_repo: str | None, host: st
     return _dedupe(refs)
 
 
+def prs_in_prompt(text: str, default_repo: str | None, host: str) -> list[PrRef]:
+    """PRs a person named to the session: PR URLs, ``owner/repo#N`` and (with a repo) bare ``#N``.
+
+    Naming a PR to the session is the person asking it to work on that PR, so all
+    of them are ``acted``. A bare number with no ``#`` is not read: it is too often
+    something else.
+    """
+    refs = _url_refs(text, acted=True)
+    for m in _PR_SHORTHAND.finditer(_PR_URL.sub(" ", text)):
+        repo = m.group(1) or default_repo
+        if repo:
+            refs.append(PrRef(repo=repo, number=int(m.group(2)),
+                              url=f"https://{host}/{repo}/pull/{m.group(2)}", acted=True))
+    return _dedupe(refs)
+
+
+def _user_prompts(entries: Iterable[Mapping]) -> list[str]:
+    return [text for entry in entries
+            if entry.get("type") == "message" and isinstance(entry.get("message"), Mapping)
+            and entry["message"].get("role") == "user"
+            and (text := _text(entry["message"].get("content")))
+            and len(text) <= _PROMPT_MAX_CHARS]
+
+
 def pr_from_board_row(row: Mapping) -> PrRef | None:
     number, repo = row.get("number"), row.get("repo")
     if not isinstance(number, int) or not isinstance(repo, str) or not repo:
@@ -278,11 +311,14 @@ def collect(path: Path) -> Facts:
     if header is None:
         return Facts(worktrees=(), seen_prs=())
     cwd = header.cwd
-    calls = tool_calls(iter_entries(path), cwd)
+    entries = list(iter_entries(path))
+    calls = tool_calls(entries, cwd)
     identity = pr.target.repo_identity_from_origin(cwd) if Path(cwd).is_dir() else None
     repo = identity.label if identity else None
     host = identity.host if identity and identity.host else "github.com"
     seen: list[PrRef] = []
+    for prompt in _user_prompts(entries):
+        seen += prs_in_prompt(prompt, repo, host)
     for call in calls:
         if call.tool_name == "Bash":
             seen += prs_in_command(call.command, call.stdout, repo, host)

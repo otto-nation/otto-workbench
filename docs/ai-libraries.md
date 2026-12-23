@@ -9304,7 +9304,9 @@ every other worktree a call targeted, first seen first. ``prs_in_command(command
 stdout, default_repo, host)`` reads PR references from one ``pr …`` / ``gh pr …``
 command and its output: PR URLs, ``gh pr <view|checkout|…> N`` (``--repo`` /
 ``-R`` naming the repo), ``pr <review|comments|…> N`` and ``--pr N``; a bare number
-needs a repo and is dropped without one. ``collect(path)`` does all of it for one
+needs a repo and is dropped without one. ``prs_in_prompt(text, default_repo, host)`` reads the PRs a person named in a
+prompt (URLs, ``owner/repo#N``, bare ``#N``) in a prompt of at most 2000 characters, all
+``acted``. ``collect(path)`` does all of it for one
 session file and returns ``Facts``. ``pr_from_board_row`` reads a cached
 ``pr board`` listing row; ``merge_prs(seen, board)`` keeps one ``PrRef`` per
 (repo, number), board rows first, so their titles win; a PR is ``acted`` when any

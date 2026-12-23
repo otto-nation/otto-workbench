@@ -238,6 +238,26 @@ class TestReviewerVerdicts:
         ])
         assert pd.reviewer_verdicts() == []
 
+    def test_skips_own_empty_commented_reply_wrappers(self):
+        pd = _make_pr_data(reviews=[
+            _make_review(login="Me", state="COMMENTED", body=""),
+            _make_review(login="bob", state="COMMENTED", body=""),
+        ])
+        assert [v["user"] for v in pd.reviewer_verdicts("me")] == ["bob"]
+
+    def test_keeps_own_review_with_body_or_verdict(self):
+        pd = _make_pr_data(reviews=[
+            _make_review(database_id=1, login="me", state="COMMENTED", body="note",
+                         submitted_at="2026-01-01T00:00:00Z"),
+            _make_review(database_id=2, login="me", state="APPROVED", body="",
+                         submitted_at="2026-01-02T00:00:00Z"),
+        ])
+        assert [v["state"] for v in pd.reviewer_verdicts("me")] == ["APPROVED"]
+        only_note = _make_pr_data(reviews=[
+            _make_review(login="me", state="COMMENTED", body="note"),
+        ])
+        assert [v["state"] for v in only_note.reviewer_verdicts("me")] == ["COMMENTED"]
+
 
 # ── non_self_issue_comments ──────────────────────────────────────────────────
 

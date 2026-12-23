@@ -87,7 +87,7 @@ import core.log
 import core.publishing
 from pr.comments_state import ThreadRecord, ThreadState
 from core.proc import CmdResult
-from gh.pr_data import PRData, configured_bot_logins, is_bot_author
+from gh.pr_data import PRData, configured_bot_logins, is_bot_author, is_reply_wrapper_review
 from gh.pr_pages import ThreadSet, fetch_review_threads
 from core.text import relative_time
 
@@ -626,12 +626,12 @@ def _patch_issue_comment(repo: str, comment_id: int, body: str) -> str | None:
 
 
 def fetch_reviewer_verdicts(
-    repo: str, pr_number: int,
+    repo: str, pr_number: int, my_login: str,
     pr_data: PRData | None = None,
 ) -> list[dict]:
-    """Fetch latest review verdict per reviewer."""
+    """Fetch latest review verdict per reviewer, minus `my_login`'s reply wrappers."""
     if pr_data is not None:
-        return pr_data.reviewer_verdicts()
+        return pr_data.reviewer_verdicts(my_login)
 
     reviews = gh.client.api_json(f"repos/{repo}/pulls/{pr_number}/reviews?per_page=100", default=[])
     by_user: dict[str, dict] = {}
@@ -640,6 +640,8 @@ def fetch_reviewer_verdicts(
         submitted = r.get("submitted_at", "")
         state = r.get("state", "")
         if state == "PENDING":
+            continue
+        if is_reply_wrapper_review(user, state, r.get("body"), my_login):
             continue
         if user not in by_user or submitted > by_user[user]["submitted_at"]:
             by_user[user] = {"user": user, "state": state, "submitted_at": submitted}

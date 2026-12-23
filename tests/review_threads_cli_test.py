@@ -621,6 +621,14 @@ class TestReadReport:
         report = review.comment_threads.read_report(ctx, self._pr_data())
         assert [c.get("seen", False) for c in report.review_body_comments] == [True]
 
+    def test_verdicts_omit_own_empty_commented_review(self, tmp_path):
+        ctx = make_ctx(worktree_root=tmp_path, target_dir=tmp_path / "target")
+        data = self._pr_data()
+        data.reviews.append({"databaseId": 89, "author": {"login": "me"}, "state": "COMMENTED",
+                             "body": "", "submittedAt": "2026-01-03T00:00:00Z"})
+        report = review.comment_threads.read_report(ctx, data)
+        assert [v["user"] for v in report.verdicts] == ["kgn"]
+
     def test_with_no_state_every_comment_is_unseen(self, tmp_path):
         ctx = make_ctx(worktree_root=tmp_path, target_dir=tmp_path / "target")
         report = review.comment_threads.read_report(ctx, self._pr_data())

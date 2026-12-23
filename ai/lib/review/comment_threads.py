@@ -152,7 +152,7 @@ def build_report(
         review_body_comments=pr.comments.fetch_review_body_comments(
             repo, pr_number, my_login, pr_data,
         ),
-        verdicts=pr.comments.fetch_reviewer_verdicts(repo, pr_number, pr_data),
+        verdicts=pr.comments.fetch_reviewer_verdicts(repo, pr_number, my_login, pr_data),
     )
 
 

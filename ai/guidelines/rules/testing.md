@@ -18,7 +18,7 @@
 
 ## A Test Must Fail When Its Subject Breaks
 
-A passing test proves nothing until the subject is broken and the test is seen to fail. Break the line the test exists to hold (never the expected value), run the whole test file (never a `-k`, `grep` or subset that can deselect the test), then restore by rewriting the file — never `git checkout <file>`, which also reverts the change under test — and `grep` for the held line before believing the restored run. Procedure, fixture pitfalls and `check-new-tests`: `test-verification/SKILL.md`.
+A passing test proves nothing until the subject is broken and the test is seen to fail. Break the line the test exists to hold (never the expected value), run the whole test file (never a `-k`, `grep` or subset that can deselect the test), then restore by rewriting the file. Never restore with `git checkout <file>` (it reverts the change under test too), and `grep` for the held line before believing the restored run. Procedure, fixture pitfalls and `check-new-tests`: `ai/skills/test-verification/SKILL.md`.
 
 - Do not add tests that simply assert constant values
 - The assertion cannot be satisfied incidentally: no always-true `or` arm; no bare `err != nil` (it passes on any failure, including one from a field the test forgot to set); no membership check against the value's own enum or allow-list (it passes when two entries are swapped). Assert the sentinel, error type, or exact mapped value

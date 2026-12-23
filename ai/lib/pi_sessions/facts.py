@@ -38,11 +38,11 @@ import gh.write_shapes
 import git.topology
 import pr.agent_worktree
 import pr.target
-from pi_sessions.session_file import iter_entries, read_header
+from pi_sessions.session_file import _strip_skill_wrapper, iter_entries, read_header
 
 _PR_URL = re.compile(r"https?://([^/\s]+)/([^/\s]+/[^/\s]+?)/pull/(\d+)")
 # `owner/repo#N` or a bare `#N`, not glued to a word or a longer reference.
-_PR_SHORTHAND = re.compile(r"(?<![\w/#&])(?:([\w.-]+/[\w.-]+))?#(\d+)\b")
+_PR_SHORTHAND = re.compile(r"(?<![\w/#&.-])(?:([A-Za-z0-9][\w.-]*/(?![.]+#)[\w.-]+))?#([1-9]\d*)\b")
 # A prompt longer than this is a pasted document (a context transfer, an analysis), which
 # names PRs incidentally; only a short instruction is read as "work on this PR".
 # ceiling: a flat length cap also drops a long context transfer that is genuinely about
@@ -68,7 +68,7 @@ class PrRef:
     """One PR a session is attributed: its repo slug, number, link and (from the board) title.
 
     ``acted`` is true when the session changed or published the PR (or works in
-    the worktree of its branch) and false when it only looked at it.
+    the worktree of its branch, or the user's prompt named it) and false when it only looked at it.
     """
 
     repo: str
@@ -276,12 +276,14 @@ def prs_in_prompt(text: str, default_repo: str | None, host: str) -> list[PrRef]
     of them are ``acted``. A bare number with no ``#`` is not read: it is too often
     something else.
     """
+    if len(text) > _PROMPT_MAX_CHARS:
+        return []
     refs = _url_refs(text, acted=True)
-    for m in _PR_SHORTHAND.finditer(_PR_URL.sub(" ", text)):
+    for m in _PR_SHORTHAND.finditer(_PR_URL.sub("x", text)):
         repo = m.group(1) or default_repo
         if repo:
             refs.append(PrRef(repo=repo, number=int(m.group(2)),
-                              url=f"https://{host}/{repo}/pull/{m.group(2)}", acted=True))
+                              url=f"https://{host}/{repo}/pull/{int(m.group(2))}", acted=True))
     return _dedupe(refs)
 
 
@@ -289,7 +291,7 @@ def _user_prompts(entries: Iterable[Mapping]) -> list[str]:
     return [text for entry in entries
             if entry.get("type") == "message" and isinstance(entry.get("message"), Mapping)
             and entry["message"].get("role") == "user"
-            and (text := _text(entry["message"].get("content")))
+            and (text := _strip_skill_wrapper(_text(entry["message"].get("content"))))
             and len(text) <= _PROMPT_MAX_CHARS]
 
 

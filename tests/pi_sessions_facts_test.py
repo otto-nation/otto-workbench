@@ -202,3 +202,26 @@ def test_prs_in_command_resolves_subcommand_past_leading_global_flags():
     assert _acted("pr --pr 9 update") == {("acme/widget", 9): True}
     assert _acted("pr --repo-dir /w/a update 9") == {("acme/widget", 9): True}
     assert _acted("gh pr -R acme/other merge 12") == {("acme/other", 12): True}
+
+
+def _user(text):
+    return {"type": "message", "message": {"role": "user", "content": text}}
+
+
+def test_user_prompts_strips_leading_skill_wrapper():
+    big = '<skill name="x">' + "a" * (pi_sessions.facts._PROMPT_MAX_CHARS + 10) + "</skill>\n#412"
+    short = '<skill name="x">see #99</skill>'
+    bare = '<skill name="y">b</skill>'
+    assert pi_sessions.facts._user_prompts([_user(big), _user(short), _user(bare)]) == ["#412"]
+
+
+def test_prs_in_prompt_rejects_zero_leading_zero_invalid_prefixes_and_url_fragments():
+    for t in ["#0", "#000", "#000000", "#012", "./foo#1", "../bar#2", "--flag/x#3", "acme/.#1", "acme/..#1"]:
+        assert _named(t) == [], t
+    assert _named("https://github.com/acme/widget/pull/4#123") == [("acme/widget", 4, True)]
+
+
+def test_prs_in_prompt_enforces_prompt_max_chars():
+    n = pi_sessions.facts._PROMPT_MAX_CHARS
+    assert _named("#12".ljust(n + 1)) == []
+    assert _named("#12".ljust(n)) == [("acme/widget", 12, True)]

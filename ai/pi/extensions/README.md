@@ -319,7 +319,7 @@ are left alone (`shouldBrief`).
   `ctx.modelRegistry.complete`, which answers `{title, tldr}`. Worktrees and PRs
   are mechanical, from `pi-sessions facts` (`ai/lib/pi_sessions/facts.py` over the
   session file, `pr.agent_worktree` for worktrees, the cached `pr board` listing
-  for each worktree branch's open PR, plus PRs its `pr` / `gh pr` commands named).
+  for each worktree branch's open PR, plus PRs its `pr` / `gh pr` commands or the user's prompts named).
   Per-model spend is rolled up from the session entries' `usage.cost` and from
   subagent `details.results` (each result's model). Consult is not included.
 - **Where.** A `session-brief` custom entry `{title_set, name, tldr, worktrees, prs,

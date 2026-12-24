@@ -140,12 +140,11 @@ Under the heading of each section below, after its rows, add one line
 `Prompt: ` followed by a copy-pasteable request naming that section's PR
 numbers (`#6419, #5943`; write `repo#number` when the section mixes PRs from
 different repos). Write it from the table; only the PR list varies. A
-section with no row gets none, and neither do Landed, Ready for review, Still
+section with no row gets none, and neither do Landed, Ready for review, Ready for re-review, Still
 draft (not ready), or Approved, not merged (nothing for the author to do).
 
 | Section | Prompt |
 |---------|--------|
-| Ready for re-review | `re-review PRs <numbers>: read what changed since the last review` |
 | Comments needing to be addressed | `address review comments on PRs <numbers> with pr comments` |
 | Approved, with comments | `check the owed review comments and unresolved threads on PRs <numbers> for demands; reply or settle with pr comments, then leave them for the merge queue` |
 | Conflicts | `update PRs <numbers> onto main and resolve conflicts` |
